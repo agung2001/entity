@@ -32,11 +32,14 @@ async function probe({ fetchImpl } = {}) {
        about a topic, and one result proves it answered a real query. */
     const rows = await search('all', { max: 1, fetchImpl })
     const ms = Date.now() - started
+    /* The title is proof it answered a *real* search rather than an empty 200, so it
+       rides along — cut to one line, because this sentence lands in a notice. */
+    const sample = rows.length ? ` · “${rows[0].label.slice(0, 80)}${rows[0].label.length > 80 ? '…' : ''}”` : ''
     return {
       ok: true,
       endpoint: ENDPOINT,
       ms,
-      detail: `reachable · answered in ${ms} ms${rows.length ? ` · “${rows[0].label}”` : ' · no rows'}`,
+      detail: `reachable · answered in ${ms} ms${sample}`,
       samples: rows.map((row) => row.label),
     }
   } catch (error) {

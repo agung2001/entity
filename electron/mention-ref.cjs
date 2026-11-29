@@ -2346,6 +2346,31 @@ async function resolveOne(ctx, segment) {
       return
     }
 
+    if (segment.kind === 'arxiv') {
+      /* No account, no token, no state: one search and five rows, dispatched through
+         the registry like every other connector. An empty query is refused **before**
+         the request — `@arxiv:` alone would otherwise spend a search on the whole
+         index, which is a request nobody asked for. */
+      if (!String(segment.query || '').trim()) {
+        throw new Error('@arxiv: needs something to search for — write @arxiv:<query>.')
+      }
+      const resolve = connectorRegistry.resolverFor('arxiv')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('arxiv', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'arxiv', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      /* Zero rows is arXiv's own answer, not a failure — and a different sentence
+         from the throw above, which means the request never landed. It is written to
+         both the digest note and the mention card, because the card is what a person
+         reads. */
+      if (!items.length) {
+        const said = 'arXiv answered and has nothing.'
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
+      return
+    }
+
     if (segment.kind === 'clockify') {
       /* A token connector has no account segment: one key for the whole workspace,
          so the resolver is dispatched by the registry like the rest. */
