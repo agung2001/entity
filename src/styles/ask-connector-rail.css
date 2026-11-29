@@ -626,3 +626,10 @@
   box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent-ink);
 }
 
+/* An inert field is a shape, and the reason is words in the note above it:
+   a dashed edge alone would leave a person guessing why the box is dead. */
+.ar-dock .cp-dock.inert {
+  border-style: dashed;
+  background: var(--surface);
+  box-shadow: none;
+}

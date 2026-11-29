@@ -111,6 +111,13 @@ const scopeLine = computed(() => {
 
 /* Three facts, each one a thing the connector or the read actually stores. */
 const facts = computed(() => {
+  if (unreadable.value) {
+    return [
+      { id: 'answer', tone: 'bad', text: 'cannot read' },
+      { id: 'ask', tone: 'bad', text: 'nothing to ask about' },
+      { id: 'reads', tone: '', text: '0 reads' },
+    ]
+  }
   if (props.scope === 'dashboard') {
     const first = dash.value.counts.find((entry) => entry.n > 0) || dash.value.counts[0]
     return [
@@ -165,6 +172,7 @@ const stats = computed(() => {
 })
 
 const placeholder = computed(() => {
+  if (unreadable.value) return 'Reading is blocked — the note above says why'
   if (props.scope === 'dashboard') return 'Ask about this week…'
   return 'Ask about this connector…'
 })
@@ -991,6 +999,50 @@ const restNote = computed(() => {
   }
 })
 
+/* ── the unreadable scope ────────────────────────────────────────────────
+   A key that stopped verifying is the one failure the rail must explain rather
+   than work around: there is nothing to answer from, so the facts go red, the
+   note names the code and the time, and the field is **inert with its reason in
+   text** — a dashed edge and a `disabled` attribute are the shape of the fact,
+   never the only place it is said. Ask itself stays enabled: this rail is where
+   the failure is read. */
+const failureCode = computed(() => {
+  const code = String(payloadFailure.value?.code || '')
+  const status = code.match(/\b(4\d{2}|5\d{2})\b/)
+  if (status) return status[1]
+  if (/no-key/i.test(code)) return 'no key on this machine'
+  if (/no-workspace/i.test(code)) return 'no workspace chosen'
+  if (info.value.trouble.code) return String(info.value.trouble.code)
+  return ''
+})
+
+const unreadable = computed(() => {
+  if (props.scope === 'dashboard' && payloadFailure.value) {
+    if (/-(401|403)|no-key|no-workspace|unauthor|refus/i.test(payloadFailure.value.code)) return true
+  }
+  return info.value.trouble.dead
+})
+
+const inertNote = computed(() => {
+  if (!unreadable.value) return null
+  const label = props.row?.label || 'This connector'
+  const at = clockText(payloadFailure.value?.at || info.value.trouble.at)
+  const code = failureCode.value
+  const detail = String(
+    payloadFailure.value?.message || info.value.trouble.detail || '',
+  ).replace(/\s+/g, ' ').trim()
+  const first = code
+    ? `${label} answered ${code}${at ? ` at ${at}` : ''}.`
+    : `${label} cannot read${at ? ` — the last attempt was at ${at}` : ''}.`
+  return {
+    bad: true,
+    tone: 'bad',
+    text: `${first} ${detail ? `${detail} ` : ''}The field below is inert until that changes; asking is off, and this note is the reason.`,
+    action: null,
+  }
+})
+
+const shownNote = computed(() => inertNote.value || note.value || restNote.value)
 
 useDialogDismiss({ active: () => ask.open, close: closeAsk })
 onBeforeUnmount(closeAsk)
@@ -1127,25 +1179,26 @@ onBeforeUnmount(closeAsk)
       </div>
 
       <p
-        v-if="note || restNote"
+        v-if="shownNote"
+        id="ask-why"
         class="ar-note"
-        :class="{ bad: (note || restNote).bad }"
-        :data-tone="(note || restNote).tone"
+        :class="{ bad: shownNote.bad }"
+        :data-tone="shownNote.tone"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 11v5M12 8h.01" />
         </svg>
         <span>
-          {{ (note || restNote).text }}
-          <button v-if="(note || restNote).action" class="link" type="button" @click="(note || restNote).run">
-            {{ (note || restNote).action }}
+          {{ shownNote.text }}
+          <button v-if="shownNote.action" class="link" type="button" @click="shownNote.run">
+            {{ shownNote.action }}
           </button>
         </span>
       </p>
 
       <div class="ar-dock">
-        <div class="cp-dock">
+        <div class="cp-dock" :class="{ inert: unreadable }">
           <div class="cp-picks">
             <span class="cp-stats">
               <b>{{ stats[0].n }}</b> {{ stats[0].unit }} <i></i> <b>{{ stats[1].n }}</b> {{ stats[1].unit }}
@@ -1160,6 +1213,8 @@ onBeforeUnmount(closeAsk)
                 rows="2"
                 :placeholder="placeholder"
                 :aria-label="`Ask about this ${scopeWord}`"
+                :disabled="unreadable"
+                :aria-describedby="unreadable ? 'ask-why' : undefined"
                 @focus="checkStale"
                 @keydown.enter.exact.prevent="askQuestion(field)"
               ></textarea>
@@ -1169,7 +1224,7 @@ onBeforeUnmount(closeAsk)
                   <span class="slash-hint-sep">·</span>
                   <span class="slash-hint-term"><kbd>{{ askKey }}</kbd> close</span>
                 </span>
-                <button class="go" type="submit" :disabled="!field.trim()" aria-label="Ask">
+                <button class="go" type="submit" :disabled="unreadable || !field.trim()" aria-label="Ask">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 19V5M5 12l7-7 7 7" />
                   </svg>
