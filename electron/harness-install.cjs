@@ -25,6 +25,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 const harnesses = require('./harness-store.cjs')
+const { tilde } = require('./frontmatter.cjs')
 
 const HOME = os.homedir()
 const DOWNLOADS = path.join(HOME, 'Downloads')
@@ -44,6 +45,10 @@ const MESSAGES = {
 
 let live = null
 let seq = 0
+/* The last installer this process downloaded and did not delete. The failure
+   screen offers to open it, and only this exact path may ever be opened — the
+   renderer cannot hand this module a path of its own. */
+let lastFile = ''
 
 /** A refusal is data, not an exception: every screen that offers an install has
     an answer for one, and none of them needs a stack trace. */
@@ -189,6 +194,8 @@ function publish(job, phase, extra = {}) {
   }
   if (extra.cause) frame.cause = extra.cause
   if (extra.message) frame.message = extra.message
+  /* the tilde form, because that is the string the person reads and copies */
+  if (extra.file) frame.file = tilde(extra.file)
   try {
     job.emit(frame)
   } catch {
@@ -263,8 +270,9 @@ function settle(job, phase, extra = {}) {
   job.child = null
   job.phase = phase
   cleanup(job)
+  if (job.downloaded) lastFile = job.downloaded
   live = null
-  publish(job, phase, extra)
+  publish(job, phase, { ...extra, file: job.downloaded })
 }
 
 function fail(job, step, cause, detail) {
@@ -375,6 +383,17 @@ function run({ target } = {}, { emit = () => {} } = {}) {
   return { id: job.id, target: job.target }
 }
 
+/** The installer this process downloaded last, if it is still there — the one
+    file the failure screen is allowed to reopen. */
+function downloaded() {
+  if (!lastFile) return ''
+  try {
+    return fs.statSync(lastFile).isFile() ? lastFile : ''
+  } catch {
+    return ''
+  }
+}
+
 /** What a view that re-mounted mid-install needs to catch up. */
 function state() {
   if (!live) return { running: false, id: '', target: '', percent: null, lines: [] }
@@ -404,4 +423,4 @@ function cancel(id) {
   return { cancelled: true, id: job.id }
 }
 
-module.exports = { run, state, cancel }
+module.exports = { run, state, cancel, downloaded }

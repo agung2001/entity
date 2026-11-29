@@ -2,7 +2,7 @@
 /**
  * Step 2 — the groundwork and the agent.
  *
- * One component, one probe result, five states:
+ * One component, one probe result, six states:
  *
  *   no Node.js                  → S1  the agent section is locked, primary
  *                                      `Install Node.js`
@@ -10,18 +10,26 @@
  *   an agent on PATH, no model  → S4  `Setup` opens the maker's guide
  *   an agent ready              → S5  the radiogroup, `Next: say hello →`
  *
+ * and, while an install runs, two more:
+ *
+ *   installing                  → S2  the row grows into the task: progress,
+ *                                      log, Cancel, elapsed. No primary.
+ *   exited non-zero             → S6  two causes, each with its own fix.
+ *
  * The probe order is the ticket's: a person who arrives already set up never
  * sees S1, S2, S3 or S4. Everything shown comes from `harness.probe` (backed by
  * `META` in electron/harness-store.cjs) — no second list, no synonym for a
- * label, no invented size.
+ * label, no invented size. Install progress arrives on the run-event stream as
+ * `harness.install` frames, and a view that mounts mid-install catches up from
+ * the `install` block the same probe answers with.
  *
- * Install state (S2/S6) arrives as `harness.install` run events and is added in
- * the install pane below. The footer primary belongs to WelcomeView; this
- * component only ever *says* what it should be.
+ * The footer primary belongs to WelcomeView; this component only ever *says*
+ * what it should be, and runs the action when WelcomeView presses it.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import { call, onRunEvent } from '@/composables/localBridge'
+import { copyText } from '@/lib/clipboard'
 
 const emit = defineEmits(['foot', 'pick', 'skip'])
 
@@ -37,7 +45,7 @@ const REQUIREMENT_COPY = {
 const ROUTE = {
   pkg: '.pkg from nodejs.org',
   deb: '.deb from NodeSource',
-  rpm: 'the distro package',
+  rpm: 'the distro’s own repo',
   winget: 'winget',
   brew: 'Homebrew',
   npm: 'npm',
@@ -59,6 +67,7 @@ const shown = ref(false)
 const adding = ref(false)
 const chosen = ref('')
 const job = ref(null)
+const showLog = ref(false)
 const note = ref('')
 
 const rows = computed(() => machine.value?.harnesses || [])
@@ -72,21 +81,30 @@ const ready = computed(() => rows.value.filter((row) => row.ready))
     one entry decides it, never the first row returned. */
 const suggestion = computed(() => rows.value.find((row) => row.recommended) || rows.value[0] || null)
 /** The rest of the list, split where the store's own order splits it: the four
-    the card offers by name, then the three behind the dashed disclosure. */
-const offered = computed(() => rows.value.slice(1, 5))
-const hidden = computed(() => rows.value.slice(5))
+    the card offers by name, then the three behind the dashed disclosure. A
+    ninth entry lands in the disclosure rather than in a second screen. */
+const rest = computed(() => rows.value.filter((row) => row.id !== suggestion.value?.id))
+const offered = computed(() => rest.value.slice(0, 4))
+const hidden = computed(() => rest.value.slice(4))
 /** S4's card: the agent that is present and still needs a sign-in. */
 const pick = computed(
   () => installed.value.find((row) => row.id === suggestion.value?.id) || installed.value[0] || null,
 )
 const others = computed(() => installed.value.filter((row) => row.id !== pick.value?.id))
 const chosenLabel = computed(() => rows.value.find((row) => row.id === chosen.value)?.label || '')
+/** The pane lives in the section its target belongs to: the groundwork owns
+    `node`/`git`, the agent section owns every harness id. */
+const requirementJob = computed(
+  () => Boolean(job.value) && ['node', 'git'].includes(job.value?.target || ''),
+)
+const harnessJob = computed(() => Boolean(job.value) && !requirementJob.value)
 
 const state = computed(() => {
   if (loading.value) return 'loading'
   if (failure.value) return 'failed'
   const m = machine.value
   if (!m) return 'loading'
+  if (job.value?.phase === 'failed') return 'S6'
   if (job.value) return 'S2'
   if (m.counts.ready > 0) return 'S5'
   if (m.counts.installed > 0) return 'S4'
@@ -118,7 +136,9 @@ const sub = computed(() => {
 
 /** The groundwork's pill: dot + word, never a bare colour. */
 const groundPill = computed(() => {
-  if (job.value?.target === 'node') return { s: 'busy', text: 'installing' }
+  if (job.value?.target === 'node' && job.value?.phase !== 'failed') {
+    return { s: 'busy', text: 'installing' }
+  }
   if (!nodeReady.value) return { s: 'warn', text: '1 to install' }
   const short = String(node.value?.version || '').split('.').slice(0, 2).join('.')
   return { s: 'ok', text: short ? `Node.js ${short} ready` : 'Node.js ready' }
@@ -138,6 +158,13 @@ const foot = computed(() => {
   if (current === 'loading') return { label: 'Reading this computer…', enabled: false, busy: true }
   if (current === 'failed') return { label: 'Try again', enabled: true, busy: false }
   if (current === 'S2') return { label: '', enabled: false, busy: true }
+  if (current === 'S6') {
+    return {
+      label: job.value?.cause === 'network' ? 'Try again' : installLabel(job.value?.target),
+      enabled: true,
+      busy: false,
+    }
+  }
   if (current === 'S1') return { label: 'Install Node.js', enabled: true, busy: false }
   if (current === 'S3') {
     const row = suggestion.value
@@ -165,6 +192,68 @@ function shortVersion(row) {
   return String(row?.version || '')
 }
 
+/** What a click installs, in words — the failure screen's retry says it again. */
+function installLabel(target) {
+  if (target === 'node') return 'Install Node.js'
+  if (target === 'git') return 'Install Git'
+  const row = rows.value.find((entry) => entry.id === target)
+  return row ? `Install ${row.label}` : 'Try again'
+}
+
+function labelOf(target) {
+  if (target === 'node') return 'Node.js'
+  if (target === 'git') return 'Git'
+  return rows.value.find((entry) => entry.id === target)?.label || 'This agent'
+}
+
+/** The four lines the pane shows, oldest first. */
+const logLines = computed(() => (job.value?.lines || []).slice(-4))
+
+/** A real percentage only when a tool printed one; else the bar is a bar and
+ *  the text says so, because a made-up 62% is a lie a person can watch. */
+const percent = computed(() => job.value?.percent ?? null)
+
+/** Every second the pane is open, so the hint is not frozen at 0. */
+const elapsed = ref(0)
+let ticker = null
+function startClock() {
+  stopClock()
+  elapsed.value = 0
+  ticker = setInterval(() => {
+    elapsed.value += 1
+  }, 1000)
+}
+function stopClock() {
+  if (ticker) clearInterval(ticker)
+  ticker = null
+}
+
+const timeHint = computed(() => {
+  if (!job.value) return ''
+  const done = Math.round((percent.value || 0) / 100 * elapsed.value)
+  if (percent.value !== null && percent.value > 4 && elapsed.value >= 2) {
+    const left = Math.max(1, Math.round(done / (percent.value / 100) - elapsed.value))
+    return `about ${left} second${left === 1 ? '' : 's'} left`
+  }
+  return `${elapsed.value} second${elapsed.value === 1 ? '' : 's'} in`
+})
+
+/** The fallback line for the failure screen: a command this machine can run if
+ *  the download never worked. Out of the store's own install route. */
+const fallback = computed(() => {
+  const target = job.value?.target || ''
+  if (!target) return ''
+  const req = requirements.value.find((row) => row.id === target)
+  if (req) return req.install?.fallback || req.install?.command || req.install?.url || ''
+  const row = rows.value.find((entry) => entry.id === target)
+  if (!row) return ''
+  return row.pkg ? `npm i -g ${row.pkg}` : row.docs
+})
+
+/** A failure names two causes, each with its own fix. The second one is the one
+ *  this install actually hit when it knew, and the download one otherwise. */
+const folderCause = computed(() => job.value?.cause === 'permission')
+
 function routeOf(req) {
   return ROUTE[req?.install?.kind] || 'installer'
 }
@@ -176,17 +265,53 @@ async function load() {
     machine.value = await call('harness.probe', os.value ? { platform: os.value } : {})
     if (!os.value) os.value = machine.value.detected
     /* A re-probe keeps the choice while that agent is still there. */
-    const live = machine.value.harnesses.filter((row) => row.ready)
-    if (!live.some((row) => row.id === chosen.value)) {
-      const next = live.find((row) => row.recommended) || live[0] || null
+    const usable = machine.value.harnesses.filter((row) => row.ready)
+    if (!usable.some((row) => row.id === chosen.value)) {
+      const next = usable.find((row) => row.recommended) || usable[0] || null
       chosen.value = next?.id || ''
     }
     if (chosen.value) emit('pick', { id: chosen.value, label: chosenLabel.value })
+    /* An install that started before this view mounted: pick it up here rather
+       than reporting a machine with nothing happening on it. */
+    const live = machine.value.install
+    if (live?.running && job.value?.id !== live.id) {
+      job.value = {
+        id: live.id,
+        target: live.target,
+        phase: 'installing',
+        percent: live.percent,
+        lines: [...(live.lines || [])],
+      }
+      startClock()
+    } else if (!live?.running && job.value && job.value.phase !== 'failed') {
+      job.value = null
+      stopClock()
+    }
+    /* "I installed it — check again" after a failure: if the thing is here now,
+       the failure block has nothing left to say. */
+    if (job.value?.phase === 'failed') {
+      const target = job.value.target
+      const fixed =
+        target === 'node' || target === 'git'
+          ? Boolean(machine.value.requirements.find((req) => req.id === target)?.installed)
+          : Boolean(machine.value.harnesses.find((row) => row.id === target)?.installed)
+      if (fixed) job.value = null
+    }
   } catch (error) {
     failure.value = error?.message || 'This computer could not be read.'
     machine.value = null
   } finally {
     loading.value = false
+  }
+}
+
+/** S4's re-probe. Finding nothing twice is not a failure, it is a
+ *  sign-in that has not happened yet — say it once, beside the guide. */
+async function checkAgain() {
+  const before = state.value
+  await load()
+  if (before === 'S4' && state.value === 'S4') {
+    note.value = 'still not signed in — the guide opens in your browser'
   }
 }
 
@@ -204,15 +329,19 @@ function setup(row) {
 }
 
 async function install(target) {
-  if (job.value || !target) return
+  /* a failed job is a finished one: the failure block's retry starts a new run */
+  if (!target || (job.value && job.value.phase !== 'failed')) return
   note.value = ''
   try {
     const started = await call('harness.install', { target })
     if (started?.refused) {
-      note.value = started.message
+      /* a refusal that carries a command hands it over: the person can copy it */
+      note.value = [started.message, started.command].filter(Boolean).join(' ')
       return
     }
+    showLog.value = false
     job.value = { id: started.id, target, phase: 'preparing', percent: null, lines: [] }
+    startClock()
   } catch (error) {
     note.value = error?.message || 'The install could not be started.'
   }
@@ -229,15 +358,50 @@ function onFrame(frame) {
   if (frame.line) current.lines = [...current.lines, frame.line].slice(-200)
   if (frame.message) current.message = frame.message
   if (frame.cause) current.cause = frame.cause
-  if (frame.phase === 'done') finish(frame.message || '')
-  else if (frame.phase === 'failed' || frame.phase === 'cancelled') finish(frame.message || '')
+  if (frame.phase === 'done' || frame.phase === 'cancelled' || frame.phase === 'failed') {
+    finish(frame)
+  }
 }
 
-/** One place where a run ends: clear the job, say what happened, re-probe. */
-async function finish(message) {
+/** One place where a run ends. A failure keeps the job, because the failure
+ *  block is built from it; everything else clears it and says one line. */
+async function finish(frame) {
+  stopClock()
+  const current = job.value
+  if (!current) return
+  if (frame.phase === 'failed') {
+    /* S6: the row becomes the two causes, and the footer offers the retry */
+    current.phase = 'failed'
+    current.cause = frame.cause || 'unknown'
+    current.file = frame.file || ''
+    note.value = ''
+    return
+  }
   job.value = null
-  note.value = message
+  note.value = frame.message || (frame.phase === 'cancelled' ? 'cancelled — nothing was changed' : '')
   await load()
+}
+
+/** Cancel is the only control the pane offers, and it means it. */
+async function cancel() {
+  if (!job.value?.id) return
+  try {
+    await call('harness.install.cancel', { id: job.value.id })
+  } catch (error) {
+    note.value = error?.message || 'The install could not be cancelled.'
+  }
+}
+
+function openInstaller() {
+  return call('harness.install.open').catch((error) => {
+    note.value = error?.message || 'The installer could not be opened.'
+  })
+}
+
+async function copyLine(text) {
+  if (!text) return
+  const route = await copyText(text)
+  note.value = route ? 'copied' : 'select the line and copy it'
 }
 
 /** The footer's primary calls this. `'next'` means "WelcomeView may move on". */
@@ -246,6 +410,7 @@ async function action() {
   const current = state.value
   if (current === 'failed') return load()
   if (current === 'S1') return install('node')
+  if (current === 'S6') return install(job.value?.target)
   if (current === 'S3') {
     const row = suggestion.value
     if (!row) return undefined
@@ -266,7 +431,10 @@ onMounted(async () => {
   await load()
 })
 
-onBeforeUnmount(() => stopEvents())
+onBeforeUnmount(() => {
+  stopEvents()
+  stopClock()
+})
 </script>
 
 <template>
@@ -339,36 +507,115 @@ onBeforeUnmount(() => stopEvents())
       </div>
 
       <template v-if="!nodeReady">
-        <div
-          v-for="req in requirements"
-          :key="req.id"
-          class="req"
-          :data-s="req.id === 'git' ? 'opt' : '0'"
-        >
-          <span class="req-ico" aria-hidden="true">{{ req.id === 'node' ? 'Js' : 'git' }}</span>
-          <div class="req-body">
-            <b>{{ req.id === 'node' ? 'Node.js' : 'Git — optional' }}</b>
-            <p>{{ REQUIREMENT_COPY[req.id] }}</p>
-            <p class="req-meta">
-              <span>{{ req.installed ? 'installed' : 'not installed' }}</span>
-              <span v-if="req.installed && shortVersion(req)">{{ req.label }} {{ shortVersion(req) }}</span>
-              <span :title="req.install?.command || req.install?.url || ''">{{ routeOf(req) }}</span>
-              <span v-if="req.size">{{ req.size }}</span>
-              <span v-if="req.disk">needs {{ req.disk }} disk</span>
-              <span>{{ req.account }}</span>
-            </p>
-          </div>
-          <div class="req-act">
-            <button
-              class="btn btn-sm"
-              :class="{ 'btn-ghost': req.id === 'git' }"
-              type="button"
-              @click="install(req.id)"
+        <template v-if="requirementJob">
+          <div v-if="state === 'S2'" class="task" role="status" aria-live="polite">
+            <div class="task-h">
+              <span class="spinner" aria-hidden="true"></span>
+              {{ job.phase === 'preparing' ? 'Preparing' : `Installing ${labelOf(job.target)}` }}
+              <span class="pct">{{ percent === null ? 'working' : `${percent}%` }}</span>
+            </div>
+            <div
+              class="bar-track"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="percent === null ? undefined : percent"
+              :aria-label="`${labelOf(job.target)} install`"
             >
-              {{ req.id === 'node' ? 'Install for me' : 'Install' }}
-            </button>
+              <div
+                class="bar-fill"
+                :class="{ 'bar-fill--wait': percent === null }"
+                :style="percent === null ? undefined : { width: `${percent}%` }"
+              ></div>
+            </div>
+            <div class="logpane">
+              <div v-for="(line, index) in logLines" :key="`${index}-${line}`">{{ line }}</div>
+            </div>
+            <div class="task-foot">
+              <span class="note">{{ timeHint }}</span>
+              <span class="grow"></span>
+              <button class="btn btn-sm btn-ghost" type="button" @click="cancel">Cancel</button>
+            </div>
           </div>
-        </div>
+
+          <div v-else class="fail">
+            <p class="fail-h"><span aria-hidden="true">!</span> {{ labelOf(job.target) }} did not install</p>
+            <p>Nothing was changed on this computer. Two things can stop this — pick the one you saw.</p>
+            <div class="fail-why">
+              <span class="x" aria-hidden="true">1</span>
+              <span>
+                <b>It asked for your password.</b> entity runs the installer as you, so it cannot
+                type an administrator password. Open the installer yourself — it is already
+                downloaded.
+                <span v-if="job.file" class="copyline">
+                  <code :title="job.file">{{ job.file }}</code>
+                  <button type="button" @click="openInstaller">Open</button>
+                </span>
+                <span v-else>See the full log for what the installer said.</span>
+              </span>
+            </div>
+            <div class="fail-why">
+              <span class="x" aria-hidden="true">2</span>
+              <span v-if="folderCause">
+                <b>The folder is not writable.</b> entity keeps its own files in <code>~/.entity</code>,
+                and this account cannot write there. Give it back its own folder, then try again.
+                <span class="copyline">
+                  <code>~/.entity</code>
+                  <button type="button" @click="copyLine('~/.entity')">Copy</button>
+                </span>
+              </span>
+              <span v-else>
+                <b>The download was blocked.</b> A proxy, a firewall or no network. Run the same install
+                from a terminal, or try again on another network.
+                <span class="copyline">
+                  <code :title="fallback">{{ fallback }}</code>
+                  <button type="button" @click="copyLine(fallback)">Copy</button>
+                </span>
+              </span>
+            </div>
+            <div class="task-foot">
+              <button class="btn btn-sm" type="button" @click="checkAgain">I installed it — check again</button>
+              <span class="grow"></span>
+              <button class="btn btn-sm btn-ghost" type="button" @click="showLog = !showLog">
+                {{ showLog ? 'Hide the full log' : 'See the full log' }}
+              </button>
+            </div>
+            <div v-if="showLog" class="logpane logpane--full">
+              <div v-for="(line, index) in job.lines" :key="`log-${index}`">{{ line }}</div>
+              <div v-if="!job.lines.length">the installer printed nothing</div>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+        <template v-for="req in requirements" :key="req.id">
+          <div class="req" :data-s="req.id === 'git' ? 'opt' : '0'">
+            <span class="req-ico" aria-hidden="true">{{ req.id === 'node' ? 'Js' : 'git' }}</span>
+            <div class="req-body">
+              <b>{{ req.id === 'node' ? 'Node.js' : 'Git — optional' }}</b>
+              <p>{{ REQUIREMENT_COPY[req.id] }}</p>
+              <p class="req-meta">
+                <span>{{ req.installed ? 'installed' : 'not installed' }}</span>
+                <span v-if="req.installed && shortVersion(req)">{{ req.label }} {{ shortVersion(req) }}</span>
+                <span :title="req.install?.command || req.install?.url || ''">{{ routeOf(req) }}</span>
+                <span v-if="req.size">{{ req.size }}</span>
+                <span v-if="req.disk">needs {{ req.disk }} disk</span>
+                <span>{{ req.account }}</span>
+              </p>
+            </div>
+            <div class="req-act">
+              <button
+                class="btn btn-sm"
+                :class="{ 'btn-ghost': req.id === 'git' }"
+                type="button"
+                @click="install(req.id)"
+              >
+                {{ req.id === 'node' ? 'Install for me' : 'Install' }}
+              </button>
+            </div>
+          </div>
+        </template>
+        </template>
       </template>
     </div>
 
@@ -379,6 +626,87 @@ onBeforeUnmount(() => stopEvents())
         <span class="pill" :data-s="agentPill.s"><i aria-hidden="true"></i>{{ agentPill.text }}</span>
       </div>
 
+      <template v-if="harnessJob">
+        <div v-if="state === 'S2'" class="task" role="status" aria-live="polite">
+          <div class="task-h">
+            <span class="spinner" aria-hidden="true"></span>
+            {{ job.phase === 'preparing' ? 'Preparing' : `Installing ${labelOf(job.target)}` }}
+            <span class="pct">{{ percent === null ? 'working' : `${percent}%` }}</span>
+          </div>
+          <div
+            class="bar-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="percent === null ? undefined : percent"
+            :aria-label="`${labelOf(job.target)} install`"
+          >
+            <div
+              class="bar-fill"
+              :class="{ 'bar-fill--wait': percent === null }"
+              :style="percent === null ? undefined : { width: `${percent}%` }"
+            ></div>
+          </div>
+          <div class="logpane">
+            <div v-for="(line, index) in logLines" :key="`${index}-${line}`">{{ line }}</div>
+          </div>
+          <div class="task-foot">
+            <span class="note">{{ timeHint }}</span>
+            <span class="grow"></span>
+            <button class="btn btn-sm btn-ghost" type="button" @click="cancel">Cancel</button>
+          </div>
+        </div>
+
+        <div v-else class="fail">
+          <p class="fail-h"><span aria-hidden="true">!</span> {{ labelOf(job.target) }} did not install</p>
+          <p>Nothing was changed on this computer. Two things can stop this — pick the one you saw.</p>
+          <div class="fail-why">
+            <span class="x" aria-hidden="true">1</span>
+            <span>
+              <b>It asked for your password.</b> entity runs the installer as you, so it cannot
+              type an administrator password. Open the installer yourself — it is already
+              downloaded.
+              <span v-if="job.file" class="copyline">
+                <code :title="job.file">{{ job.file }}</code>
+                <button type="button" @click="openInstaller">Open</button>
+              </span>
+              <span v-else>See the full log for what the installer said.</span>
+            </span>
+          </div>
+          <div class="fail-why">
+            <span class="x" aria-hidden="true">2</span>
+            <span v-if="folderCause">
+              <b>The folder is not writable.</b> entity keeps its own files in <code>~/.entity</code>,
+              and this account cannot write there. Give it back its own folder, then try again.
+              <span class="copyline">
+                <code>~/.entity</code>
+                <button type="button" @click="copyLine('~/.entity')">Copy</button>
+              </span>
+            </span>
+            <span v-else>
+              <b>The download was blocked.</b> A proxy, a firewall or no network. Run the same install
+              from a terminal, or try again on another network.
+              <span class="copyline">
+                <code :title="fallback">{{ fallback }}</code>
+                <button type="button" @click="copyLine(fallback)">Copy</button>
+              </span>
+            </span>
+          </div>
+          <div class="task-foot">
+            <button class="btn btn-sm" type="button" @click="checkAgain">I installed it — check again</button>
+            <span class="grow"></span>
+            <button class="btn btn-sm btn-ghost" type="button" @click="showLog = !showLog">
+              {{ showLog ? 'Hide the full log' : 'See the full log' }}
+            </button>
+          </div>
+          <div v-if="showLog" class="logpane logpane--full">
+            <div v-for="(line, index) in job.lines" :key="`log-${index}`">{{ line }}</div>
+            <div v-if="!job.lines.length">the installer printed nothing</div>
+          </div>
+        </div>
+      </template>
+
+      <div v-else :data-dim="job ? '1' : '0'">
       <!-- S1/S2: the step is visible before it is usable, and stays in the tree
            for a screen reader while its rows are placeholders -->
       <template v-if="!nodeReady">
@@ -428,10 +756,6 @@ onBeforeUnmount(() => stopEvents())
           </div>
           <div class="pick-foot">
             <span class="note">{{ metaLine(suggestion) }}</span>
-            <span class="grow"></span>
-            <button class="btn btn-sm btn-ghost" type="button" @click="load">
-              I already have one — check this computer again
-            </button>
           </div>
         </div>
 
@@ -461,7 +785,7 @@ onBeforeUnmount(() => stopEvents())
           <div class="mrow">
             <span class="tick tick--more" aria-hidden="true"></span>
             <div class="mrow-copy">
-              <b>{{ shown ? 'Show fewer' : 'Three more' }}</b>
+              <b>Three more</b>
               <span class="d">
                 {{ hidden.map((row) => row.label).join(' · ') }}<template v-if="!shown">
                   — all need their own setup</template
@@ -470,7 +794,7 @@ onBeforeUnmount(() => stopEvents())
             </div>
             <div class="act">
               <button class="btn btn-sm btn-ghost" type="button" @click="shown = !shown">
-                {{ shown ? 'Hide' : 'Show' }}
+                {{ shown ? 'Show fewer' : 'Show' }}
               </button>
             </div>
           </div>
@@ -525,7 +849,7 @@ onBeforeUnmount(() => stopEvents())
           <div class="pick-foot">
             <span class="note">opens the setup guide in your browser ↗</span>
             <span class="grow"></span>
-            <button class="btn btn-sm btn-ghost" type="button" @click="load">
+            <button class="btn btn-sm btn-ghost" type="button" @click="checkAgain">
               I've done it — check again
             </button>
           </div>
@@ -573,7 +897,7 @@ onBeforeUnmount(() => stopEvents())
               <span class="pill" data-s="ok"><i aria-hidden="true"></i>ready</span>
             </div>
           </label>
-          <div class="mrow mrow--add">
+          <div class="mrow">
             <span class="tick tick--more" aria-hidden="true"></span>
             <div class="mrow-copy">
               <b>Add another</b>
@@ -623,15 +947,17 @@ onBeforeUnmount(() => stopEvents())
           <span v-if="chosenLabel">the first turn runs on {{ chosenLabel }}</span>
         </p>
       </template>
+      </div>
 
-      <p v-if="note" class="note-line" role="status" aria-live="polite">{{ note }}</p>
     </div>
+
+    <p v-if="note" class="note-line" role="status" aria-live="polite">{{ note }}</p>
 
     <p v-if="state === 'S1'" class="alt">
       <button type="button" @click="skip">I'll do this later — open my workspace →</button>
     </p>
     <p v-else-if="state === 'S3'" class="alt">
-      <button type="button" @click="load">I already have one — check this computer again</button>
+      <button type="button" @click="checkAgain">I already have one — check this computer again</button>
     </p>
     <p v-else-if="state === 'S4'" class="alt">
       <button type="button" @click="skip">Open my workspace and do this later →</button>

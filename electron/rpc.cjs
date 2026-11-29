@@ -353,10 +353,24 @@ function createRpc({
        can install what is missing. The install streams its log through the same
        `emit` the run stream uses, so the dev server and the window both see it
        without a second transport. */
-    'harness.probe': (args) => harnesses.probe(args?.platform),
+    /* One read for the whole step: what this machine has, and whether an
+       install is already running — a view that re-mounted mid-install catches up
+       here instead of needing a second transport. */
+    'harness.probe': (args) => ({ ...harnesses.probe(args?.platform), install: harnessInstall.state() }),
     'harness.readiness': (args) => harnesses.readiness(args?.id),
     'harness.install': (args) => harnessInstall.run(args, { emit }),
     'harness.install.cancel': (args) => harnessInstall.cancel(args?.id),
+    /* The failure screen's one file: the installer this process downloaded and
+       kept, opened by the main process so the renderer never names a path. */
+    'harness.install.open': async () => {
+      const file = harnessInstall.downloaded()
+      if (!file) throw new Error('There is no downloaded installer to open.')
+      if (typeof openPath !== 'function') {
+        throw new Error('Opening files is not available in this build.')
+      }
+      await openPath(file)
+      return { file: tilde(file) }
+    },
 
     /* how long a turn may run: one machine-wide number, read when a turn starts */
     'turn.status': () => turnTimeout.status(),

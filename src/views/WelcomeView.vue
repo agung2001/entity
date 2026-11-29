@@ -55,7 +55,7 @@ const folder = computed(() => `~/.entity/workspaces/${slug.value || '…'}`)
 
 /* ── step 2: the agent ───────────────────────────────────────────── */
 /* The section itself lives in `HarnessStep.vue` — it owns the probe, the
-   install and its five states. This view keeps the footer, so it only needs to
+   install and its six states. This view keeps the footer, so it only needs to
    know what the button should say and which agent was picked. */
 const stepEl = ref(null)
 const foot = ref({ label: '', enabled: false, busy: false })
