@@ -198,6 +198,12 @@ function shortVersion(row) {
   return String(row?.version || '')
 }
 
+/** The version alone, for a pill: `2.39.3 (Apple Git-146)` is a sentence, and a
+ *  status pill holds a word. */
+function stamp(row) {
+  return shortVersion(row).split(/\s+/)[0] || 'installed'
+}
+
 /** What a click installs, in words — the failure screen's retry says it again. */
 function installLabel(target) {
   if (target === 'node') return 'Install Node.js'
@@ -610,7 +616,14 @@ onBeforeUnmount(() => {
               </p>
             </div>
             <div class="req-act">
+              <!-- one action per row, and never the one that is already done:
+                   an `Install` beside a meta line that says `installed` is the
+                   row arguing with itself. -->
+              <span v-if="req.installed" class="pill" data-s="ok">
+                <i aria-hidden="true"></i>{{ stamp(req) }}
+              </span>
               <button
+                v-else
                 class="btn btn-sm"
                 :class="{ 'btn-ghost': req.id === 'git' }"
                 type="button"
