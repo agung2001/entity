@@ -4,12 +4,16 @@ import { call } from '@/composables/localBridge'
 /**
  * The YouTube Studio dashboard's read layer, in the renderer.
  *
- * Two calls, both answered by `electron/connectors/youtube-studio/dashboard.cjs`, and one
- * shared object because the tab strip and the tab body ask different halves of
+ * Four calls, all answered by `electron/connectors/youtube-studio/dashboard.cjs`, and
+ * one shared object because the tab strip and the tab body ask different halves of
  * the same question: the strip needs to know whether any account answers before
  * it can offer the Dashboard at all, and the body needs the numbers that account
  * produces. Two objects would let the strip say "locked" while the body was
  * reading — the bug `githubDashboard.js` already paid for.
+ *
+ * The last two are the channel bindings (`youtube.channel.add` / `.remove`): one
+ * Google login can manage several channels and Google lists one, so the ones it does
+ * not list are named once on this page and remembered on the account row.
  *
  * **Nothing here invents an account or a number.** No account is an empty roster,
  * a grant with no analytics scope is a `null` field (never a `0`), and a refused
@@ -44,6 +48,18 @@ export const studio = reactive({
   reading: false,
   loaded: false,
   error: '',
+  /* ── adding a channel Google does not enumerate ─────────────────
+     One login can manage several channels and Google lists one, so the rest are
+     bound by name: `binding` is a write in flight, and the two sentences are the
+     answer — Google's own refusal went into `bindError` verbatim, never a guess
+     about which account owns what. */
+  binding: false,
+  bindError: '',
+  bindNotice: '',
+  /* A refusal is not an exception: `youtube.channelAdd` answers `ok:false` with a
+     sentence (Google refused, or the paste named nothing). The strip colours that
+     sentence as a problem, which is what it is. */
+  bindBad: false,
 })
 
 /** The channel rows, flattened, for a page that only wants to name them. */
@@ -55,6 +71,13 @@ export function studioChannels() {
       email: account.email,
     })),
   )
+}
+
+/** The channels that were **added by hand** — the ones Google did not enumerate.
+ *  Only these can be removed: a live channel is answered on every visit, so
+ *  dropping it here would be undone by the next roster read. */
+export function studioBoundChannels() {
+  return studioChannels().filter((channel) => channel.bound === true)
 }
 
 /** Whether any account on this machine can answer at all — the tab's gate. */
@@ -148,4 +171,74 @@ export function resetStudio() {
   studio.loaded = false
   studio.reading = false
   studio.loading = false
+  studio.bindError = ''
+  studio.bindNotice = ''
+  studio.bindBad = false
+}
+
+/* ── the channels of one login ────────────────────────────────────────
+   `@youtube-studio:<account>:<channel>:<what>` has always had a channel segment,
+   and it only ever offered what `channels.list?mine=true` answered: one channel.
+   A second channel of the same login had no way in — the second consent overwrote
+   the first, and a brand account Google never enumerates could not be named at all.
+
+   Both doors are here, in one place: `addChannel` names a channel by its link and
+   checks it against the grant, `removeChannel` drops that binding again. A channel
+   added by *consent* needs neither — the main process files the grant under the
+   channel it signed in as (`oauth-accounts.cjs`), and the roster reads it with its
+   own token.
+
+   Both verbs re-read the roster rather than patching `studio.accounts` in the
+   renderer: the resolved channel carries numbers (subscribers, videos) this side
+   never asked Google for, and a locally assembled row would be the only row on the
+   page whose figures nobody read. */
+
+/** Add one channel to an account, by Studio link, `@handle`, bare handle or `UC…` id. */
+export async function addChannel({ account, channel }) {
+  if (studio.binding) return null
+  studio.binding = true
+  studio.bindError = ''
+  studio.bindNotice = ''
+  studio.bindBad = false
+  try {
+    const answer = await call('youtube.channelAdd', { account, channel })
+    studio.bindNotice = String(answer?.detail || '')
+    studio.bindBad = answer?.ok === false
+    if (answer?.ok) {
+      await readRoster()
+      /* Open the channel that was just added: the person's next question is what is
+         on it, not whether the chip appeared. */
+      if (answer.channel?.id && !answer.already) {
+        pick({ account: answer.account || account, channel: answer.channel.id })
+        await readDashboard()
+      }
+    }
+    return answer
+  } catch (problem) {
+    studio.bindError = String(problem?.message || problem)
+    return null
+  } finally {
+    studio.binding = false
+  }
+}
+
+/** Drop a hand-added channel. The account, its token and its other channels stay. */
+export async function removeChannel({ account, channel }) {
+  if (studio.binding) return null
+  studio.binding = true
+  studio.bindError = ''
+  studio.bindNotice = ''
+  studio.bindBad = false
+  try {
+    const answer = await call('youtube.channelRemove', { account, channel })
+    studio.bindNotice = String(answer?.detail || '')
+    studio.bindBad = answer?.ok === false
+    await readRoster()
+    return answer
+  } catch (problem) {
+    studio.bindError = String(problem?.message || problem)
+    return null
+  } finally {
+    studio.binding = false
+  }
 }

@@ -16,7 +16,8 @@
  *      lags two days, so a window ends `today − 2`.
  *   3. **One call per question.** Nothing fans out per row.
  */
-const { accountScope, accessToken, get, idScope } = require('../_shared.cjs')
+const { accountScope, accountsOf, accessToken, get, idScope } = require('../_shared.cjs')
+const { channelsOf, ytChannels } = require('./channels.cjs')
 
 /* A Studio answer is a report, not a search result: three rows truncated the KPI
    tiles before the top videos ever appeared. Twelve is the block's own ceiling. */
@@ -186,39 +187,25 @@ function ytDuration(minutes) {
   return `${Math.round(hours / 24)} days`
 }
 
-/**
- * Every channel this token manages, and the one the mention named.
- *
- * One Google login can manage several — a brand account, a network, a client's
- * channel — so the channel is a segment of its own, not a synonym for the account.
- * Recognition is by title, id, or a slug of the title, so `@…:avery:agung:summary`
- * finds "Agung Sundoro" without asking anyone to paste a `UC…` id.
- */
-/** Every channel a token manages. `managedByMe` covers the brand accounts a login
- *  can act for, which `mine` alone omits — the exact case a channel segment exists
- *  for. */
-async function ytChannels(token) {
-  const read = async (param) => {
-    const url = new URL(`${YT_DATA}/channels`)
-    url.searchParams.set('part', 'snippet,statistics,contentDetails')
-    url.searchParams.set(param, 'true')
-    const body = await get(url, token, 'youtube-studio').catch(() => null)
-    return body?.items || []
-  }
-  const mine = await read('mine')
-  if (mine.length) return mine
-  return read('managedByMe')
+/** The channels an account offers: the ones Google enumerates (from
+ *  `./channels.cjs`) plus the ones bound to the account by name. A brand channel is
+ *  the second kind, because `channels.list?mine=true` answers only the login's own
+ *  channel. */
+async function channelsOfAccount(account, token) {
+  const rows = accountsOf('youtube-studio')
+  const bound = rows.find((entry) => entry.localpart === account.localpart)?.channels || []
+  return channelsOf(token, { live: await ytChannels(token), bound })
 }
 
 /** The names a mention may use for each channel, for the composer's preview. */
 async function ytChannelChoices(localpart) {
   try {
     const token = await accessToken('youtube-studio', localpart)
-    return (await ytChannels(token)).map((entry) => ({
+    return (await channelsOfAccount({ localpart }, token)).map((entry) => ({
       id: entry.id,
-      title: entry.snippet?.title || entry.id,
+      title: entry.title,
       slug:
-        String(entry.snippet?.title || '')
+        String(entry.title || '')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '') || entry.id,
@@ -229,8 +216,16 @@ async function ytChannelChoices(localpart) {
   }
 }
 
-async function ytChannel(token, wanted = '') {
-  const items = await ytChannels(token)
+/**
+ * Every channel this account offers, and the one the mention named.
+ *
+ * One Google login can manage several — a brand account, a network, a client's
+ * channel — so the channel is a segment of its own, not a synonym for the account.
+ * Recognition is by title, id, or a slug of the title, so `@…:avery:agung:summary`
+ * finds "Agung Sundoro" without asking anyone to paste a `UC…` id.
+ */
+async function ytChannel(account, token, wanted = '') {
+  const items = await channelsOfAccount(account, token)
   if (!items.length) {
     throw new Error(
       '@youtube-studio: this account does not own a channel — sign in with the account that manages one.',
@@ -242,11 +237,7 @@ async function ytChannel(token, wanted = '') {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-  const describe = (item) => ({
-    id: item.id,
-    title: item.snippet?.title || item.id,
-    slug: slug(item.snippet?.title),
-  })
+  const describe = (item) => ({ id: item.id, title: item.title, slug: slug(item.title) })
 
   let item = items[0]
   if (wanted) {
@@ -254,29 +245,31 @@ async function ytChannel(token, wanted = '') {
     const match = items.find(
       (candidate) =>
         String(candidate.id).toLowerCase() === needle ||
-        String(candidate.snippet?.title || '').toLowerCase() === needle ||
-        slug(candidate.snippet?.title) === slug(wanted),
+        String(candidate.title || '').toLowerCase() === needle ||
+        String(candidate.handle || '').toLowerCase().replace(/^@/, '') === needle.replace(/^@/, '') ||
+        slug(candidate.title) === slug(wanted),
     )
     if (!match) {
       /* Name what exists: a wrong channel is one character from the right one, and
-         "not found" alone would leave a person guessing. */
+         "not found" alone would leave a person guessing. The way out is named too —
+         a channel this login manages but Google does not enumerate is *added*, not
+         guessed at. */
       throw new Error(
-        `@youtube-studio: “${wanted}” is not a channel this account manages. It has: ${items
+        `@youtube-studio: “${wanted}” is not a channel this account offers. It has: ${items
           .map((candidate) => describe(candidate).slug)
-          .join(', ')}.`,
+          .join(', ')}. Add one on the connector's Dashboard tab if the login manages a channel that is not listed.`,
       )
     }
     item = match
   }
-  const stats = item.statistics || {}
   return {
     id: item.id,
-    title: item.snippet?.title || item.id,
-    subscribers: ytNum(stats.subscriberCount),
-    views: ytNum(stats.viewCount),
-    videos: ytNum(stats.videoCount),
-    uploads: item.contentDetails?.relatedPlaylists?.uploads || '',
-    url: `https://studio.youtube.com/channel/${item.id}`,
+    title: item.title || item.id,
+    subscribers: item.subscribers,
+    views: item.views ?? null,
+    videos: item.videos,
+    uploads: item.uploads || '',
+    url: item.url,
   }
 }
 
@@ -347,7 +340,7 @@ async function ytSummary(token, channel, days) {
       id: `yt-subs-${window.end}`,
       account: channel.title,
       label: `${gained - lost >= 0 ? '+' : ''}${(gained - lost).toLocaleString()} subscribers (${ytChange(gained - lost, ytNum(earlier.subscribersGained) - ytNum(earlier.subscribersLost))})`,
-      detail: `${gained.toLocaleString()} gained · ${lost.toLocaleString()} lost · channel has ${channel.subscribers.toLocaleString()}`,
+      detail: `${gained.toLocaleString()} gained · ${lost.toLocaleString()} lost · channel has ${ytNum(channel.subscribers).toLocaleString()}`,
       url: `${channel.url}/analytics/tab-audience`,
     },
     {
@@ -711,34 +704,46 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
       skipped.push(account.localpart)
       continue
     }
-    const channel = await ytChannel(token, intent.channel)
+    const channel = await ytChannel(account, token, intent.channel)
+    /* **The numbers belong to the grant that signed in as this channel.** A YouTube
+       token acts as one channel, so a brand account is read with its own consent and
+       a channel without one falls back to the account's grant (`accessToken` handles
+       that). Enumerating with the account token and reading with the channel token is
+       the difference between `403` and an answer. */
+    let channelToken = token
+    try {
+      channelToken = await accessToken('youtube-studio', account.localpart, channel.id)
+    } catch {
+      /* No grant of its own: the account token is what the read will try, and its
+         refusal is reported as the read's own gap. */
+    }
 
     /* Every intent answers from the channel's own data. An unknown word is an
        error that lists the vocabulary, because a typo should not silently return
        the overview and look like it understood. */
     if (picked) {
       for (const videoId of picked) {
-        rows.push(...(await ytVideo(token, channel, videoId, days)))
+        rows.push(...(await ytVideo(channelToken, channel, videoId, days)))
         if (rows.length >= cap) break
       }
     } else if (what === 'summary' || what === 'overview') {
-      rows.push(...(await ytSummary(token, channel, days)))
+      rows.push(...(await ytSummary(channelToken, channel, days)))
     } else if (what === 'traffic' || what === 'sources') {
-      rows.push(...(await ytTraffic(token, channel, days)))
+      rows.push(...(await ytTraffic(channelToken, channel, days)))
     } else if (what === 'subscribers' || what === 'audience') {
-      rows.push(...(await ytSubscribers(token, channel, days)))
+      rows.push(...(await ytSubscribers(channelToken, channel, days)))
     } else if (what === 'comments') {
-      rows.push(...(await ytComments(token, channel, cap)))
+      rows.push(...(await ytComments(channelToken, channel, cap)))
     } else if (what === 'unreplied' || what === 'reply' || what === 'replies') {
-      rows.push(...(await ytUnreplied(token, channel, cap)))
+      rows.push(...(await ytUnreplied(channelToken, channel, cap)))
     } else if (what === 'videos') {
-      rows.push(...(await ytVideos(token, channel, cap)))
+      rows.push(...(await ytVideos(channelToken, channel, cap)))
     } else if (what === 'video') {
-      rows.push(...(await ytVideo(token, channel, id, days)))
+      rows.push(...(await ytVideo(channelToken, channel, id, days)))
     } else if (what === 'playlists') {
-      rows.push(...(await ytPlaylists(token, channel)))
+      rows.push(...(await ytPlaylists(channelToken, channel)))
     } else if (what === 'revenue' || what === 'money') {
-      rows.push(...(await ytRevenue(token, channel, days)))
+      rows.push(...(await ytRevenue(channelToken, channel, days)))
     } else if (what === 'search') {
       /* Reach inside this channel only: the channel is the scope, so a word can
          never return someone else's video. */
@@ -748,7 +753,7 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
       url.searchParams.set('type', 'video')
       url.searchParams.set('q', String(segment.query).replace(/^search\s*/i, ''))
       url.searchParams.set('maxResults', String(cap))
-      const body = await get(url, token, 'youtube-studio')
+      const body = await get(url, channelToken, 'youtube-studio')
       for (const item of body.items || []) {
         rows.push({
           id: item.id?.videoId || '',

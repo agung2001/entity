@@ -5,8 +5,9 @@
  * Two different things live in two different files, and the split is the rule
  * `docs/security.md` keeps:
  *
- *   - `oauth-accounts.json` (`oauth-accounts.cjs`) — the seven public fields of
- *     each account: address, scopes, status, timestamps. A page reads this.
+ *   - `oauth-accounts.json` (`oauth-accounts.cjs`) — the eight public fields of
+ *     each account: address, scopes, status, timestamps, and the channels a grant
+ *     covers. A page reads this.
  *   - `oauth-secrets.json` (**this file**) — the OAuth client id/secret and one
  *     refresh token per account, written `0600`. **No call table entry returns
  *     this file.** The renderer learns only whether a client is configured, never
@@ -250,8 +251,16 @@ function clientFor(provider = 'google') {
   }
 }
 
-/** `<connector>:<localpart>`, the same key the account store uses. */
-const keyOf = (connector, localpart) => `${String(connector)}:${String(localpart)}`
+/** `<connector>:<localpart>`, the same key the account store uses — plus `#<channel>`
+ *  when the grant covers **one channel** of that account.
+ *
+ *  YouTube Studio is why the suffix exists: a Google consent signs in *as a channel*,
+ *  and `channels.list?mine=true` then answers exactly that one, so one login that
+ *  manages three channels holds three grants and needs three tokens. The unsuffixed
+ *  key stays the account's own current grant, which is what every other connector and
+ *  every caller that names no channel still reads. */
+const keyOf = (connector, localpart, channel = '') =>
+  `${String(connector)}:${String(localpart)}${channel ? `#${String(channel)}` : ''}`
 
 /**
  * Store one account's tokens. Written by the consent answer only.
@@ -265,6 +274,7 @@ const keyOf = (connector, localpart) => `${String(connector)}:${String(localpart
 function putToken({
   connector,
   localpart,
+  channel = '',
   provider = 'google',
   refreshToken,
   accessToken,
@@ -277,10 +287,14 @@ function putToken({
   if (!connector || !localpart) throw new Error('A token needs a connector and an account.')
   if (!refreshToken) throw new Error('A token needs a refresh token.')
   const store = read()
-  store.tokens[keyOf(connector, localpart)] = {
+  const id = String(channel || '')
+  store.tokens[keyOf(connector, localpart, id)] = {
     provider: String(provider),
     refreshToken: String(refreshToken),
     scopes: Array.isArray(scopes) ? scopes.map(String) : [],
+    /* Which channel this grant signs in as. Stored, because a refresh has to write
+       the token back to the same key it was read from. */
+    ...(id ? { channel: id } : {}),
     ...(accessToken ? { accessToken: String(accessToken) } : {}),
     ...(Number.isFinite(Number(expiresAt)) ? { expiresAt: Number(expiresAt) } : {}),
     ...(clientId ? { clientId: String(clientId) } : {}),
@@ -291,15 +305,44 @@ function putToken({
   write(store)
 }
 
-/** One account's token, for a refresh. Main-process only. */
-function tokenFor({ connector, localpart } = {}) {
-  return read().tokens[keyOf(connector, localpart)] || null
+/**
+ * One account's token, for a refresh. Main-process only.
+ *
+ * Three answers, in this order, and the order is the whole rule:
+ *
+ *   1. the exact channel asked for — a consent for that channel is the only token
+ *      that can read its numbers;
+ *   2. the account's own current grant (the unsuffixed key), which is what every
+ *      connector with one grant has always written and read;
+ *   3. any grant the account holds, for a caller that names no channel — a login with
+ *      three channels still answers "this account" with one of them.
+ */
+function tokenFor({ connector, localpart, channel = '' } = {}) {
+  const tokens = read().tokens
+  const base = keyOf(connector, localpart)
+  const exact = channel ? tokens[keyOf(connector, localpart, channel)] : null
+  if (exact) return exact
+  if (tokens[base]) return tokens[base]
+  const held = Object.keys(tokens).filter((key) => key.startsWith(`${base}#`))
+  return held.length ? tokens[held[0]] : null
 }
 
-/** Forget one account's token (used when the account is removed). */
+/** Every grant one account holds, so a caller can refresh all of them. */
+function tokensFor({ connector, localpart } = {}) {
+  const tokens = read().tokens
+  const base = keyOf(connector, localpart)
+  const keys = Object.keys(tokens).filter((key) => key === base || key.startsWith(`${base}#`))
+  return keys.map((key) => ({ key, ...tokens[key] }))
+}
+
+/** Forget one account's tokens — every channel grant it holds, not just the last.
+ *  Used when the account is removed: a grant with no row is an orphan nobody sees. */
 function forgetToken({ connector, localpart } = {}) {
   const store = read()
-  delete store.tokens[keyOf(connector, localpart)]
+  const base = keyOf(connector, localpart)
+  for (const key of Object.keys(store.tokens)) {
+    if (key === base || key.startsWith(`${base}#`)) delete store.tokens[key]
+  }
   write(store)
 }
 
@@ -338,6 +381,7 @@ module.exports = {
   clientFor,
   putToken,
   tokenFor,
+  tokensFor,
   forgetToken,
   forgetConnector,
   forgetProvider,

@@ -38,11 +38,16 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { accountsOf, accessToken, get } = require('../_shared.cjs')
+const accountStore = require('../../oauth-accounts.cjs')
+const { ytWindow, YT_TRAFFIC_NAMES } = require('./mention.cjs')
 const {
+  NOT_A_REFERENCE,
+  channelsOf,
+  parseChannelRef,
+  resolveChannel,
+  verifyRead,
   ytChannels,
-  ytWindow,
-  YT_TRAFFIC_NAMES,
-} = require('./mention.cjs')
+} = require('./channels.cjs')
 
 const CONNECTOR = 'youtube-studio'
 /* One visit, one read. `Refresh` is the only thing that reads sooner. */
@@ -167,13 +172,14 @@ const quotaWhy = (calls) =>
 /* ── who is here, and which channels they own ────────────────────── */
 
 /**
- * Every YouTube Studio account on this machine, with the channels each one owns.
+ * Every YouTube Studio account on this machine, with the channels each one offers.
  *
  * A row is one account and never rejects: a refused grant is a row carrying
  * Google's own sentence, because hiding the account would hide which one broke.
- * `channels` comes from one `channels.list` per readable account, and only an
- * account whose token actually refreshes is asked — a row with no token has
- * nothing to ask with.
+ * `channels` is what the token answers **plus** what was bound to the account by
+ * name (`channels.cjs`, one `channels.list` per readable account), and only an
+ * account whose token actually refreshes is asked — a row with no token has nothing
+ * to ask with.
  */
 async function roster() {
   const rows = accountsOf(CONNECTOR)
@@ -197,20 +203,22 @@ async function roster() {
     }
     try {
       const token = await accessToken(CONNECTOR, entry.localpart)
-      const items = await ytChannels(token)
-      entry.channels = items
-        .filter((item) => item?.id && ID_RE.test(String(item.id)))
-        .map((item) => ({
-          id: String(item.id),
-          title: String(item.snippet?.title || item.id),
-          handle: String(item.snippet?.customUrl || ''),
-          url: `https://studio.youtube.com/channel/${item.id}`,
-          subscribers: num(item.statistics?.subscriberCount),
-          videos: num(item.statistics?.videoCount),
-          uploads: ID_RE.test(String(item.contentDetails?.relatedPlaylists?.uploads || ''))
-            ? String(item.contentDetails.relatedPlaylists.uploads)
-            : '',
-        }))
+      const bound = Array.isArray(row.channels) ? row.channels : []
+      /* One read **per grant**. A Google token acts as one channel, so a login that
+         signed in three times answers one channel per token — and the channel Google
+         never enumerated is the one in the binding list. */
+      const live = [...(await ytChannels(token))]
+      for (const grant of bound.filter((channel) => channel.grant === true)) {
+        try {
+          live.push(...(await ytChannels(await accessToken(CONNECTOR, entry.localpart, grant.id))))
+        } catch {
+          /* A dead grant is still a channel: its binding names it, and the dashboard
+             reports Google's own refusal when the person opens it. */
+        }
+      }
+      /* Live ∪ bound. Google enumerates the login's own channel and nothing more, so
+         a brand account is only ever in one of those two lists. */
+      entry.channels = await channelsOf(token, { live, bound })
       /* `ytChannels` answers `[]` for a refused call as well as for an account
          that owns nothing, so a grant that dies between the refresh and
          `channels.list` reads as "no channel". The card keeps the row either way.
@@ -469,21 +477,34 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
 
   const calls = []
   const token = await accessToken(CONNECTOR, row.localpart)
-  const owned = await ytChannels(token)
+  /* The same union the roster drew: what the grant answers, plus what was bound by
+     name. Resolving only from `ytChannels` is what made a brand channel impossible
+     to open even after it was added. */
+  const owned = await channelsOf(token, {
+    live: await ytChannels(token),
+    bound: Array.isArray(row.channels) ? row.channels : [],
+  })
   /* `ytChannels` answers `[]` for "owns none" and for "the call was refused"
      alike — it is the composer's helper and a preview must never throw. Both
      mean this page has no channel to show, so the sentence names both ways out
      instead of guessing which happened. */
-  const picked = ID_RE.test(asked)
+  const picked = asked
     ? owned.find((item) => String(item.id) === asked) || null
     : owned[0]
   if (!picked) {
     throw new Error(
       asked
-        ? `@${CONNECTOR}:${row.localpart}: ${asked} is not a channel this grant can read. Sign in again if the channel was there before.`
-        : `@${CONNECTOR}:${row.localpart}: no channel came back for this account — sign in with the account that manages one.`,
+        ? `@${CONNECTOR}:${row.localpart}: ${asked} is not a channel this account offers. Add it on this tab — paste its Studio link, @handle or UC… id — or sign in again if it was there before.`
+        : `@${CONNECTOR}:${row.localpart}: no channel came back for this account — sign in with the account that manages one, or add a channel on this tab.`,
     )
   }
+
+  /* **The numbers belong to a grant, not to the account.** A consent signs in as one
+     channel and its token reads that channel's analytics; the account's own token
+     answers a different channel with `403`. So a channel with its own grant is read
+     with it, and a channel bound by name falls back to the account's grant — which
+     is what `accessToken` already does when the channel has none. */
+  const channelToken = await accessToken(CONNECTOR, row.localpart, picked.id)
 
   const ids = `channel==${picked.id}`
 
@@ -492,7 +513,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
   const [current, previous, series, byVideo, traffic, byPlaylist, money, moneyBefore] = await Promise.all([
     canAnalytics
       ? query(
-          token,
+          channelToken,
           { ids, startDate: window.start, endDate: window.end, metrics: METRICS },
           calls,
           'reports.query · totals',
@@ -500,7 +521,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     canAnalytics
       ? query(
-          token,
+          channelToken,
           { ids, startDate: window.prevStart, endDate: window.prevEnd, metrics: METRICS },
           calls,
           'reports.query · previous window',
@@ -508,7 +529,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     canAnalytics
       ? query(
-          token,
+          channelToken,
           {
             ids,
             startDate: window.start,
@@ -523,7 +544,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     canAnalytics
       ? query(
-          token,
+          channelToken,
           {
             ids,
             startDate: window.start,
@@ -539,7 +560,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     canAnalytics
       ? query(
-          token,
+          channelToken,
           {
             ids,
             startDate: window.start,
@@ -557,7 +578,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
        one query and the whole table. */
     canAnalytics
       ? query(
-          token,
+          channelToken,
           {
             ids,
             startDate: window.start,
@@ -575,7 +596,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
        must cost the revenue tile and nothing else. */
     canAnalytics
       ? query(
-          token,
+          channelToken,
           { ids, startDate: window.start, endDate: window.end, metrics: MONEY },
           calls,
           'reports.query · revenue',
@@ -583,7 +604,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     canAnalytics
       ? query(
-          token,
+          channelToken,
           { ids, startDate: window.prevStart, endDate: window.prevEnd, metrics: MONEY },
           calls,
           'reports.query · revenue, previous window',
@@ -601,7 +622,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
     videoCount = byVideo.length
     videos = byVideo.slice(0, 10)
     const meta = await videoMeta(
-      token,
+      channelToken,
       videos.map((entry) => String(entry.video)).filter((id) => ID_RE.test(id)),
       calls,
     )
@@ -624,14 +645,14 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       })
       .filter(Boolean)
   } else {
-    const fallback = await fallbackVideos(token, picked, calls)
+    const fallback = await fallbackVideos(channelToken, picked, calls)
     videos = fallback.videos
     videoCount = fallback.videoCount
     lifetime = fallback.lifetime
   }
 
   let threads = { comments: null, unreplied: null }
-  if (canComments) threads = await unreplied(token, picked, calls)
+  if (canComments) threads = await unreplied(channelToken, picked, calls)
   /* Titles for the videos the comment rows point at, so the second table's
      "Video" column is a title and not a `UC…` id. Free when the ids already came
      back in the top-ten batch. */
@@ -639,7 +660,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
     .map((entry) => entry.videoId)
     .filter((id) => ID_RE.test(id) && !videos.some((video) => video.id === id))
   if (missing.length) {
-    const meta = await videoMeta(token, [...new Set(missing)], calls)
+    const meta = await videoMeta(channelToken, [...new Set(missing)], calls)
     threads.comments = (threads.comments || []).map((entry) => ({
       ...entry,
       videoTitle: String(meta.get(entry.videoId)?.snippet?.title || entry.videoId),
@@ -673,15 +694,19 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
     cacheTtlMs: CACHE_MS,
     channel: {
       id: String(picked.id),
-      title: String(picked.snippet?.title || picked.id),
-      handle: String(picked.snippet?.customUrl || ''),
-      url: `https://studio.youtube.com/channel/${picked.id}`,
-      subscribers: num(picked.statistics?.subscriberCount),
-      videos: num(picked.statistics?.videoCount),
-      /* Lifetime views for the whole channel. It rides the `channels.list` this
-         read already made, so it costs nothing and gives the window's views
-         something to be a fraction of. */
-      lifetimeViews: num(picked.statistics?.viewCount),
+      title: String(picked.title || picked.id),
+      handle: String(picked.handle || ''),
+      url: String(picked.url || `https://studio.youtube.com/channel/${picked.id}`),
+      subscribers: num(picked.subscribers),
+      videos: num(picked.videos),
+      /* Lifetime views for the whole channel. It rides a `channels.list` this read
+         already made, so it costs nothing and gives the window's views something
+         to be a fraction of. */
+      lifetimeViews: num(picked.views),
+      /* Whether this channel is one Google enumerated or one bound by name: the
+         page prints the second kind's provenance rather than pretending both are
+         the same thing. */
+      bound: picked.bound === true,
     },
     window: {
       days: span,
@@ -705,9 +730,9 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     videos,
     videoCount,
-    channelVideos: num(picked.statistics?.videoCount),
+    channelVideos: num(picked.videos),
     lifetime,
-    playlists: await playlistsOf(token, picked, byPlaylist, calls),
+    playlists: await playlistsOf(channelToken, picked, byPlaylist, calls),
     traffic: trafficOf(traffic),
     comments: threads.comments,
     unreplied: threads.unreplied,
@@ -724,10 +749,118 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
   return value
 }
 
+/* ── adding a channel Google does not enumerate ───────────────────── */
+
+/**
+ * Bind one channel to the account that manages it.
+ *
+ * The gap this closes: `channels.list?mine=true` answers the login's own channel
+ * and nothing else, so a brand account — the channel a person actually came to
+ * read — is unreachable from this tab even though the grant may read it. Three
+ * steps, in this order, and **nothing is written until all three are done**:
+ *
+ *   1. **Resolve** the reference (a Studio link, `@handle`, bare handle or `UC…`
+ *      id) into a channel, from public data. First, so the answer names the channel
+ *      instead of echoing the id a person pasted — "Artis Studio, 12 videos" is a
+ *      confirmation, "added" is not.
+ *   2. **Check the grant** with one Analytics probe. A refusal is a refusal and
+ *      writes nothing; "could not check" (a spent quota, a refused token) still
+ *      binds, because a clock is not a fact about the channel.
+ *   3. **Record** the binding on the account row (`oauth-accounts.json`), which is
+ *      where every reader — the roster, the mention, the composer — already looks.
+ *
+ * Idempotent by construction: a channel that is already live or already bound is
+ * answered `already`, with no second row and no probe spent on it.
+ */
+async function addChannel({ account = '', channel = '' } = {}) {
+  const rows = accountsOf(CONNECTOR).filter(
+    (row) => row.hasToken === true && row.status === 'connected',
+  )
+  const wanted = String(account || '')
+  const row = wanted
+    ? rows.find((entry) => entry.localpart === wanted || entry.email === wanted)
+    : rows[0]
+  if (!row) {
+    throw new Error(
+      wanted
+        ? `No YouTube Studio account called ${wanted} is signed in on this machine, so nothing was added.`
+        : 'No YouTube Studio account on this machine is answering. Sign in on this page first, then add a channel.',
+    )
+  }
+
+  const parsed = parseChannelRef(channel)
+  if (!parsed) throw new Error(`${NOT_A_REFERENCE} Nothing was added.`)
+
+  const token = await accessToken(CONNECTOR, row.localpart)
+  const resolved = await resolveChannel(token, parsed)
+  const live = await ytChannels(token)
+  const bound = Array.isArray(row.channels) ? row.channels : []
+  const existing = (await channelsOf(token, { live, bound })).find((entry) => entry.id === resolved.id)
+  if (existing) {
+    return {
+      ok: true,
+      already: true,
+      account: row.localpart,
+      channel: { ...existing, ...resolved, bound: existing.bound },
+      verified: true,
+      detail: `${resolved.title} is already on @${row.localpart} — nothing changed.`,
+    }
+  }
+
+  const verdict = await verifyRead(await accessToken(CONNECTOR, row.localpart, resolved.id), resolved.id)
+  if (verdict.readable === false) {
+    return {
+      ok: false,
+      code: 'not_readable',
+      already: false,
+      account: row.localpart,
+      channel: resolved,
+      /* The way out is named, and it is the one that works: a Google grant signs in
+         **as one channel**, so a brand account of the same login is added by signing
+         in again for it, not by pasting its link. Both halves are in the sentence
+         because both are true of different people. */
+      detail: `${resolved.title} was found, but this grant cannot read it — ${verdict.why} Nothing was added. A Google sign-in covers one channel at a time, so a channel under another grant of this login is added by signing in again and choosing it.`,
+    }
+  }
+
+  accountStore.addChannel({
+    connector: CONNECTOR,
+    account: row.localpart,
+    channel: { id: resolved.id, title: resolved.title, handle: resolved.handle },
+  })
+
+  return {
+    ok: true,
+    already: false,
+    account: row.localpart,
+    channel: { ...resolved, bound: true },
+    verified: verdict.readable,
+    detail:
+      verdict.readable === true
+        ? `${resolved.title} is added and readable.`
+        : `${resolved.title} is added, but the grant could not be checked just now — ${verdict.why}. The tab says what it sees on its next read.`,
+  }
+}
+
+/**
+ * Drop a binding.
+ *
+ * Only a bound channel can go: a live one is answered by Google on every visit, so
+ * removing it here would be undone by the next roster read — the page offers the
+ * verb on the rows the token did not enumerate, and this is the half that writes.
+ */
+function removeChannel({ account = '', channel = '' } = {}) {
+  const id = String(channel?.id ?? channel ?? '')
+  const row = accountStore.removeChannel({ connector: CONNECTOR, account, channel: id })
+  return { ok: true, account: row.localpart, channel: id, detail: `${id} is no longer on @${row.localpart}.` }
+}
+
 module.exports = {
   CACHE_MS,
   CACHE_FILE,
   DEFAULT_DAYS,
   roster,
   dashboard,
+  addChannel,
+  removeChannel,
 }

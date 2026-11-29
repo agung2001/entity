@@ -22,12 +22,20 @@ const oauthAccounts = require('../oauth-accounts.cjs')
 const TOKEN_TTL_MS = 50 * 60_000
 const tokenCache = new Map()
 
-/** A live access token for one account, reusing the last one until it is stale. */
-async function accessToken(connector, localpart) {
-  const key = `${connector}:${localpart}`
+/**
+ * A live access token for one account, reusing the last one until it is stale.
+ *
+ * `channel` names a **grant**: YouTube Studio's consent signs in as one channel, so a
+ * login that added three channels holds three tokens and only the one for a channel
+ * can read that channel's numbers. Omitting it reads the account's own current grant,
+ * which is what every caller without a channel means. The cache is keyed the same way,
+ * or the first channel's token would answer for the second.
+ */
+async function accessToken(connector, localpart, channel = '') {
+  const key = `${connector}:${localpart}${channel ? `#${channel}` : ''}`
   const hit = tokenCache.get(key)
   if (hit && Date.now() - hit.at < TOKEN_TTL_MS) return hit.token
-  const answer = await oauthAccounts.accessTokenFor(connector, localpart)
+  const answer = await oauthAccounts.accessTokenFor(connector, localpart, undefined, channel)
   /* `accessTokenFor` answers `{ accessToken, scopes }`; every caller here wants the
      string, so the unwrapping happens once, here. Doing it at each call site is how
      `Bearer [object Object]` reached Google. */
@@ -43,7 +51,12 @@ async function accessToken(connector, localpart) {
 /** Drop a cached token — called when a refresh is rejected so the next attempt
  *  re-reads the store instead of repeating a dead token. */
 function forgetToken(connector, localpart) {
-  tokenCache.delete(`${connector}:${localpart}`)
+  /* Every grant of the account, so a re-consent is never answered from the cache. */
+  for (const key of [...tokenCache.keys()]) {
+    if (key === `${connector}:${localpart}` || key.startsWith(`${connector}:${localpart}#`)) {
+      tokenCache.delete(key)
+    }
+  }
 }
 
 /** The connector id a resolver kind reads accounts from (`drive` → `google-drive`). */
@@ -132,11 +145,16 @@ async function get(url, accessTokenValue, connector) {
   const body = await response.json().catch(() => ({}))
   if (response.ok) return body
   const said = String(body?.error?.message || body?.error || `HTTP ${response.status}`)
+  /* The status rides along on every refusal. A caller that has to tell "this grant
+     cannot read that channel" (403) from "the token is dead" (401) cannot read the
+     difference out of a sentence, and guessing it would report the wrong fix. The
+     message stays the part a person is shown. */
+  const refuse = (message) => Object.assign(new Error(message), { status: response.status })
   if (
     body?.error?.status === 'PERMISSION_DENIED' ||
     /has not been used in project|is disabled/i.test(said)
   ) {
-    throw new Error(
+    throw refuse(
       `@${connector}: the API is not enabled in this Google Cloud project. Enable it, wait a minute, and try again — ${said.slice(0, 220)}`,
     )
   }
@@ -148,16 +166,16 @@ async function get(url, accessTokenValue, connector) {
     /insufficient permission|insufficient_scope/i.test(said) ||
     body?.error?.reason === 'insufficientPermissions'
   ) {
-    throw new Error(
+    throw refuse(
       `@${connector}: the connected account lacks permission for this report — Google answered 401 ${said.slice(0, 160).replace(/\.+$/, '')}. Re-consent with the scope this view needs, or read it as unavailable.`,
     )
   }
   if (response.status === 401 || /invalid_grant|Invalid Credentials/i.test(said)) {
-    throw new Error(
+    throw refuse(
       `@${connector}: needs a sign-in — Google rejected the token. Sign in on the connector's page.`,
     )
   }
-  throw new Error(`@${connector}: Google answered ${said.slice(0, 180)}.`)
+  throw refuse(`@${connector}: Google answered ${said.slice(0, 180)}.`)
 }
 
 /** A picked row becomes a quoted query, never the row's whole label. */

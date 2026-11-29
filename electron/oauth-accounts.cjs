@@ -11,7 +11,7 @@
  *
  *   1. **A refresh token is never in this module's answer.** The file may hold one
  *      (that is what a credential store is for), but every read is reduced to the
- *      seven agreed fields, so a page cannot render what it was not given
+ *      eight agreed fields, so a page cannot render what it was not given
  *      (`docs/security.md`).
  *   2. **Missing file reads as `{}`.** A connector with no account is a state, not
  *      an error, and a person who never connected anything has no file at all.
@@ -27,7 +27,11 @@
  *   3. the provider redirects the browser back with `code` and `state`, or with
  *      `error=access_denied`;
  *   4. the code is exchanged for a refresh token over HTTPS (PKCE, S256), the
- *      profile is read once to name the account, and the row is filed.
+ *      profile is read once to name the account, and the row is filed;
+ *   5. a connector whose grant names **more than an account** says so
+ *      (`grantChannel` on its descriptor) — YouTube Studio's consent signs in as one
+ *      channel, so the row records which one and the token is keyed with it. A second
+ *      consent for another channel is a second grant, never a replacement.
  *
  * **Where the pieces live** — this file owns the flow and the account rows, and
  * nothing else, because the tables are the parts that grow:
@@ -44,7 +48,7 @@
  * module does not change.
  *
  * The refresh token goes to `oauth-secrets.cjs` (`0600`), **not** to this file.
- * This file stays the public half: seven fields, no secret, readable by a page.
+ * This file stays the public half: eight fields, no secret, readable by a page.
  *
  * One app-wide client, stored per machine, is the answer taken to spec §10
  * question 2 — a desktop build with a loopback redirect can ship one, and a client
@@ -80,9 +84,13 @@ const SCHEMA = 1
 /* Every field an account has, and nothing else. A key outside this list is
    bookkeeping the store never agreed to keep — and `/token|secret|refresh/i` is
    what makes that a rule rather than a convention. */
-const FIELDS = ['email', 'localpart', 'scopes', 'missing', 'status', 'addedAt', 'refreshedAt']
+const FIELDS = ['email', 'localpart', 'scopes', 'missing', 'status', 'addedAt', 'refreshedAt', 'channels']
 const SECRET = /token|secret|refresh/i
 const STATUSES = new Set(['connected', 'needs sign-in', 'signing in', 'parked'])
+/* How many resources one account may carry. A login that manages more than this is
+   a network, and a chip row is not a directory — the cap is a rule with a sentence,
+   never a silent drop. */
+const MAX_CHANNELS = 20
 
 const text = (value, max = 200) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const strings = (value) =>
@@ -92,7 +100,45 @@ const iso = (value) => {
   return Number.isFinite(at) ? new Date(at).toISOString() : ''
 }
 
-/** One stored account, reduced to the seven agreed fields. Any key outside that
+/**
+ * The resources a grant covers beyond the account itself, as bindings on its row.
+ *
+ * YouTube Studio is the connector that asks: one Google login can manage several
+ * channels and Google's enumeration returns one of them, so each channel a person
+ * actually reads is recorded here — either because a consent signed in as it
+ * (`grant`) or because it was named on the tab. The shape is deliberately thin — an
+ * id, a name, when it was added — because everything measured (subscribers, video
+ * counts) moves, and a stored copy of a number is a dashboard showing last month.
+ * Readers fill the rest from Google; a row survives a dead token with its names.
+ *
+ * An id that is not id-shaped is dropped, never kept: every reader composes a Google
+ * URL out of it, and the store is the one place that can guarantee it is one.
+ */
+function bindingsOf(value) {
+  if (!Array.isArray(value)) return []
+  const out = []
+  const seen = new Set()
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue
+    const id = text(raw.id, 64)
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push({
+      id,
+      title: text(raw.title, 200),
+      handle: text(raw.handle, 200),
+      addedAt: iso(raw.addedAt),
+      /* `grant: true` means a consent signed in as this channel, so it holds its own
+         token. A binding without it was named by hand and is read with the account's
+         own grant. */
+      ...(raw.grant === true ? { grant: true } : {}),
+    })
+    if (out.length >= MAX_CHANNELS) break
+  }
+  return out
+}
+
+/** One stored account, reduced to the eight agreed fields. Any key outside that
  *  list is dropped, and a secret-shaped one is dropped by the same rule — the only
  *  exemption is `refreshedAt`, a timestamp the card prints, whose name merely
  *  contains `refresh`. */
@@ -115,6 +161,7 @@ function normalise(raw) {
     status: STATUSES.has(safe.status) ? safe.status : 'needs sign-in',
     addedAt: iso(safe.addedAt),
     refreshedAt: iso(safe.refreshedAt),
+    channels: bindingsOf(safe.channels),
   }
 }
 
@@ -179,6 +226,62 @@ function forget(connector) {
   delete store.accounts[name]
   write(store)
   return store.accounts
+}
+
+/**
+ * Attach one resource — YouTube Studio's channel — to the account that manages it.
+ *
+ * Additive and idempotent: the same id twice is one binding, so pasting the same
+ * Studio link again is told it is already there instead of growing the file. The row
+ * is found the way every reader finds it (`localpart` or address), and the answer is
+ * the row as it now stands, reduced — the caller never re-reads the file to learn
+ * what it just wrote.
+ */
+function addChannel({ connector, account, channel } = {}) {
+  const name = text(connector, 60)
+  const who = text(account, 200)
+  if (!name || !who) throw new Error('Which account should this channel be added to?')
+  const bound = bindingsOf([channel])[0]
+  if (!bound) throw new Error('That is not a channel id, so nothing was added.')
+
+  const store = read()
+  const rows = store.accounts[name] || []
+  const at = rows.findIndex((entry) => matches(entry, who))
+  if (at < 0) throw new Error(`No ${name} account called ${who} is signed in on this machine.`)
+
+  const row = rows[at]
+  const channels = bindingsOf(row.channels)
+  if (channels.some((entry) => entry.id === bound.id)) return normalise(row)
+  if (channels.length >= MAX_CHANNELS) {
+    throw new Error(
+      `${who} already carries ${MAX_CHANNELS} channels. Remove one before adding another — a login that manages more than that is a network, not a dashboard.`,
+    )
+  }
+
+  const next = { ...row, channels: [...channels, { ...bound, addedAt: bound.addedAt || new Date().toISOString() }] }
+  store.accounts[name] = rows.map((entry, index) => (index === at ? next : entry))
+  write(store)
+  return normalise(next)
+}
+
+/** Drop one binding. The account itself, and its token, stay exactly as they were. */
+function removeChannel({ connector, account, channel } = {}) {
+  const name = text(connector, 60)
+  const who = text(account, 200)
+  const id = text(channel?.id ?? channel, 64)
+  if (!name || !who) throw new Error('Which account should this channel be removed from?')
+  if (!id) throw new Error('Which channel should be removed?')
+
+  const store = read()
+  const rows = store.accounts[name] || []
+  const at = rows.findIndex((entry) => matches(entry, who))
+  if (at < 0) throw new Error(`No ${name} account called ${who} is signed in on this machine.`)
+
+  const row = rows[at]
+  const next = { ...row, channels: bindingsOf(row.channels).filter((entry) => entry.id !== id) }
+  store.accounts[name] = rows.map((entry, index) => (index === at ? next : entry))
+  write(store)
+  return normalise(next)
 }
 
 /* ── the consent round-trip ───────────────────────────────────────────── */
@@ -696,11 +799,21 @@ async function complete(job, code) {
 
   const localpart = text(email.split('@')[0], 80)
   const now = new Date().toISOString()
+  /* Some grants name more than an account: a YouTube Studio consent signs in **as a
+     channel**, and Google's own `mine=true` answers exactly that one. So the grant is
+     resolved before anything is filed, and a second consent for another channel of the
+     same login is a **second grant** (its own token, its own binding) rather than a
+     replacement for the first.
+
+     A connector without such a hook — and a probe that fails — is one account and one
+     grant, exactly as before. */
+  const grant = await grantChannelOf(connector, token.access_token)
   /* The secret first: an account row that points at a token is recoverable; a
      token with no row is an orphan nobody can see. */
   secrets.putToken({
     connector,
     localpart,
+    channel: grant?.id || '',
     provider,
     refreshToken: token.refresh_token,
     /* An access token with a deadline is stored too, so the first mention after a
@@ -721,18 +834,74 @@ async function complete(job, code) {
 
   const store = read()
   const rows = store.accounts[connector] || []
+  const already = rows.find((entry) => entry.localpart === localpart)
+  /* The channels this login has been granted. A grant adds its own channel and never
+     moves the ones already there — that is the whole point of the suffix in
+     `oauth-secrets.cjs`. */
+  const channels = bindingsOf(already?.channels)
   const row = {
     email,
     localpart,
     scopes: granted.length ? granted : displayScopes(connector, tier),
     missing: missing.map(displayOf),
     status: 'connected',
-    addedAt: rows.find((entry) => entry.localpart === localpart)?.addedAt || now,
+    addedAt: already?.addedAt || now,
     refreshedAt: now,
+    channels: grant
+      ? [
+          ...channels.filter((entry) => entry.id !== grant.id),
+          {
+            id: grant.id,
+            title: grant.title,
+            handle: grant.handle,
+            addedAt: channels.find((entry) => entry.id === grant.id)?.addedAt || now,
+            grant: true,
+          },
+        ]
+      : channels,
   }
   store.accounts[connector] = [...rows.filter((entry) => entry.localpart !== localpart), row]
   write(store)
-  return { ok: true, account: normalise(row), accounts: store.accounts[connector].map(normalise) }
+  return {
+    ok: true,
+    account: normalise(row),
+    /* The channel this consent signed in as, when the connector names one. The
+       receipt prints it: "Agung Sundoro" twice is the answer a person needs when
+       Google handed back the same channel instead of the one they meant. */
+    grant: grant ? { id: grant.id, title: grant.title } : null,
+    accounts: store.accounts[connector].map(normalise),
+  }
+}
+
+/**
+ * Which channel (if any) this fresh consent signs in as.
+ *
+ * The connector declares the probe; this file only asks. Called **after** the token
+ * is minted and **before** the row is written, so a person's second consent cannot
+ * silently take the first channel's place: the channel is part of the grant's
+ * identity here.
+ *
+ * A probe that throws is not a failed sign-in — the token is good, the channel is
+ * simply unknown — so it answers `null` and the consent files as one plain account,
+ * which is what every connector did before channels existed.
+ */
+async function grantChannelOf(connectorId, accessTokenValue) {
+  let probe
+  try {
+    probe = require('./connectors/registry.cjs').entryById(connectorId)?.grantChannel
+  } catch {
+    return null
+  }
+  if (typeof probe !== 'function') return null
+  try {
+    const found = await probe(accessTokenValue)
+    const id = text(found?.id, 64)
+    return /^[A-Za-z0-9_-]{6,64}$/.test(id)
+      ? { id, title: text(found?.title, 200), handle: text(found?.handle, 200) }
+      : null
+  } catch {
+    return null
+  }
 }
 
 /* ── dynamic client registration ────────────────────────────────────────
@@ -970,6 +1139,12 @@ async function connect({ connector, workspace, tier: wantedTier, openExternal } 
           heading: `${label} is connected`,
           facts: [
             ['Account', result.account.email],
+            /* The channel comes second because a YouTube grant is one channel: two
+               sign-ins of one login are two grants, and "Agung Sundoro" twice is the
+               answer a person needs when Google handed back the channel they had. */
+            ...(result.grant
+              ? [['Channel', result.grant.title || result.grant.id]]
+              : []),
             /* The display string, never the wire scope: `gmail.readonly` is not an
                answer to "how much access did I just give". */
             ['Access', held ? `${held.label} — ${held.detail}` : 'The access this workspace asked for.'],
@@ -1177,25 +1352,45 @@ function markRow(connectorId, localpart, ok) {
 }
 
 /**
- * Exchange a stored refresh token for an access token, and record what that means.
+ * Exchange the stored refresh token — or, for a channel-bearing connector, **every**
+ * grant the account holds — and record what that means.
  *
  * One place decides `connected` vs `needs sign-in`, so the roster's aggregate and
  * the card's row cannot disagree about the same account. A rejected refresh is
  * Google's `invalid_grant`: that is a dead consent, not a transient error, so the
  * row is marked and the token is left in place for a re-consent to reuse.
+ *
+ * Every token is tried, not just the first: a login that signed in twice for two
+ * channels has two grants, and "Test all accounts" that refreshed one of them would
+ * call a half-dead account connected.
  */
 async function refresh(connector, config, connectorId, entry) {
-  const token = secrets.tokenFor({ connector: connectorId, localpart: entry.localpart })
+  const tokens = secrets.tokensFor({ connector: connectorId, localpart: entry.localpart })
+  if (!tokens.length) return { ok: false, reason: 'no_token' }
+  let ok = true
+  let reason = 'refresh_ok'
+  for (const token of tokens) {
+    const verdict = await refreshOne(config, connectorId, entry.localpart, token)
+    if (!verdict.ok) {
+      ok = false
+      reason = verdict.reason
+    }
+  }
+  markRow(connectorId, entry.localpart, ok)
+  return { ok, reason }
+}
+
+/** One stored grant's refresh. `token` carries its own `channel`, so the renewed
+ *  access token is written back to the key it was read from. */
+async function refreshOne(config, connectorId, localpart, token) {
   if (!token?.refreshToken) return { ok: false, reason: 'no_token' }
   /* The token-only shape pays no client: that is the whole point of it. */
   if (config.tokenRefresh) {
     try {
       const provider = providerOf(connectorId)
-      await renewWithToken(config, provider, connectorId, entry.localpart, token)
-      markRow(connectorId, entry.localpart, true)
+      await renewWithToken(config, provider, connectorId, localpart, token)
       return { ok: true, reason: 'refresh_ok' }
     } catch (problem) {
-      markRow(connectorId, entry.localpart, false)
       return { ok: false, reason: text(problem?.message || 'refresh_failed', 80) }
     }
   }
@@ -1209,40 +1404,39 @@ async function refresh(connector, config, connectorId, entry) {
     })
     const answer = await response.json().catch(() => ({}))
     const ok = response.ok && Boolean(answer?.access_token)
-    if (ok) storeAccessToken(connectorId, entry.localpart, answer)
-    const store = read()
-    const rows = store.accounts[connectorId] || []
-    store.accounts[connectorId] = rows.map((row) =>
-      row.localpart === entry.localpart
-        ? { ...row, status: ok ? 'connected' : 'needs sign-in', refreshedAt: new Date().toISOString() }
-        : row,
-    )
-    write(store)
+    if (ok) storeAccessToken(connectorId, localpart, answer, token.channel || '')
     return { ok, reason: ok ? 'refresh_ok' : text(answer?.error || 'refresh_failed', 80) }
   } catch (problem) {
     return { ok: false, reason: text(problem?.message || 'refresh_failed', 80) }
   }
 }
 
-/** One refresh, returning an access token. The resolvers' entry point: a mention
- *  needs a live token, and this is the only place one is minted. */
-async function accessTokenFor(connector, localpart, workspace) {
+/**
+ * One refresh, returning an access token. The resolvers' entry point: a mention needs
+ * a live token, and this is the only place one is minted.
+ *
+ * `channel` names a grant. A login that signed in twice for two channels holds one
+ * token per channel, and only the token for *that* channel can read its numbers — so
+ * a caller that has picked a channel must pass it. Omitting it reads the account's own
+ * current grant, which is what every other connector means.
+ */
+async function accessTokenFor(connector, localpart, workspace, channel = '') {
   const provider = providerOf(connector)
   const config = providerConfig(provider)
   if (!config) throw new Error(`No OAuth provider is configured for "${connector}".`)
-  const token = secrets.tokenFor({ connector, localpart })
+  const token = secrets.tokenFor({ connector, localpart, channel })
   if (!token?.refreshToken) {
     throw new Error(`No account of @${connector}: is signed in yet. Connect one on the connector's page.`)
   }
   /* A consent that answered minutes ago left a live access token: reuse it rather
      than paying for a refresh on the first mention after connecting. */
   if (token.accessToken && Number(token.expiresAt) - Date.now() > 60_000) {
-    return { accessToken: token.accessToken, scopes: token.scopes || [] }
+    return { accessToken: token.accessToken, scopes: token.scopes || [], channel: token.channel || '' }
   }
   /* The token-only shape renews itself with no client at all. */
   if (config.tokenRefresh) {
     const answer = await renewWithToken(config, provider, connector, localpart, token)
-    return { accessToken: answer.access_token, scopes: token.scopes || [] }
+    return { accessToken: answer.access_token, scopes: token.scopes || [], channel: token.channel || '' }
   }
   const client = clientForToken(config, token, connector)
   if (!client) throw new Error('No OAuth client is saved on this machine, so a token cannot be refreshed.')
@@ -1259,22 +1453,28 @@ async function accessTokenFor(connector, localpart, workspace) {
       `@${connector}:${localpart} needs a sign-in — ${secrets.labelOf(provider)} rejected its refresh token.`,
     )
   }
-  storeAccessToken(connector, localpart, answer)
-  return { accessToken: answer.access_token, scopes: token.scopes || [] }
+  storeAccessToken(connector, localpart, answer, token.channel || '')
+  return { accessToken: answer.access_token, scopes: token.scopes || [], channel: token.channel || '' }
 }
 
 /**
  * Keep the access token a refresh just returned, so the next reader does not pay for
  * another one. Only the fields that can go stale are touched — the refresh token,
  * the client it belongs to and the scopes stay exactly as they were.
+ *
+ * `channel` is the grant this answer belongs to: a login with two channel consents
+ * holds two tokens, and writing the wrong one back would hand channel A's access
+ * token to channel B's reads. It rides every record `putToken` writes for that
+ * reason.
  */
-function storeAccessToken(connector, localpart, answer) {
-  const current = secrets.tokenFor({ connector, localpart })
+function storeAccessToken(connector, localpart, answer, channel = '') {
+  const current = secrets.tokenFor({ connector, localpart, channel })
   if (!current) return
   secrets.putToken({
     ...current,
     connector,
     localpart,
+    channel: current.channel || channel || '',
     accessToken: answer.access_token,
     expiresAt: answer.expires_in ? Date.now() + Number(answer.expires_in) * 1000 : undefined,
     /* A provider may rotate the refresh token; when it does, that is the live one. */
@@ -1290,7 +1490,11 @@ function connectedAccounts(connector) {
      scope to a connector whose grant never requested it would invent access. */
   const asksOffline = wireScopes(connector, 'read').includes('offline_access')
   return rows.map((row) => {
-    const hasToken = Boolean(secrets.tokenFor({ connector, localpart: row.localpart })?.refreshToken)
+    /* A row holds one **grant** per channel, and any of them answering is what makes
+       the account usable. `tokenFor` answers the current grant; a row whose newest
+       consent replaced it still has its channel tokens. */
+    const held = secrets.tokensFor({ connector, localpart: row.localpart })
+    const hasToken = held.some((token) => Boolean(token?.refreshToken))
     /* A row written before a server's scope echo was understood still carries
        `offline_access` in `missing`, and a refresh token beside it is the proof
        that the scope was honoured. Correcting it on the way out keeps an existing
@@ -1440,8 +1644,8 @@ async function test({ connector } = {}) {
     for (const entry of entries) {
       const provider = providerOf(connectorId)
       const config = providerConfig(provider)
-      const token = secrets.tokenFor({ connector: connectorId, localpart: entry.localpart })
-      if (!config || !token?.refreshToken) {
+      const token = secrets.tokensFor({ connector: connectorId, localpart: entry.localpart })
+      if (!config || !token.some((entry) => Boolean(entry.refreshToken))) {
         unprobed += 1
         continue
       }
@@ -1474,6 +1678,8 @@ module.exports = {
   read,
   remove,
   forget,
+  addChannel,
+  removeChannel,
   connect,
   adopt,
   test,

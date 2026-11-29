@@ -40,7 +40,7 @@ what it holds until the next **Connect** asks for the new set.
 
 `~/.entity/oauth-accounts.json`, beside `integrations.json` and outside every workspace,
 `0600` — and the refresh token sits in a file no call-table entry returns. A page learns
-seven fields about an account and never a credential, which is why the card can show two
+eight fields about an account and never a credential, which is why the card can show two
 mailboxes and still be safe to screenshot.
 
 → [Connectors](../connectors.md) — the roster, the tiers and the consent round-trip

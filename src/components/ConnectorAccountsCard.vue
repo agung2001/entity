@@ -12,7 +12,7 @@
  *   1. **One row per account, one verb per row** — the dead row is the only one
  *      with a primary verb, and colour is never the only signal (a dot always
  *      carries a word).
- *   2. **A refresh token is never rendered** — the store hands over seven public
+ *   2. **A refresh token is never rendered** — the store hands over eight public
  *      fields and nothing else, so there is nothing here to leak.
  *   3. **Loading is the real four tracks with skeletons**, not a spinner over
  *      nothing (`DESIGN.md`).
@@ -311,7 +311,12 @@ async function connectOauth() {
     accountsNotice.value = `Waiting for ${providerLabel.value} — finish the consent screen in your browser.`
     const answer = await connectAccount(props.connector)
     if (answer?.ok) {
-      accountsNotice.value = `${answer.account?.email || 'The account'} was added.`
+      /* A connector whose grant names a channel (YouTube Studio) says **which** one
+         came back: signing in twice for the same login is normal there, and "that
+         email was added" would be the wrong sentence for the second consent. */
+      accountsNotice.value = answer.grant
+        ? `${answer.grant.title || answer.grant.id} was added to ${answer.account?.email || 'the account'}.`
+        : `${answer.account?.email || 'The account'} was added.`
       await readAccounts()
     } else {
       accountsNotice.value = ''
@@ -407,7 +412,7 @@ const EMPTY_HINT = {
   'google-drive': 'One Google sign-in adds one Drive. Repeat for a shared drive.',
   youtube: 'One Google sign-in adds one channel. Repeat for a shared channel.',
   'youtube-studio':
-    'Sign in with the Google account that manages the channel. A personal account that owns no channel is refused, not saved.',
+    'Sign in with the Google account that manages the channel. Google signs a token in as one channel, so a second channel of the same login is a second sign-in.',
   x: 'One sign-in adds one X account. Repeat for a second handle.',
   threads: 'One pasted token adds one Threads account. Repeat for a second handle.',
 }

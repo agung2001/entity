@@ -157,6 +157,18 @@ function idOfKind(kind) {
   return byKind.get(String(kind || ''))?.id || ''
 }
 
+/**
+ * The descriptor for one row id.
+ *
+ * The account store works in row ids (`youtube-studio`) while the resolver side
+ * speaks kinds (`youtube-studio` again, but `calendar` for `google-calendar`), so it
+ * needs the descriptor rather than a kind. Asked here rather than by `require`-ing a
+ * connector's module from `oauth-accounts.cjs`: the same rule `rpc.cjs` keeps.
+ */
+function entryById(id) {
+  return byId.get(String(id || '')) || null
+}
+
 /** Which tab a connector draws, and what its lock is made of — or null. */
 function dashboardFor(kind) {
   return byKind.get(String(kind || ''))?.dashboard || null
@@ -213,6 +225,7 @@ module.exports = {
   calls,
   catalogEntries,
   dashboardFor,
+  entryById,
   fanoutAll,
   idOfKind,
   mentionModule,

@@ -28,9 +28,29 @@ module.exports = {
   calls: {
     'youtube.roster': () => require('./dashboard.cjs').roster(),
     'youtube.dashboard': (args) => require('./dashboard.cjs').dashboard(args),
+    /* One login, several channels. A second channel is normally a second sign-in (see
+       `grantChannel` below); these two cover a channel Google does not enumerate at
+       all, which is named once on the tab and remembered. Both change the roster, so
+       both live beside it. */
+    'youtube.channelAdd': (args) => require('./dashboard.cjs').addChannel(args),
+    'youtube.channelRemove': (args) => require('./dashboard.cjs').removeChannel(args),
   },
 
   mentionModule: () => require('./mention.cjs'),
+
+  /*
+   * A YouTube consent signs in **as a channel**: the token `channels.list?mine=true`
+   * answers is the only channel it can read numbers for. So the store asks this hook
+   * which channel a fresh consent landed on, and files the grant under that channel —
+   * one login that manages three channels ends up with three grants, not one replaced
+   * token. A probe that fails files the consent as a plain account, exactly as every
+   * other connector does.
+   *
+   * The dashboard's add-by-name path is the other half: a channel Google did not
+   * enumerate can be named once (a brand account, a client's) and is read with the
+   * grant that holds it.
+   */
+  grantChannel: (token) => require('./channels.cjs').grantChannel(token),
 
   entry: {
       label: 'YouTube Studio',
@@ -55,7 +75,8 @@ module.exports = {
         how: [
           'The account segment comes first, as every account-bearing connector does — it is the Google login.',
           '**The channel comes next and is optional**, because one Google login can manage several channels (a brand account, a network, a client\'s). Leave it out when the account has only one.',
-          'The channel is recognised by not being a keyword, so `summary` is a thing to read and `main-channel` is a channel. A title, a slug of it, or the raw `UC…` id all work.',
+          'The channel is recognised by not being a keyword, so `summary` is a thing to read and `main-channel` is a channel. A title, a slug of it, an @handle or the raw `UC…` id all work.',
+          'A Google sign-in covers **one channel**: a second channel of the same login is a second sign-in, and its grant sits beside the first on the connector\'s page. A channel Google does not enumerate can also be added by name on the Dashboard tab.',
           'Then *what*: `summary`, `videos`, `video`, `traffic`, `subscribers`, `comments`, `unreplied`, `playlists`, `revenue` or `search`.',
           'An optional trailing number is the window in days, defaulting to 28 — Studio\'s own default.',
           '`summary` is the Studio overview: the four KPI tiles, their change against the previous equally long window, and the top videos.',

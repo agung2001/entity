@@ -1,13 +1,17 @@
 <script setup>
-import { computed, onMounted } from 'vue'
-import { ago } from '@/stores/hub'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { ago, hub } from '@/stores/hub'
 import { cacheNote as cacheNoteOf, ttlWords } from '@/connectors/parts/readClock'
 import { heroColorFor } from '@/composables/entityMark'
+import { useDialogDismiss } from '@/composables/useDialog'
 import {
+  addChannel,
   pick as pickStudio,
   readDashboard,
   readRoster,
+  removeChannel,
   studio,
+  studioBoundChannels,
   studioChannels,
 } from '@/connectors/youtube-studio/useStudio'
 
@@ -19,6 +23,12 @@ import {
  * (`@localpart · title`) and the second is the window. Both are answered from a
  * roster read the page already ran, so a chip costs no request; only Refresh and
  * a changed chip reach Google.
+ *
+ * **Google lists one channel per login** — the login's own — so a brand account the
+ * person manages is not in that row until it is added: the last chip opens a field
+ * for its Studio link, `@handle` or `UC…` id, and the binding is remembered on the
+ * account (`useStudio.js`). Adding is a write, so it is owner-only, like every other
+ * verb on the connector's page.
  *
  * **Two different `—`.** A metric the grant cannot read is `null` and prints a
  * dash with the scope that would fill it, because a `0` there would claim the
@@ -175,6 +185,49 @@ async function chooseDays(span) {
 }
 function refresh() {
   readDashboard({ force: true })
+}
+
+/* ── adding a channel ───────────────────────────────────────────────
+   Revealed by the last chip rather than always taking a line: most visits read a
+   channel that is already there. The field is a `<form>`, so Enter submits without
+   a second key handler, and the strip registers with the dismiss stack — Escape
+   closes it like any other surface (`DESIGN.md` §1). */
+const bindOpen = ref(false)
+const bindRef = ref('')
+const bindInput = ref(null)
+const boundChannels = computed(() => studioBoundChannels())
+/* The credential is the point: a viewer sees the row and no verb, exactly as the
+   accounts card does. */
+const canBind = computed(() => hub.session?.role === 'owner')
+
+function openBind() {
+  bindRef.value = ''
+  studio.bindError = ''
+  studio.bindNotice = ''
+  bindOpen.value = true
+  nextTick(() => bindInput.value?.focus?.())
+}
+function closeBind() {
+  if (studio.binding) return
+  bindOpen.value = false
+}
+useDialogDismiss({ active: () => bindOpen.value, close: closeBind, guard: () => studio.binding })
+
+async function submitBind() {
+  const value = bindRef.value.trim()
+  if (!value || studio.binding) return
+  const answer = await addChannel({
+    account: pickedAccount.value?.localpart || studio.picked.account,
+    channel: value,
+  })
+  /* A new channel closes the strip — it is a chip now, and selected. "Already on
+     this account" keeps it open with the sentence, because nothing on the page
+     changed and a person who closed it would think the paste failed. */
+  if (answer?.ok && !answer.already) bindOpen.value = false
+}
+
+async function drop(entry) {
+  await removeChannel({ account: entry.account, channel: entry.id })
 }
 
 /* ── the six counts ────────────────────────────────────────────────── */
@@ -576,7 +629,20 @@ onMounted(async () => {
           @click="chooseChannel(entry)"
         ><i class="dot" :data-on="chosen === entry.id ? '1' : '0'" aria-hidden="true"></i>@{{ entry.account }} · {{ entry.title }}
           <span v-if="leadIds.has(entry.id)" class="n">main</span>
+          <span v-else-if="entry.bound" class="n">added</span>
         </button>
+        <!-- Google enumerates the login's own channel and stops, so the brand
+             account a person came to read has to be named once. Owner-only: it
+             writes the account row. -->
+        <button
+          v-if="canBind"
+          type="button"
+          class="dsh-chip dsh-chip-add"
+          :aria-expanded="bindOpen ? 'true' : 'false'"
+          :aria-controls="bindOpen ? 'studio-bind' : undefined"
+          title="Add a channel this login manages but Google does not list"
+          @click="bindOpen ? closeBind() : openBind()"
+        >+ Add channel</button>
         <span class="dsh-sep" aria-hidden="true"></span>
         <button
           v-for="chip in WINDOWS"
@@ -597,6 +663,68 @@ onMounted(async () => {
         </button>
       </div>
     </div>
+
+    <!-- A brand account is not in the chip row until it is named: Google's
+         enumeration returns the login's own channel only. One field, one probe, one
+         binding on the account row — and the same strip is where a hand-added
+         channel is taken off again, because adding and removing are one decision. -->
+    <form
+      v-if="bindOpen"
+      id="studio-bind"
+      class="dsh-bind"
+      @submit.prevent="submitBind"
+    >
+      <label for="studio-bind-ref">Add a channel this login manages</label>
+      <input
+        id="studio-bind-ref"
+        ref="bindInput"
+        v-model="bindRef"
+        type="text"
+        inputmode="url"
+        autocomplete="off"
+        spellcheck="false"
+        :disabled="studio.binding"
+        placeholder="studio.youtube.com/channel/UC… · @handle · UC…"
+      />
+      <button
+        class="btn btn-sm btn-primary"
+        type="submit"
+        :disabled="studio.binding || !bindRef.trim()"
+      >{{ studio.binding ? 'Checking…' : 'Add' }}</button>
+      <button class="btn btn-sm btn-ghost" type="button" :disabled="studio.binding" @click="closeBind">
+        Cancel
+      </button>
+      <p v-if="studio.bindError" class="dsh-bind-note" data-tone="bad">{{ studio.bindError }}</p>
+      <p v-else-if="studio.bindNotice" class="dsh-bind-note" :data-tone="studio.bindBad ? 'bad' : null">
+        {{ studio.bindNotice }}
+      </p>
+      <p v-else class="dsh-bind-note">
+        A brand account, a network's channel, a client's — read once by this grant,
+        then remembered on the account. A channel this grant <b>cannot</b> read is added
+        by signing in again: Google signs a token in as one channel, not as a login.
+      </p>
+      <button
+        v-if="canBind"
+        class="btn btn-sm btn-ghost"
+        type="button"
+        :disabled="studio.binding"
+        @click="emit('overview')"
+      >Sign in again for another channel</button>
+      <div v-if="boundChannels.length" class="dsh-bind-list">
+        <span class="lbl">Added by hand</span>
+        <span v-for="entry in boundChannels" :key="entry.id" class="dsh-bind-tag">
+          {{ entry.title }}
+          <button
+            type="button"
+            class="dsh-bind-drop"
+            :disabled="studio.binding"
+            :title="`Remove ${entry.title} from @${entry.account}`"
+            :aria-label="`Remove ${entry.title} from @${entry.account}`"
+            @click="drop(entry)"
+          >×</button>
+        </span>
+      </div>
+    </form>
 
     <!-- The skeleton keeps the settled grid's boxes, so nothing jumps when the
          numbers land. -->

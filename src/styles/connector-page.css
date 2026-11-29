@@ -891,6 +891,17 @@
   outline: 2px solid var(--field-edge);
   outline-offset: 2px;
 }
+/* The trigger: dashed, because it is a place to add rather than a place to go. */
+.dsh-chip-add {
+  border-style: dashed;
+  color: var(--muted);
+}
+.dsh-chip-add[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  border-style: solid;
+  background: var(--surface-2);
+  color: var(--ink);
+}
 .dsh-when {
   margin-left: auto;
   display: flex;
@@ -1686,6 +1697,111 @@ table.dsh-tbl {
 .dsh-pickfield input:focus-visible {
   outline: 2px solid var(--field-edge);
   outline-offset: 1px;
+}
+
+/* ── the channel-binding strip (YouTube Studio) ────────────────────────
+   The same shape as `.dsh-pickfield` above — a field revealed by a chip — one
+   notch wider, because this one carries a sentence about what it did and the list
+   of the channels added by hand. Removing lives in the same strip as adding: two
+   surfaces for one decision is how a page ends up with a verb nobody can find. */
+.dsh-bind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 14px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.dsh-bind label {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dsh-bind input {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+}
+.dsh-bind input::placeholder {
+  color: var(--muted);
+}
+.dsh-bind input:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 1px;
+}
+.dsh-bind-note {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--muted);
+}
+/* The refusal is Google's own sentence, so it is text and not a badge: colour is
+   the second signal, never the only one. */
+.dsh-bind-note[data-tone='bad'] {
+  color: var(--danger);
+}
+.dsh-bind-list {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.dsh-bind-list .lbl {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dsh-bind-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 3px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+}
+.dsh-bind-drop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 1;
+  cursor: pointer;
+}
+.dsh-bind-drop:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.dsh-bind-drop:disabled {
+  cursor: progress;
+  opacity: 0.5;
 }
 /* The hour, then its two numbers, then the band it fell in. The hour keeps the
    mono face so twenty-four of them line up down the column. */

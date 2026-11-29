@@ -121,7 +121,7 @@ a mask.
 
 The accounts live in `~/.entity/oauth-accounts.json`, beside `integrations.json` — not in
 the workspace — because a credential is not a definition and must not sync. **Every read
-is reduced to seven fields**, so a page cannot render what it was not given, and the
+is reduced to eight fields**, so a page cannot render what it was not given, and the
 refresh token sits in a file no call-table entry returns. `connector-tokens.json` is the
 second vault, also `0600` and atomic, for the one credential kind that never refreshes: a
 pasted API key, one per connector, of which a page learns only `{ configured, hint }` and
