@@ -101,6 +101,16 @@ const CATALOG = {
      (`connectors/tailscale/connector.cjs`) like every other connector's. */
   tailscale: CONNECTORS.tailscale,
 
+  /* ── the browser this machine already has open ───────────────────────────
+     Chrome DevTools is an MCP server Google ships, not one a workspace owns, so
+     there is no `launcher` — nothing in the workspace holds the program. What the
+     entry carries instead is `server`: the server's own `npx` line, which
+     `connector-store.install()` writes into `mcp.json` as-is. It names no home
+     directory, so it syncs and still means the same thing on the second machine.
+     It answers no `@` form — a browser is something a turn drives, not something
+     typed in a composer. */
+  'chrome-devtools': CONNECTORS['chrome-devtools'],
+
   /* ── a shipped server that lives in the workspace ────────────────────────
      Open Design is an MCP server, and unlike Maka it is not something a person
      installs on their own computer: the workspace's own `skills/opendesign/` holds
@@ -180,6 +190,13 @@ const CATALOG = {
      computed in the wrong zone is the bug the week math exists to avoid. */
   clockify: CONNECTORS.clockify,
 
+  /* ── the second paste-once key, for a different reason ───────────────────
+     Pexels is a public library rather than a workspace, so its key answers one
+     question and no report: there is no dashboard tab, no account row and no
+     setting to keep beside it. The entry is here because the mention is — the
+     library is only worth attaching if `@pexels:` can hand an agent a picture. */
+  pexels: CONNECTORS.pexels,
+
   /* ── a report made of a Drive folder, with no mention behind it ──────────
      Lynk.id ships no resolver on purpose. It is a **report**, not a lookup: the
      answer is one table computed from up to a hundred spreadsheets, and its only
@@ -196,6 +213,20 @@ const CATALOG = {
 
   x: CONNECTORS.x,
 
+  /* ── an account-bearing row whose credential is pasted ────────────────────
+     Threads is `oauth: true` with `provider: 'threads'`, so its accounts live in the
+     same two files Gmail's and X's do — one row per account, one token per row — and
+     the mention's first segment is the account. What makes it different is only how an
+     account gets there: `pasteToken` on the provider row, because Threads has no
+     per-install loopback redirect to register, so the card asks for the token a person
+     already holds instead of opening a browser. The token verbs are not used for it at
+     all, which is why this entry carries no `credential: 'token'`.
+
+     It is read-only and it costs calls: one insight request per post in the window,
+     which is why the dashboard holds its answer for ten minutes and the mention reads
+     that same answer instead of asking again. */
+  threads: CONNECTORS.threads,
+
   /* ── the two credentialless feeds ────────────────────────────────────────
      A feed is a URL and nothing else: no resolver, no account, no call, no token,
      so neither entry carries a `work` block and neither offers a mention. They are
@@ -209,6 +240,14 @@ const CATALOG = {
      with `kind: 'rss'`, which is why the add sheet keeps its own card for it. */
   'google-trends': CONNECTORS['google-trends'],
   reddit: CONNECTORS.reddit,
+
+  /* ── a paper index, and the first row with no credential at all ────────────
+     arXiv is `rest` with **neither** an `oauth` grant nor a `credential: 'token'`
+     key: its search endpoint answers any caller, so the row's binding is the words
+     "an address, no key" rather than a file or a binary. It ships a resolver (`@arxiv:[relevance|new|updated:]<query>`), which
+     is why it is installable and offered in the composer, and no dashboard, which is
+     why its page draws the Dashboard tab disabled instead of leaving it out. */
+  arxiv: CONNECTORS.arxiv,
 
   /* ── shipped parsers, not connectors ────────────────────────────────────
      `@artifact:` and `@thread:` name a workspace object, not a service: there is
@@ -253,8 +292,11 @@ const CATALOG = {
 /** The resolver keys `mention-ref` actually answers. A catalog entry may not name anything else. */
 const RESOLVERS = new Set([
   'orca', 'github', 'youtrack', 'maka',
-  'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x',
-  'clockify', 'habitify', 'fitbit', 'opendesign',
+  'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x', 'threads',
+  'clockify', 'habitify', 'fitbit', 'opendesign', 'pexels',
+  /* arXiv is `rest` with no credential at all, and it still resolves a mention:
+     `RESOLVERS` is about the parser, not about where a secret lives. */
+  'arxiv',
   'artifact', 'thread',
 ])
 

@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AreaStage from '@/components/AreaStage.vue'
 import BrandMark from '@/components/BrandMark.vue'
-import HarnessIcon from '@/components/HarnessIcon.vue'
+import HarnessStep from '@/components/HarnessStep.vue'
 import MessageBody from '@/components/MessageBody.vue'
 import { call } from '@/composables/localBridge'
 import {
@@ -15,7 +15,6 @@ import {
   registerAccount,
   signIn,
 } from '@/stores/hub'
-import { loadHarnesses } from '@/stores/harnesses'
 import { loadEntities } from '@/stores/entities'
 import { createWorkspace, loadSamples, workspaces } from '@/stores/workspaces'
 
@@ -55,31 +54,21 @@ const slug = computed(() =>
 const folder = computed(() => `~/.entity/workspaces/${slug.value || '…'}`)
 
 /* ── step 2: the agent ───────────────────────────────────────────── */
-const rows = ref([])
-const probing = ref(false)
+/* The section itself lives in `HarnessStep.vue` — it owns the probe, the
+   install and its six states. This view keeps the footer, so it only needs to
+   know what the button should say and which agent was picked. */
+const stepEl = ref(null)
+const foot = ref({ label: '', enabled: false, busy: false })
 const chosen = ref('')
+const chosenLabel = ref('')
 
-const installedCount = computed(() => rows.value.filter((row) => row.installed).length)
-const countLabel = computed(() =>
-  installedCount.value === 0
-    ? 'No CLI found yet'
-    : installedCount.value === 1
-      ? '1 CLI found'
-      : `${installedCount.value} CLIs found`,
-)
-const chosenLabel = computed(() => rows.value.find((row) => row.id === chosen.value)?.label || '')
+function onFoot(value) {
+  foot.value = value
+}
 
-async function probe() {
-  probing.value = true
-  try {
-    rows.value = await loadHarnesses(true)
-  } finally {
-    probing.value = false
-  }
-  /* first installed wins; a re-probe keeps the choice if that CLI is still there */
-  if (!rows.value.some((row) => row.id === chosen.value && row.installed)) {
-    chosen.value = rows.value.find((row) => row.installed)?.id || ''
-  }
+function onPick(pick) {
+  chosen.value = pick.id
+  chosenLabel.value = pick.label
 }
 
 /* ── step 3: hello ───────────────────────────────────────────────── */
@@ -185,21 +174,19 @@ async function tryAgain() {
 const canGo = computed(() => {
   if (busy.value) return false
   if (step.value === 1) return Boolean(slug.value)
-  if (step.value === 2) {
-    if (probing.value) return false
-    return installedCount.value ? Boolean(chosen.value) : true
-  }
+  if (step.value === 2) return foot.value.enabled
   return !asking.value
 })
 
 const cta = computed(() => {
   if (step.value === 1) return busy.value ? 'Creating…' : 'Next: pick your agent →'
-  if (step.value === 2) {
-    if (!installedCount.value) return 'Check again'
-    return chosen.value ? 'Next: say hello →' : 'Choose one to continue'
-  }
+  if (step.value === 2) return foot.value.label
   return replied.value ? 'Open my workspace →' : 'Enter my workspace →'
 })
+
+/* While an install runs the primary is absent, not greyed: a dead button
+   invites clicking. */
+const showPrimary = computed(() => step.value !== 2 || Boolean(foot.value.label))
 
 async function createRoom() {
   if (busy.value) return
@@ -230,7 +217,6 @@ async function createRoom() {
       seedEntities: defaults.length ? defaults : null,
     })
     step.value = 2
-    await probe()
   } catch (problem) {
     /* a folder that already exists is the one error a person actually hits: the
        message says which folder, the primary stays enabled, the field takes the
@@ -251,16 +237,13 @@ function enterWorkspace() {
   router.push({ name: 'overview', params: { workspace: workspaces.active } })
 }
 
-function primary() {
+async function primary() {
   if (busy.value || asking.value) return
   if (step.value === 1) return slug.value ? createRoom() : undefined
   if (step.value === 2) {
-    if (probing.value) return
-    /* zero installed: the primary re-probes instead of continuing, because
-       there is nothing yet to continue with */
-    if (!installedCount.value) return probe()
-    if (chosen.value) step.value = 3
-    return
+    /* the section decides: install what is missing, or say `next` */
+    if ((await stepEl.value?.action()) === 'next') step.value = 3
+    return undefined
   }
   return enterWorkspace()
 }
@@ -281,7 +264,7 @@ onMounted(async () => {
     <AreaStage />
 
     <div class="welc">
-      <div class="stack">
+      <div class="stack" :data-wide="step === 2 ? '1' : '0'">
         <div class="bouncer">
           <BrandMark class="brand-mark--lg" hop />
         </div>
@@ -302,7 +285,8 @@ onMounted(async () => {
             </template>
           </ol>
 
-          <h1>{{ HEADINGS[step - 1] }}</h1>
+          <!-- step 2 carries its own heading, and its own sub line -->
+          <h1 v-if="step !== 2">{{ HEADINGS[step - 1] }}</h1>
 
           <form novalidate @submit.prevent="primary">
             <template v-if="step === 1">
@@ -327,75 +311,13 @@ onMounted(async () => {
               </div>
             </template>
 
-            <template v-else-if="step === 2">
-              <p class="sub">
-                entity has no model of its own. It runs a CLI you already have, with the keys you
-                already set up.
-              </p>
-
-              <div v-if="probing" class="hlist">
-                <div v-for="n in 5" :key="`sk-${n}`" class="hrow" data-missing="1">
-                  <span class="ico" aria-hidden="true"></span>
-                  <span class="who"><b class="sk"></b><span class="sk sk--short"></span></span>
-                  <span class="hstate"><span class="spinner"></span></span>
-                </div>
-              </div>
-
-              <div
-                v-else-if="!installedCount"
-                class="none"
-                role="group"
-                aria-labelledby="install-head"
-              >
-                <h3 id="install-head">No agent CLI yet</h3>
-                <p>
-                  The workspace is made — it is just waiting for one of these on your
-                  <code class="mono">PATH</code>. Install one, then press Check again.
-                </p>
-                <ul v-if="rows.length" class="cmds">
-                  <li v-for="row in rows" :key="row.id">npm i -g {{ row.command }}</li>
-                </ul>
-                <p class="mnote">
-                  A version manager or an app bundle puts it somewhere else — point at it in
-                  Account → Harnesses after this.
-                </p>
-              </div>
-
-              <div v-else role="radiogroup" aria-label="Agent CLI" class="hlist">
-                <label
-                  v-for="row in rows"
-                  :key="row.id"
-                  class="hrow"
-                  :data-on="chosen === row.id ? '1' : '0'"
-                  :data-missing="row.installed ? '0' : '1'"
-                >
-                  <input
-                    v-model="chosen"
-                    type="radio"
-                    name="harness"
-                    :value="row.id"
-                    :disabled="!row.installed"
-                    @change="msg = ''"
-                  />
-                  <HarnessIcon :name="row.id" :size="16" />
-                  <span class="who">
-                    <b>{{ row.label }}</b>
-                    <span :title="row.path || row.command"
-                  >{{ row.command }}<template v-if="row.path"> · {{ row.path }}</template></span
-                >
-                  </span>
-                  <span class="hstate" :data-s="row.installed ? 'found' : 'missing'">
-                    <i aria-hidden="true"></i>{{ row.installed ? 'installed' : 'not installed' }}
-                  </span>
-                </label>
-              </div>
-
-              <p v-if="!probing" class="mnote">
-                {{ countLabel
-                }}<template v-if="chosenLabel"> · the first turn runs on <b>{{ chosenLabel }}</b></template
-                >.
-              </p>
-            </template>
+            <HarnessStep
+              v-else-if="step === 2"
+              ref="stepEl"
+              @foot="onFoot"
+              @pick="onPick"
+              @skip="enterWorkspace"
+            />
 
             <template v-else>
               <p class="sub">
@@ -465,9 +387,10 @@ onMounted(async () => {
                 Try again
               </button>
               <button
+                v-if="showPrimary"
                 class="btn btn-primary"
                 type="submit"
-                :data-busy="busy ? '1' : '0'"
+                :data-busy="busy || foot.busy ? '1' : '0'"
                 :disabled="!canGo"
               >
                 <span class="spinner" aria-hidden="true"></span>{{ cta }}
@@ -476,10 +399,7 @@ onMounted(async () => {
           </form>
         </section>
 
-        <p v-if="step === 2 && !probing && !installedCount" class="alt">
-          <button type="button" @click="enterWorkspace">Open my workspace →</button>
-        </p>
-        <p v-else-if="step === 3 && msg && !asking" class="alt">
+        <p v-if="step === 3 && msg && !asking" class="alt">
           <button type="button" @click="enterWorkspace">Leave for now</button>
         </p>
       </div>

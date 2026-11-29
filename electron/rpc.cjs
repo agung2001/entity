@@ -24,6 +24,7 @@ const mcpServer = require('./mcp-server.cjs')
 const auth = require('./auth-store.cjs')
 const artifacts = require('./artifact-store.cjs')
 const harnesses = require('./harness-store.cjs')
+const harnessInstall = require('./harness-install.cjs')
 const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
@@ -366,6 +367,28 @@ function createRpc({
       }),
     'harness.setPath': (args) => harnesses.setPath(args),
     'harness.setEnabled': (args) => harnesses.setEnabled(args),
+    /* The wizard's step 2: what this machine has, and the one route by which it
+       can install what is missing. The install streams its log through the same
+       `emit` the run stream uses, so the dev server and the window both see it
+       without a second transport. */
+    /* One read for the whole step: what this machine has, and whether an
+       install is already running — a view that re-mounted mid-install catches up
+       here instead of needing a second transport. */
+    'harness.probe': (args) => ({ ...harnesses.probe(args?.platform), install: harnessInstall.state() }),
+    'harness.readiness': (args) => harnesses.readiness(args?.id),
+    'harness.install': (args) => harnessInstall.run(args, { emit }),
+    'harness.install.cancel': (args) => harnessInstall.cancel(args?.id),
+    /* The failure screen's one file: the installer this process downloaded and
+       kept, opened by the main process so the renderer never names a path. */
+    'harness.install.open': async () => {
+      const file = harnessInstall.downloaded()
+      if (!file) throw new Error('There is no downloaded installer to open.')
+      if (typeof openPath !== 'function') {
+        throw new Error('Opening files is not available in this build.')
+      }
+      await openPath(file)
+      return { file: tilde(file) }
+    },
 
     /* how long a turn may run: one machine-wide number, read when a turn starts */
     'turn.status': () => turnTimeout.status(),
@@ -530,6 +553,9 @@ function createRpc({
     },
     'connector.account.test': (args) => accountStore.test(args),
     'connector.account.connect': (args) => accountStore.connect({ ...args, openExternal }),
+    /* The door a paste-once provider opens: a token minted in the service's own
+       dashboard, verified against its identity read before anything is written. */
+    'connector.account.adopt': (args) => accountStore.adopt(args),
     /* The access tiers a connector offers, and the one this workspace chose. A
        page reads this to draw the selector; changing it writes the connector's
        index row, so the choice travels with the workspace. */
@@ -839,7 +865,16 @@ function createRpc({
     },
 
     /* conversations */
-    'chat.list': ({ workspace }) => chats.list({ workspace }),
+    /* The first history read of a workspace also starts one background sweep of
+       transcripts written before the mention digest (`compactLegacySoon`): the
+       rail is the point at which somebody is using this workspace, and those
+       files are read again on every launch until they are rewritten. It returns
+       before any of that work happens. */
+    'chat.list': ({ workspace }) => {
+      const rows = chats.list({ workspace })
+      chats.compactLegacySoon({ workspace })
+      return rows
+    },
     'chat.read': ({ workspace, id }) => chats.read({ workspace, id }),
     'chat.create': (args) => chats.create(args),
     'chat.update': (args) => chats.update(args),

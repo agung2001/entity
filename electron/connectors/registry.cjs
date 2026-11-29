@@ -47,15 +47,21 @@ const FOLDERS = [
   'youtube',
   'youtube-studio',
   'x',
+  'threads',
   'clockify',
   'habitify',
   'fitbit',
   'open-design',
+  'pexels',
   /* The fourth kind: it reads a local daemon instead of a remote service, so it
      authenticates nothing, offers no mention and answers no dashboard tab — but it
      is a connector like the rest, with its calls and its catalog entry in its own
      folder. Listed here with the credentialless ones, because it needs no account. */
   'tailscale',
+  /* And the browser this machine already has open, driven through Google's own
+     DevTools MCP server. It authenticates nothing — the credential is Chrome's
+     own — and offers no mention, so it sits with the credentialless ones too. */
+  'chrome-devtools',
   'github',
   'youtrack',
   'lynk',
@@ -66,6 +72,12 @@ const FOLDERS = [
      person installs the one they want to read. */
   'google-trends',
   'reddit',
+  /* The one row that is a **paper index**: `rest`, no credential, and a mention that
+     spends a real search. Listed with the credentialless ones because that is what it
+     is — a `rest` row with no oauth and no pasted key, whose binding is the words
+     "an address, no key" rather than a binary. It is not a feed (nothing reads it in
+     News) and it is not an account (there is no id to sign in with). */
+  'arxiv',
 ]
 
 const loaded = new Map()

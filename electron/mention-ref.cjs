@@ -546,6 +546,30 @@ function parseMention(raw) {
       : { kind: 'opendesign', target: '', query: whole.split('\n')[0].trim(), local }
   }
 
+  /* `@pexels:[videos:|id:]<query>` — the whole line is the search, and the reader
+     words change the endpoint rather than filter it. `photos`/`photo` are accepted
+     and mean the default, so a word typed out of habit is not searched for; `id`
+     keeps its meaning only in front of a number, because `@pexels:id:white sand` is
+     a search for exactly that line and a photo called "white sand" is a 404 that
+     reads as a bug in this file. */
+  if (head === 'pexels') {
+    const readers = new Set(['photo', 'photos', 'video', 'videos', 'id'])
+    const reader = readers.has(word.toLowerCase()) ? word.toLowerCase() : ''
+    const line = String(structured ? tail : prose).split('\n')[0].trim()
+    if (!reader) return { kind: 'pexels', target: '', query: whole.split('\n')[0].trim(), local }
+    if (reader === 'id') {
+      return /^\d+$/.test(line)
+        ? { kind: 'pexels', target: 'id', query: line, local }
+        : { kind: 'pexels', target: '', query: whole.split('\n')[0].trim(), local }
+    }
+    return {
+      kind: 'pexels',
+      target: reader === 'video' || reader === 'videos' ? 'videos' : '',
+      query: line,
+      local,
+    }
+  }
+
   /* github: everything after the colon is the query — `owner/repo` names one
      repository, anything else is a search. The slash is inside the word, so a
      `:` does not scope it. */
@@ -632,6 +656,30 @@ function parseMention(raw) {
       : { kind: 'opendesign', target: '', query: whole.split('\n')[0].trim(), local }
   }
 
+  /* `@pexels:[videos:|id:]<query>` — the whole line is the search, and the reader
+     words change the endpoint rather than filter it. `photos`/`photo` are accepted
+     and mean the default, so a word typed out of habit is not searched for; `id`
+     keeps its meaning only in front of a number, because `@pexels:id:white sand` is
+     a search for exactly that line and a photo called "white sand" is a 404 that
+     reads as a bug in this file. */
+  if (head === 'pexels') {
+    const readers = new Set(['photo', 'photos', 'video', 'videos', 'id'])
+    const reader = readers.has(word.toLowerCase()) ? word.toLowerCase() : ''
+    const line = String(structured ? tail : prose).split('\n')[0].trim()
+    if (!reader) return { kind: 'pexels', target: '', query: whole.split('\n')[0].trim(), local }
+    if (reader === 'id') {
+      return /^\d+$/.test(line)
+        ? { kind: 'pexels', target: 'id', query: line, local }
+        : { kind: 'pexels', target: '', query: whole.split('\n')[0].trim(), local }
+    }
+    return {
+      kind: 'pexels',
+      target: reader === 'video' || reader === 'videos' ? 'videos' : '',
+      query: line,
+      local,
+    }
+  }
+
   /* github: everything after the colon is the query — `owner/repo` names one
      repository, anything else is a search. The slash is inside the word, so a
      `:` does not scope it. */
@@ -656,6 +704,20 @@ function parseMention(raw) {
       return { kind: 'fitbit', target: word.toLowerCase(), query: tail, local }
     }
     return { kind: 'fitbit', target: '', query: whole, local }
+  }
+
+  /* `@arxiv:[<sort>:]<query>` — a closed sort word, then the rest of the line.
+     arXiv's own search syntax puts colons *inside* a query (`au:lecun`, `cat:cs.LG`,
+     `ti:"graph network"`), so a first word before a colon is a sort only when it is
+     one of the three; anything else makes the whole line the query, colons and all.
+     The query ends at the newline for the reason every other free-text head does:
+     `@arxiv:transformers\nsummarise these` is a search and an instruction, not a
+     search for the sentence. */
+  if (head === 'arxiv') {
+    const sorts = new Set(['relevance', 'new', 'updated'])
+    return structured && sorts.has(word.toLowerCase())
+      ? { kind: 'arxiv', sort: word.toLowerCase(), query: tail.split('\n')[0].trim(), local }
+      : { kind: 'arxiv', sort: 'relevance', query: whole.split('\n')[0].trim(), local }
   }
 
   /* ── the account-bearing four: the account segment LEADS ─────────────────
@@ -716,8 +778,17 @@ function tokenOf(segment) {
   if (segment.kind === 'fitbit') {
     return `${at}fitbit:${segment.target ? `${segment.target}:` : ''}${segment.query}`
   }
+  /* `relevance` is the default, so it is the one sort the token does not spell out:
+     `@arxiv:graph network` in, `@arxiv:graph network` out. */
+  if (segment.kind === 'arxiv') {
+    const sort = segment.sort && segment.sort !== 'relevance' ? `${segment.sort}:` : ''
+    return `${at}arxiv:${sort}${segment.query}`
+  }
   if (segment.kind === 'clockify') {
     return `${at}clockify:${segment.target}${segment.week ? `:${segment.week}` : ''}`
+  }
+  if (segment.kind === 'pexels') {
+    return `${at}pexels:${segment.target ? `${segment.target}:` : ''}${segment.query}`
   }
   if (segment.kind === 'maka') {
     return segment.vault
@@ -1425,6 +1496,23 @@ async function fetchPage(ctx, kind, fields, limit, offset) {
     }
   }
 
+  if (kind === 'threads') {
+    /* Two fields: the account, then a reader word or a word from a post. The
+       suggestions come from the resolver, so the menu offers only what a send would
+       resolve — and it never spends a request to fill itself. */
+    const preview = connectorRegistry.previewFor('threads')
+    if (!preview) return { items: [], more: false }
+    const rows = await preview(fields, { record: ctx.record, limit: offset + limit + 1 })
+    return {
+      items: rows.slice(offset, offset + limit).map((row) => ({
+        insert: row.mention,
+        label: row.label,
+        detail: row.detail,
+      })),
+      more: rows.length > offset + limit,
+    }
+  }
+
   if (kind === 'clockify') {
     /* One field: the project or member login being typed. The preview comes from
        the resolver itself, so the menu offers only what a send would resolve. */
@@ -1434,6 +1522,22 @@ async function fetchPage(ctx, kind, fields, limit, offset) {
       record: ctx.record,
       limit: offset + limit + 1,
     })
+    return {
+      items: rows.slice(offset, offset + limit).map((row) => ({
+        insert: row.mention,
+        label: row.label,
+        detail: row.detail,
+      })),
+      more: rows.length > offset + limit,
+    }
+  }
+
+  if (kind === 'pexels') {
+    /* Two reader words and no request: the composer asks on nearly every keystroke,
+       and 200 requests an hour is the key's whole budget. */
+    const preview = connectorRegistry.previewFor('pexels')
+    if (!preview) return { items: [], more: false }
+    const rows = await preview(fields, { limit: offset + limit + 1 })
     return {
       items: rows.slice(offset, offset + limit).map((row) => ({
         insert: row.mention,
@@ -2309,6 +2413,32 @@ async function resolveOne(ctx, segment) {
       return
     }
 
+    if (segment.kind === 'arxiv') {
+      /* No account, no token, no state: one search and five rows, dispatched through
+         the registry like every other connector. An empty query is refused **before**
+         the request — `@arxiv:` alone would otherwise spend a search on the whole
+         index, which is a request nobody asked for. */
+      if (!String(segment.query || '').trim()) {
+        throw new Error('@arxiv: needs something to search for — write @arxiv:<query>.')
+      }
+      const resolve = connectorRegistry.resolverFor('arxiv')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('arxiv', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'arxiv', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      /* Zero rows is arXiv's own answer, not a failure — and a different sentence
+         from the throw above, which means the request never landed. It is written to
+         both the digest note and the mention card, because the card is what a person
+         reads. */
+      if (!items.length) {
+        const said =
+          'arXiv answered, and has no preprint matching that query. That is not evidence of absence — nobody posted it there.'
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
+      return
+    }
+
     if (segment.kind === 'clockify') {
       /* A token connector has no account segment: one key for the whole workspace,
          so the resolver is dispatched by the registry like the rest. */
@@ -2318,6 +2448,18 @@ async function resolveOne(ctx, segment) {
       })
       segment.mention = { kind: 'clockify', raw: segment.raw, token: tokenOf(segment), items, note: '' }
       if (!items.length) ctx.notes.push(`${tokenOf(segment)} found no tracked hours`)
+      return
+    }
+
+    if (segment.kind === 'pexels') {
+      /* One pasted key and no account segment, like Clockify: the registry dispatches
+         the resolver, and the row ceiling is the mention module's own. */
+      const resolve = connectorRegistry.resolverFor('pexels')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('pexels', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'pexels', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      if (!items.length) ctx.notes.push(`${tokenOf(segment)} found no photo`)
       return
     }
 
@@ -2455,7 +2597,14 @@ function answerFor(segments, notes = []) {
       continue
     }
     for (const item of items) {
-      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation**, and this is the answer a person reads —
+         not the prompt. The address goes on the row (the chat auto-links a bare URL)
+         because without it the answer names five papers nobody can open, which is
+         the one thing an arXiv read is for. Every other kind keeps its row as text:
+         its link is on the mention card, and a threaded permalink in an answer is
+         noise. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`)
     }
     if (mention.note) out.push(`- note: ${mention.note}`)
   }
@@ -2528,7 +2677,16 @@ function blockFor(segments, notes) {
       continue
     }
     for (const item of mention.items) {
-      rows.push(`- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation.** Every other kind's row is already
+         addressable by its own words — a thread, a file, an issue — and its link
+         rides in the mention card, because a permalink in a prompt is noise. arXiv
+         rows are titles, authors and dates: without the `abs` address an entity can
+         quote a paper it cannot look up, which is the one thing this connector
+         exists to stop. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      rows.push(
+        `- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`,
+      )
     }
   }
 

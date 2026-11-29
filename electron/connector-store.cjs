@@ -40,8 +40,9 @@ const SCHEMA = 1
  * Where a connector's credential lives, in the one sentence every surface prints.
  *
  * One rule, used by `add()` and `install()`: an `mcp` row's binding is the pool
- * file, an account-bearing row's is a consent round-trip, and everything else is
- * the binary on this machine. Written down once so the index and the page cannot
+ * file, an account-bearing row's is a consent round-trip, a `rest` row with neither
+ * a consent nor a pasted key needs no credential at all, and a `cli` row's is the
+ * binary on this machine. Written down once so the index and the page cannot
  * disagree — the earlier version wrote the CLI sentence onto every non-mcp row and
  * made the renderer compensate.
  */
@@ -53,8 +54,21 @@ const bindingFor = ({ kind, oauth, credential, url }) =>
       : credential === 'token'
         ? 'a token on this machine'
         : oauth === true
-          ? 'oauth · loopback redirect'
-          : 'the CLI on this machine'
+          /* A consent screen and a pasted token are two doors to the same fact: the
+             credential is one account, on this machine, never in the workspace. */
+          ? 'an account on this machine'
+          /* A `rest` row with **neither** — no consent, no pasted key — needs no
+             credential at all: the service answers an address (arXiv's search
+             endpoint). This arm is what keeps the fallback below meaning `cli`; the
+             chain used to end there, so that row was told its credential was a
+             binary no machine has.
+
+             **The words do not grow.** This sentence is a cell in the roster's mono
+             meta line, which is `rest · workspace · <this> · @arxiv:` at 520 px —
+             three lines at 15 px where two fit, if it says one word more. */
+          : kind === 'rest'
+            ? 'an address, no key'
+            : 'the CLI on this machine'
 
 /* The initial a row wears, from its own label — one glyph, never a product logo. */
 const initialOf = (label) => {
@@ -82,6 +96,23 @@ function normaliseVerify(raw) {
 
 function fileOf(record) {
   return path.join(record.path, FILE)
+}
+
+/**
+ * The definition a shipped `mcp` entry installs, as the catalog declares it, or null.
+ *
+ * A command and its args, nothing else: a `url` or an `env` block is a credential's
+ * business, never the catalog's. `chrome-devtools` is the shape this exists for — the
+ * server's own `npx` line, which names no home directory, so the definition syncs and
+ * still means the same thing on the second machine.
+ */
+function shippedServer(entry) {
+  const command = text(entry?.server?.command, 120)
+  if (!command) return null
+  const args = Array.isArray(entry.server.args)
+    ? entry.server.args.map((value) => text(value, 200)).filter(Boolean)
+    : []
+  return { command, ...(args.length ? { args } : {}) }
 }
 
 /** Missing file reads as an empty index: a workspace that never adopted anything
@@ -314,29 +345,39 @@ function list({ workspace } = {}) {
       ([id, entry]) =>
         !known.has(id) && (entry.kind === 'cli' || entry.kind === 'rest' || entry.kind === 'rss'),
     )
-    .map(([id, entry]) => ({
+    .map(([id, entry]) => {
+      /* **The build's answer, not the index row's.** An index row is a snapshot of
+         the release that installed it, and anything it decides — whether this row
+         carries accounts, where its credential lives, which card the page draws —
+         would otherwise describe a connector this build no longer ships. Threads
+         was installed as a paste-once token, became account-bearing, and kept asking
+         for an endpoint and a key because the row still said `oauth: false`. */
+      const shipped = catalog.entryOf(id)
+      const oauth = shipped ? shipped.oauth === true : entry.oauth === true
+      return {
       id,
       label: entry.label || id,
       initial: initialOf(entry.label || id),
       /* Provenance: a row this index says came from the catalog *is* a built-in,
          and the page says so. Anything else stays a row a person added. */
-      builtIn: entry.installedFrom === 'catalog' && catalog.entryOf(id) ? id : '',
+      builtIn: entry.installedFrom === 'catalog' && shipped ? id : '',
       kind: entry.kind,
       scope: 'workspace',
       /* The address an `rss` row was added with — the one kind whose binding is
          its own URL, printed by the pages that read it (`news-store`). */
       url: entry.url || '',
       binding:
+        (shipped
+          ? bindingFor({ kind: entry.kind, oauth, credential: shipped.credential, url: entry.url })
+          : '') ||
         entry.binding ||
-        bindingFor({
-          kind: entry.kind,
-          oauth: entry.oauth === true,
-          credential: catalog.entryOf(id)?.credential,
-          url: entry.url,
-        }),
+        bindingFor({ kind: entry.kind, oauth, url: entry.url }),
       /* The shipped syntax, from the catalog — an installed row offers its mention
          exactly when a resolver exists for it. */
       mention: catalog.mentionOf(id) || entry.mention || '',
+      /* The brand colour the catalog names, if it names one — a service with its own
+         red does not need to be guessed at by a hash of its row id. */
+      hero: shipped?.hero || '',
       summary: catalog.entryOf(id)?.summary || '',
       work: catalog.workOf(id),
       website: catalog.websiteOf(id),
@@ -344,13 +385,14 @@ function list({ workspace } = {}) {
          `token` for a paste-once API key. Without it an *installed* row and the
          catalog row it came from disagreed about which verbs the page offers:
          the row that can actually save a key was the one that could not name it. */
-      credential: catalog.entryOf(id)?.credential || '',
+      credential: shipped?.credential || '',
       /* A declared self-report is what makes it answerable at all. */
       binary: entry.binary || '',
       verify: entry.verify || null,
-      /* An index row that says `oauth` is the flag the roster reads; anything
-         else is a token row and stays absent, never `false`-shaped. */
-      oauth: entry.oauth === true,
+      oauth,
+      /* The provider the account is added under, for the page's card — the same
+         reason the Built-in pane carries it. */
+      provider: shipped?.provider || '',
       tier: entry.tier || '',
       status: entry.kind === 'rss' ? 'installed' : 'not probed',
       /* An account-bearing row has no self-report to declare; its status line is
@@ -360,7 +402,7 @@ function list({ workspace } = {}) {
       statusDetail:
         entry.kind === 'rss'
           ? 'a feed URL · read by News'
-          : entry.oauth === true
+          : oauth
             ? 'no account connected'
             : entry.verify
               ? `${entry.binary || id} ${entry.verify.argv.join(' ')}`
@@ -368,7 +410,8 @@ function list({ workspace } = {}) {
       managed: true,
       unmanaged: false,
       editable: true,
-    }))
+      }
+    })
   const workspaceRows = [...merged, ...custom, ...extras]
 
   /* Catalog entries installed nowhere in this workspace: read-only, one verb. */
@@ -391,12 +434,17 @@ function list({ workspace } = {}) {
            *before* installing had only a binding sentence to introduce it, which
            is the one thing they have not decided on yet. */
         summary: entry.summary || '',
-        /* The provider a not-yet-installed entry signs in with, and the launcher a
-           shipped MCP entry would write. Both are already catalog data; the detail
-           page needs them to describe the entry *before* installing it, and the
-           renderer must not re-derive either from an id. */
+        /* The provider a not-yet-installed entry signs in with, and the definition a
+           shipped MCP entry would write — a launcher script, or the server's own
+           published command (`chrome-devtools`). Both are already catalog data; the
+           detail page needs them to describe the entry *before* installing it, and
+           the renderer must not re-derive either from an id. */
         provider: entry.provider || '',
         launcher: entry.launcher || '',
+        server: shippedServer(entry) || null,
+        /* The brand colour the catalog names, if it names one: the page a person
+           reaches *before* installing paints the same hero as the one after. */
+        hero: entry.hero || '',
         binding: bindingFor({
           kind: entry.kind,
           oauth: entry.oauth === true,
@@ -563,17 +611,26 @@ function install({ workspace, id } = {}) {
      it writes the pool definition, because the workspace is where that program
      lives. The path is workspace-relative — `skills/**` syncs, so a definition
      written this way works on the second machine too, and the id comes from the
-     record rather than a home directory. Nothing else is invented. */
+     record rather than a home directory. Nothing else is invented.
+
+     An entry with no launcher may still ship the server's own command
+     (`entry.server`, Chrome DevTools' `npx` line). That lands in the pool the same
+     way — once, and only when the workspace has no definition for the name — because
+     a row that installs and then has nothing to dial is a row a person has to finish
+     by hand. */
   const launcher = entry.kind === 'mcp' ? text(entry.launcher, 200) : ''
-  if (launcher) {
+  const shipped =
+    entry.kind !== 'mcp'
+      ? null
+      : launcher
+        ? { command: `$HOME/.entity/workspaces/${record.id}/skills/${launcher}` }
+        : shippedServer(entry)
+  if (shipped) {
     const pool = workspaces.mcp(record.id)
     if (!pool.servers?.[name] && !pool.disabled?.[name]) {
       workspaces.writeMcp({
         id: record.id,
-        servers: {
-          ...(pool.servers || {}),
-          [name]: { command: `$HOME/.entity/workspaces/${record.id}/skills/${launcher}` },
-        },
+        servers: { ...(pool.servers || {}), [name]: shipped },
         disabled: pool.disabled || {},
       })
     }

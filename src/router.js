@@ -26,6 +26,7 @@ const GoalCreateView = () => import('@/views/GoalCreateView.vue')
 const GoalsBacklogView = () => import('@/views/GoalsBacklogView.vue')
 const GoalsArchiveView = () => import('@/views/GoalsArchiveView.vue')
 const GoalsCalendarView = () => import('@/views/GoalsCalendarView.vue')
+const NewsItemView = () => import('@/views/NewsItemView.vue')
 const MachineDetailView = () => import('@/views/MachineDetailView.vue')
 const AccountView = () => import('@/views/AccountView.vue')
 const AccountProfileView = () => import('@/views/account/AccountProfileView.vue')
@@ -225,6 +226,16 @@ const router = createRouter({
           name: 'goal',
           component: GoalView,
           meta: { crumb: 'goals', title: 'Goal · entity', rail: false },
+        },
+        {
+          /* A trend's RSS `<link>` is the feed's own XML, so a Google Trends row
+             opens here instead of out there. `crumb: 'news'` keeps the rail's
+             News row current on the child, the way `entity` does under
+             `entities`. */
+          path: ':workspace/news/:feedId/:rank',
+          name: 'news-item',
+          component: NewsItemView,
+          meta: { crumb: 'news', title: 'News · entity', rail: false },
         },
         {
           /* The index is a sibling **above** the detail route: `:name` would
