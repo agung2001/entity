@@ -124,9 +124,15 @@ const sub = computed(() => {
     return `${pick.value?.label || 'The agent'} is installed. It needs to know who you are before it will answer — one page in your browser, then come back. entity never sees the sign-in.`
   }
   if (state.value === 'S5') {
-    return ready.value.length === 1
-      ? 'Already on this computer and signed in. It answers your first question, and you can add another one later.'
-      : 'Both are already on this computer and signed in. Pick the one that answers your first question — the other stays available in every thread.'
+    /* Counted, not assumed: the mockup drew two, and a machine with three ready
+       agents must not read "Both" above a row it calls "the other". */
+    const count = ready.value.length
+    if (count <= 1) {
+      return 'Already on this computer and signed in. It answers your first question, and you can add another one later.'
+    }
+    return count === 2
+      ? 'Both are already on this computer and signed in. Pick the one that answers your first question — the other stays available in every thread.'
+      : `${count} agents are already on this computer and signed in. Pick the one that answers your first question — the rest stay available in every thread.`
   }
   if (state.value === 'S3') {
     return 'Node.js is in. Now pick who answers your questions — you can add another one later, and switching costs nothing.'
