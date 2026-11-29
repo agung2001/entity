@@ -2518,7 +2518,14 @@ function answerFor(segments, notes = []) {
       continue
     }
     for (const item of items) {
-      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation**, and this is the answer a person reads —
+         not the prompt. The address goes on the row (the chat auto-links a bare URL)
+         because without it the answer names five papers nobody can open, which is
+         the one thing an arXiv read is for. Every other kind keeps its row as text:
+         its link is on the mention card, and a threaded permalink in an answer is
+         noise. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`)
     }
     if (mention.note) out.push(`- note: ${mention.note}`)
   }
