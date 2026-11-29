@@ -1247,6 +1247,10 @@
 .slash-grow {
   flex: 1;
   min-width: 0;
+}
+/* The dock orders its own row (attach, hint, grow, send); a composer that is
+   not the dock keeps document order, so the send button sits at the end. */
+.cp-dock .slash-grow {
   order: 2;
 }
 /* hints and the enhance button share one slot: hints need an empty draft,

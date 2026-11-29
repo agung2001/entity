@@ -947,9 +947,121 @@ test('on the draft, a row\'s tick is a lock', () => {
   assert.match(row, /props\.editable && !props\.readonly && !locked\.value/, 'a locked row is not editable')
   assert.match(row, /!compact && !readonly && !locked/, 'a locked row has no menu')
   assert.match(create, /lockable/, 'the draft turns the box into a lock')
-  assert.match(create, /if \(task\.locked\) return/, 'a locked row cannot be removed')
+  assert.match(create, /if \(task\?\.locked\) return/, 'a locked row does not even ask')
+  assert.match(create, /if \(!task \|\| task\.locked\) return/, 'and a locked row cannot be removed')
   assert.match(create, /\(\{ locked, \.\.\.task \}\)/, 'the lock does not become a permission on the stored goal')
   assert.match(store, /locked: raw\.locked === true/, 'a reload of the draft keeps the lock')
+})
+
+test('removing a task asks on the row\'s own words', () => {
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'RemoveTaskDialog.vue'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+
+  /* the row still only says "remove"; each host decides what that means */
+  assert.doesNotMatch(row, /confirm\(/, 'the row does not ask a question of its own')
+  for (const host of [create, view]) {
+    assert.match(host, /@remove="askRemove\(task\)"/, 'the menu asks before it writes')
+    assert.match(host, /<RemoveTaskDialog/, 'one shared question, not a copy per page')
+    assert.match(host, /:open="Boolean\(removeTarget\)"/, 'the dialog is mounted by the row it asks about')
+  }
+  assert.match(create, /note="Nothing is written yet/, 'a draft says the goal does not exist')
+  assert.match(view, /note="This is saved to the goal/, 'a stored goal says it lands at once')
+  assert.match(dialog, /useDialogDismiss\(\{/, 'the question closes on Esc')
+  assert.match(dialog, /class="x mo-x"/, 'the close control is the shell\'s')
+  assert.match(dialog, /btn-danger/, 'the write is the one that loses a row')
+  assert.match(dialog, /emit\('confirm'\)/, 'the dialog asks; it does not write')
+  assert.doesNotMatch(dialog, /call\(/, 'a question does not reach the call table')
+})
+
+test('a task has a number a sentence can point at', () => {
+  const lib = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* one number per row, assigned once: a renumber would make every earlier "#3"
+     in a conversation or a commit point at another row */
+  assert.match(lib, /export const numberOf/, 'the number is read in one place')
+  assert.match(lib, /export const nextSeq/, 'a new row takes the next number')
+  assert.match(lib, /export function withSeqs/, 'a draft is numbered as it is arranged')
+  assert.doesNotMatch(lib, /seq:\s*Math\.random|seq:\s*Date\.now/, 'a number is not a timestamp')
+
+  assert.match(store, /seq: Number\.isInteger\(Number\(raw\.seq\)\)/, 'the file keeps the number')
+  assert.match(store, /numbers\.has\(task\.seq\)/, 'two rows never share a number')
+
+  assert.match(row, /:data-seq="number \|\| undefined"/, 'the row prints the number it has')
+  assert.match(styles, /content: '#' attr\(data-seq\)/, 'the number is a prefix, not a new column')
+  assert.match(create, /withSeqs\(/, 'a drafted plan is numbered')
+  assert.match(create, /seq: nextSeq\(tasks\.value\)/, 'an added row takes the next number')
+  assert.match(view, /seq: nextSeq\(goal\.value\?\.tasks\)/, 'a stored add is numbered too')
+})
+
+test('a composer outside the dock keeps document order', () => {
+  const drawer = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalChatDrawer.vue'), 'utf8')
+  const chat = fs.readFileSync(path.join(SRC, 'styles', 'chat.css'), 'utf8')
+  const goals = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  const composer = fs.readFileSync(path.join(SRC, 'components', 'SlashComposer.vue'), 'utf8')
+
+  /* the dock orders its row; every other host uses the markup's order, so the
+     send button is the last thing in the row instead of sitting before a grow
+     that was ordered after it */
+  assert.match(chat, /\.cp-dock \.slash-grow \{/, 'the order belongs to the dock')
+  const base = chat.slice(chat.indexOf('.slash-grow {'), chat.indexOf('.cp-dock .slash-grow'))
+  assert.doesNotMatch(base, /order:/, 'no order outside the dock')
+
+  /* the `/` and `@` menu is absolute: a host that mounts the composer directly
+     gives it a positioning context, or the menu opens off the panel */
+  assert.match(goals, /\.goalchat \.slash-compose \{[^}]*position: relative/, 'the drawer anchors its composer')
+
+  /* the menu is a surface: Escape closes it before the dialog it sits in */
+  assert.match(composer, /useDialogDismiss\(\{ active: \(\) => boxOpen\.value, close: settle \}\)/, 'the menu is in the Escape stack')
+})
+
+test('a control that cannot act is not drawn', () => {
+  const drawer = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalChatDrawer.vue'), 'utf8')
+
+  /* the drawer cannot stop a oneshot turn and has no enhance handler, so it
+     draws neither — a visible control that does nothing is worse than none */
+  assert.match(drawer, /:show-enhance="false"/, 'no Enhance in the drawer')
+  assert.doesNotMatch(drawer, /:sending="sending"/, 'no stop button for a turn that cannot stop')
+  assert.match(drawer, /class="model-spin"/, 'the wait is the app spinner, not a bespoke pulse')
+})
+
+test('a conversation about a plan lives with the plan', () => {
+  const drawer = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalChatDrawer.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const chat = fs.readFileSync(path.join(ROOT, 'electron', 'goal-chat.cjs'), 'utf8')
+
+  /* no rail: a goal conversation is not a thread, and it must not spawn one */
+  assert.doesNotMatch(drawer, /createThread|setChatDraft|hub\.chat/, 'the drawer does not touch the chat store')
+  assert.match(rpc, /'goals\.chat': \(args\) => goalChat\.chat/, 'one verb runs one turn')
+  assert.match(rpc, /'goals\.chats'/, 'the transcript is read when the drawer opens')
+  assert.match(rpc, /'goals\.chatSave'/, 'and saved with the goal')
+  assert.match(store, /const CHAT_FILE = 'goals\.chats\.json'/, 'the index never pays for a transcript')
+  assert.match(store, /MAX_CHAT_MESSAGES/, 'a conversation is bounded')
+  assert.match(chat, /They are not the plan|locked/, 'the model is told what it may not touch')
+
+  /* step 2 and step 3 only: a plan is what a conversation can point at */
+  assert.match(create, /chatOpen && step === 2/, 'step 1 has no drawer')
+  assert.match(view, /chatOpen && editable/, 'the goal page has one, and a read-only goal does not')
+
+  /* the card asks; the host writes */
+  assert.match(drawer, /emit\('apply', entry\.proposal\)/, 'the card hands the proposal over')
+  assert.match(drawer, /Apply to the plan/, 'the verb says what it does')
+  assert.match(drawer, /function discard/, 'a proposal can be dropped without a write')
+  assert.match(drawer, /useDialogDismiss/, 'Esc closes the drawer')
+  assert.match(drawer, /class="x mo-x gc-x"/, 'the close control is the shell\'s')
+  assert.match(create, /function applyProposal/, 'the page owns the draft write')
+  assert.match(create, /applyOps\(/, 'the page applies the operations')
+  assert.match(view, /function applyProposal/, 'the goal page owns the stored write')
+  assert.match(view, /patch\.tasks = applyOps/, 'one write for sentence and rows')
 })
 
 test('a plan edit is local, not a planning turn', () => {

@@ -289,6 +289,62 @@ export function draftFrom(sentence, deadline, accepted = []) {
 }
 
 /** A new empty row in a group. The store refuses an empty title on save. */
+/** A task's number is how a person points at one row in a sentence. It is
+    assigned once, when the row enters the plan, and never reused — a renumber
+    would make every earlier reference, in a chat or a commit, point at another
+    row. `0` means "not numbered yet" (an older draft). */
+export const numberOf = (task) => {
+  const seq = Number(task?.seq)
+  return Number.isInteger(seq) && seq > 0 ? seq : 0
+}
+
+export const nextSeq = (tasks) =>
+  (Array.isArray(tasks) ? tasks : []).reduce((max, task) => Math.max(max, numberOf(task)), 0) + 1
+
+/** Number the rows that have no number, leaving every existing one alone. */
+export function withSeqs(tasks) {
+  let next = nextSeq(tasks) - 1
+  return (Array.isArray(tasks) ? tasks : []).map((task) => {
+    const seq = numberOf(task)
+    if (seq) return { ...task, seq }
+    next += 1
+    return { ...task, seq: next }
+  })
+}
+
+/**
+ * A conversation's proposal, applied to the plan. Additions get a fresh id so a
+ * row can be edited the moment it lands; a removed number is gone for good, and
+ * the list is renumbered only for rows that have no number yet.
+ */
+export function applyOps(tasks, ops) {
+  let next = Array.isArray(tasks) ? tasks.map((task) => ({ ...task })) : []
+  for (const op of Array.isArray(ops) ? ops : []) {
+    if (!op || typeof op !== 'object') continue
+    if (op.op === 'add' && op.task && String(op.task.title || '').trim()) {
+      next.push({
+        ...blankTask(String(op.task.priority || 'normal')),
+        seq: nextSeq(next),
+        title: String(op.task.title).trim(),
+        entity: String(op.task.entity || ''),
+        effort: String(op.task.effort || ''),
+        date: String(op.task.date || ''),
+      })
+      continue
+    }
+    const n = Number(op.n)
+    if (!Number.isInteger(n) || n <= 0) continue
+    if (op.op === 'remove') {
+      next = next.filter((task) => numberOf(task) !== n)
+      continue
+    }
+    if (op.op === 'edit' && op.task && typeof op.task === 'object') {
+      next = next.map((task) => (numberOf(task) === n ? { ...task, ...op.task } : task))
+    }
+  }
+  return withSeqs(next)
+}
+
 export const blankTask = (priority) => ({
   id: newId(),
   priority,

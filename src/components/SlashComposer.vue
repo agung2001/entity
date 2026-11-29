@@ -477,6 +477,11 @@ const closeAttachment = () => {
 }
 useDialogDismiss({ active: () => Boolean(attachmentOpen.value), close: closeAttachment })
 
+/* The `/` and `@` menu is a surface too: Escape closes it before it reaches the
+   dialog the composer sits in. Without this the composer's own keydown never
+   fires — the stack listens in capture phase and takes the key first. */
+useDialogDismiss({ active: () => boxOpen.value, close: settle })
+
 /** Move complete `@file:` / `@mcp:` / `@connector:` tokens below the prompt. */
 function harvestAttachments(final = false) {
   const pattern = final

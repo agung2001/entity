@@ -109,3 +109,25 @@ export const archiveGoal = (id, workspace) => write('goals.remove', { id }, work
 
 /** The one call that may put a new figure on the page (§F5). */
 export const refreshGoal = (id, workspace) => write('goals.refresh', { id }, workspace)
+
+/* ── the plan's conversation ────────────────────────────────────────────────
+   A goal's conversation lives with the goal, not in the chat rail: it is about
+   this plan, and it is read when the drawer opens, never by the index. Saving is
+   best-effort — a transcript that failed to persist must not stop the plan. */
+export async function loadChats(id, workspace = hub.workspace) {
+  if (!id) return {}
+  try {
+    return (await call('goals.chats', { workspace, id }))?.chats || {}
+  } catch {
+    return {}
+  }
+}
+
+export async function saveChats(id, chats, workspace = hub.workspace) {
+  if (!id) return {}
+  try {
+    return (await call('goals.chatSave', { workspace, id, chats }))?.chats || chats
+  } catch {
+    return chats
+  }
+}

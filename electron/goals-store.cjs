@@ -23,6 +23,10 @@ const workspaces = require('./workspace-store.cjs')
 const runner = require('./goal-runner.cjs')
 
 const FILE = 'goals.json'
+/* Conversations about a plan: read only when a drawer opens, never by the index.
+   Keeping them out of `goals.json` is what keeps the hot read a goal list. */
+const CHAT_FILE = 'goals.chats.json'
+const MAX_CHAT_MESSAGES = 60
 const PRIORITIES = ['critical', 'major', 'normal', 'minor']
 const EFFORTS = ['small', 'medium', 'large']
 const PRIVACY = ['private', 'workspace']
@@ -94,6 +98,8 @@ function taskOf(raw) {
   if (!title) return null
   return {
     id: text(raw.id, 80) || crypto.randomUUID(),
+    /* the number the person references; 0 while a caller has not numbered it */
+    seq: Number.isInteger(Number(raw.seq)) && Number(raw.seq) > 0 ? Number(raw.seq) : 0,
     priority: PRIORITIES.includes(String(raw.priority)) ? String(raw.priority) : 'normal',
     title,
     token: tokenOf(raw.token),
@@ -107,6 +113,102 @@ function taskOf(raw) {
     entity: text(raw.entity, 200),
     effort: EFFORTS.includes(String(raw.effort)) ? String(raw.effort) : '',
   }
+}
+
+/** One message in a goal conversation: who said it, what it said, and the
+    proposal it carried. A message is bounded here so a pasted essay or a runaway
+    model cannot grow the sidecar without limit. */
+function chatMessageOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const role = raw.role === 'goal' ? 'goal' : raw.role === 'user' ? 'user' : ''
+  const body = text(raw.text, 4_000)
+  if (!role || (!body && !raw.proposal)) return null
+  const message = {
+    id: text(raw.id, 80) || crypto.randomUUID(),
+    role,
+    text: body,
+    at: String(raw.at || ''),
+    applied: raw.applied === true,
+  }
+  const proposal = raw.proposal
+  if (proposal && typeof proposal === 'object') {
+    const ops = Array.isArray(proposal.ops)
+      ? proposal.ops.slice(0, 20).map((op) => {
+          if (!op || typeof op !== 'object') return null
+          if (op.op === 'add') {
+            if (!op.task || typeof op.task !== 'object') return null
+            return {
+              op: 'add',
+              task: {
+                title: text(op.task.title, 500),
+                priority: text(op.task.priority, 20),
+                date: day(op.task.date),
+                entity: text(op.task.entity, 200),
+                effort: text(op.task.effort, 20),
+                token: tokenOf(op.task.token),
+              },
+            }
+          }
+          if (op.op === 'edit') {
+            if (!op.task || typeof op.task !== 'object') return null
+            const patch = {}
+            for (const field of ['title', 'priority', 'entity', 'effort']) {
+              if (op.task[field] !== undefined) patch[field] = text(op.task[field], 500)
+            }
+            if (op.task.date !== undefined) patch.date = day(op.task.date)
+            return { op: 'edit', n: Math.max(0, Math.floor(Number(op.n) || 0)), task: patch }
+          }
+          if (op.op === 'remove') return { op: 'remove', n: Math.max(0, Math.floor(Number(op.n) || 0)) }
+          return null
+        }).filter(Boolean)
+      : []
+    message.proposal = {
+      summary: text(proposal.summary, 300),
+      sentence: text(proposal.sentence, 4_000),
+      ops,
+    }
+  }
+  return message
+}
+
+/** entity → messages, bounded both ways. */
+function chatsOf(value) {
+  const chats = {}
+  if (!value || typeof value !== 'object') return chats
+  for (const [entity, messages] of Object.entries(value).slice(0, 24)) {
+    const name = text(entity, 200)
+    if (!name || !Array.isArray(messages)) continue
+    chats[name] = messages
+      .map(chatMessageOf)
+      .filter(Boolean)
+      .slice(-MAX_CHAT_MESSAGES)
+  }
+  return chats
+}
+
+function chatFileOf(workspace) {
+  workspaces.open(workspace)
+  return path.join(workspaces.workspaceDir(workspace), CHAT_FILE)
+}
+
+function readAllChats(workspace) {
+  let body
+  try {
+    body = fs.readFileSync(chatFileOf(workspace), 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return {}
+    throw refusal(`The goal conversations could not be read (${error.message}).`, 'unreadable')
+  }
+  let raw
+  try {
+    raw = JSON.parse(body)
+  } catch {
+    throw refusal(`${CHAT_FILE} is not readable JSON, so reading it would guess.`, 'unreadable')
+  }
+  const all = raw && typeof raw === 'object' && raw.chats && typeof raw.chats === 'object' ? raw.chats : {}
+  const out = {}
+  for (const [id, value] of Object.entries(all)) out[text(id, 80)] = chatsOf(value)
+  return out
 }
 
 /** Entity names, deduplicated: a scope is a set, and a repeated name is one. */
@@ -164,11 +266,20 @@ function taskList(value) {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw refusal('The task list must be an array.', 'invalid')
   const seen = new Set()
+  const numbers = new Set()
+  let next = value.reduce((max, raw) => {
+    const seq = Number(raw?.seq)
+    return Number.isInteger(seq) && seq > 0 ? Math.max(max, seq) : max
+  }, 0)
   return value.map((raw) => {
     const task = taskOf(raw)
     if (!task) throw refusal('Every task needs a title.', 'invalid')
     if (seen.has(task.id)) throw refusal(`Two tasks share the id ${task.id}.`, 'invalid')
     seen.add(task.id)
+    /* a number is unique per goal; a duplicate or missing one is given the next
+       free number rather than silently pointing two rows at `#3` */
+    if (!task.seq || numbers.has(task.seq)) task.seq = (next += 1)
+    numbers.add(task.seq)
     return task
   })
 }
@@ -337,4 +448,21 @@ async function refresh({ workspace, id } = {}) {
   return { goal: goals[at], goals, error: error || '' }
 }
 
-module.exports = { FILE, read, create, update, tick, remove, refresh }
+/** The conversations about one goal, for the drawer that opens beside it. */
+function chats({ workspace, id } = {}) {
+  const all = readAllChats(workspace)
+  return { chats: all[String(id || '')] || {} }
+}
+
+/** Replace one goal's conversations. The drawer owns the text; this bounds it. */
+function saveChats({ workspace, id, chats: value } = {}) {
+  const goalId = String(id || '')
+  if (!goalId) throw refusal('A conversation needs a goal.', 'invalid')
+  const all = readAllChats(workspace)
+  if (value && Object.keys(chatsOf(value)).length) all[goalId] = chatsOf(value)
+  else delete all[goalId]
+  workspaces.writeJson(chatFileOf(workspace), { schema: 1, chats: all })
+  return { chats: all[goalId] || {} }
+}
+
+module.exports = { FILE, CHAT_FILE, read, create, update, tick, remove, refresh, chats, saveChats }

@@ -28,6 +28,7 @@ const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
 const goalsStore = require('./goals-store.cjs')
+const goalChat = require('./goal-chat.cjs')
 const goalDraft = require('./goal-draft.cjs')
 const accountStore = require('./oauth-accounts.cjs')
 const oauthSecrets = require('./oauth-secrets.cjs')
@@ -407,6 +408,12 @@ function createRpc({
        local split as the "Write the tasks myself" exit. */
     'goals.draft': (args) => goalDraft.draft({ ...args, emit }),
     'goals.revise': (args) => goalDraft.revise({ ...args, emit }),
+    /* Talking about the plan on screen: one turn per message, and the answer is a
+       reply plus a proposal the person applies. Stored with the goal, not in the
+       rail — a plan's conversation belongs to the plan. */
+    'goals.chat': (args) => goalChat.chat({ ...args, emit }),
+    'goals.chats': (args) => goalsStore.chats(args),
+    'goals.chatSave': (args) => goalsStore.saveChats(args),
     'connector.remove': async (args) => {
       const answer = connectorStore.remove(args)
       /* An uninstalled connector takes its accounts with it. The removal above

@@ -163,7 +163,7 @@ function stepLabel(event) {
  * how long it has been happening instead of a bare spinner. The final answer is
  * the parser's own trailing text — the same reader the chat uses per harness.
  */
-function runStreaming({ harness, model, instruction, prompt, workspace, draftId, emit }) {
+function runStreaming({ harness, model, instruction, prompt, workspace, draftId, emit, eventKind = 'goal.draft', writing = 'Writing the plan' }) {
   const id = String(harness || '')
   const meta = harnesses.META.find((item) => item.id === id)
   if (!meta) throw new Error('Choose a local harness first.')
@@ -172,7 +172,7 @@ function runStreaming({ harness, model, instruction, prompt, workspace, draftId,
   const started = Date.now()
   const send = (phase, data) => {
     try {
-      emit({ kind: 'goal.draft', workspace, draftId, phase, at: new Date().toISOString(), data })
+      emit({ kind: eventKind, workspace, draftId, phase, at: new Date().toISOString(), data })
     } catch {
       /* a window that closed mid-plan must not break the plan */
     }
@@ -191,7 +191,7 @@ function runStreaming({ harness, model, instruction, prompt, workspace, draftId,
         const now = Date.now()
         if (now - (late.get('text') || 0) < 350) return
         late.set('text', now)
-        send('step', { type: 'text', tool: 'Writing the plan', detail: String(event.step.content || '').replace(/\s+/g, ' ').slice(-140) })
+        send('step', { type: 'text', tool: writing, detail: String(event.step.content || '').replace(/\s+/g, ' ').slice(-140) })
       }
     },
   })
@@ -601,4 +601,4 @@ async function revise({
   return { summary, tasks: next, harness: answer.harness, model: answer.model }
 }
 
-module.exports = { draft, revise, planOf, runStreaming, cleanTasks, digest, stepLabel }
+module.exports = { draft, revise, planOf, runStreaming, cleanTasks, digest, stepLabel, dayOf, localDay, trim }

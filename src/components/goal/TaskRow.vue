@@ -14,7 +14,7 @@
 import { computed, nextTick, ref } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { PRIORITY_ORDER, day, effortWord, priorityWord, taskState } from '@/lib/goals'
+import { PRIORITY_ORDER, day, effortWord, numberOf, priorityWord, taskState } from '@/lib/goals'
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -51,6 +51,7 @@ const due = computed(() => {
   return { late: found === 'overdue', soon: found === 'soon', none: found === 'none' }
 })
 const locked = computed(() => props.task.locked === true)
+const number = computed(() => numberOf(props.task))
 const editable = computed(() => props.editable && !props.readonly && !locked.value)
 const tickLabel = computed(() => {
   if (props.lockable) {
@@ -160,7 +161,7 @@ function setPriority(event) {
     </button>
 
     <template v-if="compact">
-      <span class="tx">
+      <span class="tx" :data-seq="number || undefined">
         <b>{{ task.title || 'Untitled task' }}</b>
         <span class="crumb">
           <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
@@ -194,10 +195,17 @@ function setPriority(event) {
         @keydown="onFieldKey"
         @blur="commit"
       />
-      <button v-else-if="editable" class="tx" type="button" :title="task.title" @click="start('title')">
+      <button
+        v-else-if="editable"
+        class="tx"
+        type="button"
+        :title="task.title"
+        :data-seq="number || undefined"
+        @click="start('title')"
+      >
         {{ task.title || 'Untitled task' }}
       </button>
-      <span v-else class="tx" :title="task.title">{{ task.title || 'Untitled task' }}</span>
+      <span v-else class="tx" :title="task.title" :data-seq="number || undefined">{{ task.title || 'Untitled task' }}</span>
 
       <span v-if="showEntity" class="te" :title="task.entity || 'No entity assigned'">
         <EntityMark v-if="task.entity" mini animate :entity="task.entity" />

@@ -11,19 +11,21 @@
  * the tick as `aria-disabled`, drops `.tmenu` and `+ task` from the DOM, and names
  * the owner in a `.notebar` (§F5r).
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GoalBar from '@/components/goal/GoalBar.vue'
 import GoalNext from '@/components/goal/GoalNext.vue'
 import GoalSources from '@/components/goal/GoalSources.vue'
 import NavIcon from '@/components/NavIcon.vue'
+import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
+import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { ago, createThread, hub, setChatDraft } from '@/stores/hub'
-import { PRIORITY_ORDER, barOf, blankTask, countsOf, day, effortWord, priorityWord } from '@/lib/goals'
+import { PRIORITY_ORDER, applyOps, barOf, blankTask, countsOf, day, effortWord, nextSeq, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
-import { archiveGoal, goals, loadGoals, refreshGoal, tickTask, updateGoal } from '@/stores/goals'
+import { archiveGoal, goals, loadChats, loadGoals, refreshGoal, saveChats, tickTask, updateGoal } from '@/stores/goals'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +34,11 @@ const busy = ref(false)
 const refreshing = ref(false)
 const refreshingError = ref('')
 const pageError = ref('')
+const removeTarget = ref(null)
+/* the plan's conversation, per entity — read when the drawer opens, saved after
+   every turn so a reload keeps what was said */
+const chats = ref({})
+const chatOpen = ref(false)
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
 const goal = computed(() => goals.items.find((entry) => entry.id === String(route.params.id || '')))
@@ -60,6 +67,15 @@ onMounted(() => {
   if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
 })
 
+watch(
+  () => goal.value?.id,
+  async (id) => {
+    if (!id) return
+    chats.value = await loadChats(id, workspace.value)
+  },
+  { immediate: true },
+)
+
 async function save(patch) {
   if (!goal.value) return
   busy.value = true
@@ -81,14 +97,22 @@ async function patchTask(task, patch) {
   await save({ tasks: tasksWith(task, patch) })
 }
 
-async function removeTask(task) {
+function askRemove(task) {
   if (!editable.value) return
+  removeTarget.value = task
+}
+
+/** Confirmed on the task's own words: this write is stored the moment it lands. */
+async function removeTask() {
+  const task = removeTarget.value
+  if (!editable.value || !task) return
+  removeTarget.value = null
   await save({ tasks: (goal.value?.tasks || []).filter((entry) => entry.id !== task.id) })
 }
 
 async function addTask(priority) {
   if (!editable.value) return
-  await save({ tasks: [...(goal.value?.tasks || []), blankTask(priority)] })
+  await save({ tasks: [...(goal.value?.tasks || []), { ...blankTask(priority), seq: nextSeq(goal.value?.tasks) }] })
 }
 
 /**
@@ -146,6 +170,24 @@ async function refresh() {
   }
 }
 
+function onChats(next) {
+  chats.value = next
+  if (goal.value) saveChats(goal.value.id, next, workspace.value)
+}
+
+/** The card's proposal is one write, like any other plan edit — tasks and the
+    sentence together, so a row never lands under a sentence nobody accepted. */
+async function applyProposal(proposal) {
+  if (!editable.value) return
+  const patch = {}
+  const nextSentence = String(proposal?.sentence || '').trim()
+  if (nextSentence) patch.sentence = nextSentence
+  const ops = Array.isArray(proposal?.ops) ? proposal.ops : []
+  if (ops.length) patch.tasks = applyOps(goal.value?.tasks || [], ops)
+  if (!Object.keys(patch).length) return
+  await save(patch)
+}
+
 async function archive() {
   if (!goal.value) return
   busy.value = true
@@ -163,7 +205,7 @@ async function archive() {
 <template>
   <div class="view detail-view">
     <GoalsSubnav />
-    <div class="goals-page">
+    <div class="goals-page" :class="{ 'chat-open': chatOpen && editable }">
 
       <div v-if="goal" class="goal-head-wrap">
         <header class="page-head">
@@ -177,6 +219,12 @@ async function archive() {
             <p class="page-sub">{{ goal.sentence }}</p>
           </div>
           <div class="head-actions">
+            <button v-if="editable" class="btn chat-plan" type="button" :disabled="busy || refreshing" @click="chatOpen = true">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
+              </svg>
+              Chat
+            </button>
             <button v-if="editable" class="btn" type="button" :disabled="busy || refreshing" @click="archive">Archive</button>
             <button class="btn btn-ink" type="button" :disabled="busy || refreshing" @click="refresh">
               <UiIcon name="refresh" />
@@ -249,7 +297,7 @@ async function archive() {
                   @chat="chatAbout(task)"
                   @tick="tick(task, $event)"
                   @update="patchTask(task, $event)"
-                  @remove="removeTask(task)"
+                  @remove="askRemove(task)"
                 />
               </ul>
             </div>
@@ -302,6 +350,26 @@ async function archive() {
           <router-link class="btn" :to="{ name: 'goals', params: { workspace } }">Back to your goals</router-link>
         </div>
       </div>
+
+      <RemoveTaskDialog
+        :open="Boolean(removeTarget)"
+        :task="removeTarget"
+        note="This is saved to the goal the moment it lands."
+        @close="removeTarget = null"
+        @confirm="removeTask"
+      />
+
+      <GoalChatDrawer
+        :open="chatOpen && editable"
+        :workspace="workspace"
+        :goal-id="goal?.id || ''"
+        :plan="{ sentence: goal?.sentence || '', deadline: goal?.deadline || '', tasks: goal?.tasks || [], scope: goal?.scope || 'auto', entities: goal?.entities || [] }"
+        :default-entity="goal?.plannedBy || ''"
+        :chats="chats"
+        @close="chatOpen = false"
+        @update:chats="onChats"
+        @apply="applyProposal"
+      />
     </div>
   </div>
 </template>

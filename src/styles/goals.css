@@ -1396,6 +1396,16 @@
 }
 /* no line clamp on a wide row: the task's own words are the thing being read,
    and a two-line clamp hid the end of a real title. The row grows instead. */
+/* the number a conversation points at: a prefix on the title cell, so every
+   grid (compact, wide, no-source, phone) keeps its columns */
+.goals-page .task .tx[data-seq]::before {
+  content: '#' attr(data-seq);
+  margin-right: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
 .goals-page .task.task-wide .tx {
   font-size: var(--fs-body);
   line-height: 1.4;
@@ -1568,6 +1578,26 @@
 }
 .goals-page .plan-warn b {
   font-weight: 500;
+}
+.goals-page .dph .chat-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.goals-page .dph .chat-plan:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.goals-page .dph .chat-plan:disabled {
+  opacity: 0.5;
 }
 .goals-page .dph .add .add-kbd {
   margin-left: 6px;
@@ -1799,6 +1829,44 @@
 }
 .modal.taskdlg:focus {
   outline: none;
+}
+.modal.taskremove {
+  width: min(460px, 94vw);
+}
+.modal.taskremove:focus {
+  outline: none;
+}
+.taskremove .mo-head {
+  padding: 20px 20px 0;
+}
+.taskremove-body {
+  padding: 14px 20px 6px;
+}
+.taskremove .rm-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.taskremove .rm-meta {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taskremove .mo-foot {
+  align-items: center;
+}
+.taskremove .mo-foot .sp {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  /* the question and the buttons are the dialog; the footnote is not */
+  .taskremove .galfoot-why {
+    display: none;
+  }
 }
 .taskdlg .mo-head {
   padding: 20px 20px 0;
@@ -3212,3 +3280,298 @@
     margin-top: 18px;
   }
 }
+
+/* ── the plan's conversation: a drawer, not a thread ────────────────────────
+   A goal draft has no thread and no rail row, so its conversation lives beside
+   the plan it talks about. The drawer asks; the page writes. */
+.goalchat {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  width: min(400px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  box-shadow: -18px 0 48px rgba(10, 10, 10, 0.12);
+}
+.goalchat .gc-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.gc-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 30px;
+}
+.gc-title b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-title span {
+  font-size: var(--fs-micro);
+  font-family: var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goalchat .gc-x {
+  top: 13px;
+  right: 12px;
+}
+.goalchat .gc-pick {
+  align-self: flex-start;
+}
+.goalchat .gc-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.goalchat .gc-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.goalchat .gc-empty b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.goalchat .gc-empty code {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink);
+}
+.gc-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.gc-msg[data-role='user'] {
+  align-items: flex-end;
+}
+.gc-msg[data-role='user'] .gc-who {
+  flex-direction: row-reverse;
+}
+.gc-msg[data-role='user'] .gc-text {
+  background: var(--surface-2, var(--surface));
+  border-color: var(--border);
+}
+.gc-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-who b {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.gc-text {
+  margin: 0;
+  /* shrink to the words: a short answer is a line, not a card */
+  max-width: 92%;
+  align-self: flex-start;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gc-msg[data-role='user'] .gc-text {
+  align-self: flex-end;
+  border-color: var(--border);
+}
+.gc-card {
+  width: 100%;
+  margin-top: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  overflow: hidden;
+}
+.gc-card[data-applied='1'] {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.gc-card-sum {
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.gc-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 5px 0;
+}
+.gc-card li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 11px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.gc-card li .l {
+  flex: none;
+  min-width: 52px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-card li[data-kind='add'] .l {
+  color: var(--accent-ink);
+}
+.gc-card li[data-kind='remove'] .l {
+  color: var(--danger);
+}
+.gc-card li .t {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.gc-card li .m {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-align: right;
+}
+.gc-card li[data-kind='sentence'] {
+  flex-direction: column;
+  gap: 3px;
+}
+.gc-card li[data-kind='sentence'] q {
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink);
+  quotes: '“' '”';
+}
+.gc-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-top: 1px solid var(--border);
+}
+.gc-card-done {
+  margin: 0;
+  padding: 8px 11px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.gc-wait b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-wait .d {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.gc-wait-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.gc-wait-head .model-spin {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+.goalchat .gc-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+/* The `/` and `@` menu is absolutely positioned against the composer. In a card
+   the `.cm` wrapper is the positioned box; in this drawer there is no wrapper,
+   so without this the menu anchors to the fixed panel and opens off-screen. */
+.goalchat .slash-compose {
+  position: relative;
+  width: 100%;
+}
+.gc-err {
+  padding: 7px 9px;
+  border: 1px solid color-mix(in oklab, var(--danger) 26%, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.gc-note {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* The drawer pushes the page on a wide screen, so the head's verbs stay
+   reachable — a panel that hides the button it was opened from is a trap. Under
+   the breakpoint it overlays, and its own close control is the way out. */
+@media (min-width: 1180px) {
+  .goal-wiz.chat-open {
+    padding-right: 420px;
+  }
+  .goals-page.chat-open {
+    padding-right: 420px;
+  }
+}
+@media (max-width: 1179px) {
+  .goal-wiz.chat-open,
+  .goals-page.chat-open {
+    padding-right: 0;
+  }
+}
+@media (max-width: 640px) {
+  .goalchat {
+    width: 100vw;
+    border-left: 0;
+  }
+}
+

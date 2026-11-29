@@ -20,11 +20,13 @@ import { call, onRunEvent } from '@/composables/localBridge'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import DraftCalendar from '@/components/goal/DraftCalendar.vue'
 import GoalFields from '@/components/goal/GoalFields.vue'
+import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
+import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
-import { EFFORT_WEIGHT, PRIORITY_ORDER, blankTask, day, draftFrom, pinLocked, priorityWord, today } from '@/lib/goals'
+import { EFFORT_WEIGHT, PRIORITY_ORDER, applyOps, blankTask, day, draftFrom, nextSeq, pinLocked, priorityWord, today, withSeqs } from '@/lib/goals'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { clearDraft, readDraft, saveDraft, sweepDrafts } from '@/lib/draftCache'
 import { dialogDepth, useDialogDismiss } from '@/composables/useDialog'
@@ -218,6 +220,11 @@ const planView = ref('list')
    planning turn. The dates were reasoned together, so a hand-edited plan can
    drift — that is a deliberate trade for not paying per keystroke. */
 const taskOpen = ref(false)
+const removeTarget = ref(null)
+/* The plan's own conversation, per entity, is part of the draft: it is why the
+   plan looks the way it does, so it is restored with it. */
+const chats = ref({})
+const chatOpen = ref(false)
 /* the row's own dialog: editing it is a local write, unlike adding or removing */
 const editingTask = ref(null)
 const deadline = ref('')
@@ -514,7 +521,7 @@ watch(step, (value) => emit('update:step', value), { immediate: true })
 /** A new plan replaces the old one; the locked rows are the only survivors. */
 function applyDraft(proposed, source) {
   const pinned = tasks.value.filter((task) => task.locked)
-  tasks.value = pinLocked(proposed, pinned)
+  tasks.value = withSeqs(pinLocked(proposed, pinned))
   draftSource.value = source
   step.value = 2
 }
@@ -569,7 +576,7 @@ function draftLocally() {
   if (!canDraft.value) return
   draftError.value = ''
   const answer = draftFrom(sentence.value, deadline.value, tasks.value)
-  tasks.value = pinLocked(answer.tasks, tasks.value)
+  tasks.value = withSeqs(pinLocked(answer.tasks, tasks.value))
   draftSource.value = 'local'
   draftSignature.value = signature()
   draftSummary.value = ''
@@ -596,7 +603,7 @@ function submitTask(text, entityName, attached = []) {
         value: String(first.value || ''),
       }
     : { kind: 'draft', label: '', value: '' }
-  tasks.value = [...tasks.value, { ...blankTask('normal'), title, entity: owner, token }]
+  tasks.value = [...tasks.value, { ...blankTask('normal'), seq: nextSeq(tasks.value), title, entity: owner, token }]
 }
 
 function openTaskEdit(task) {
@@ -615,9 +622,31 @@ function updateTask(task, patch) {
 }
 
 /** A locked row is exactly that: plan edits leave it alone. */
-function removeTask(task) {
-  if (task.locked) return
+/** A menu item under the row you meant to edit is one sentence from the wrong
+    loss, so removal asks on the task's own words first. */
+function askRemove(task) {
+  if (task?.locked) return
+  removeTarget.value = task
+}
+
+function removeTask() {
+  const task = removeTarget.value
+  if (!task || task.locked) return
   tasks.value = tasks.value.filter((entry) => entry.id !== task.id)
+  removeTarget.value = null
+}
+
+/**
+ * A card's proposal, applied. The sentence first, then the rows — one local write,
+ * no planning turn. Applying is a deliberate edit, so the plan is not stale
+ * afterwards: `Draft again` is for changes made on step 1, not for chat.
+ */
+function applyProposal(proposal) {
+  const nextSentence = String(proposal?.sentence || '').trim()
+  if (nextSentence) sentence.value = nextSentence
+  const ops = Array.isArray(proposal?.ops) ? proposal.ops : []
+  if (ops.length) tasks.value = applyOps(tasks.value, ops)
+  draftSignature.value = signature()
 }
 
 function toggle(task, done) {
@@ -637,6 +666,7 @@ function snapshot() {
     tasks: tasks.value,
     draftSource: draftSource.value,
     summary: draftSummary.value,
+    chats: chats.value,
     /* a local file's bytes are not a draft: they are what the quota cannot hold,
        and the goal keeps the reference anyway */
     attachments: attachments.value.map(({ data, ...rest }) => rest),
@@ -669,7 +699,8 @@ function restore() {
   if (value.privacy === 'workspace' || value.privacy === 'private') privacy.value = value.privacy
   plannedBy.value = RESTORE_ENTITY(value.plannedBy ?? value.entity)
   harness.value = RESTORE_HARNESS(value.harness)
-  tasks.value = Array.isArray(value.tasks) ? value.tasks.filter(RESTORE_TASK) : []
+  tasks.value = Array.isArray(value.tasks) ? withSeqs(value.tasks.filter(RESTORE_TASK)) : []
+  chats.value = value.chats && typeof value.chats === 'object' ? value.chats : {}
   if (value.draftSource === 'local' || value.draftSource === 'harness') draftSource.value = value.draftSource
   draftSummary.value = typeof value.summary === 'string' ? value.summary : ''
   attachments.value = Array.isArray(value.attachments) ? value.attachments : []
@@ -698,6 +729,7 @@ function startOver() {
   draftSource.value = ''
   draftSummary.value = ''
   draftError.value = ''
+  chats.value = {}
 }
 
 function cancel() {
@@ -718,6 +750,7 @@ watch(
     tasks,
     draftSource,
     attachments,
+    chats,
   ],
   scheduleSave,
   { deep: true },
@@ -759,7 +792,7 @@ async function create() {
 </script>
 
 <template>
-  <div class="goal-wiz">
+  <div class="goal-wiz" :class="{ 'chat-open': chatOpen && step === 2 }">
     <header class="page-head">
       <div>
         <div class="board-eyebrow">
@@ -919,6 +952,12 @@ async function create() {
             <button type="button" role="tab" :aria-selected="planView === 'calendar' ? 'true' : 'false'" @click="planView = 'calendar'">Calendar</button>
           </span>
           <span class="sp"></span>
+          <button class="chat-plan" type="button" :disabled="drafting" @click="chatOpen = true">
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
+            </svg>
+            Chat
+          </button>
           <button class="add" type="button" :disabled="drafting" @click="addTask">
             + Task<kbd class="add-kbd">{{ taskKey }}</kbd>
           </button>
@@ -953,7 +992,7 @@ async function create() {
                 @tick="toggle(task, $event)"
                 @update="updateTask(task, $event)"
                 @edit="openTaskEdit(task)"
-                @remove="removeTask(task)"
+                @remove="askRemove(task)"
               />
             </ul>
           </div>
@@ -976,6 +1015,14 @@ async function create() {
         </button>
       </div>
     </template>
+
+    <RemoveTaskDialog
+      :open="Boolean(removeTarget)"
+      :task="removeTarget"
+      note="Nothing is written yet — the goal does not exist. Add the task again from + Task if you change your mind."
+      @close="removeTarget = null"
+      @confirm="removeTask"
+    />
 
     <TaskEditDialog
       :open="Boolean(editingTask)"
@@ -1067,6 +1114,17 @@ async function create() {
       :harness="harness"
       @close="enhanceOpen = false"
       @apply="applyEnhancement"
+    />
+
+    <GoalChatDrawer
+      :open="chatOpen && step === 2"
+      :workspace="hub.workspace"
+      goal-id=""
+      :plan="{ sentence, deadline, tasks, scope: effectiveScope.mode, entities: allowedEntities }"
+      :default-entity="plannedBy"
+      v-model:chats="chats"
+      @close="chatOpen = false"
+      @apply="applyProposal"
     />
   </div>
 </template>

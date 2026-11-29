@@ -870,6 +870,64 @@ sync. Editing the goal belongs in the step that owns it.
 - **A confirmation is dismissible like any surface.** `useDialogDismiss`, the
   `scrim-dialog` variant, and the `x mo-x` shell control.
 
+## A composer is portable only if its host pays for the box
+
+`SlashComposer` is the app's composer, but three of its rules were written for
+the one place it started: the chat dock. Mounting it elsewhere found all three.
+
+- **The dock's `order` is the dock's.** `.cp-dock` reorders its row (attach,
+  hint, grow, send). Applied globally, that `order` puts the grow *after* the
+  send button, so a composer in a drawer had its send arrow stranded mid-row.
+  Ordering lives under `.cp-dock`; every other host keeps document order.
+- **The command menu needs a positioning context.** `.ask-cmdbox` is absolute
+  above the composer, so the host must be `position: relative`. A drawer that
+  mounts the composer directly gets a menu anchored to the fixed panel — open,
+  populated, and entirely off-screen.
+- **The menu is a surface too.** It sits in the same Escape stack as a dialog:
+  one Escape closes the menu, the next closes what holds it. The composer's own
+  `keydown` never gets the key first — the stack listens in capture.
+
+## A control that cannot act is not drawn
+
+A composer draws a stop button while `sending`, and an `Enhance` while there is
+text. In the plan's drawer neither has a handler — the turn is a one-shot and
+nothing enhances a message — so both were visible and dead. Pass
+`show-enhance="false"` and do not pass `sending`; show the work with the app's
+spinner in the drawer's own wait row instead. A disabled control is honest; a
+live-looking one that swallows the click is not.
+
+## A plan's conversation belongs to the plan, not the rail
+
+Step 2 asks you to operate a plan. Sometimes the next move is easier to say than
+to click — and sometimes you do not know the move until you have talked it
+through. So the plan has a conversation, on its right, and it is **not a
+thread**:
+
+- **No goal, no drawer.** A conversation about a plan needs a plan to point at,
+  so the drawer exists on step 2 and step 3 and nowhere else. Step 1 has no
+  right panel; there is nothing to talk about yet.
+- **It stays with the plan.** `goals.chat` is one harness turn that answers with
+  prose *and* a proposal. The transcript is stored beside the goal
+  (`goals.chats.json`), never in the chat rail: the index does not read it, the
+  rail does not list it, and "spawn an entity" does not mean "add a thread".
+- **Any entity can be asked, and each keeps its own conversation.** Entities
+  have specialised knowledge; the drawer's header is the app's `PickMenu`, and
+  switching it switches conversations rather than merging two voices.
+- **The answer is a proposal, and the card is the confirmation.** The drawer
+  renders `sentence · add · edit · remove` against the plan's own numbers, with
+  `Apply to the plan` and `Discard`. The drawer never writes: it emits `apply`,
+  and the page that owns the plan performs one local edit. Applying refreshes the
+  draft's signature — a change you accepted is not drift.
+- **Locked rows are off limits to the model too.** The brief says so, and the
+  server drops an operation that names one. A pin that only holds on the button
+  path is not a pin.
+- **A turn is not a re-plan.** No turn is spent applying the card, and no card
+  applies itself. Prose without operations stays prose.
+- **The drawer pushes the page on a wide screen.** It is fixed at 380–400 px;
+  above 1180 px the content makes room, so the head's `Create goal` is never
+  hidden behind the panel it opened with. Under it, the drawer overlays and its
+  own `x mo-x` is the exit.
+
 ## A goal has a planner and a scope, and they are not one picker
 
 Step 1 asked one `Entity` control to mean two things: whose harness and skills run
@@ -945,6 +1003,21 @@ tokens and time per keystroke. It is not the answer:
   date are set in the row or its edit dialog; a modal that asks for all of them
   first asks the person to do the planning. The dialog says `Add task`, not
   "and re-plan".
+- **A task's number is a reference, assigned once.** The plan prints `#3`, a
+  conversation says "move #3", and the card's diff says `#3`. The number is
+  `seq`, taken when a row enters the plan and never reused — a positional
+  number would renumber on the next removal and make every earlier reference
+  point at a different row. A row that arrives without one is numbered; two rows
+  that arrive with the same one are split. It survives `Create`, so step 3 reads
+  the same numbers the conversation used.
+- **A removal asks on the row's own words.** `Remove task` sits one item under
+  `Edit task` in a menu opened on a row you are reading quickly, and a plan is a
+  list somebody arranged. So removal opens `RemoveTaskDialog`, which reads the
+  task back — title, priority, effort, date, entity — before the list shrinks.
+  The dialog does not know where the plan lives: the host passes the sentence
+  that says what the loss means (`Nothing is written yet` on a draft, `saved to
+  the goal` on the stored page) and performs the write on `confirm`. The dialog
+  owns the question; the host owns the write.
 
 
 ## Common mistakes
