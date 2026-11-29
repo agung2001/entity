@@ -24,17 +24,142 @@ const HOME = os.homedir()
 const CONFIG = path.join(workspaces.ROOT, 'harnesses.json')
 const MODEL_TTL = 60_000
 
-/* The one harness list. The renderer reads it through `harness.list` instead of
-   carrying a copy, so adding a CLI here is the whole change. */
+/* Every fact the wizard's step 2 needs about a harness. `pkg` is the npm
+   package that installs it, verified against the registry (`npm view <pkg>
+   version`) — an empty string is the fact "not npm-installable", not a gap.
+   `docs` is the one canonical setup/sign-in page per entry: the wizard's
+   `Setup` opens it, and the Harnesses settings keeps its own `Open guide`
+   behaviour, deliberately not unified. `size` is the approximated download or
+   install footprint, `''` when there is no single number to stand behind.
+   `install` is the per-platform route `harness-install.cjs` takes, and it is
+   the only place a package name or a URL becomes a command. */
+const npmAll = () => ({ darwin: { kind: 'npm' }, win32: { kind: 'npm' }, linux: { kind: 'npm' } })
+
 const META = [
-  { id: 'claude', label: 'Claude Code', command: 'claude' },
-  { id: 'codex', label: 'Codex', command: 'codex' },
-  { id: 'opencode', label: 'opencode', command: 'opencode' },
-  { id: 'gemini', label: 'Gemini CLI', command: 'gemini' },
-  { id: 'ollama', label: 'Ollama', command: 'ollama' },
-  { id: 'pi', label: 'pi', command: 'pi' },
-  { id: 'antigravity', label: 'Antigravity', command: 'agy' },
-  { id: 'hermes', label: 'Hermes Agent', command: 'hermes' },
+  {
+    id: 'claude',
+    label: 'Claude Code',
+    command: 'claude',
+    pkg: '@anthropic-ai/claude-code',
+    docs: 'https://docs.claude.com/en/docs/claude-code/overview',
+    size: '',
+    account: 'sign-in after',
+    blurb:
+      'The most reliable at multi-step work: it reads a file, edits it and runs the command to check.',
+    /* Product advice, not machine order: the first CLI the probe happens to
+       find must never be what the card recommends. */
+    recommended: true,
+    install: npmAll(),
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    command: 'codex',
+    pkg: '@openai/codex',
+    docs: 'https://developers.openai.com/codex/cli/',
+    size: '',
+    account: 'paid plan or API key',
+    blurb: "OpenAI's agent. Needs a paid ChatGPT plan or an API key of your own.",
+    install: npmAll(),
+  },
+  {
+    id: 'opencode',
+    label: 'opencode',
+    command: 'opencode',
+    pkg: 'opencode-ai',
+    docs: 'https://opencode.ai/docs/',
+    size: '',
+    account: 'bring your own key',
+    blurb: 'Open source, and any model it can reach — some of them free.',
+    install: npmAll(),
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini CLI',
+    command: 'gemini',
+    pkg: '@google/gemini-cli',
+    docs: 'https://github.com/google-gemini/gemini-cli',
+    size: '122 MB',
+    account: 'free tier, sign-in after',
+    blurb: "Google's agent, free on a Google account.",
+    install: npmAll(),
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama',
+    command: 'ollama',
+    /* Not on npm: the `ollama` package there is the JS client, not the server. */
+    pkg: '',
+    docs: 'https://ollama.com',
+    size: '',
+    account: 'no account needed',
+    blurb: 'Runs the model on this computer with no account, and about 8 GB of disk for the weights.',
+    install: {
+      darwin: { kind: 'brew', formula: 'ollama' },
+      win32: { kind: 'winget', id: 'Ollama.Ollama' },
+      linux: {
+        kind: 'manual',
+        url: 'https://ollama.com/download/linux',
+        command: 'curl -fsSL https://ollama.com/install.sh | sh',
+      },
+    },
+  },
+  {
+    id: 'pi',
+    label: 'pi',
+    command: 'pi',
+    pkg: '@earendil-works/pi-coding-agent',
+    docs: 'https://github.com/earendil-works/pi',
+    size: '25 MB',
+    account: 'bring your own key',
+    blurb: 'A small agent that runs on the providers you already have keys for.',
+    install: npmAll(),
+  },
+  {
+    id: 'antigravity',
+    label: 'Antigravity',
+    command: 'agy',
+    /* Ships inside Google's editor, not as a package. */
+    pkg: '',
+    docs: 'https://antigravity.google',
+    size: '',
+    account: 'sign-in after',
+    blurb: "Google's editor with an agent built in; the command arrives with the app.",
+    install: {
+      darwin: { kind: 'manual', url: 'https://antigravity.google/download', command: '' },
+      win32: { kind: 'manual', url: 'https://antigravity.google/download', command: '' },
+      linux: { kind: 'manual', url: 'https://antigravity.google/download', command: '' },
+    },
+  },
+  {
+    id: 'hermes',
+    label: 'Hermes Agent',
+    command: 'hermes',
+    /* A Python tool with its own installer; the npm `hermes-agent` is an
+       unofficial bridge, so it is deliberately not offered here. */
+    pkg: '',
+    docs: 'https://github.com/NousResearch/hermes-agent',
+    size: '',
+    account: 'bring your own key',
+    blurb: 'An agent that keeps its own memory and writes its own skills as it goes.',
+    install: {
+      darwin: {
+        kind: 'manual',
+        url: 'https://hermes-agent.nousresearch.com',
+        command: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
+      },
+      win32: {
+        kind: 'manual',
+        url: 'https://hermes-agent.nousresearch.com',
+        command: 'iex (irm https://hermes-agent.nousresearch.com/install.ps1)',
+      },
+      linux: {
+        kind: 'manual',
+        url: 'https://hermes-agent.nousresearch.com',
+        command: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
+      },
+    },
+  },
 ]
 
 const cache = new Map()
@@ -460,10 +585,218 @@ function snapshot() {
   }
 }
 
+/* ── the wizard's step 2: what this machine has, and what it would need ─────
+   Two sections on that screen — the groundwork (Node.js required, Git
+   optional) and the agent — so this is the one read that answers both. Nothing
+   here throws on a missing binary: "not found" is an answer, and the wizard
+   renders it.
+
+   `ready` is "installed and configured", which is not the same as "installed":
+   a CLI with a bin and no model answers its first turn with an error, and that
+   is the failure the wizard exists to prevent. */
+
+/** Two entries have no config probe in this repo (`configuredModel` returns ''
+    for both), so demanding a model would mark a working install "setup needed"
+    forever. ponytail: the ceiling is that a binary with nothing pulled still
+    reads ready; the upgrade path is a real probe per harness — `ollama list`
+    for the first, `opencode auth list` for the second. */
+const NO_CONFIG_PROBE = new Set(['ollama', 'opencode'])
+
+/** `--version` with a cap, never through a shell, and never fatal. */
+function versionOf(binaryPath, prefix) {
+  if (!binaryPath) return ''
+  try {
+    const result = spawnSync(binaryPath, ['--version'], {
+      encoding: 'utf8',
+      timeout: 2000,
+      maxBuffer: 256 * 1024,
+      env: process.env,
+    })
+    if (result.error || result.status !== 0) return ''
+    const first = String(result.stdout || result.stderr || '').split(/\r?\n/)[0]
+    return first.replace(new RegExp(`^${prefix}\\s*`), '').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** `{ id, name }` on Linux, from the one file that always has it. */
+function osRelease() {
+  try {
+    const text = fs.readFileSync('/etc/os-release', 'utf8')
+    const field = (key) =>
+      String(text.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1] || '')
+        .trim()
+        .replace(/^["']|["']$/g, '')
+    const id = field('ID')
+    if (!id) return null
+    return { id, name: field('PRETTY_NAME') || field('NAME') || id }
+  } catch {
+    return null
+  }
+}
+
+/* Which package format a distro takes. The two families cover every id this
+   list can see; anything else is `manual`, and the person gets a command to
+   copy instead of a download that would not install. */
+const DEB = new Set([
+  'debian', 'ubuntu', 'linuxmint', 'pop', 'elementary', 'zorin', 'kali', 'raspbian', 'devuan', 'mx',
+])
+const RPM = new Set([
+  'fedora', 'rhel', 'centos', 'rocky', 'almalinux', 'ol', 'amzn', 'opensuse', 'suse', 'mageia',
+])
+
+const NODE_VERSION = '22.11.0'
+const GIT_WINDOWS = 'Git.Git'
+
+/** The groundwork: two rows, in the order the screen shows them. */
+function requirementsFor(platform, distro) {
+  const node = `node-v${NODE_VERSION}`
+  const deb = DEB.has(distro?.id || '')
+  const rpm = RPM.has(distro?.id || '')
+  const nodeInstall =
+    platform === 'darwin'
+      ? {
+          kind: 'pkg',
+          url: `https://nodejs.org/dist/v${NODE_VERSION}/${node}.pkg`,
+          fallback: 'brew install node@22',
+        }
+      : platform === 'win32'
+        ? {
+            kind: 'winget',
+            id: 'OpenJS.NodeJS.LTS',
+            url: `https://nodejs.org/dist/v${NODE_VERSION}/${node}-x64.msi`,
+            fallback: 'winget install OpenJS.NodeJS.LTS',
+          }
+        : deb
+          ? {
+              kind: 'deb',
+              url: `https://deb.nodesource.com/node_22.x/pool/main/n/nodejs/nodejs_${NODE_VERSION}-1nodesource1_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.deb`,
+              fallback: 'sudo apt-get install -y nodejs',
+            }
+          : {
+              /* NodeSource publishes no stable .rpm file path — the repository
+                 is dnf-only — so an rpm distro gets the line to paste rather
+                 than a download that 404s. ponytail: the ceiling is two
+                 commands instead of one click; the upgrade path is
+                 `dnf install -y nodejs:22` once that module is common. */
+              kind: 'manual',
+              url: 'https://github.com/nodesource/distributions',
+              command: rpm
+                ? 'curl -fsSL https://rpm.nodesource.com/setup_22.x | sudo bash - && sudo dnf install -y nodejs'
+                : 'curl -fsSL https://deb.nodesource.com/setup_22.x | sudo bash - && sudo apt-get install -y nodejs',
+            }
+  const gitInstall =
+    platform === 'darwin'
+      ? { kind: 'brew', formula: 'git', command: 'xcode-select --install' }
+      : platform === 'win32'
+        ? { kind: 'winget', id: GIT_WINDOWS }
+        : {
+            kind: deb ? 'deb' : rpm ? 'rpm' : 'manual',
+            command: `sudo ${deb ? 'apt-get' : 'dnf'} install -y git`,
+          }
+
+  const nodePath = which('node')
+  const gitPath = which('git')
+  return [
+    {
+      id: 'node',
+      label: 'Node.js',
+      optional: false,
+      installed: Boolean(nodePath) && executable(nodePath),
+      version: versionOf(nodePath, 'v'),
+      size: '78 MB',
+      disk: '~200 MB',
+      account: 'no account needed',
+      install: nodeInstall,
+    },
+    {
+      id: 'git',
+      label: 'Git',
+      optional: true,
+      installed: Boolean(gitPath) && executable(gitPath),
+      version: versionOf(gitPath, 'git version'),
+      size: '',
+      disk: '~50 MB',
+      account: 'no account needed',
+      install: gitInstall,
+    },
+  ]
+}
+
+/** installed / configured / ready for one harness. `probe()` calls this too, so
+    there is one definition of "ready" in the app. */
+function readiness(id) {
+  const meta = metaFor(String(id || ''))
+  if (!meta) throw new Error('Unknown harness.')
+  const found = resolvedPath(meta.id)
+  const installed = Boolean(found) && executable(found)
+  const model = installed ? configuredModel(meta.id) : ''
+  const configured = Boolean(model)
+  return {
+    installed,
+    configured,
+    ready: installed && (configured || NO_CONFIG_PROBE.has(meta.id)),
+    model,
+  }
+}
+
+function probe(platform) {
+  const own = process.platform
+  /* The OS strip is a convenience: the person can ask to see another OS's
+     download, and the rows below change to it. Anything the renderer sends is
+     normalised back to the three names, and an unknown value means "the real
+     one" — the strip can never invent a fourth platform. */
+  const wanted = ['darwin', 'win32', 'linux'].includes(platform) ? platform : own
+  const os = wanted === 'win32' ? 'win32' : wanted === 'darwin' ? 'darwin' : 'linux'
+  const distro = os === 'linux' ? osRelease() : null
+  const requirements = requirementsFor(os, distro)
+  const harnesses = META.map((meta) => {
+    const state = readiness(meta.id)
+    const route = meta.install?.[os] || { kind: 'manual' }
+    return {
+      id: meta.id,
+      label: meta.label,
+      bin: meta.command,
+      installed: state.installed,
+      configured: state.configured,
+      ready: state.ready,
+      pkg: meta.pkg,
+      docs: meta.docs,
+      size: meta.size,
+      account: meta.account,
+      blurb: meta.blurb,
+      recommended: Boolean(meta.recommended),
+      /* Whether a click installs it for the person (`Install`) or opens the
+         maker's own page (`Setup`) — a manual route is a different button, and
+         the renderer must not offer a promise the main process refuses. */
+      installable: route.kind !== 'manual',
+    }
+  })
+  return {
+    platform: os,
+    arch: process.arch,
+    osLabel: os === 'darwin' ? 'macOS' : os === 'win32' ? 'Windows' : 'Linux',
+    detected: own === 'win32' ? 'win32' : own === 'darwin' ? 'darwin' : 'linux',
+    distro,
+    requirements,
+    harnesses,
+    recommended: META.find((meta) => meta.recommended)?.id || '',
+    counts: {
+      installed: harnesses.filter((row) => row.installed).length,
+      ready: harnesses.filter((row) => row.ready).length,
+      total: harnesses.length,
+    },
+  }
+}
+
 module.exports = {
   CONFIG,
   META,
   list,
+  probe,
+  readiness,
+  NODE_VERSION,
   binary,
   resolvedPath,
   setPath,

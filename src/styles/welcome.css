@@ -669,3 +669,822 @@
     margin-bottom: 20px;
   }
 }
+
+/* ── step 2: the groundwork and the agent ─────────────────────────────
+   One card, two sections, one primary. Every value here is already the app's:
+   paper and ink from tokens.css (the wizard's own day plate is the :root block
+   at the top of this file), `.btn` / `.btn-sm` / `.btn-ghost` from context.css,
+   corners from the ladder. The plate has a night twin — nothing below pins a
+   colour that only works in daylight.
+
+   Breakpoints are the repo's three, never new ones: 820 for touch, 620 for the
+   stacking point, 520 for the auth shell. */
+.auth.welcome .stack[data-wide='1'] {
+  /* two sections and a task need more measure than the sign-in card's 404 */
+  width: min(560px, 100%);
+}
+
+.hstep h1 {
+  font-family: var(--font);
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  letter-spacing: -0.032em;
+  line-height: 1.15;
+  margin: 0 0 8px;
+}
+.hstep .sub {
+  margin: 0 0 16px;
+  max-width: 48ch;
+  font-size: var(--fs-body);
+  color: var(--ink-2);
+}
+
+/* ── the OS strip ────────────────────────────────────────────────────
+   Real tabs: arrow keys move, `aria-selected` says which one is showing, and
+   the hint beside it always names the detected OS — the strip is a convenience
+   for a person whose download was misdetected, not a second guess at it. */
+.hstep .os {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.hstep .os-t {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hstep .os-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+}
+.hstep .os-seg button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  cursor: pointer;
+}
+.hstep .os-seg button[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.hstep .os-hint {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+/* ── the explainer, collapsible, open on arrival ────────────────────── */
+.hstep .expl {
+  margin: 0 0 18px;
+  padding: 12px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.hstep .expl-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.hstep .expl-h .linkish {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--accent-ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.hstep .expl-row {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  gap: 9px;
+  margin: 7px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.hstep .expl-row + .expl-row {
+  padding: 7px 0 0;
+  border-top: 1px dashed var(--border);
+}
+.hstep .expl-row b {
+  display: block;
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.hstep .expl-row .gi {
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  border: 1.5px solid var(--accent-ink);
+  border-radius: var(--r-xs);
+  opacity: 0.85;
+}
+.hstep .expl-row .gi--round {
+  border-radius: 50%;
+}
+
+/* ── a section: number, title, status pill ────────────────────────── */
+.hstep .sec {
+  margin: 0 0 16px;
+}
+.hstep .sec-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+}
+.hstep .sec-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+.hstep .sec-h h2 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hstep .sec[data-locked='1'] .sec-n {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.hstep .sec[data-done='1'] .sec-n {
+  background: var(--ok);
+  color: var(--bg);
+}
+
+/* Dot + word, never a bare colour: the only status primitive on the screen. */
+.hstep .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.hstep .pill i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.hstep .pill[data-s='ok'] {
+  border-color: color-mix(in oklab, var(--ok) 55%, var(--border));
+  color: var(--ok-ink);
+}
+.hstep .pill[data-s='ok'] i {
+  background: var(--ok);
+}
+.hstep .pill[data-s='warn'] {
+  border-color: color-mix(in oklab, var(--accent-ink) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.hstep .pill[data-s='busy'] {
+  border-color: color-mix(in oklab, var(--accent-ink) 45%, var(--border));
+  color: var(--accent-ink);
+}
+.hstep .pill[data-s='busy'] i {
+  background: var(--accent-ink);
+  animation: blink 1.1s steps(2, end) infinite;
+}
+
+/* ── a requirement row: what it is, what it costs, what it needs ───── */
+.hstep .req {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 11px 12px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.hstep .req + .req {
+  margin-top: 6px;
+}
+.hstep .req-ico {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.hstep .req-body {
+  min-width: 0;
+}
+.hstep .req b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.hstep .req p {
+  margin: 2px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.hstep .req[data-s='opt'] {
+  background: var(--surface);
+  border-style: dashed;
+}
+.hstep .req[data-s='opt'] .req-ico {
+  border: 1px dashed var(--border-strong);
+  background: none;
+}
+
+/* Three facts, one line, no wrap at 360: what it is, what it costs, what it
+   needs — truncated rather than pushed into a second row. */
+.hstep .req-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin: 5px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  min-width: 0;
+}
+.hstep .req-meta span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hstep .req-meta.count {
+  margin-top: 10px;
+}
+.hstep .req-act,
+.hstep .act {
+  flex: none;
+}
+
+/* ── the recommendation card ──────────────────────────────────────── */
+.hstep .pick {
+  padding: 13px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.hstep .pick-h {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+.hstep .hmark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-xs);
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+.hstep .hmark--sm {
+  width: 18px;
+  height: 18px;
+}
+:root[data-theme='dark'] .hstep .hmark {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.hstep .pick-name {
+  min-width: 0;
+}
+.hstep .pick-name b {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* One line, ellipsis: a long blurb or a 64-character model id may not push the
+   action out of the row. */
+.hstep .pick-name p {
+  margin: 3px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.hstep .pick-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 11px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--border);
+}
+.hstep .pick-foot .note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.hstep .grow {
+  flex: 1;
+}
+.hstep .rec {
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hstep .rec--bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ── a plain agent row ────────────────────────────────────────────── */
+.hstep .or {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px 0 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hstep .or::before,
+.hstep .or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.hstep .mrow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  padding: 9px 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  background: var(--surface);
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+.hstep .mrow + .mrow {
+  margin-top: 5px;
+}
+.hstep label.mrow {
+  cursor: pointer;
+}
+.hstep label.mrow:hover,
+.hstep .mrow:hover {
+  border-color: var(--ink-2);
+  background: var(--surface-2);
+}
+.hstep .mrow[data-on='1'] {
+  border-color: var(--ink);
+  background: var(--bg);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.hstep .mrow-copy {
+  min-width: 0;
+}
+.hstep .mrow b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hstep .mrow .d {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  line-height: 1.4;
+}
+/* A real radio, kept out of the paint but in the tab order, so the arrow keys
+   move the group and the whole row is the hit target. */
+.hstep .mrow input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+.hstep .mrow:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hstep .tick {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+.hstep .mrow[data-on='1'] .tick {
+  border-color: var(--ink);
+  border-width: 4px;
+}
+/* the dashed rows: "three more" and "add another" — a door, not an agent */
+.hstep .tick--more {
+  border-style: dashed;
+}
+.hstep .mrow:has(.tick--more) {
+  border-style: dashed;
+  background: none;
+}
+.hstep .mrow--faint {
+  opacity: 0.55;
+}
+.hstep .sk--dot {
+  width: 16px;
+  height: 16px;
+}
+.hstep .sk--w40 {
+  width: 40%;
+}
+.hstep .sk--w34 {
+  width: 34%;
+}
+
+/* One line under the sections: "cancelled — nothing was changed", or a refusal
+   from the main process. Quiet on purpose — it is not an error banner. */
+.hstep .note-line {
+  margin: 10px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+
+/* ── focus: one ring, everywhere ──────────────────────────────────── */
+.hstep button:focus-visible,
+.hstep [role='tab']:focus-visible,
+.hstep .mrow:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── the repo's three breakpoints ─────────────────────────────────── */
+/* 820 — a finger, not a cursor: everything tappable gets 44px. Nothing
+   reflows between 620 and 1280. */
+@media (max-width: 820px) {
+  .hstep .btn,
+  .hstep .mrow,
+  .hstep .os-seg button,
+  .hstep .expl-h .linkish,
+  .hstep .alt button {
+    min-height: 44px;
+  }
+  .hstep .os-seg button {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* A word, not a glyph: `Hide` is 39px wide, so the target gets a floor of its
+     own and its label centred in it. */
+  .hstep .expl-h .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+  }
+}
+
+/* 620 — the stacking point: the card padding tightens and the h1 steps down. */
+@media (max-width: 620px) {
+  .hstep h1 {
+    font-size: var(--fs-h3);
+  }
+  .hstep .sub {
+    max-width: none;
+  }
+}
+
+/* 520 — the auth shell's own phone point: the strip keeps only the OS names,
+   every action takes a row of its own, and the primaries go full width. */
+@media (max-width: 520px) {
+  .hstep .os-t,
+  .hstep .os-hint {
+    display: none;
+  }
+  .hstep .req,
+  .hstep .pick-h,
+  .hstep .mrow {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .hstep .req-act,
+  .hstep .pick-h .act,
+  .hstep .mrow .act {
+    grid-column: 1 / -1;
+  }
+  .hstep .req-act .btn,
+  .hstep .pick-h .act .btn,
+  .hstep .mrow .act .btn {
+    width: 100%;
+  }
+  .hstep .sec-h {
+    flex-wrap: wrap;
+  }
+  .hstep .pick-foot .btn {
+    width: 100%;
+  }
+}
+
+/* Motion is never load-bearing: the pane's value is also in its text, so a
+   person who asked for less movement loses nothing. */
+@media (prefers-reduced-motion: reduce) {
+  .hstep .pill[data-s='busy'] i,
+  .hstep .mrow,
+  .hstep .req {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ── S2: the install itself, and S6: the two causes ───────────────────
+   The pane replaces the row it belongs to, so the person keeps their place and
+   the rest of the card only dims. Progress is real when a tool printed a
+   percentage and a bar with words when it did not — `62%` is never invented. */
+.hstep .task {
+  padding: 12px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.hstep .task-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  min-width: 0;
+}
+.hstep .task-h .pct {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hstep .bar-track {
+  height: 5px;
+  margin: 9px 0 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.hstep .bar-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 60%, #000));
+  transition: width 0.2s ease-out;
+}
+/* No number from the tool: the bar says "working", not "62%". */
+.hstep .bar-fill--wait {
+  width: 38%;
+  animation: hstep-slide 1.4s ease-in-out infinite;
+}
+@keyframes hstep-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+.hstep .logpane {
+  margin: 9px 0 0;
+  padding: 8px 9px;
+  max-height: 92px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.7;
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hstep .logpane--full {
+  max-height: 190px;
+}
+.hstep .task-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* The rest of the card dims but stays legible — an install is not a modal. */
+.hstep [data-dim='1'] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* A failure names a cause and the fix beside it: never an exit code alone. */
+.hstep .fail {
+  padding: 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 40%, var(--border));
+  border-radius: var(--r);
+  background: var(--danger-soft);
+}
+.hstep .fail-h {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--danger);
+}
+.hstep .fail > p {
+  margin: 0 0 9px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.hstep .fail-why {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.hstep .fail-why + .fail-why {
+  border-top: 1px solid color-mix(in oklab, var(--danger) 22%, transparent);
+}
+.hstep .fail-why b {
+  color: var(--ink);
+}
+.hstep .fail-why .x {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+.hstep .copyline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.hstep .copyline code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.hstep .copyline button {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.hstep .copyline button:hover {
+  border-color: var(--ink-2);
+  color: var(--ink);
+}
+
+/* The pane and the failure block are the two places a control sits above a
+   44px touch floor on a small window; both are inside `.btn`'s own rule at
+   820, so only the copyline's 24px chip needs the room. */
+@media (max-width: 820px) {
+  .hstep .copyline button,
+  .hstep .copyline .btn {
+    min-height: 44px;
+  }
+  .hstep .task-foot .btn,
+  .hstep .fail .btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 520px) {
+  .hstep .fail .task-foot .btn,
+  .hstep .copyline {
+    width: 100%;
+  }
+  .hstep .copyline {
+    flex-wrap: wrap;
+  }
+}
+
+/* Motion is not load-bearing: the same information is in the pane's words. */
+@media (prefers-reduced-motion: reduce) {
+  .hstep .bar-fill--wait,
+  .hstep .bar-fill {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* the pane's spinner too: its state is also written in words */
+  .hstep .task .spinner {
+    animation: none;
+  }
+}
