@@ -250,6 +250,8 @@ function genericFacts(payload) {
     range: rangeOf(payload),
     counts,
     weights: [],
+    cards: counts.length ? 1 : 0,
+    weeks: 1,
     cannot:
       'The rail can read what this payload plainly holds — when it was read, the range it covers and how many things it returned. It cannot interpret a row or draw a trend; that is the tab’s job.',
     shapes: [
@@ -273,6 +275,7 @@ function clockifyFacts(payload) {
     seconds: Number(payload?.seconds) || 0,
     entries: Number(payload?.entries) || 0,
     weeks: payload?.delta ? 2 : 1,
+    cards: 4,
     counts: [
       { id: 'people', label: 'people', n: people.length },
       { id: 'projects', label: 'projects', n: projects.length },
@@ -301,6 +304,8 @@ export function dashboardFacts(payload) {
       range: '',
       counts: [],
       weights: [],
+      cards: 0,
+      weeks: 1,
       cannot: 'No read is in reach from this page yet, so the rail can answer about setup and nothing else.',
       shapes: [],
     }

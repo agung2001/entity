@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { initials } from '@/stores/hub'
 import IntegrationMark from '@/components/IntegrationMark.vue'
 import { shortcutLabel } from '@/lib/shortcuts'
@@ -12,8 +12,11 @@ import {
   connectorFacts,
   connectorState,
   countWord,
+  dashboardFacts,
   healthTone as toneForHealth,
   healthWord,
+  hoursText,
+  payloadOf,
   readsWord,
 } from '@/connectors/ask/facts'
 
@@ -28,9 +31,9 @@ import {
  *
  * **Answers are composed, not generated.** One template per question shape over
  * the read the page already holds: no model call, no read per question. Each
- * number in an answer is followed by a citation naming the card it came from,
- * and every connector question is answered from its own row and state object —
- * nothing here knows one connector's field by name.
+ * claim with a number ends in a citation naming the card it came from, and every
+ * connector question is answered from its own row and state object — nothing
+ * here knows one connector's field by name.
  */
 const props = defineProps({
   /** The connector row this page is drawing. */
@@ -49,9 +52,53 @@ const info = computed(() => connectorFacts(props.row, state.value))
 const health = computed(() => healthWord(props.row, state.value))
 const healthToneValue = computed(() => toneForHealth(props.row, state.value))
 
-/* The connector's own words first, then what its state answers. A row nobody has
+/* ── the dashboard's payload ─────────────────────────────────────────────
+   Read once when the scope opens, and again only when a person asks the rail to
+   look (a focus that checks for a newer read, or `Re-read now`). Never per
+   question: a question is answered from the snapshot below. */
+const payload = ref(null)
+const payloadFailure = ref(null)
+const loading = ref(false)
+
+const dash = computed(() => dashboardFacts(payload.value))
+const people = computed(() => (Array.isArray(payload.value?.people) ? payload.value.people : []))
+const projects = computed(() => (Array.isArray(payload.value?.projects) ? payload.value.projects : []))
+const daily = computed(() => (Array.isArray(payload.value?.daily) ? payload.value.daily : []))
+const totalSeconds = computed(() => Number(payload.value?.seconds) || 0)
+
+async function loadPayload() {
+  if (loading.value) return
+  loading.value = true
+  try {
+    payload.value = await payloadOf(props.row)
+    payloadFailure.value = null
+  } catch (problem) {
+    payloadFailure.value = {
+      code: String(problem?.code || 'error'),
+      message: String(problem?.message || problem),
+      at: new Date().toISOString(),
+    }
+    payload.value = null
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(
+  [() => ask.open, () => props.scope],
+  ([open, scope]) => {
+    if (open && scope === 'dashboard') loadPayload()
+  },
+  { immediate: true },
+)
+
+/* ── the scope's own words ───────────────────────────────────────────────
+   The connector's facts first, then what its state answers. A row nobody has
    probed says its kind and nothing invented. */
 const scopeLine = computed(() => {
+  if (props.scope === 'dashboard') {
+    return [info.value.at, dash.value.range].filter(Boolean).join(' · ')
+  }
   const row = props.row || {}
   const word =
     row.credential === 'token'
@@ -62,18 +109,32 @@ const scopeLine = computed(() => {
   return [row.kind, word, info.value.at].filter(Boolean).join(' · ')
 })
 
-/* Three facts, each one a thing the connector actually stores. */
-const facts = computed(() => [
-  { id: 'answer', tone: healthToneValue.value, text: health.value },
-  { id: 'reads', tone: '', text: readsWord(info.value.reads) },
-  {
-    id: 'tab',
-    tone: '',
-    text: props.scope === 'dashboard' ? 'dashboard open' : 'no dashboard open',
-  },
-])
+/* Three facts, each one a thing the connector or the read actually stores. */
+const facts = computed(() => {
+  if (props.scope === 'dashboard') {
+    const first = dash.value.counts.find((entry) => entry.n > 0) || dash.value.counts[0]
+    return [
+      { id: 'answer', tone: healthToneValue.value, text: health.value },
+      {
+        id: 'read',
+        tone: '',
+        text: dash.value.readAt ? `read ${agoText(dash.value.readAt)}` : 'no read yet',
+      },
+      { id: 'count', tone: '', text: first ? countWord(first.n, first.label.replace(/s$/, ''), first.label) : 'nothing counted' },
+    ]
+  }
+  return [
+    { id: 'answer', tone: healthToneValue.value, text: health.value },
+    { id: 'reads', tone: '', text: readsWord(info.value.reads) },
+    {
+      id: 'tab',
+      tone: '',
+      text: props.scope === 'dashboard' ? 'dashboard open' : 'no dashboard open',
+    },
+  ]
+})
 
-/* What the read behind this connector amounts to, in the connector's own noun. */
+/* What the read behind this connector amounts to, in the read's own noun. */
 const count = computed(() => {
   const row = props.row || {}
   if (Number.isFinite(state.value?.tools) && state.value.tools) {
@@ -87,18 +148,26 @@ const count = computed(() => {
   return { n: total, unit: row.samplesLabel || 'endpoints' }
 })
 
-/* What the dock says this scope holds. The chat's `2 weeks · 4 cards` would
-   describe a dashboard that is not open here, so the count follows the scope. */
-const stats = computed(() => [
-  { n: count.value.n, unit: count.value.unit },
-  { n: 1, unit: 'card' },
-])
+/* What the dock says this scope holds: the connector's own count on Overview,
+   and the window plus the cards the answers can cite on Dashboard. */
+const stats = computed(() => {
+  if (props.scope === 'dashboard') {
+    const weeks = Number(dash.value.weeks) || 1
+    return [
+      { n: weeks, unit: weeks === 1 ? 'week' : 'weeks' },
+      { n: dash.value.cards || 0, unit: 'cards' },
+    ]
+  }
+  return [
+    { n: count.value.n, unit: count.value.unit },
+    { n: 1, unit: 'card' },
+  ]
+})
 
-const placeholder = computed(() =>
-  props.scope === 'dashboard'
-    ? 'Ask about this week…'
-    : 'Ask about this connector…',
-)
+const placeholder = computed(() => {
+  if (props.scope === 'dashboard') return 'Ask about this week…'
+  return 'Ask about this connector…'
+})
 
 const turns = ref([])
 const note = ref(null)
@@ -110,7 +179,8 @@ const hhmm = () => new Date().toTimeString().slice(0, 5)
 /* ── citations ───────────────────────────────────────────────────────────
    A citation names a card in the member's words, never a footnote number, and
    the card it names is found by its own heading — so the rail cannot cite a card
-   the page does not draw. */
+   the page does not draw. A dashboard citation carries the landmark id the card
+   already owns. */
 const cardNodes = () => [...document.querySelectorAll('.cxn-card, .entp-sec')]
 const headingOf = (card) => (card.querySelector('h2')?.textContent || '').trim().toLowerCase()
 const hasCard = (label) => cardNodes().some((card) => headingOf(card) === label.toLowerCase())
@@ -144,17 +214,15 @@ const readsCard = computed(() => {
   return 'definition'
 })
 
-const setupCards = computed(() => {
-  if (hasCard('workspace')) return ['workspace', 'api key']
-  if (hasCard('accounts')) return ['accounts']
-  if (hasCard('sign-in')) return ['sign-in']
-  if (hasCard('feed')) return ['feed']
-  if (hasCard('endpoint')) return ['endpoint']
-  if (hasCard('api key')) return ['api key']
-  return ['in the chat']
+const setupCard = computed(() => {
+  if (hasCard('workspace')) return 'workspace'
+  if (hasCard('accounts')) return 'accounts'
+  if (hasCard('sign-in')) return 'sign-in'
+  if (hasCard('feed')) return 'feed'
+  if (hasCard('endpoint')) return 'endpoint'
+  if (hasCard('api key')) return 'api key'
+  return 'in the chat'
 })
-
-const setupCard = computed(() => setupCards.value[0])
 
 /* ── the answer grammar ─────────────────────────────────────────────────
    Segments, not Markdown: the rail is 317 px wide, so an answer is prose, bold
@@ -180,14 +248,74 @@ const CONNECTOR_STARTERS = [
 ]
 
 const starters = computed(() =>
-  props.scope === 'connector'
-    ? CONNECTOR_STARTERS.map((label) => ({ label, question: label }))
-    : [],
+  props.scope === 'dashboard'
+    ? dash.value.shapes.map((shape) => ({ label: shape.label, question: shape.label }))
+    : CONNECTOR_STARTERS.map((label) => ({ label, question: label })),
 )
 
 const showStarters = computed(() => !turns.value.length && !field.value.trim())
 
-/* ── one template per question shape ───────────────────────────────────────── */
+/* The turn at rest: one sentence about what the rail is holding. */
+const greeting = computed(() => {
+  if (props.scope === 'connector') {
+    return {
+      paras: [
+        [
+          txt(
+            `Ask about ${props.row?.label || 'this connector'}’s setup — what it reads, what it is pointed at, and what its last read said.`,
+          ),
+        ],
+      ],
+    }
+  }
+  if (!payload.value) {
+    return {
+      paras: [
+        [
+          txt(
+            'No read is in reach from this page yet. The rail can still answer about setup, and it will not invent a number it cannot see.',
+          ),
+        ],
+      ],
+    }
+  }
+  if (dash.value.kind === 'clockify') {
+    const tracked = people.value.filter((entry) => entry.seconds > 0).length
+    return {
+      paras: [
+        [
+          txt('This tab is holding '),
+          txt(dash.value.range || 'this week'),
+          txt(': '),
+          num(hoursText(totalSeconds.value)),
+          txt(' tracked, '),
+          num(tracked),
+          txt(' of '),
+          num(people.value.length),
+          txt(' people, '),
+          num(projects.value.length),
+          txt(' projects '),
+          citing('team', 'ck-team-head'),
+          txt(' '),
+          citing('projects', 'ck-proj-head'),
+          txt('. Ask about any of it.'),
+        ],
+      ],
+    }
+  }
+  const counts = dash.value.counts.filter((entry) => entry.n > 0).slice(0, 3)
+  return {
+    paras: [
+      [
+        txt(`This tab is holding ${dash.value.range || 'a read'} `),
+        txt(counts.length ? `— ${counts.map((entry) => `${entry.n} ${entry.label}`).join(', ')}.` : 'with nothing counted in it.'),
+        txt(' The rail can read what the payload plainly holds, and says so when a question is beyond it.'),
+      ],
+    ],
+  }
+})
+
+/* ── one template per connector question shape ─────────────────────────────── */
 
 function readsAnswer() {
   const row = props.row || {}
@@ -199,8 +327,7 @@ function readsAnswer() {
     paras.push([
       txt('It answers '),
       txt(work.mention),
-      txt(` and resolves ${work.resolves || 'what the entry names'}`),
-      txt(' '),
+      txt(` and resolves ${work.resolves || 'what the entry names'} `),
       citing('in the chat'),
       txt('.'),
     ])
@@ -236,7 +363,11 @@ function readsAnswer() {
   }
   return {
     paras,
-    read: `read the connection card${count.value.n && count.value.unit !== 'tools' ? ` · ${countWord(count.value.n, count.value.unit.replace(/s$/, ''), count.value.unit)}` : ''}`,
+    read: `read the connection card${
+      count.value.n && count.value.unit !== 'tools'
+        ? ` · ${countWord(count.value.n, count.value.unit.replace(/s$/, ''), count.value.unit)}`
+        : ''
+    }`,
     foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
     footCite: { text: readsCard.value, cite: true },
   }
@@ -360,14 +491,14 @@ function setupAnswer() {
 function failAnswer() {
   const row = props.row || {}
   const label = row.label || 'This connector'
-  const trouble = info.value
+  const trouble = info.value.trouble
   const paras = []
-  if (trouble.trouble.dead) {
-    if (trouble.trouble.code) {
+  if (trouble.dead) {
+    if (trouble.code) {
       paras.push([
         txt(`${label} cannot read right now. It answered `),
-        num(trouble.trouble.code),
-        txt(` at ${clockText(trouble.trouble.at) || 'the last attempt'} `),
+        num(trouble.code),
+        txt(` at ${clockText(trouble.at) || 'the last attempt'} `),
         citing(setupCard.value),
         txt('.'),
       ])
@@ -378,16 +509,16 @@ function failAnswer() {
         txt('.'),
       ])
     }
-    if (trouble.trouble.detail) paras.push([txt(`${trouble.trouble.detail}.`)])
-  } else if (trouble.trouble.shaky) {
+    if (trouble.detail) paras.push([txt(`${trouble.detail}.`)])
+  } else if (trouble.shaky) {
     paras.push([
-      txt(`${label} did not answer on its last read at ${clockText(trouble.trouble.at) || 'its last attempt'} `),
+      txt(`${label} did not answer on its last read at ${clockText(trouble.at) || 'its last attempt'} `),
       citing(setupCard.value),
       txt('.'),
     ])
-    if (trouble.trouble.detail) paras.push([txt(`${trouble.trouble.detail}.`)])
+    if (trouble.detail) paras.push([txt(`${trouble.detail}.`)])
   } else {
-    const last = trouble.readAt ? agoText(trouble.readAt) : ''
+    const last = info.value.readAt ? agoText(info.value.readAt) : ''
     paras.push([
       txt(`${label} is answering${last ? `, last read ${last}` : ''} `),
       citing(setupCard.value),
@@ -406,37 +537,460 @@ function failAnswer() {
   }
 }
 
-const SHAPES = [
+const CONNECTOR_SHAPES = [
   { id: 'fail', test: /fail|error|broken|why|verify|401|403|answer/i, build: failAnswer },
   { id: 'setup', test: /workspace|change|account|point|setting|sign|folder|where|connect/i, build: setupAnswer },
   { id: 'reads', test: /read|exactly|what does it|data|endpoint|mention/i, build: readsAnswer },
 ]
 
-function compose(question) {
-  const shape = SHAPES.find((entry) => entry.test.test(question))
-  if (shape) return shape.build()
+function closedAnswer(scope) {
+  const list =
+    scope === 'dashboard'
+      ? dash.value.shapes.map((shape) => shape.label)
+      : CONNECTOR_STARTERS
   return {
     paras: [
       [
-        txt('This rail answers three questions about setup: what it reads, what it is pointed at, and why a read failed. '),
-        txt('It does not guess at a fourth.'),
+        txt('This rail answers what you can see: '),
+        txt(list.join(', ')),
+        txt('. It does not guess at a fourth.'),
       ],
     ],
     read: 'nothing was invented',
     foot: `0 reads · ${cardsWord(0)}`,
-    footCite: { text: readsCard.value, cite: true },
+    footCite: { text: scope === 'dashboard' ? 'projects' : readsCard.value, cite: true, id: scope === 'dashboard' ? 'ck-proj-head' : '' },
   }
 }
 
-function askQuestion(text) {
+/* ── one template per dashboard question shape ─────────────────────────────── */
+
+const trackedPeople = computed(() =>
+  people.value.filter((entry) => entry.seconds > 0).sort((a, b) => b.seconds - a.seconds),
+)
+const topProject = computed(() => projects.value[0] || null)
+const bestDay = computed(() =>
+  daily.value.reduce((best, day) => (day.seconds > (best?.seconds || 0) ? day : best), null),
+)
+const activeDays = computed(() => daily.value.filter((day) => day.seconds > 0).length)
+const averageSeconds = computed(() =>
+  trackedPeople.value.length ? totalSeconds.value / trackedPeople.value.length : 0,
+)
+
+function signed(seconds) {
+  const diff = Math.round(Number(seconds) || 0)
+  if (!diff) return ''
+  return `${diff > 0 ? '+' : '−'}${hoursText(Math.abs(diff))}`
+}
+
+function answer(paras, read, follow = []) {
+  const cites = new Set()
+  for (const para of paras) for (const part of para) if (part.cite) cites.add(part.text)
+  return {
+    paras,
+    read,
+    follow,
+    foot: `1 read · ${cardsWord(cites.size)}`,
+    footCite: cites.size ? { text: [...cites][0], cite: true } : null,
+  }
+}
+
+function shortAnswer() {
+  const under = [...trackedPeople.value].reverse().filter((entry) => entry.seconds < 20 * 3600)
+  const who = under[0] || trackedPeople.value[trackedPeople.value.length - 1] || null
+  const paras = []
+  if (!who) {
+    paras.push([txt('Nobody logged a minute this week, so there is nobody to be short '), citing('team', 'ck-team-head'), txt('.')])
+  } else {
+    const behind = who.previousSeconds ? signed(who.seconds - who.previousSeconds) : ''
+    paras.push([
+      txt('“Short” is the fewest hours on the team, and that is '),
+      txt(who.name || who.login),
+      txt(' at '),
+      num(hoursText(who.seconds)),
+      txt(' against a team average of '),
+      num(hoursText(averageSeconds.value)),
+      behind ? txt(`, ${behind} on the week before`) : txt(''),
+      txt(' '),
+      citing('team', 'ck-team-head'),
+      txt('.'),
+    ])
+  }
+  if (topProject.value) {
+    paras.push([
+      txt('The week is not thin in one place: '),
+      txt(topProject.value.label),
+      txt(' alone carries '),
+      num(hoursText(topProject.value.seconds)),
+      txt(' '),
+      citing('projects', 'ck-proj-head'),
+      txt('.'),
+    ])
+  }
+  return answer(paras, `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, [
+    'What did they log it against?',
+    'Compare with last week',
+    'Who logged the most?',
+  ])
+}
+
+function whereAnswer() {
+  const top = topProject.value
+  if (!top) {
+    return answer(
+      [[txt('No project carried hours this week, so there is nowhere the week went '), citing('projects', 'ck-proj-head'), txt('.')]],
+      `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`,
+      ['Who is short this week?', 'Which day was the heaviest?', 'Compare with last week'],
+    )
+  }
+  const paras = [
+    [
+      txt(top.label),
+      txt(' carried '),
+      num(hoursText(top.seconds)),
+      txt(' — '),
+      num(`${Math.round(Number(top.pct) || 0)}%`),
+      txt(' of the week '),
+      citing('projects', 'ck-proj-head'),
+      txt('.'),
+    ],
+  ]
+  const second = projects.value[1]
+  if (second) {
+    const rest = projects.value.length - 2
+    paras.push([
+      txt('Then '),
+      txt(second.label),
+      txt(' at '),
+      num(hoursText(second.seconds)),
+      rest > 0 ? txt(', and ') : txt(' '),
+      ...(rest > 0 ? [num(rest), txt(' more projects with hours ')] : []),
+      citing('projects', 'ck-proj-head'),
+      txt('.'),
+    ])
+  }
+  return answer(paras, `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, [
+    'Which day was the heaviest?',
+    'Who logged the most?',
+    'Compare with last week',
+  ])
+}
+
+function dayAnswer() {
+  const best = bestDay.value
+  const paras = best
+    ? [
+        [
+          txt(best.label),
+          txt(' was the heaviest day at '),
+          num(hoursText(best.seconds)),
+          txt(', with '),
+          num(activeDays.value),
+          txt(' of '),
+          num(daily.value.length || 7),
+          txt(' days holding time '),
+          citing('the week', 'ck-week-head'),
+          txt('.'),
+        ],
+      ]
+    : [
+        [
+          txt('No day carried hours — the whole week is empty '),
+          citing('the week', 'ck-week-head'),
+          txt('.'),
+        ],
+      ]
+  return answer(paras, `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, [
+    'Where did the hours go?',
+    'Who logged the most?',
+    'Compare with last week',
+  ])
+}
+
+function mostAnswer() {
+  const top = trackedPeople.value[0] || null
+  if (!top) {
+    return answer([[txt('No one logged time this week '), citing('team', 'ck-team-head'), txt('.')]], `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, [
+      'Who is short this week?',
+      'Where did the hours go?',
+      'Compare with last week',
+    ])
+  }
+  return answer(
+    [
+      [
+        txt(top.name || top.login),
+        txt(' logged the most — '),
+        num(hoursText(top.seconds)),
+        txt(', '),
+        num(`${Math.round(Number(top.pct) || 0)}%`),
+        txt(' of the team’s week '),
+        citing('team', 'ck-team-head'),
+        txt('.'),
+      ],
+    ],
+    `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`,
+    ['Who is short this week?', 'Where did the hours go?', 'Compare with last week'],
+  )
+}
+
+function againstAnswer(question) {
+  const text = String(question || '')
+  const who =
+    trackedPeople.value.find((entry) => entry.name && text.toLowerCase().includes(entry.name.toLowerCase())) ||
+    trackedPeople.value[trackedPeople.value.length - 1] ||
+    null
+  if (!who) {
+    return answer([[txt('Nobody logged time this week, so there is nothing to break down '), citing('projects', 'ck-proj-head'), txt('.')]], `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, ['Where did the hours go?', 'Who is short this week?'])
+  }
+  const rows = projects.value
+    .map((project) => ({
+      label: project.label,
+      seconds: project.members.find((member) => member.login === who.login)?.seconds || 0,
+    }))
+    .filter((row) => row.seconds > 0)
+    .sort((a, b) => b.seconds - a.seconds)
+  if (!rows.length) {
+    return answer(
+      [[txt(`${who.name || who.login} logged time, but no project row carries it this week `), citing('projects', 'ck-proj-head'), txt('.')]],
+      `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`,
+      ['Who is short this week?', 'Who logged the most?', 'Where did the hours go?'],
+    )
+  }
+  const paras = [
+    [
+      txt(`${who.name || who.login} logged `),
+      num(hoursText(who.seconds)),
+      txt(' against '),
+      num(rows.length),
+      txt(` ${rows.length === 1 ? 'project' : 'projects'}: `),
+      txt(rows.slice(0, 3).map((row) => `${row.label} ${hoursText(row.seconds)}`).join(', ')),
+      txt(' '),
+      citing('projects', 'ck-proj-head'),
+      txt('.'),
+    ],
+  ]
+  return answer(paras, `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`, [
+    'Who is short this week?',
+    'Who logged the most?',
+    'Compare with last week',
+  ])
+}
+
+function compareAnswer() {
+  const previous = Number(payload.value?.previous?.seconds)
+  if (!Number.isFinite(previous)) {
+    return answer(
+      [[txt('The previous week was not read, so there is nothing to compare against '), citing('the week in a sentence', 'ck-sum-head'), txt('.')]],
+      `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`,
+      ['Where did the hours go?', 'Who logged the most?', 'Which day was the heaviest?'],
+    )
+  }
+  return answer(
+    [
+      [
+        txt('This week is '),
+        num(hoursText(totalSeconds.value)),
+        txt(' against '),
+        num(hoursText(previous)),
+        txt(' the week before — '),
+        num(signed(totalSeconds.value - previous)),
+        txt(' '),
+        citing('the week in a sentence', 'ck-sum-head'),
+        txt('.'),
+      ],
+    ],
+    `read this tab · ${countWord(dash.value.weeks, 'week', 'weeks')}`,
+    ['Who is short this week?', 'Where did the hours go?', 'Which day was the heaviest?'],
+  )
+}
+
+function refusalAnswer() {
+  note.value = {
+    tone: 'warn',
+    text: `A trend needs more weeks than this tab has read. It holds ${dash.value.range || 'this week'} and the week before it — two points, which is not a line.`,
+    action: 'Read two more weeks',
+    run: readMoreWeeks,
+  }
+  const paras = [
+    [
+      txt('“Trending” needs more weeks than this tab has read. It holds '),
+      txt(dash.value.range || 'this week'),
+      txt(' and the week before it — two points, per person and per project. Two points is not a line, and saying “up” from them would be a claim about a chart nobody drew.'),
+    ],
+  ]
+  if (topProject.value) {
+    paras.push([
+      txt('What it can say is on the screen: '),
+      txt(topProject.value.label),
+      txt(' is '),
+      num(hoursText(topProject.value.seconds)),
+      txt(' this week against '),
+      num(hoursText(totalSeconds.value)),
+      txt(' across the team '),
+      citing('projects', 'ck-proj-head'),
+      txt('.'),
+    ])
+  }
+  return {
+    paras,
+    read: 'nothing was invented',
+    foot: `0 reads · ${cardsWord(1)}`,
+    footCite: { text: 'projects', cite: true, id: 'ck-proj-head' },
+  }
+}
+
+function readMoreWeeks() {
+  document.getElementById('cxn-pane-dashboard')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  note.value = {
+    tone: 'warn',
+    text: 'The tab reads one week per step. Step it back on Dashboard and ask again — the rail will use the newer read, and it still will not draw a line through two points.',
+  }
+}
+
+/* ── the generic dashboard shapes ────────────────────────────────────────── */
+
+const genericFollow = (id) =>
+  dash.value.shapes.filter((shape) => shape.id !== id).map((shape) => shape.label)
+
+function holdsAnswer() {
+  const counts = dash.value.counts.filter((entry) => entry.n > 0)
+  return {
+    paras: [
+      [
+        txt(`This read covers ${dash.value.range || 'one range'} and holds `),
+        txt(counts.length ? counts.map((entry) => `${entry.n} ${entry.label}`).join(', ') : 'no countable item'),
+        txt('. That is everything this payload plainly says about its own contents.'),
+      ],
+    ],
+    read: `read this tab${dash.value.range ? ` · ${dash.value.range}` : ''}`,
+    follow: genericFollow('holds'),
+    foot: `1 read · ${cardsWord(0)}`,
+    footCite: null,
+  }
+}
+
+function ageAnswer() {
+  return {
+    paras: [
+      [
+        txt('This read landed '),
+        txt(dash.value.readAt ? `${agoText(dash.value.readAt)}, at ${clockText(dash.value.readAt)}` : 'at a time the payload did not stamp'),
+        txt('. The rail reports the read it holds; it does not go looking for a newer one unless you ask it to.'),
+      ],
+    ],
+    read: `read this tab${dash.value.range ? ` · ${dash.value.range}` : ''}`,
+    follow: genericFollow('age'),
+    foot: `1 read · ${cardsWord(0)}`,
+    footCite: null,
+  }
+}
+
+function limitsAnswer() {
+  return {
+    paras: [[txt(dash.value.cannot)]],
+    read: 'nothing was invented',
+    follow: genericFollow('limits'),
+    foot: `0 reads · ${cardsWord(0)}`,
+    footCite: null,
+  }
+}
+
+const DASHBOARD_SHAPES = [
+  { id: 'trend', test: /trend|trending|over time|forecast|growth|last month|last quarter|this year|since/i, build: refusalAnswer },
+  { id: 'short', test: /short|under|quiet|low|fewest/i, build: shortAnswer },
+  { id: 'where', test: /where|go|project|client|spend|carried/i, build: whereAnswer },
+  { id: 'day', test: /day|heaviest|busiest|weekend/i, build: dayAnswer },
+  { id: 'most', test: /most|top|logged the/i, build: mostAnswer },
+  { id: 'against', test: /against|what did .* log|log it/i, build: againstAnswer },
+  { id: 'compare', test: /compare|previous|last week|versus|vs/i, build: compareAnswer },
+]
+
+const GENERIC_SHAPES = [
+  { id: 'holds', test: /hold|tab|contain|what.*here/i, build: holdsAnswer },
+  { id: 'age', test: /old|when|read at|age|fresh/i, build: ageAnswer },
+  { id: 'limits', test: /cannot|can.t|not answer|limit|refus/i, build: limitsAnswer },
+]
+
+/* A trend is the one question the week genuinely cannot answer, so it takes the
+   refusal path before any other word can claim it. */
+function composeDashboard(question) {
+  note.value = null
+  const shapes = dash.value.kind === 'clockify' ? DASHBOARD_SHAPES : GENERIC_SHAPES
+  const shape = shapes.find((entry) => entry.test.test(question))
+  if (!shape) return closedAnswer('dashboard')
+  return shape.id === 'against' ? shape.build(question) : shape.build()
+}
+
+function compose(question) {
+  if (props.scope === 'dashboard') return composeDashboard(question)
+  const shape = CONNECTOR_SHAPES.find((entry) => entry.test.test(question))
+  return shape ? shape.build() : closedAnswer('connector')
+}
+
+async function askQuestion(text) {
   const question = String(text ?? '').trim()
   if (!question || pending.value) return
   const when = hhmm()
   turns.value.push({ id: (seq += 1), who: 'me', when, paras: [[txt(question)]] })
   field.value = ''
-  const answer = compose(question)
-  turns.value.push({ id: (seq += 1), who: 'agent', when, ...answer })
+  if (props.scope === 'dashboard' && !payload.value && !payloadFailure.value) {
+    pending.value = true
+    await loadPayload()
+    pending.value = false
+  }
+  turns.value.push({
+    id: (seq += 1),
+    who: 'agent',
+    when,
+    ...compose(question),
+    at: props.scope === 'dashboard' ? String(payload.value?.readAt || '') : '',
+  })
 }
+
+/* ── when the read moves ─────────────────────────────────────────────────
+   The tab can be read again under an answer. The answer does not silently
+   re-render: on the next look the rail compares the read it composed from with
+   the read that exists now, and if they differ it says which one the answer
+   belongs to and offers to ask again. The check is a cached look at the same
+   call — no network read, and none per question. */
+const lastAnswer = computed(() => [...turns.value].reverse().find((turn) => turn.who === 'agent'))
+
+async function checkStale() {
+  if (props.scope !== 'dashboard' || !payload.value || !lastAnswer.value) return
+  const before = String(payload.value?.readAt || '')
+  await loadPayload()
+  const after = String(payload.value?.readAt || '')
+  if (!after || !before || after === before) return
+  if (lastAnswer.value.at === after) return
+  note.value = {
+    tone: 'warn',
+    text: `The tab was read again at ${clockText(after)}, after this answer.`,
+    action: 'Re-read now',
+    run: reRead,
+  }
+}
+
+function reRead() {
+  const asked = [...turns.value].reverse().find((turn) => turn.who === 'me')
+  if (!asked) return
+  const question = asked.paras[0].map((part) => part.text).join('')
+  const at = payload.value?.readAt || ''
+  const last = [...turns.value].reverse().find((turn) => turn.who === 'agent')
+  if (last) {
+    const fresh = { ...compose(question), at }
+    if (!fresh.follow) fresh.follow = []
+    Object.assign(last, fresh)
+  }
+}
+
+const restNote = computed(() => {
+  if (props.scope !== 'dashboard' || !payload.value || note.value) return null
+  return {
+    tone: '',
+    text: `Answers use the read this tab already holds — ${dash.value.range || 'this read'}${dash.value.readAt ? `, read ${agoText(dash.value.readAt)}` : ''}. A citation flashes the card it names, behind this rail.`,
+  }
+})
+
 
 useDialogDismiss({ active: () => ask.open, close: closeAsk })
 onBeforeUnmount(closeAsk)
@@ -485,9 +1039,23 @@ onBeforeUnmount(closeAsk)
           <span class="who">the rail</span>
         </div>
         <div class="msg-body">
-          <p>
-            Ask about {{ props.row?.label || 'this connector' }}’s setup — what it reads, what it is
-            pointed at, and what its last read said.
+          <p v-for="(para, index) in greeting.paras" :key="index">
+            <template v-for="(part, at) in para" :key="at">
+              <b v-if="part.num" class="num">{{ part.text }}</b>
+              <button
+                v-else-if="part.cite"
+                class="cite"
+                type="button"
+                :title="`Show ${part.text}, behind this rail`"
+                @click="cite(part)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h13M12 5l7 7-7 7" />
+                </svg>
+                <span>{{ part.text }}</span>
+              </button>
+              <template v-else>{{ part.text }}</template>
+            </template>
           </p>
         </div>
       </article>
@@ -542,7 +1110,7 @@ onBeforeUnmount(closeAsk)
         </span>
         <div v-if="turn.foot" class="msg-foot">
           <span>{{ turn.foot }}</span>
-          <button class="link" type="button" @click="cite(turn.footCite)">Show the call</button>
+          <button v-if="turn.footCite" class="link" type="button" @click="cite(turn.footCite)">Show the call</button>
         </div>
       </article>
     </div>
@@ -558,14 +1126,21 @@ onBeforeUnmount(closeAsk)
         >{{ start.label }}</button>
       </div>
 
-      <p v-if="note" class="ar-note" :class="{ bad: note.bad }" :data-tone="note.tone">
+      <p
+        v-if="note || restNote"
+        class="ar-note"
+        :class="{ bad: (note || restNote).bad }"
+        :data-tone="(note || restNote).tone"
+      >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 11v5M12 8h.01" />
         </svg>
         <span>
-          {{ note.text }}
-          <button v-if="note.action" class="link" type="button" @click="note.run">{{ note.action }}</button>
+          {{ (note || restNote).text }}
+          <button v-if="(note || restNote).action" class="link" type="button" @click="(note || restNote).run">
+            {{ (note || restNote).action }}
+          </button>
         </span>
       </p>
 
@@ -585,6 +1160,7 @@ onBeforeUnmount(closeAsk)
                 rows="2"
                 :placeholder="placeholder"
                 :aria-label="`Ask about this ${scopeWord}`"
+                @focus="checkStale"
                 @keydown.enter.exact.prevent="askQuestion(field)"
               ></textarea>
               <div class="slash-actions">
