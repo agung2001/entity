@@ -995,10 +995,11 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 </span>
                 <span v-if="builtIn" class="entp-chip">built in</span>
                 <!-- A credentialless row says so where a token row would name its
-                     key and an account row says `oauth`: there is nothing to paste,
-                     nothing to sign in to, and the kind is `rest` either way. -->
+                     key and an account row says `oauth`: there is nothing to paste and
+                     nothing to sign in to. It is an **extra** chip — the kind chip
+                     below still prints the transport every other `rest` row does. -->
                 <span v-if="isEndpoint" class="entp-chip">no credential</span>
-                <span class="entp-chip">{{ row.kind === 'cli' ? 'local · cli' : isEndpoint ? 'rest' : 'remote · http' }}</span>
+                <span class="entp-chip">{{ row.kind === 'cli' ? 'local · cli' : 'remote · http' }}</span>
                 <span class="entp-chip">every entity</span>
                 <a
                   v-if="row.website && notInstalled"
@@ -1095,13 +1096,18 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
           <!-- A locked tab is not `disabled`: it keeps its place in the tab order
                so the reason under the strip is reachable, and activating it does
                nothing rather than moving focus somewhere a person did not ask to
-               go. -->
+               go.
+
+               A tab with **no body behind it** is the other case: it keeps its place
+               in the strip, its `aria-disabled` and its `title`, but Tab skips it —
+               there is no reason line to land on, and the tooltip is the whole
+               explanation. A locked tab keeps `tabindex="0"` for the reason above. -->
           <button
             id="cxn-tab-dashboard"
             type="button"
             role="tab"
             :aria-selected="tab === 'dashboard'"
-            :tabindex="tab === 'dashboard' || lock || noDashboard ? 0 : -1"
+            :tabindex="tab === 'dashboard' || lock ? 0 : -1"
             :aria-controls="dashboardPane"
             :aria-disabled="lock || noDashboard ? 'true' : undefined"
             :class="{ 'is-locked': Boolean(lock) }"

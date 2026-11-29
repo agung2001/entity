@@ -105,5 +105,5 @@ test('a built-in with no index row can still be uninstalled', () => {
 test('a rest row with no oauth and no credential binding needs no key', () => {
   const record = workspaces.create({ label: 'no-credential', skills: [] })
   const row = connectorStore.list({ workspace: record.id }).available.find((entry) => entry.id === 'arxiv')
-  assert.match(row.binding, /no credential/)
+  assert.equal(row.binding, 'an address, no key')
 })

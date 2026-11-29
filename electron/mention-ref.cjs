@@ -2364,7 +2364,8 @@ async function resolveOne(ctx, segment) {
          both the digest note and the mention card, because the card is what a person
          reads. */
       if (!items.length) {
-        const said = 'arXiv answered and has nothing.'
+        const said =
+          'arXiv answered, and has no preprint matching that query. That is not evidence of absence — nobody posted it there.'
         ctx.notes.push(said)
         segment.mention.note = said
       }

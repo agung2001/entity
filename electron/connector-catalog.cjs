@@ -226,9 +226,8 @@ const CATALOG = {
 
   /* ── a paper index, and the first row with no credential at all ────────────
      arXiv is `rest` with **neither** an `oauth` grant nor a `credential: 'token'`
-     key: its search endpoint answers any caller, so the row's binding is the
-     sentence "no credential — the service answers an address" rather than a file or
-     a binary. It ships a resolver (`@arxiv:[relevance|new|updated:]<query>`), which
+     key: its search endpoint answers any caller, so the row's binding is the words
+     "an address, no key" rather than a file or a binary. It ships a resolver (`@arxiv:[relevance|new|updated:]<query>`), which
      is why it is installable and offered in the composer, and no dashboard, which is
      why its page draws the Dashboard tab disabled instead of leaving it out. */
   arxiv: CONNECTORS.arxiv,

@@ -61,9 +61,13 @@ const bindingFor = ({ kind, oauth, credential, url }) =>
              credential at all: the service answers an address (arXiv's search
              endpoint). This arm is what keeps the fallback below meaning `cli`; the
              chain used to end there, so that row was told its credential was a
-             binary no machine has. */
+             binary no machine has.
+
+             **The words do not grow.** This sentence is a cell in the roster's mono
+             meta line, which is `rest · workspace · <this> · @arxiv:` at 520 px —
+             three lines at 15 px where two fit, if it says one word more. */
           : kind === 'rest'
-            ? 'no credential — the service answers an address'
+            ? 'an address, no key'
             : 'the CLI on this machine'
 
 /* The initial a row wears, from its own label — one glyph, never a product logo. */

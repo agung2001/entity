@@ -47,7 +47,8 @@ module.exports = {
     /* arXiv's own red, so the page paints this connector with its brand rather than
        the colour a hash of the row id happens to land on. */
     hero: '#b31b1b',
-    summary: 'Search arXiv’s public paper index with no credential at all — one mention, five papers.',
+    summary:
+      'Preprints, read as a mention: five results with ids, authors and dates, so an entity cites what it read instead of what it remembers.',
     work: {
       mention: '@arxiv:',
       resolves: 'five papers from arXiv’s search, with their authors, dates and abstracts',
@@ -62,7 +63,7 @@ module.exports = {
         '**No credential.** arXiv answers any caller at its search endpoint, so nothing is stored, nothing is signed in to, and the connector page has no key to paste — the only thing there is to read is whether the endpoint answers.',
         'Five papers come back, never more: an abstract is long, and a mention is a prompt rather than a reading list.',
         'A word before the colon picks the sort — `relevance` (the default), `new` (submittedDate) or `updated` (lastUpdatedDate). A first word that is not one of those three is part of the query, because arXiv’s own syntax (`au:lecun`, `cat:cs.LG`) puts colons inside queries.',
-        'Zero matches is not an error: arXiv answered and has nothing, and the note says exactly that instead of an empty list that reads like a broken connector.',
+        'Zero matches is not an error: the note reads **“arXiv answered, and has no preprint matching that query. That is not evidence of absence — nobody posted it there.”**, which is a different sentence from a request that never landed.',
         'Every row carries the arXiv id, so a citation in the turn names a paper that can be looked up rather than a phrase from its title.',
       ],
       samples: [
