@@ -1,10 +1,21 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { hub } from '@/stores/hub'
+import { initials } from '@/stores/hub'
 import IntegrationMark from '@/components/IntegrationMark.vue'
 import { shortcutLabel } from '@/lib/shortcuts'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { ask, closeAsk } from '@/connectors/ask/useAsk'
+import {
+  agoText,
+  cardsWord,
+  clockText,
+  connectorFacts,
+  connectorState,
+  countWord,
+  healthTone as toneForHealth,
+  healthWord,
+  readsWord,
+} from '@/connectors/ask/facts'
 
 /**
  * The connector page's right rail — mounted once, as a sibling of the page's
@@ -15,9 +26,11 @@ import { ask, closeAsk } from '@/connectors/ask/useAsk'
  * scope line, its facts and its questions change. `Esc` closes it through the
  * one dismiss stack, so it never competes with a dialog that opened later.
  *
- * Every control in here is a `<button>` that declares its own edge, paint, type
- * and focus ring. A button with only size rules keeps the user agent's outset
- * border and 13.3333 px Arial, which is what makes a rail look bolted on.
+ * **Answers are composed, not generated.** One template per question shape over
+ * the read the page already holds: no model call, no read per question. Each
+ * number in an answer is followed by a citation naming the card it came from,
+ * and every connector question is answered from its own row and state object —
+ * nothing here knows one connector's field by name.
  */
 const props = defineProps({
   /** The connector row this page is drawing. */
@@ -31,32 +44,28 @@ const field = ref('')
 const askKey = shortcutLabel('ask-rail')
 const scopeWord = computed(() => (props.scope === 'dashboard' ? 'dashboard' : 'connector'))
 
-/* The connector's own words first, then what the probe said. A row that has not
-   been probed says its kind and nothing invented. */
+const state = computed(() => connectorState(props.row))
+const info = computed(() => connectorFacts(props.row, state.value))
+const health = computed(() => healthWord(props.row, state.value))
+const healthToneValue = computed(() => toneForHealth(props.row, state.value))
+
+/* The connector's own words first, then what its state answers. A row nobody has
+   probed says its kind and nothing invented. */
 const scopeLine = computed(() => {
   const row = props.row || {}
-  const where = row.binding || row.binary || hub.workspaceLabel || hub.workspace || ''
-  return [row.kind, row.status, where].filter(Boolean).join(' · ')
+  const word =
+    row.credential === 'token'
+      ? state.value?.configured
+        ? 'key verified'
+        : 'no key on this machine'
+      : String(row.status || (state.value?.probeState || ''))
+  return [row.kind, word, info.value.at].filter(Boolean).join(' · ')
 })
 
-const tone = computed(() => {
-  const word = String(props.row?.status || '')
-  if (/fail|missing|needs sign-in|refus|error/i.test(word)) return 'bad'
-  if (/unmanaged|untracked|parked|not probed|not set up|not installed/i.test(word)) return 'warn'
-  if (/found|connected|in the pool|ok|installed|answering/i.test(word)) return 'ok'
-  return ''
-})
-
-/* Three facts, each one a thing the connector actually stores: whether it is
-   answering, how many reads it has made this session, and whether the tab is
-   holding a dashboard read. */
+/* Three facts, each one a thing the connector actually stores. */
 const facts = computed(() => [
-  {
-    id: 'answer',
-    tone: tone.value === 'bad' ? 'bad' : tone.value === 'warn' ? 'warn' : 'ok',
-    text: tone.value === 'bad' ? 'cannot read' : tone.value === 'warn' ? 'not answering' : 'answering',
-  },
-  { id: 'reads', tone: '', text: 'no reads' },
+  { id: 'answer', tone: healthToneValue.value, text: health.value },
+  { id: 'reads', tone: '', text: readsWord(info.value.reads) },
   {
     id: 'tab',
     tone: '',
@@ -64,42 +73,56 @@ const facts = computed(() => [
   },
 ])
 
+/* What the read behind this connector amounts to, in the connector's own noun. */
+const count = computed(() => {
+  const row = props.row || {}
+  if (Number.isFinite(state.value?.tools) && state.value.tools) {
+    return { n: state.value.tools, unit: 'tools' }
+  }
+  const total = Number.isFinite(row.total)
+    ? Number(row.total)
+    : Array.isArray(row.samples)
+      ? row.samples.length
+      : 0
+  return { n: total, unit: row.samplesLabel || 'endpoints' }
+})
+
 /* What the dock says this scope holds. The chat's `2 weeks · 4 cards` would
    describe a dashboard that is not open here, so the count follows the scope. */
-const stats = computed(() =>
-  props.scope === 'dashboard'
-    ? [{ n: '0', unit: 'reads' }, { n: '0', unit: 'cards' }]
-    : [{ n: '0', unit: 'endpoints' }, { n: '1', unit: 'card' }],
-)
+const stats = computed(() => [
+  { n: count.value.n, unit: count.value.unit },
+  { n: 1, unit: 'card' },
+])
 
 const placeholder = computed(() =>
-  tone.value === 'bad'
-    ? 'Reading is blocked — see the note under the field'
-    : props.scope === 'dashboard'
-      ? 'Ask about this week…'
-      : 'Ask about this connector…',
+  props.scope === 'dashboard'
+    ? 'Ask about this week…'
+    : 'Ask about this connector…',
 )
 
 const turns = ref([])
-const starters = ref([])
 const note = ref(null)
 const pending = ref(false)
 let seq = 0
 
 const hhmm = () => new Date().toTimeString().slice(0, 5)
 
-/* A citation names a card, never a footnote number. The card is found by its own
-   heading — the words a member sees — or by the landmark id the dashboard gives
-   it, and the page behind the rail scrolls to it and rings it for 800 ms. */
+/* ── citations ───────────────────────────────────────────────────────────
+   A citation names a card in the member's words, never a footnote number, and
+   the card it names is found by its own heading — so the rail cannot cite a card
+   the page does not draw. */
+const cardNodes = () => [...document.querySelectorAll('.cxn-card, .entp-sec')]
+const headingOf = (card) => (card.querySelector('h2')?.textContent || '').trim().toLowerCase()
+const hasCard = (label) => cardNodes().some((card) => headingOf(card) === label.toLowerCase())
+
 function cardFor(part) {
   if (!part) return null
   if (part.id) {
     const anchor = document.getElementById(part.id)
     return anchor?.closest('.dsh-card, .cxn-card, .entp-sec') || anchor
   }
-  const label = String(part.text || '').trim().toLowerCase()
-  const cards = [...document.querySelectorAll('.cxn-card, .entp-sec')]
-  return cards.find((card) => card.querySelector('h2')?.textContent.trim().toLowerCase() === label) || null
+  const label = String(part.text || '').toLowerCase()
+  return cardNodes().find((card) => headingOf(card) === label) || null
 }
 
 function cite(part) {
@@ -110,25 +133,310 @@ function cite(part) {
   window.setTimeout(() => card.classList.remove('is-cited'), 800)
 }
 
-/* The rail answers in this component from what the page already holds. A send
-   leaves the question on screen and reserves the answer's height while the
-   composer reads; nothing leaves this process and no model is called. */
-function askQuestion(text) {
-  const question = String(text || '').trim()
-  if (!question || pending.value) return
-  turns.value.push({
-    id: (seq += 1),
-    who: 'me',
-    when: hhmm(),
-    paras: [[{ text: question }]],
-  })
-  field.value = ''
-  pending.value = true
+/* Which card holds this connector's definition and which holds its setting: read
+   off the page, so a `cli` row, an `mcp` row and a token row each name a card that
+   is actually there. */
+const readsCard = computed(() => {
+  const row = props.row || {}
+  if (row.kind === 'mcp' && hasCard('tools')) return 'tools'
+  if (hasCard('definition')) return 'definition'
+  if (hasCard('in the chat')) return 'in the chat'
+  return 'definition'
+})
+
+const setupCards = computed(() => {
+  if (hasCard('workspace')) return ['workspace', 'api key']
+  if (hasCard('accounts')) return ['accounts']
+  if (hasCard('sign-in')) return ['sign-in']
+  if (hasCard('feed')) return ['feed']
+  if (hasCard('endpoint')) return ['endpoint']
+  if (hasCard('api key')) return ['api key']
+  return ['in the chat']
+})
+
+const setupCard = computed(() => setupCards.value[0])
+
+/* ── the answer grammar ─────────────────────────────────────────────────
+   Segments, not Markdown: the rail is 317 px wide, so an answer is prose, bold
+   figures and a citation — never a document. `num` is a figure, `cite` a jump. */
+const txt = (text) => ({ text })
+const num = (text) => ({ text, num: true })
+const citing = (label, id = '') => ({ text: label, cite: true, id })
+
+const kindPhrase = computed(() => {
+  const row = props.row || {}
+  if (row.kind === 'mcp') return `an MCP server attached through ${row.binding || 'this workspace’s pool'}`
+  if (row.kind === 'cli') return 'a command-line tool already on this machine'
+  if (row.kind === 'rss') return 'a feed — one URL, read by News'
+  if (row.oauth) return 'a REST service you add one account at a time'
+  if (row.credential === 'token') return 'a REST service reached with one API key kept on this machine'
+  return 'a REST service that answers an address'
+})
+
+const CONNECTOR_STARTERS = [
+  'What does it read, exactly?',
+  'Change the workspace',
+  'Why did a read fail?',
+]
+
+const starters = computed(() =>
+  props.scope === 'connector'
+    ? CONNECTOR_STARTERS.map((label) => ({ label, question: label }))
+    : [],
+)
+
+const showStarters = computed(() => !turns.value.length && !field.value.trim())
+
+/* ── one template per question shape ───────────────────────────────────────── */
+
+function readsAnswer() {
+  const row = props.row || {}
+  const paras = []
+  paras.push([txt(`${row.label || 'This connector'} is ${kindPhrase.value}.`)])
+
+  const work = row.work || null
+  if (work?.mention) {
+    paras.push([
+      txt('It answers '),
+      txt(work.mention),
+      txt(` and resolves ${work.resolves || 'what the entry names'}`),
+      txt(' '),
+      citing('in the chat'),
+      txt('.'),
+    ])
+  } else if (work?.resolves) {
+    paras.push([txt(`It resolves ${work.resolves} `), citing('in the chat'), txt('.')])
+  } else if (row.summary) {
+    paras.push([txt(`${row.summary} `), citing(readsCard.value), txt('.')])
+  }
+
+  const seen = Array.isArray(row.samples) ? row.samples : []
+  if (count.value.n && count.value.unit !== 'tools') {
+    const first = seen
+      .slice(0, 3)
+      .map((sample) => (typeof sample === 'string' ? sample : sample?.label || sample?.code || ''))
+      .filter(Boolean)
+      .join(' · ')
+    paras.push([
+      txt('Its last probe saw '),
+      num(count.value.n),
+      txt(` ${count.value.unit}${first ? ` — ${first}` : ''} `),
+      citing(readsCard.value),
+      txt('.'),
+    ])
+  }
+  if (count.value.unit === 'tools') {
+    paras.push([
+      txt('It offers '),
+      num(count.value.n),
+      txt(' tools to a turn '),
+      citing(readsCard.value),
+      txt('.'),
+    ])
+  }
+  return {
+    paras,
+    read: `read the connection card${count.value.n && count.value.unit !== 'tools' ? ` · ${countWord(count.value.n, count.value.unit.replace(/s$/, ''), count.value.unit)}` : ''}`,
+    foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+    footCite: { text: readsCard.value, cite: true },
+  }
 }
 
-/* A probe can change under the rail: the page re-reads the roster after a key or
-   an account is saved. The scope line follows it; the answers do not, because an
-   answer belongs to the read it was composed from. */
+function setupAnswer() {
+  const row = props.row || {}
+  const label = row.label || 'This connector'
+  const at = info.value.at
+  const accounts = Array.isArray(state.value?.accounts) ? state.value.accounts : []
+  const connected = accounts.filter((entry) => entry.status === 'connected').length
+
+  if (row.kind === 'mcp') {
+    return {
+      paras: [
+        [
+          txt(`${label} has no workspace to choose: it is an MCP server bound in ${row.binding || 'this workspace’s pool'}`),
+          at ? txt(` and pointed at ${at}`) : txt(''),
+          txt(' '),
+          citing('in the chat'),
+          txt('. Changing it means editing that entry, not a field on this page.'),
+        ],
+      ],
+      read: 'read the connection card',
+      foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+      footCite: { text: 'in the chat', cite: true },
+    }
+  }
+  if (row.kind === 'cli') {
+    return {
+      paras: [
+        [
+          txt(`${label} has no workspace of its own: it reads what the CLI on this machine is signed in to`),
+          at ? txt(`, answering as ${at}`) : txt(''),
+          txt(' '),
+          citing(setupCard.value),
+          txt('. Its sign-in is the CLI’s, and this page never copies it.'),
+        ],
+      ],
+      read: 'read the connection card',
+      foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+      footCite: { text: setupCard.value, cite: true },
+    }
+  }
+  if (row.kind === 'rss') {
+    return {
+      paras: [
+        [
+          txt(`A feed has one setting — its address, ${row.url || row.binding || 'the one in its definition'} `),
+          citing('feed'),
+          txt('. There is no account and no workspace to choose.'),
+        ],
+      ],
+      read: 'read the connection card',
+      foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+      footCite: { text: 'feed', cite: true },
+    }
+  }
+  if (row.oauth) {
+    const paras = []
+    if (accounts.length) {
+      paras.push([
+        txt(`${label} reads the accounts granted on this machine: `),
+        num(accounts.length),
+        txt(` ${accounts.length === 1 ? 'account' : 'accounts'}, `),
+        num(connected),
+        txt(' connected '),
+        citing('accounts'),
+        txt('.'),
+      ])
+      const rows = accounts
+        .slice(0, 3)
+        .map((entry) => `${entry.email || entry.localpart || entry.name || 'an account'} (${entry.status || 'unknown'})`)
+        .join(' · ')
+      if (rows) paras.push([txt(`${rows}.`)])
+    } else {
+      paras.push([
+        txt(`${label} reads one account at a time, and none is connected on this machine yet `),
+        citing('accounts'),
+        txt('.'),
+      ])
+    }
+    paras.push([txt('The accounts card is where one is added or reauthorized.')])
+    return {
+      paras,
+      read: `read the connection card · ${countWord(accounts.length, 'account', 'accounts')}`,
+      foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+      footCite: { text: 'accounts', cite: true },
+    }
+  }
+  if (row.credential === 'token') {
+    return {
+      paras: [
+        [
+          txt(`${label} reads inside ${at || 'the workspace this page names'}, with the API key on this machine`),
+          state.value?.hint ? txt(` (${state.value.hint})`) : txt(''),
+          txt(' '),
+          citing(setupCard.value),
+          txt('. Nothing else is scoped: the key is the whole setting.'),
+        ],
+      ],
+      read: 'read the connection card',
+      foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+      footCite: { text: setupCard.value, cite: true },
+    }
+  }
+  return {
+    paras: [
+      [
+        txt(`${label} asks ${at || 'the address its definition names'} `),
+        citing(setupCard.value),
+        txt('; there is no workspace to choose and no credential to hold.'),
+      ],
+    ],
+    read: 'read the connection card',
+    foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+    footCite: { text: setupCard.value, cite: true },
+  }
+}
+
+function failAnswer() {
+  const row = props.row || {}
+  const label = row.label || 'This connector'
+  const trouble = info.value
+  const paras = []
+  if (trouble.trouble.dead) {
+    if (trouble.trouble.code) {
+      paras.push([
+        txt(`${label} cannot read right now. It answered `),
+        num(trouble.trouble.code),
+        txt(` at ${clockText(trouble.trouble.at) || 'the last attempt'} `),
+        citing(setupCard.value),
+        txt('.'),
+      ])
+    } else {
+      paras.push([
+        txt(`${label} cannot read right now — there is no credential it can use `),
+        citing(setupCard.value),
+        txt('.'),
+      ])
+    }
+    if (trouble.trouble.detail) paras.push([txt(`${trouble.trouble.detail}.`)])
+  } else if (trouble.trouble.shaky) {
+    paras.push([
+      txt(`${label} did not answer on its last read at ${clockText(trouble.trouble.at) || 'its last attempt'} `),
+      citing(setupCard.value),
+      txt('.'),
+    ])
+    if (trouble.trouble.detail) paras.push([txt(`${trouble.trouble.detail}.`)])
+  } else {
+    const last = trouble.readAt ? agoText(trouble.readAt) : ''
+    paras.push([
+      txt(`${label} is answering${last ? `, last read ${last}` : ''} `),
+      citing(setupCard.value),
+      txt(
+        last
+          ? '. Nothing has failed on this visit, and the rail only reports a failure the connector actually had.'
+          : '. Nothing has been read on this visit, so there is no failure to explain — the first read is what asks it.',
+      ),
+    ])
+  }
+  return {
+    paras,
+    read: 'read the connection card',
+    foot: `${readsWord(info.value.reads)} · ${cardsWord(1)}`,
+    footCite: { text: setupCard.value, cite: true },
+  }
+}
+
+const SHAPES = [
+  { id: 'fail', test: /fail|error|broken|why|verify|401|403|answer/i, build: failAnswer },
+  { id: 'setup', test: /workspace|change|account|point|setting|sign|folder|where|connect/i, build: setupAnswer },
+  { id: 'reads', test: /read|exactly|what does it|data|endpoint|mention/i, build: readsAnswer },
+]
+
+function compose(question) {
+  const shape = SHAPES.find((entry) => entry.test.test(question))
+  if (shape) return shape.build()
+  return {
+    paras: [
+      [
+        txt('This rail answers three questions about setup: what it reads, what it is pointed at, and why a read failed. '),
+        txt('It does not guess at a fourth.'),
+      ],
+    ],
+    read: 'nothing was invented',
+    foot: `0 reads · ${cardsWord(0)}`,
+    footCite: { text: readsCard.value, cite: true },
+  }
+}
+
+function askQuestion(text) {
+  const question = String(text ?? '').trim()
+  if (!question || pending.value) return
+  const when = hhmm()
+  turns.value.push({ id: (seq += 1), who: 'me', when, paras: [[txt(question)]] })
+  field.value = ''
+  const answer = compose(question)
+  turns.value.push({ id: (seq += 1), who: 'agent', when, ...answer })
+}
 
 useDialogDismiss({ active: () => ask.open, close: closeAsk })
 onBeforeUnmount(closeAsk)
@@ -139,7 +447,7 @@ onBeforeUnmount(closeAsk)
     <div class="ar-head">
       <span class="ar-mk" aria-hidden="true">
         <IntegrationMark v-if="props.row?.builtIn" :name="props.row.builtIn" :size="20" />
-        <span v-else class="ar-initial">{{ props.row?.initial || '?' }}</span>
+        <span v-else class="ar-initial">{{ (props.row?.initial || initials(props.row?.label || '')).toUpperCase() }}</span>
       </span>
       <div class="ar-title">
         <h2 id="ask-rail-h">{{ props.row?.label || 'Connector' }} · {{ scopeWord }}</h2>
@@ -164,6 +472,25 @@ onBeforeUnmount(closeAsk)
         <span class="skel"></span>
         <span class="skel"></span>
       </div>
+
+      <article v-if="!turns.length" class="msg" data-who="agent">
+        <div class="msg-head">
+          <span class="emk" aria-hidden="true">
+            <svg viewBox="0 0 30 30" aria-hidden="true">
+              <rect class="bd" x="6" y="7" width="18" height="17" rx="3.4" />
+              <rect class="eye" x="10.4" y="13" width="3.2" height="4.2" rx="1.1" />
+              <rect class="eye" x="16.4" y="13" width="3.2" height="4.2" rx="1.1" />
+            </svg>
+          </span>
+          <span class="who">the rail</span>
+        </div>
+        <div class="msg-body">
+          <p>
+            Ask about {{ props.row?.label || 'this connector' }}’s setup — what it reads, what it is
+            pointed at, and what its last read said.
+          </p>
+        </div>
+      </article>
 
       <article v-for="turn in turns" :key="turn.id" class="msg" :data-who="turn.who">
         <div class="msg-head">
@@ -203,7 +530,7 @@ onBeforeUnmount(closeAsk)
             :key="next"
             class="chipq"
             type="button"
-            @click="field = next; askQuestion(next)"
+            @click="askQuestion(next)"
           >{{ next }}</button>
         </div>
         <span v-if="turn.read" class="msg-read">
@@ -221,7 +548,7 @@ onBeforeUnmount(closeAsk)
     </div>
 
     <div class="ar-foot">
-      <div v-if="starters.length" class="ar-start">
+      <div v-if="showStarters && starters.length" class="ar-start">
         <button
           v-for="start in starters"
           :key="start.label"
@@ -257,7 +584,7 @@ onBeforeUnmount(closeAsk)
                 class="slash-input"
                 rows="2"
                 :placeholder="placeholder"
-                aria-label="Ask about this connector"
+                :aria-label="`Ask about this ${scopeWord}`"
                 @keydown.enter.exact.prevent="askQuestion(field)"
               ></textarea>
               <div class="slash-actions">
