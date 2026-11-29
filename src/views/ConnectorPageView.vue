@@ -18,6 +18,9 @@ import { afterKeySaved, tokenScope } from '@/connectors/clockify/useClockify'
 import { habitify, readDashboard as readHabitifyDashboard } from '@/connectors/habitify/useHabitify'
 import ClockifyWorkspaceCard from '@/connectors/clockify/WorkspaceCard.vue'
 import ConnectorDashboardPane from '@/connectors/ConnectorDashboardPane.vue'
+import AskButton from '@/connectors/ask/AskButton.vue'
+import AskRail from '@/connectors/ask/AskRail.vue'
+import { ask } from '@/connectors/ask/useAsk'
 import LynkReportCard from '@/connectors/lynk/ReportCard.vue'
 import TailscalePanel from '@/connectors/tailscale/TailscalePanel.vue'
 import BinaryPathCard from '@/connectors/parts/BinaryPathCard.vue'
@@ -458,6 +461,12 @@ const canOpen = (name) => name === 'overview' || (!gate.value.locked && !noDashb
    connector's rule, not the router's. */
 const dashboardShown = computed(() =>
   paneShown(dashKind.value, { tab: tab.value, locked: Boolean(lock.value) }),
+)
+/* Which of the rail's two scopes the open tab asks for: the connector's own setup,
+   or the read the Dashboard tab is showing. One button, one rail — the scope is
+   the tab's, never a second control. */
+const askScope = computed(() =>
+  tab.value === 'dashboard' && dashboardShown.value ? 'dashboard' : 'connector',
 )
 /* Which pane the Dashboard tab actually controls, and it is not always its own.
    The two bodies whose lock is part of their `v-if` — Fitbit's and Lynk.id's — fall
@@ -928,7 +937,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
 
   <McpServerView v-else-if="!isCliPage" />
 
-  <div v-else class="view detail-view">
+  <div v-else class="view detail-view" :data-ask="ask.open ? '1' : '0'">
     <header class="entp-bar">
       <button class="back" type="button" title="Back to Connectors" @click="back">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -937,6 +946,10 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
         Connectors
       </button>
       <span class="entp-crumb">{{ hub.workspaceLabel || hub.workspace }} · connector</span>
+      <!-- The bar's right slot has always been empty. It holds one thing now: the
+           one control that changes the page's layout, at the back button's height. -->
+      <span class="spacer"></span>
+      <AskButton v-if="row" />
     </header>
 
     <div v-if="!row" class="empty-note">
@@ -1596,5 +1609,9 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
         </div>
       </div>
     </template>
+
+    <!-- The rail's ground for the overlay branch; it paints nothing above 1024 px. -->
+    <div class="ask-scrim" aria-hidden="true"></div>
+    <AskRail v-if="row" :row="row" :scope="askScope" />
   </div>
 </template>

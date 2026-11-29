@@ -1,0 +1,115 @@
+/* ── Ask on a connector page ─────────────────────────────────────────────
+   One trigger in the nav bar and one rail beside the page. The rail is a
+   column above 1024 px and a sheet below it, and at 620 px it is the page —
+   three widths, one surface, all of it declared in this file so the connector
+   page keeps owning no rail CSS of its own.
+
+   The state carrier is the page's own root, not the app shell: `data-ask` on
+   `.detail-view` is what the page reads to give up its width, what the scrim
+   reads to appear, and what the trigger reads to invert. The rail is its
+   sibling, so it is mounted once and survives a tab switch. */
+
+.view.detail-view {
+  /* the rail's width, declared where the page can yield it */
+  --ask-w: 342px;
+}
+
+/* ── the trigger ────────────────────────────────────────────────────────
+   30 px, the back button's own height, because a nav bar is a row of
+   one-height things. Every kind of control here declares its own edge, paint,
+   type and focus ring: a `<button>` with only size rules is the user agent's
+   button, which is what made the first cut read as a different application. */
+.askbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+/* An icon with a `viewBox` and no size has no intrinsic size: it fills the box
+   it lands in. Every SVG in this rail is measured in CSS for that reason. */
+.askbtn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.askbtn .lb {
+  line-height: 1;
+}
+.askbtn kbd {
+  margin-left: 1px;
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.askbtn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.askbtn:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+/* Open is the filled state — the one control in the bar that is currently
+   doing something says so in ink. On ink the keycap stops being a keycap and
+   becomes the last word of the label, so it drops its border. */
+.askbtn[aria-expanded='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.askbtn[aria-expanded='true'] kbd {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bg);
+}
+
+/* ── the split ──────────────────────────────────────────────────────────
+   Above 1024 px the rail is a column and the page gives up its width. It is
+   pinned to one screen — `top: 56px` is the shell's top bar, and the height is
+   the viewport minus it — so the field at its foot cannot scroll out of view
+   however long the page is. `position: fixed` does that without depending on
+   the page's height, which is what `bottom: 0` would. */
+.view.detail-view[data-ask='1'] {
+  padding-right: var(--ask-w);
+}
+.ask-rail {
+  position: fixed;
+  top: 56px;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: var(--ask-w);
+  height: calc(100vh - 56px);
+  min-height: 0;
+  background: var(--rail-bg);
+  border-left: 1px solid var(--border);
+}
+/* The rail is allowed to be the page's sibling, not one of its blocks: the
+   reading measure `.detail-view > :not(.entp-bar)…` would otherwise give it a
+   1180 px width, a centred margin and no height of its own. */
+#ask-rail {
+  width: var(--ask-w);
+  margin: 0;
+  padding: 0;
+}
+.ask-scrim {
+  display: none;
+}

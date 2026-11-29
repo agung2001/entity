@@ -16,6 +16,9 @@ import { connectors, installConnector, loadConnectors } from '@/stores/connector
 import ConnectorTabs from '@/components/ConnectorTabs.vue'
 import ConnectorYoutrackDashboard from '@/connectors/youtrack/YoutrackDashboard.vue'
 import { probe, youtrack } from '@/connectors/youtrack/useYoutrack'
+import AskButton from '@/connectors/ask/AskButton.vue'
+import AskRail from '@/connectors/ask/AskRail.vue'
+import { ask } from '@/connectors/ask/useAsk'
 
 /**
  * One MCP server, as a page — the same shell as the entity detail page
@@ -150,6 +153,12 @@ const lock = computed(() => (isYoutrack.value ? lockFor(youtrack) : null))
    screen. The address is left alone — the reason under the strip is the fix, and
    rewriting the URL would hide which state a person landed in. */
 const selectedTab = computed(() => (lock.value && tab.value === 'dashboard' ? 'overview' : tab.value))
+/* Which of the rail's two scopes the open tab asks. YouTrack is the one server
+   with a second tab, so it is the one MCP page whose rail can answer about a
+   read; every other server's rail answers about the connector. */
+const askScope = computed(() =>
+  isYoutrack.value && selectedTab.value === 'dashboard' ? 'dashboard' : 'connector',
+)
 const dashboardTitle = 'Who is stuck, on what — read live from this workspace’s YouTrack'
 
 function selectTab(next) {
@@ -1030,7 +1039,7 @@ watch(name, async () => {
 </script>
 
 <template>
-  <div class="view detail-view">
+  <div class="view detail-view" :data-ask="ask.open ? '1' : '0'">
     <div class="entp-bar">
       <button class="back" type="button" @click="back">
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7.5 2.5L4 6l3.5 3.5" /></svg>
@@ -1043,6 +1052,9 @@ watch(name, async () => {
           Copy definition
         </button>
       </div>
+      <!-- The connector page's one trigger, in the same slot and at the same
+           height. Ask belongs on every connector page, and an MCP server is one. -->
+      <AskButton v-if="row" />
     </div>
 
     <template v-if="definition || notInstalled">
@@ -1777,6 +1789,9 @@ watch(name, async () => {
         </div>
       </div>
     </Teleport>
+
+    <div class="ask-scrim" aria-hidden="true"></div>
+    <AskRail v-if="row" :row="row" :scope="askScope" />
   </div>
 </template>
 
