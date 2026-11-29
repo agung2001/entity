@@ -13,6 +13,7 @@ import { ref } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
+import { GOAL_LEVELS, LEVEL_FLOOR } from '@/lib/goals'
 import { shortcutLabel } from '@/lib/shortcuts'
 
 const props = defineProps({
@@ -27,6 +28,9 @@ const props = defineProps({
   sentence: { type: String, default: '' },
   deadline: { type: String, default: '' },
   privacy: { type: String, default: 'private' },
+  /* how technical the plan and its documents read — a field of the goal, so one
+     plan speaks in one voice */
+  level: { type: String, default: 'practitioner' },
   attachments: { type: Array, default: () => [] },
   entityOptions: { type: Array, default: () => [] },
   harnessOptions: { type: Array, default: () => [] },
@@ -46,6 +50,7 @@ const emit = defineEmits([
   'update:sentence',
   'update:deadline',
   'update:privacy',
+  'update:level',
   'update:attachments',
   'enhance',
   'send',
@@ -58,6 +63,7 @@ const keys = {
   scope: shortcutLabel('goal-scope'),
   sentence: shortcutLabel('goal-sentence'),
   deadline: shortcutLabel('goal-deadline'),
+  level: shortcutLabel('goal-level'),
   privacy: shortcutLabel('goal-privacy'),
 }
 
@@ -66,6 +72,7 @@ const entityPick = ref(null)
 const composer = ref(null)
 const dateField = ref(null)
 const privacyField = ref(null)
+const levelField = ref(null)
 const scopeAuto = ref(null)
 const scopeOnly = ref(null)
 
@@ -78,7 +85,7 @@ function focus(field) {
     card?.value?.focus?.()
     return
   }
-  const target = { title: titleField, sentence: composer, deadline: dateField, privacy: privacyField }[field]
+  const target = { title: titleField, sentence: composer, deadline: dateField, privacy: privacyField, level: levelField }[field]
   target?.value?.focus?.()
 }
 
@@ -240,6 +247,32 @@ defineExpose({ focus, toggleEntity })
       </span>
     </div>
     <span class="hint">No default. A goal without a date is a wish; the field stays empty until you pick one.</span>
+  </div>
+
+  <div class="fld-solo" role="radiogroup" aria-label="How technical this goal reads">
+    <label class="fld-head">How it reads <kbd class="fld-key">{{ keys.level }}</kbd></label>
+    <div class="priv lv-cards">
+      <label
+        v-for="option in GOAL_LEVELS"
+        :key="option.id"
+        :data-on="level === option.id ? '1' : undefined"
+      >
+        <input
+          :ref="(el) => { if (level === option.id) levelField = el }"
+          :checked="level === option.id"
+          type="radio"
+          name="goal-level"
+          :value="option.id"
+          @change="emit('update:level', option.id)"
+        />
+        <span class="rd"></span>
+        <span class="t"><b>{{ option.label }}</b><span>{{ option.hint }}</span></span>
+      </label>
+    </div>
+    <span class="hint">
+      {{ LEVEL_FLOOR }} It picks how much evidence each row carries — a place, a reason, or the
+      rule it is measured against — and the plan, the goal brief and every task brief inherit it.
+    </span>
   </div>
 
   <div class="fld-solo" role="radiogroup" aria-label="Who can see this goal">

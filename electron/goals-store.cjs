@@ -21,6 +21,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const workspaces = require('./workspace-store.cjs')
 const runner = require('./goal-runner.cjs')
+const levels = require('./goal-level.cjs')
 
 const FILE = 'goals.json'
 /* Conversations about a plan: read only when a drawer opens, never by the index.
@@ -281,6 +282,10 @@ function goalOf(raw) {
     plannedBy: text(raw.plannedBy ?? raw.entity, 200),
     scope: SCOPES.includes(String(raw.scope)) ? String(raw.scope) : 'auto',
     entities: namesOf(raw.entities),
+    /* How technical the writing is: one axis, three stops, chosen per goal. The
+       plan, the goal brief and every task brief inherit it, so the records keep
+       one voice instead of one voice per turn. */
+    level: levels.levelOf(raw.level),
     harness: text(raw.harness, 80),
     context: contextOf(raw.context),
     /* The identity, not a display name: the read-only rule compares this with the
@@ -289,6 +294,9 @@ function goalOf(raw) {
     createdAt: String(raw.createdAt || ''),
     archivedAt: String(raw.archivedAt || ''),
     tasks: Array.isArray(raw.tasks) ? raw.tasks.map(taskOf).filter(Boolean) : [],
+    /* The goal brief: one document that elaborates the whole plan. A reference,
+       exactly like a task's — the shelf owns the file, the record keeps the id. */
+    brief: briefOf(raw.brief),
     script: String(raw.script || ''),
     /* Written only by the runner. Anything that is not an object is a read that
        never happened, and `null` is how the page prints an em dash. */
@@ -397,6 +405,7 @@ function create({ workspace, goal } = {}) {
     plannedBy: text(goal?.plannedBy ?? goal?.entity, 200),
     scope: SCOPES.includes(String(goal?.scope)) ? String(goal.scope) : 'auto',
     entities: namesOf(goal?.entities),
+    level: levels.levelOf(goal?.level),
     /* a new goal opens with clothes — the renderer picks a stable mark, stage
        and hue; a painter can still choose them in Customize afterwards */
     appearance: appearanceOf(goal?.appearance),
@@ -406,6 +415,7 @@ function create({ workspace, goal } = {}) {
     createdAt: new Date().toISOString(),
     archivedAt: '',
     tasks: taskList(goal?.tasks),
+    brief: briefOf(goal?.brief),
     /* A new goal starts with the counting script, on the record. An empty string
        would make Refresh answer `null` for ever, which is honest but useless;
        a script in the store's code would be a number nobody can read or edit. */
@@ -418,11 +428,12 @@ function create({ workspace, goal } = {}) {
 }
 
 /**
- * The whole task list and the sentence — the two things a person edits after the
- * draft. Both are replaced in one write so a reordered list never half-lands, and
- * a task's id is kept, which is why a tick still finds the row afterwards.
+ * The whole task list, the sentence and the paragraph — the things a person
+ * edits after the draft, and the things a re-plan rewrites. All of it lands in
+ * one write so a reordered list never half-lands, and a task's id is kept, which
+ * is why a tick still finds the row afterwards.
  */
-function update({ workspace, id, title, sentence, tasks, appearance } = {}) {
+function update({ workspace, id, title, sentence, summary, tasks, appearance, level, brief } = {}) {
   const goals = readGoals(workspace)
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
@@ -437,7 +448,18 @@ function update({ workspace, id, title, sentence, tasks, appearance } = {}) {
     if (!next) throw refusal('A goal sentence cannot be empty.', 'invalid')
     goal.sentence = next
   }
+  /* The planner writes the paragraph, but re-planning a stored goal used to
+     have no way to put a new one on the page: the summary was a create-only
+     field, so the second plan kept the first plan's reading. */
+  if (summary !== undefined) goal.summary = text(summary, 1_400)
   if (appearance !== undefined) goal.appearance = appearanceOf(appearance)
+  /* The reading level is a field of the goal, not of the turn: changing it here
+     is how the next document — the goal brief or a task's — is written in the
+     new voice. Documents already on the shelf are not rewritten behind a click. */
+  if (level !== undefined) goal.level = levels.levelOf(level)
+  /* The goal brief's reference. `null` unlinks it; the file itself is never
+     deleted from here, because it is somebody's document on the shelf. */
+  if (brief !== undefined) goal.brief = briefOf(brief)
   if (tasks !== undefined) {
     const next = taskList(tasks)
     const kept = new Set(next.map((task) => task.id))
@@ -468,6 +490,29 @@ function tick({ workspace, id, task, done } = {}) {
   return { goals }
 }
 
+/**
+ * One task's brief reference — one row, one field, read and written in the same
+ * call.
+ *
+ * A brief is a *turn*: minutes of harness process. The first version read the
+ * goal, spent the turn, and then wrote the whole task list back from the copy it
+ * had read before the turn — so three briefs in the post-create pool each wrote
+ * a list where only their own row had a document, and the last one home won. The
+ * page said "3 of 3 briefs written" and the table had one link. A tick has been
+ * one task and one boolean since the beginning for exactly this reason; a brief
+ * link is the same shape.
+ */
+function briefTask({ workspace, id, task, brief } = {}) {
+  const goals = readGoals(workspace)
+  const goal = goals.find((entry) => entry.id === String(id || ''))
+  if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
+  const row = goal.tasks.find((entry) => entry.id === String(task || ''))
+  if (!row) throw refusal('That task is not in this goal.', 'not_found')
+  row.brief = briefOf(brief)
+  writeGoals(workspace, goals)
+  return { goals }
+}
+
 /** Restore: the archive is a place, not a deletion. Clearing the stamp puts the
     goal back on the index with its tasks, reads and briefs untouched. */
 function restore({ workspace, id } = {}) {
@@ -493,11 +538,13 @@ function deleteGoal({ workspace, id } = {}) {
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
   const goal = goals[at]
   if (!goal.archivedAt) throw refusal('Archive this goal before deleting it.', 'conflict')
-  const briefs = [...new Set(goal.tasks.map((task) => task.brief?.id).filter(Boolean))]
+  const briefs = [
+    ...new Set([goal.brief?.id, ...goal.tasks.map((task) => task.brief?.id)].filter(Boolean)),
+  ]
   const elsewhere = new Set(
     goals
       .filter((entry, index) => index !== at)
-      .flatMap((entry) => entry.tasks.map((task) => task.brief?.id))
+      .flatMap((entry) => [entry.brief?.id, ...entry.tasks.map((task) => task.brief?.id)])
       .filter(Boolean),
   )
   const unique = briefs.filter((brief) => !elsewhere.has(brief))
@@ -630,6 +677,7 @@ module.exports = {
   CHAT_FILE,
   IMAGE_FILE,
   read,
+  briefTask,
   create,
   update,
   tick,

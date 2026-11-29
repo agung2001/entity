@@ -957,6 +957,16 @@ test('creating a goal is confirmed by a summary, not a second form', () => {
   assert.match(create, /@click="openAdjust"/, 'Create opens the confirmation')
   assert.match(create, /class="x mo-x"/, 'the close control is the shell\'s')
   assert.match(create, /useDialogDismiss\(\{[\s\S]{0,120}?adjustOpen/, 'the confirmation closes on Esc')
+
+  /* The primary prints its key on the button, so that key has to work *inside*
+     the dialog. It did not: `dialogDepth()` returned before the handler, and the
+     `⌘↵` on `Create goal` was a drawing of a shortcut that did nothing. */
+  assert.match(
+    create,
+    /if \(adjustOpen\.value\) \{\n\s+if \(matchesShortcut\('goal-draft', event\)/,
+    'the key on the primary runs while the confirmation is open',
+  )
+  assert.match(create, /if \(dialogDepth\(\)\) return/, 'and any other modal still owns the keyboard')
   assert.doesNotMatch(create, /Adjust goal/, 'there is no second editing surface')
 })
 
@@ -998,15 +1008,81 @@ test('briefs run in a pool, as HTML, and the receipt says so', () => {
 
   assert.match(lib, /export const BRIEF_PARALLEL = 3/, 'one pool size, shared')
   assert.match(create, /up to\s*\n?\s*\{\{ Math\.min\(BRIEF_PARALLEL, tasks\.length\) \}\} at a time/, 'the receipt names it')
-  assert.match(create, /Write an HTML brief for each of/, 'and the format')
+  assert.match(create, /A brief for each of \{\{ plural\(tasks\.length, 'task'\) \}\}/, 'and the per-task row, which is the expensive one')
   assert.match(view, /const parallel = Math\.min\(BRIEF_PARALLEL, pending\.length\)/, 'the run uses it')
   assert.match(view, /await Promise\.all\(Array\.from\(\{ length: parallel \}, worker\)\)/, 'tasks run together, not in a queue')
-  assert.match(view, /\{ format: 'html', harness: harnessFor\(task\) \}/, 'the auto brief is HTML')
+  assert.match(view, /\{ format: 'html', harness: harnessFor\(task\), mockup \}/, 'the brief is HTML, and carries the mockup choice')
   assert.match(view, /run\.completed \+= 1/, 'progress counts finished, not started')
   assert.match(view, /br-pool/, 'the panel names the pool')
   assert.match(brief, /const INSTRUCTION_HTML = \[/, 'the HTML instruction exists')
   assert.match(brief, /\*\*Done when\*\*/, 'as a document with the sections, not a mockup-only prompt')
   assert.match(dialog, /const format = ref\('html'\)/, 'manual briefs default to HTML too')
+})
+
+test('a surface that covers the window is mounted on the window', () => {
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'ArtifactDialog.vue'), 'utf8')
+  const rail = fs.readFileSync(path.join(SRC, 'styles', 'rail.css'), 'utf8')
+  const artifact = fs.readFileSync(path.join(SRC, 'styles', 'artifact-page.css'), 'utf8')
+
+  /* The top bar is `position: relative; z-index: 30`. A dialog nested inside the
+     view it covers is confined to that ancestor's stacking context, so its own
+     `z-index: 95` counts for nothing: the chrome painted the artifact's bar over
+     — X, Share, Download, Reveal, Delete all at y ≈ 19 and unclickable. z-index
+     only competes inside one context, so the surface is mounted on the body. */
+  assert.match(rail, /\.topbar \{[^}]*z-index: 30/, 'the top bar is its own layer')
+  assert.match(dialog, /<Teleport to="body">[\s\S]{0,240}class="artifact-dialog"/, 'the reader is teleported past it')
+  assert.match(artifact, /\.artifact-dialog \{[^}]*z-index: 95/, 'and still declares the top layer')
+})
+
+test("a goal has one brief, and a task's brief is its expansion", () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const fields = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalFields.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const brief = fs.readFileSync(path.join(ROOT, 'electron', 'goal-brief.cjs'), 'utf8')
+
+  /* ONE document for the whole plan. A brief per row bought N turns before the
+     person had read anything, and none of them could say what the plan was for;
+     the goal brief is one turn and it is the page that makes the rows legible. */
+  assert.match(rpc, /'goals\.briefGoal'/, 'the goal brief has its own verb')
+  assert.match(brief, /async function writeGoal/, 'and its own writer')
+  assert.match(brief, /const INSTRUCTION_GOAL = \[/, 'with its own instruction — a page, not a task brief')
+  assert.match(view, /async function startGoalBriefRun/, 'the page writes it with a live log')
+  assert.match(view, /class="panel goal-doc"/, 'it has a card between the summary and the table')
+  assert.match(view, /<ArtifactHtmlPreview/, 'and it is read in place, not described')
+  assert.match(store, /brief: briefOf\(raw\.brief\)/, 'the goal keeps a reference, never the document')
+
+  /* The reading level: one axis, chosen per goal, inherited by every document. */
+  assert.match(store, /level: levels\.levelOf\(raw\.level\)/, 'stored on the goal')
+  assert.match(rpc, /level: goal\.level/, 'the main process hands over the goal’s level, not the caller’s')
+  assert.match(fields, /name="goal-level"/, 'asked once, in the goal’s own form')
+  assert.match(view, /role="radiogroup" aria-label="How technical the brief is"/, 'and changeable where the brief is read')
+  assert.match(create, /level: goalLevel\.value/, 'the plan is drafted in it too')
+
+  /* Batch selection: a box per row, and a bar that exists only while something
+     is ticked. A tick is progress; a selection is which documents to buy. */
+  assert.match(row, /selectable: \{ type: Boolean, default: false \}/, 'the row can carry a batch box')
+  assert.match(row, /class="pick"/, 'as its own control, not a second meaning on the tick')
+  assert.match(view, /:selectable="editable"/, 'offered on the goal page, where briefs are written')
+  assert.match(view, /:selected="selected\.has\(task\.id\)"/, 'and it shows what is ticked')
+  assert.match(view, /v-if="selectedCount"/, 'the bar exists only while a row is ticked')
+  assert.match(view, /writeSelectedBriefs/, 'and its one verb is the batch')
+  assert.match(view, /rewrite: true, mockup: bulkMockup\.value/, 'a batch writes exactly what was ticked, with the mockup')
+
+  /* A link is one row and one field. Writing the whole list back from the copy
+     read before a three-minute turn is how a pool of three kept one link. */
+  assert.match(
+    rpc,
+    /goalsStore\.briefTask\(\{ workspace, id: goal\.id, task: task\.id, brief \}\)/,
+    'the brief link is a targeted write, not a whole-list rewrite',
+  )
+  assert.doesNotMatch(
+    rpc,
+    /tasks: goal\.tasks\.map\(\(entry\) => \(entry\.id === task\.id \? \{ \.\.\.entry, brief \} : entry\)\)/,
+    'and the stale whole-list write is gone',
+  )
 })
 
 test('a task starts a session with the goal in its first message', () => {
@@ -1203,12 +1279,25 @@ test('a new goal arrives dressed, dated, and with its briefs', () => {
   assert.match(create, /backdrop: hash % 3 === 0 \? 'stars' : 'sky'/, 'a backdrop is selected, not white')
   assert.match(create, /color: COLORS\[hash % COLORS\.length\]\.hex/, 'and a colour')
 
-  /* briefs after the write are a visible choice, then a run on the page */
-  assert.match(create, /briefsAfter = ref\(true\)/, 'on by default')
+  /* Two documents, two costs, two checkboxes. The goal brief is ONE turn and is
+     what makes the rows readable, so it is on; a brief per task is a turn each,
+     so it is chosen on the page where rows can be selected. */
+  /* Two documents, two costs, two drawings. They shared one box and one line of
+     prose at 540 px, which read as a footnote rather than a choice. */
+  assert.match(create, /class="conf-brief" :data-on="planBrief/, 'one row per document, with its own state')
+  assert.match(create, /class="conf-brief" :data-on="taskBriefs/, 'and the second one beside it')
+  assert.equal((create.match(/class="cb-ico"/g) || []).length, 2, 'each option carries its own drawing')
+  assert.equal((create.match(/<em>.*turn/g) || []).length, 2, 'and its price on a line of its own')
+  const goalsCss = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  assert.match(goalsCss, /\.modal\.goalconfirm \{\n  width: min\(700px, 94vw\)/, 'the dialog grew to hold them')
+
+  assert.match(create, /const planBrief = ref\(true\)/, 'the goal brief is on by default')
+  assert.match(create, /const taskBriefs = ref\(false\)/, 'the per-task run is a choice')
   assert.match(create, /class="conf-briefs"/, 'named in the confirmation')
-  assert.match(create, /briefs: briefsAfter\.value/, 'sent with the create')
-  assert.match(view, /const \{ briefs, \.\.\.goal \} = payload/, 'not stored on the goal')
-  assert.match(view, /query: briefs \? \{ briefs: '1' \} : \{\}/, 'the page is told to run')
+  assert.match(create, /planBrief: planBrief\.value/, 'the plan brief is sent with the create')
+  assert.match(create, /taskBriefs: taskBriefs\.value/, 'and the per-task choice')
+  assert.match(view, /const \{ planBrief, taskBriefs, \.\.\.goal \} = payload/, 'neither is stored on the goal')
+  assert.match(view, /query: runs \? \{ briefs: runs \} : \{\}/, 'the page is told which runs to make')
   assert.match(goalPage, /async function startBriefRun/, 'one turn per task, in order')
   assert.match(goalPage, /const run = briefRun\.value/, 'mutating the proxy, so a finished run is visible')
   assert.match(goalPage, /event\.kind !== 'goal\.brief'/, 'the log comes from the turn')
@@ -1238,18 +1327,52 @@ test('a task brief is an artifact, linked not embedded', () => {
   assert.match(rpc, /goal\.privacy === 'workspace'\) artifact = artifacts\.share/, 'the shelf follows the goal privacy')
   assert.match(rpc, /if \(id\)[\s\S]{0,120}artifacts\.read/, 'an unlink never deletes the file')
 
-  /* the surfaces: an indicator, a menu verb, and a dialog with three modes */
+  /* Reading is not this dialog's job: a brief is an artifact, so it is read in
+     the one artifact surface the app already has — the page as a dialog over
+     whatever opened it, with its own bar, actions and Escape. A second
+     full-screen presentation of the same file was a second X and a second set
+     of verbs to keep in sync. */
   assert.match(row, /class="tbrief-btn"/, 'a linked brief has a visible action')
   assert.match(row, /emit\('brief'\)/, 'and opens from the menu')
-  assert.match(edit, /v-if="stored" class="fld-solo brief-field"/, 'the editor names it only on a stored goal')
-  assert.match(edit, /Changes stay in this draft|Saved to the goal when you press Save task/, 'the copy follows where the task lives')
+  assert.match(row, /emit\('write-brief'\)/, 'writing is its own door, because it spends a turn')
   assert.match(dialog, /useDialogDismiss/, 'the dialog closes on Esc')
   assert.match(dialog, /writeTaskBrief/, 'the page store owns the turn')
-  assert.match(dialog, /artifact\.read/, 'view reads the shelf')
   assert.match(dialog, /<PickMenu/, 'link reuses the app picker')
-  assert.match(dialog, /ArtifactHtmlPreview/, 'a mockup is the artifact preview')
   assert.match(dialog, /mode = ref\('write'\)/, 'opening starts at a choice, never at a turn')
-  assert.match(view, /<TaskBriefDialog/, 'the goal page hosts it')
+  assert.match(dialog, /openArtifactPreview/, 'and the document opens in the app artifact dialog')
+
+  /* The level is asked where the document is asked for — and it is still the
+     goal's field: one truth, inherited by the plan and every later brief. A
+     per-brief override would be a second answer to the same question. */
+  assert.match(dialog, /await updateGoal\(props\.goal\.id, \{ level: id \}/, 'the level writes the goal')
+  assert.match(dialog, /role="radiogroup" aria-label="How technical the brief is"/, 'as one segmented choice')
+  assert.match(dialog, /v-for="option in levelWords"/, 'from the shared three words')
+  assert.doesNotMatch(dialog, /class="brief-format"/, 'no card inside the card: a format is a segment, not a panel')
+  assert.doesNotMatch(dialog, /ArtifactHtmlPreview/, 'the brief dialog does not render a second preview')
+  assert.doesNotMatch(dialog, /data-mode="view"|mode = 'view'/, 'it has no view mode')
+
+  /* the goal page owns both doors, and mounts the artifact dialog itself —
+     ChatView is not on this route, so "Full page" would open nothing */
+  assert.match(view, /<TaskBriefDialog/, 'the goal page hosts the writing dialog')
+  assert.match(view, /<ArtifactDialog \/>/, 'and the artifact dialog')
+  assert.match(
+    view,
+    /function openBrief\(task\) \{[\s\S]{0,200}?openArtifactPreview\(task\.brief\.id\)/,
+    'a linked brief is read through that dialog',
+  )
+  assert.match(view, /Full page/, 'the goal brief offers the same full page')
+  assert.match(view, /@click="openArtifactPreview\(goal\.brief\.id\)"/, 'which is the artifact dialog over this page')
+
+  /* The plan card's two verbs are shortcuts like every other control, and the
+     key is printed on the control it belongs to. */
+  const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
+  assert.match(catalog, /id: 'goal-chat'/, 'Chat has a catalog entry')
+  assert.match(catalog, /id: 'goal-task'[\s\S]{0,220}stored goal/, 'and Add a task covers the goal page too')
+  assert.match(view, /const chatKey = shortcutLabel\('goal-chat'\)/, 'the page reads the key from the catalog')
+  assert.match(view, /\+ Task<kbd class="add-kbd">\{\{ taskKey \}\}<\/kbd>/, 'the button prints its key')
+  assert.match(view, /Chat<kbd class="add-kbd">\{\{ chatKey \}\}<\/kbd>/, 'and so does Chat')
+  assert.match(view, /if \(dialogDepth\(\)\) return/, 'a modal owns the keyboard while it is open')
+  assert.match(view, /el\.closest\('input, textarea, select, \[contenteditable="true"\]'\)/, 'and a key typed into a field is text')
 })
 
 test('the goals sub-pages share the stage and the calendar', () => {
@@ -1574,18 +1697,22 @@ test('the goal mark is sized by the title, not the body', () => {
   assert.doesNotMatch(css, /\.goals-page \.goal-emoji \{\n  font-size: 0\.82em/, 'not the body em')
 })
 
-test('a brief is read at its own size', () => {
+test('a brief is read at the artifact dialog’s size, not in a letterbox', () => {
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskBriefDialog.vue'), 'utf8')
-  const css = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  const goals = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  const artifact = fs.readFileSync(path.join(SRC, 'styles', 'artifact-page.css'), 'utf8')
 
-  /* the document is the reason the dialog exists; a 760 px column showed a
-     1200 px design through a letterbox */
-  assert.match(dialog, /:data-mode="mode"/, 'the dialog knows which reading it is')
-  assert.match(css, /\.modal\.taskbrief\[data-mode='view'\] \{\n  width: calc\(100vw - 40px\)/, 'view takes the width')
-  assert.match(css, /height: calc\(100dvh - 40px\)/, 'and the height')
-  assert.match(css, /\.taskbrief\[data-mode='view'\] \.taskbrief-body \{[^}]*overflow: hidden/, 'the body stops scrolling, the document scrolls')
-  assert.match(css, /\.taskbrief\[data-mode='view'\] \.brief-preview \.artifact-preview \{\n  min-height: 0/, 'the frame fills the dialog')
-  assert.match(css, /\.taskbrief\[data-mode='view'\] \.tasklede \{\n  display: none/, 'the long lede is not repeated over the page')
+  /* The form stays a form: a whole-plan document in a 760 px column was read
+     through a letterbox, which is why the brief dialog grew a second
+     full-screen mode — and a second X, and a second footer of verbs. There is
+     one reader now, and it is the artifact page as a dialog. */
+  assert.match(goals, /\.modal\.taskbrief \{\n  width: min\(760px, 94vw\)/, 'writing is narrow')
+  assert.doesNotMatch(goals, /data-mode='view'/, 'there is no second full-screen presentation to keep in sync')
+  assert.doesNotMatch(goals, /\.taskbrief \.brief-(preview|prose|file)/, 'and no private preview styles')
+
+  assert.match(artifact, /\.artifact-dialog \{\n  position: fixed;\n  inset: 0;/, 'the reader takes the surface')
+  assert.match(artifact, /\.artifact-dialog-panel \{[^}]*flex: 1/, 'the page fills it')
+  assert.match(dialog, /function showArtifact\(id\) \{\n  emit\('close'\)\n  nextTick\(\(\) => openArtifactPreview/, 'and the brief hands off to it after closing itself')
 })
 
 test('a task row opens its dialog instead of editing in place', () => {
@@ -1626,13 +1753,23 @@ test('the goal form numbers its fields in the order they appear', () => {
 
   /* digits follow the form: a new field between two others takes its number, and
      the ones after it move, so the hint never points at the wrong box */
-  const order = ['goal-title', 'goal-entity', 'goal-scope', 'goal-sentence', 'goal-deadline', 'goal-privacy']
+  /* the reading level was added between the deadline and the privacy pair, so it
+     takes 6 and privacy moves to 7 — which is this rule applied, not an exception */
+  const order = [
+    'goal-title',
+    'goal-entity',
+    'goal-scope',
+    'goal-sentence',
+    'goal-deadline',
+    'goal-level',
+    'goal-privacy',
+  ]
   const numbers = order.map((id) => {
     const block = catalog.split(`id: '${id}'`)[1]?.slice(0, 400) || ''
     const hit = block.match(/'alt', 'shift', '(\d)'/)
     return hit ? Number(hit[1]) : null
   })
-  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6], 'the catalog counts the form in reading order')
+  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7], 'the catalog counts the form in reading order')
   assert.match(fields, /keys\.scope/, 'the scope label prints its own digit')
   assert.match(fields, /if \(field === 'scope'\)/, 'the digit lands on the checked scope card')
 })

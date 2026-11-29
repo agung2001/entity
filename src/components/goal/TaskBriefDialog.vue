@@ -1,26 +1,35 @@
 <script setup>
 /**
- * One task's brief — a real artifact, linked from the row.
+ * A task's brief — the *writing* surface for one task's document.
  *
- * Three readings, one dialog: **view** what is linked, **write** a new one (a
- * harness turn by the entity that owns the task), or **link** an artifact that
- * already exists (free — no turn). Writing is never a side effect of opening
- * this dialog; the primary is the click that spends the turn.
+ * Reading is not this dialog's job any more. The app already has one way to show
+ * an artifact: the artifact page as a dialog over whatever it was opened from
+ * (`ArtifactDialog` → `ArtifactDetailView modal`), with its bar, its actions, the
+ * annotator and Escape. A brief is an artifact, so "open the brief" is that
+ * dialog — not a second full-screen presentation of the same file with a second
+ * X and a second set of verbs.
+ *
+ * So this dialog owns the two modes that actually spend or bind something:
+ *
+ * - **write** — one harness turn by the entity that owns the task, saved to the
+ *   shelf and linked. Writing is never a side effect of opening it.
+ * - **link** — a reference to an artifact that already exists. Free.
+ *
+ * After either lands, it closes and opens the artifact dialog, because the thing
+ * the person wanted to see is the document.
  *
  * The document is not a field on the task: the shelf owns the file, the task
  * keeps `{ id, format, at }`, and privacy follows the goal (a private goal's
  * brief is saved on the personal shelf, a workspace goal's is shared).
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import ArtifactHtmlPreview from '@/components/ArtifactHtmlPreview.vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
-import { loadProse, proseReady, renderProse } from '@/lib/prose'
+import { GOAL_LEVELS, day, levelHint, levelOf, levelWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
-import { hub } from '@/stores/hub'
-import { goals, linkTaskBrief, writeTaskBrief } from '@/stores/goals'
+import { hub, openArtifactPreview } from '@/stores/hub'
+import { goals, linkTaskBrief, updateGoal, writeTaskBrief } from '@/stores/goals'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -30,18 +39,17 @@ const props = defineProps({
 })
 const emit = defineEmits(['close'])
 
-const router = useRouter()
-
 const mode = ref('write')
 const format = ref('html')
+/* The goal's reading level, shown here because this is where a document is
+   asked for. It is still the goal's field: changing it here changes what the
+   plan and every later brief are written at, and the segmented control says so. */
+const level = ref(levelOf(props.goal?.level))
 const note = ref('')
 const error = ref('')
 const writing = ref(false)
 const seconds = ref(0)
 const step = ref('')
-const reading = ref(false)
-const artifact = ref(null)
-const readError = ref('')
 const linkId = ref('')
 const linkOptions = ref([])
 const linking = ref(false)
@@ -49,6 +57,7 @@ let clock = null
 let stopEvents = null
 
 const taskNumber = computed(() => (Number(props.task?.seq) > 0 ? `#${props.task.seq}` : 'this task'))
+const linked = computed(() => Boolean(props.task?.brief?.id))
 const agents = computed(() => hub.agents || [])
 const author = computed(() => {
   const name = String(props.task?.entity || props.goal?.plannedBy || '')
@@ -56,17 +65,27 @@ const author = computed(() => {
 })
 const authorName = computed(() => String(author.value?.name || props.task?.entity || 'the planner'))
 const harness = computed(() => String(author.value?.harness || ''))
-const rendered = computed(() => {
-  /* the engine arrives as a chunk; reading the flag here is what re-renders the
-     document once it lands, instead of leaving escaped text on screen */
-  void proseReady.value
-  return renderProse(artifact.value?.text || '')
-})
+const levelWords = computed(() => GOAL_LEVELS)
+const levelLine = computed(() => levelHint(level.value))
+const dueLine = computed(() => (props.goal?.deadline ? `due ${day(props.goal.deadline)}` : 'no date'))
 
-const isHtml = computed(() => {
-  const format = String(artifact.value?.ext || '').toLowerCase()
-  return artifact.value?.kind === 'html' || format === '.html' || artifact.value?.briefFormat === 'html'
-})
+/**
+ * Write the goal's level. It is the goal's field, not a per-brief setting: the
+ * plan's rows and every brief it writes inherit it, so one control here beats a
+ * second source of truth that would drift from step 1's cards.
+ */
+async function setLevel(id) {
+  if (!props.goal || levelOf(props.goal.level) === id || writing.value) return
+  const previous = level.value
+  level.value = id
+  error.value = ''
+  try {
+    await updateGoal(props.goal.id, { level: id }, props.workspace)
+  } catch (problem) {
+    level.value = previous
+    error.value = problem?.message || 'That reading level was not saved.'
+  }
+}
 
 useDialogDismiss({
   active: () => props.open,
@@ -82,12 +101,11 @@ watch(
     seconds.value = 0
     step.value = ''
     linkId.value = ''
-    artifact.value = null
-    readError.value = ''
     /* HTML is the brief now: a styled page beats a Markdown file nobody reads */
     format.value = String(props.task?.brief?.format || 'html')
-    mode.value = props.task?.brief ? 'view' : 'write'
-    if (props.task?.brief) read()
+    level.value = levelOf(props.goal?.level)
+    /* the dialog only ever writes or links; reading is the artifact dialog */
+    mode.value = 'write'
   },
 )
 
@@ -110,22 +128,15 @@ function stopClock() {
   clock = null
 }
 
-async function read() {
-  const brief = props.task?.brief
-  if (!brief) return
-  reading.value = true
-  readError.value = ''
-  artifact.value = null
-  try {
-    loadProse().catch(() => {})
-    const answer = await call('artifact.read', { workspace: props.workspace, id: brief.id })
-    artifact.value = { ...answer, briefFormat: brief.format }
-    mode.value = 'view'
-  } catch (problem) {
-    readError.value = problem?.message || 'The brief could not be read.'
-  } finally {
-    reading.value = false
-  }
+/** Hand the file to the one artifact surface, once this dialog is out of the way. */
+function showArtifact(id) {
+  emit('close')
+  nextTick(() => openArtifactPreview(String(id || '')))
+}
+
+/** Read what the write just linked, so the dialog that opens shows the stored file. */
+function linkedId() {
+  return goals.items.find((entry) => entry.id === props.goal?.id)?.tasks?.find((entry) => entry.id === props.task?.id)?.brief?.id || ''
 }
 
 async function generate() {
@@ -140,21 +151,13 @@ async function generate() {
     }
   })
   try {
-    const answer = await writeTaskBrief(
+    await writeTaskBrief(
       props.goal.id,
       props.task.id,
       { format: format.value, note: note.value.trim(), harness: harness.value },
       props.workspace,
     )
-    artifact.value = { ...answer.artifact, briefFormat: answer.artifact?.ext === '.html' ? 'html' : format.value }
-    /* the page's task list comes from the store, which the call just replaced;
-       read the document back so the dialog always shows what was stored */
-    const fresh = goals.items.find((entry) => entry.id === props.goal.id)?.tasks?.find((entry) => entry.id === props.task.id)
-    if (fresh?.brief) {
-      const stored = await call('artifact.read', { workspace: props.workspace, id: fresh.brief.id })
-      artifact.value = { ...stored, briefFormat: fresh.brief.format }
-    }
-    mode.value = 'view'
+    showArtifact(linkedId())
   } catch (problem) {
     error.value = problem?.message || 'The brief was not written.'
   } finally {
@@ -195,12 +198,7 @@ async function link(id) {
   error.value = ''
   try {
     await linkTaskBrief(props.goal.id, props.task.id, id, props.workspace)
-    const fresh = goals.items.find((entry) => entry.id === props.goal.id)?.tasks?.find((entry) => entry.id === props.task.id)
-    if (fresh?.brief) {
-      const stored = await call('artifact.read', { workspace: props.workspace, id: fresh.brief.id })
-      artifact.value = { ...stored, briefFormat: fresh.brief.format }
-      mode.value = 'view'
-    }
+    showArtifact(linkedId() || id)
   } catch (problem) {
     error.value = problem?.message || 'The artifact was not linked.'
   } finally {
@@ -208,24 +206,16 @@ async function link(id) {
   }
 }
 
+/** The file stays on the shelf: removing the reference is not deleting it. */
 async function unlink() {
   if (!props.task || !props.goal) return
   error.value = ''
   try {
     await linkTaskBrief(props.goal.id, props.task.id, '', props.workspace)
-    artifact.value = null
-    mode.value = 'write'
-    format.value = 'html'
+    emit('close')
   } catch (problem) {
     error.value = problem?.message || 'The brief was not unlinked.'
   }
-}
-
-function openInShelf() {
-  const brief = artifact.value?.id || props.task?.brief?.id
-  if (!brief) return
-  emit('close')
-  router.push({ name: 'artifact', params: { workspace: props.workspace, id: brief } })
 }
 </script>
 
@@ -246,9 +236,11 @@ function openInShelf() {
         <h2 id="taskbrief-t">
           Brief <span class="brief-n">{{ taskNumber }}</span>
         </h2>
-        <p class="tasklede">
-          The working document for “{{ task?.title || 'this task' }}” — {{ goal?.title || 'the goal' }}.
-          It is an artifact, not a field: the shelf owns the file.
+        <p class="tasklede">{{ task?.title || 'This task' }}</p>
+        <p class="brief-meta">
+          <span>{{ goal?.title || 'the goal' }}</span>
+          <span>{{ dueLine }}</span>
+          <span>{{ mode === 'link' ? 'a link spends nothing' : `one turn with ${authorName}` }}</span>
         </p>
         <button class="x mo-x" type="button" aria-label="Close" @click="emit('close')">
           <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -263,73 +255,67 @@ function openInShelf() {
           <p>{{ error }}</p>
         </div>
 
-        <!-- view: the linked artifact, rendered -->
-        <template v-if="mode === 'view'">
-          <div v-if="reading" class="brief-wait" role="status">
-            <span class="model-spin" aria-hidden="true"></span>
-            Reading the brief…
-          </div>
-          <div v-else-if="readError" class="brief-empty">
-            <b>That brief could not be read.</b>
-            <p>{{ readError }}</p>
-            <div class="row"><button class="btn" type="button" @click="unlink">Unlink it</button></div>
-          </div>
-          <template v-else-if="artifact">
-            <div class="brief-file">
-              <span class="bf-name">{{ artifact.name }}</span>
-              <span class="bf-meta">{{ artifact.ext }} · {{ artifact.scope === 'shared' ? 'workspace shelf' : 'your shelf' }}</span>
-            </div>
-            <ArtifactHtmlPreview
-              v-if="isHtml"
-              :html="artifact.text"
-              :id="artifact.id"
-              :name="artifact.name"
-              class="brief-preview"
-            />
-            <div v-else class="msg-md brief-prose" v-html="rendered"></div>
-          </template>
-        </template>
-
         <!-- write: the format is a choice, the turn is the click -->
-        <template v-else-if="mode === 'write'">
+        <template v-if="mode === 'write'">
           <div v-if="writing" class="brief-wait" role="status">
             <span class="model-spin" aria-hidden="true"></span>
             <b>{{ authorName }} is writing… {{ seconds }}s</b>
             <span v-if="step" class="d">{{ step }}</span>
           </div>
           <template v-else>
-            <section class="brief-fld">
-              <div class="brief-fld-head">
-                <b>Format</b>
-                <span>HTML by default: a brief that reads like a page, not a file.</span>
+            <div class="brief-row">
+              <div class="brief-label">
+                <b>How it reads</b>
+                <span>The goal’s level — the plan and every brief it writes inherit it.</span>
               </div>
-              <div class="brief-formats">
-                <button type="button" class="brief-format" :aria-pressed="format === 'html' ? 'true' : 'false'" @click="format = 'html'">
-                  <b>HTML brief</b>
-                  <span>A styled, self-contained document — the default</span>
-                </button>
-                <button type="button" class="brief-format" :aria-pressed="format === 'md' ? 'true' : 'false'" @click="format = 'md'">
-                  <b>Markdown</b>
-                  <span>Plain text, for a file you will edit elsewhere</span>
-                </button>
+              <div class="brief-seg" role="radiogroup" aria-label="How technical the brief is">
+                <button
+                  v-for="option in levelWords"
+                  :key="option.id"
+                  type="button"
+                  role="radio"
+                  :aria-checked="level === option.id ? 'true' : 'false'"
+                  :title="option.hint"
+                  @click="setLevel(option.id)"
+                >{{ option.label }}</button>
               </div>
-            </section>
+            </div>
+            <p class="brief-hint">{{ levelLine }}</p>
 
-            <section class="brief-fld">
-              <div class="brief-fld-head">
-                <b>Anything to say first?</b>
-                <span>Optional. It goes into the brief as the person's note.</span>
+            <div class="brief-row">
+              <div class="brief-label">
+                <b>Format</b>
+                <span>A page, or a plain file you will edit elsewhere.</span>
               </div>
-              <textarea v-model="note" class="brief-note" rows="3" placeholder="What this task must cover, or what to leave out…"></textarea>
-            </section>
+              <div class="brief-seg" role="radiogroup" aria-label="Brief format">
+                <button type="button" role="radio" :aria-checked="format === 'html' ? 'true' : 'false'" @click="format = 'html'">HTML</button>
+                <button type="button" role="radio" :aria-checked="format === 'md' ? 'true' : 'false'" @click="format = 'md'">Markdown</button>
+              </div>
+            </div>
+
+            <label class="brief-label brief-note-label" for="taskbrief-note">
+              <b>Anything to say first?</b>
+              <span>Optional. It goes in as your note.</span>
+            </label>
+            <textarea
+              id="taskbrief-note"
+              v-model="note"
+              class="brief-note"
+              rows="3"
+              placeholder="What this one must cover, or what to leave out…"
+            ></textarea>
 
             <p v-if="!harness" class="brief-why">
-              {{ authorName }} has no harness to write with. Pick an entity for the task, or link an artifact.
+              <b>{{ authorName }} has no harness to write with.</b> Pick an entity for the task, or link an
+              artifact instead.
             </p>
-            <p v-else class="brief-why">
-              One turn with <b>{{ authorName }}</b>. Nothing is written to the plan; the brief lands on
-              {{ goal?.privacy === 'workspace' ? 'the workspace shelf' : 'your shelf' }} and is linked to {{ taskNumber }}.
-            </p>
+
+            <!-- the document this row already points at: open it, or let go of it -->
+            <div v-if="linked" class="brief-linked">
+              <span class="bl-file">{{ task?.brief?.id }}</span>
+              <button class="lnk" type="button" @click="showArtifact(task?.brief?.id)">Open</button>
+              <button class="lnk" type="button" @click="unlink">Unlink</button>
+            </div>
           </template>
         </template>
 
@@ -357,26 +343,18 @@ function openInShelf() {
       </div>
 
       <div class="mo-foot">
-        <template v-if="mode === 'view'">
-          <button class="btn" type="button" @click="openInShelf">Open in the shelf</button>
-          <span class="sp"></span>
-          <button class="btn" type="button" @click="unlink">Unlink</button>
-          <button class="btn btn-primary" type="button" @click="mode = 'write'; format = artifact?.briefFormat || 'md'">
-            Write a new one
-          </button>
-        </template>
-        <template v-else-if="mode === 'write'">
+        <template v-if="mode === 'write'">
           <button class="btn" type="button" :disabled="writing" @click="openLink">Link an existing artifact</button>
           <span class="sp"></span>
           <button class="btn" type="button" :disabled="writing" @click="emit('close')">Cancel</button>
           <button class="btn btn-primary" type="button" :disabled="writing || !harness" @click="generate">
-            {{ writing ? `Writing… ${seconds}s` : 'Write the brief' }}
+            {{ writing ? `Writing… ${seconds}s` : linked ? 'Write a new one' : 'Write the brief' }}
           </button>
         </template>
         <template v-else>
           <span class="galfoot-why">{{ plural(linkOptions.length, 'artifact') }} on the shelf</span>
           <span class="sp"></span>
-          <button class="btn" type="button" @click="mode = task?.brief ? 'view' : 'write'">Back</button>
+          <button class="btn" type="button" @click="mode = 'write'">Back</button>
         </template>
       </div>
     </div>

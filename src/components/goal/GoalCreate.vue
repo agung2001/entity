@@ -28,7 +28,7 @@ import TaskDialog from '@/components/goal/TaskDialog.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import { COLORS } from '@/composables/entityMark'
-import { BRIEF_PARALLEL, EFFORT_WEIGHT, PRIORITY_ORDER, applyOps, blankTask, day, draftFrom, nextSeq, pinLocked, priorityWord, today, withSeqs } from '@/lib/goals'
+import { BRIEF_PARALLEL, DEFAULT_LEVEL, EFFORT_WEIGHT, GOAL_LEVELS, PRIORITY_ORDER, applyOps, blankTask, day, draftFrom, levelWord, nextSeq, pinLocked, priorityWord, today, withSeqs } from '@/lib/goals'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { clearDraft, readDraft, saveDraft, sweepDrafts } from '@/lib/draftCache'
 import { dialogDepth, useDialogDismiss } from '@/composables/useDialog'
@@ -234,8 +234,15 @@ const summaryComposer = ref(null)
 const summaryAttachments = ref([])
 /* which field the Enhance dialog is rewriting: the sentence or the summary */
 const enhanceTarget = ref('sentence')
-/* after the write, one brief per task: a turn each, so it is a visible choice */
-const briefsAfter = ref(true)
+/* After the write, two documents and two different costs, so two checkboxes:
+   the goal brief is ONE turn for the whole plan and is what makes the rows
+   readable, so it is on; a brief per task is one turn each, so it is a choice
+   made on the goal page — where rows can be selected — instead of here. */
+const planBrief = ref(true)
+const taskBriefs = ref(false)
+/* How technical the plan and every document it writes are. A field of the goal,
+   so it is asked here, once. */
+const goalLevel = ref(DEFAULT_LEVEL)
 const chatOpen = ref(false)
 /* the row's own dialog: editing it is a local write, unlike adding or removing */
 const editingTask = ref(null)
@@ -354,6 +361,7 @@ const signature = () =>
     deadline: deadline.value,
     plannedBy: plannedBy.value,
     harness: harness.value,
+    goalLevel: goalLevel.value,
     scope: effectiveScope.value.mode,
     entities: effectiveScope.value.entities,
     context: attachments.value.map((entry) => entry.value || entry.label || ''),
@@ -389,7 +397,7 @@ const stats = computed(() => [
   {
     label: 'Critical',
     value: criticalCount.value,
-    tip: 'Tasks at the worst priority — the work the plan has to protect first.',
+    tip: 'Rows that are broken today: a person cannot finish the job, or the result is wrong. Fix these first.',
   },
   {
     label: 'Entities',
@@ -454,7 +462,19 @@ async function editGoal() {
    so a Cmd+Enter inside it is not also handled here. */
 function onKey(event) {
   if (event.defaultPrevented) return
-  /* a modal owns the keyboard while it is open (the guide, a picker's own stack) */
+  /* The confirmation is the top surface and it prints its primary's key on the
+     button, so that key has to work *inside* it. It could not: `dialogDepth()`
+     returned above this, so the key printed on `Create goal` was a drawing of a
+     shortcut that did nothing. The dialog answers one key and hands the rest to the dismiss
+     stack (Escape closes it, as the shell's rule says). */
+  if (adjustOpen.value) {
+    if (matchesShortcut('goal-draft', event) && canCreate.value && !creating.value) {
+      event.preventDefault()
+      runStep()
+    }
+    return
+  }
+  /* any other modal owns the keyboard while it is open (the guide, a picker) */
   if (dialogDepth()) return
   if (matchesShortcut('goal-draft', event)) {
     event.preventDefault()
@@ -632,6 +652,9 @@ async function draft() {
       deadline: deadline.value,
       context: attachments.value,
       entities: allowedEntities.value,
+      /* the level the plan is written in, so its rows and its summary already
+         read the way the briefs will */
+      level: goalLevel.value,
       scope: effectiveScope.value.mode,
       /* the planner plans around these; they are not its rows to rewrite */
       locked: pinned,
@@ -742,6 +765,7 @@ function snapshot() {
     sentence: sentence.value,
     deadline: deadline.value,
     privacy: privacy.value,
+    level: goalLevel.value,
     plannedBy: plannedBy.value,
     harness: harness.value,
     tasks: tasks.value,
@@ -778,6 +802,7 @@ function restore() {
   sentence.value = typeof value.sentence === 'string' ? value.sentence : ''
   deadline.value = typeof value.deadline === 'string' ? value.deadline : ''
   if (value.privacy === 'workspace' || value.privacy === 'private') privacy.value = value.privacy
+  if (GOAL_LEVELS.some((entry) => entry.id === value.level)) goalLevel.value = value.level
   plannedBy.value = RESTORE_ENTITY(value.plannedBy ?? value.entity)
   harness.value = RESTORE_HARNESS(value.harness)
   tasks.value = Array.isArray(value.tasks) ? withSeqs(value.tasks.filter(RESTORE_TASK)) : []
@@ -805,6 +830,7 @@ function startOver() {
   sentence.value = ''
   deadline.value = addDays(7)
   privacy.value = 'private'
+  goalLevel.value = DEFAULT_LEVEL
   tasks.value = []
   attachments.value = []
   draftSource.value = ''
@@ -860,11 +886,13 @@ async function create() {
       plannedBy: plannedBy.value,
       scope: effectiveScope.value.mode,
       entities: effectiveScope.value.entities,
+      level: goalLevel.value,
       harness: harness.value,
       /* the page opens with a mark and a stage, and Create is the last chance to
          choose them before the goal exists */
       appearance: defaultAppearance(),
-      briefs: briefsAfter.value,
+      planBrief: planBrief.value,
+      taskBriefs: taskBriefs.value,
       context: attachments.value,
       /* a pin made while arranging the plan survives the write: the goal page
          offers the same lock, so dropping it here would break the promise */
@@ -944,6 +972,7 @@ async function create() {
         v-if="!drafting"
         ref="fields"
         v-model:title="title"
+        v-model:level="goalLevel"
         v-model:plannedBy="plannedBy"
         :scope="scopeMode"
         :entities="mentionedEntities"
@@ -1207,6 +1236,7 @@ async function create() {
               <dd>{{ effectiveScope.mode === 'only' ? effectiveScope.entities.join(', ') : 'Any entity that fits' }}</dd>
             </div>
             <div><dt>Deadline</dt><dd>{{ day(deadline) }} · {{ days }} days</dd></div>
+            <div><dt>How it reads</dt><dd>{{ levelWord(goalLevel) }}</dd></div>
             <div><dt>Planned by</dt><dd>{{ agent.name || 'the entity' }}</dd></div>
             <div><dt>Who can see it</dt><dd>{{ privacy === 'workspace' ? 'The workspace' : 'Only me' }}</dd></div>
           </dl>
@@ -1217,18 +1247,46 @@ async function create() {
           <p v-for="issue in lockedIssues" :key="issue" class="conf-note danger">{{ issue }}</p>
           <p v-if="createWhy" class="ctx-note">{{ createWhy }}</p>
 
-          <label v-if="tasks.length" class="conf-briefs">
-            <input v-model="briefsAfter" type="checkbox" />
-            <span>
-              <b>Write an HTML brief for each of {{ plural(tasks.length, 'task') }}</b>
-              <span>
-                {{ agent.name || 'The planner' }} writes a working document per task after the goal exists —
-                {{ plural(tasks.length, 'turn') }}, up to
-                {{ Math.min(BRIEF_PARALLEL, tasks.length) }} at a time. You can turn this off, or write one
-                later from a row.
+          <!-- Two documents, two costs. A page and a stack are different things,
+               so they are different drawings, and the cost sits in a line of its
+               own instead of at the end of a paragraph. -->
+          <div v-if="tasks.length" class="conf-briefs">
+            <label class="conf-brief" :data-on="planBrief ? '1' : '0'">
+              <input v-model="planBrief" type="checkbox" />
+              <span class="cb-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+                  <path d="M3.4 2.2h6l3.2 3.2v8.4H3.4z" />
+                  <path d="M9.4 2.2v3.2h3.2M5.6 8h4.8M5.6 10.4h3.4" />
+                </svg>
               </span>
-            </span>
-          </label>
+              <span class="cb-text">
+                <b>Write the goal brief</b>
+                <span>
+                  One page for the whole plan: the problem in detail, what changes, every task with what it
+                  produces, the decisions only you can make, and the mockup when the work is visual.
+                </span>
+                <em>One turn · what makes the rows readable</em>
+              </span>
+            </label>
+            <label class="conf-brief" :data-on="taskBriefs ? '1' : '0'">
+              <input v-model="taskBriefs" type="checkbox" />
+              <span class="cb-ico" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">
+                  <path d="M5.2 4.4h6l2.6 2.6v6.4H5.2z" />
+                  <path d="M10.6 4.4v2.6h2.6" />
+                  <path d="M2.6 2.2h6l1.2 1.2M2.2 5.2v8.4h6.4" />
+                </svg>
+              </span>
+              <span class="cb-text">
+                <b>A brief for each of {{ plural(tasks.length, 'task') }}</b>
+                <span>
+                  A working document per row — what done looks like, the steps, the risks — for whoever
+                  does that one task. Off by default: pick the rows you want on the goal page.
+                </span>
+                <em>{{ plural(tasks.length, 'turn') }} · up to {{ Math.min(BRIEF_PARALLEL, tasks.length) }} at a time</em>
+              </span>
+            </label>
+          </div>
 
           <div v-if="refused" class="errbar" role="status">
             <b>Could not create the goal.</b>

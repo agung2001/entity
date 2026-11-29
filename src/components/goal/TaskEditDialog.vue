@@ -14,7 +14,7 @@ import PickMenu from '@/components/PickMenu.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { EFFORT_WORDS, PRIORITY_ORDER, priorityWord } from '@/lib/goals'
+import { EFFORT_WORDS, PRIORITY_ORDER, priorityMeaning, priorityWord } from '@/lib/goals'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -174,6 +174,7 @@ function save() {
               @click="priority = word"
             ><i class="dot"></i>{{ priorityWord(word) }}</button>
           </div>
+          <span class="hint">{{ priorityMeaning(priority).when }}</span>
         </div>
 
         <div class="fld-row">

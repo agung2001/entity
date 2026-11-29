@@ -94,6 +94,26 @@ function briefName(goal, task, format) {
   return `${slug(goal?.title)}-${n}-${title}.${format === 'html' ? 'html' : 'md'}`
 }
 
+/** The goal's own document: no task number, because it is the whole plan. */
+function goalBriefName(goal) {
+  return `${slug(goal?.title)}-brief.html`
+}
+
+/**
+ * The context a document is written against — the same bounded digest the
+ * planner read: the `@orca:` project's tree and docs, plus the composer's
+ * attachments. A brief written without it can only restate the task title, which
+ * is why the first version read like a description of an audit.
+ */
+async function goalContextFor(goal, limit = 40_000) {
+  try {
+    return String(await goalDraft.digest(goal?.sentence, goal?.context)).slice(0, limit)
+  } catch {
+    /* a digest that failed is a document written thin, not a spent turn lost */
+    return ''
+  }
+}
+
 function collectRefs(text, found) {
   for (const hit of String(text || '').matchAll(ARTIFACT_REF)) {
     found.add(hit[1].replace(/[.,;:]+$/, ''))
@@ -477,23 +497,67 @@ function createRpc({
        linked from the task. It is never written automatically — the turn is the
        click, and a private goal's brief stays on the personal shelf. */
     'goals.brief': async (args) => {
-      const { workspace, goalId, taskId, format = 'md', note = '', harness, model } = args || {}
+      const { workspace, goalId, taskId, format = 'md', note = '', harness, model, mockup = false } = args || {}
       const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
       if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
       const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
       if (!task) throw new Error('That task is not in this goal. Nothing was written.')
-      const answer = await goalBrief.write({ workspace, harness, model, goal, task, format, note, emit })
+      const answer = await goalBrief.write({
+        workspace,
+        harness,
+        model,
+        goal,
+        task,
+        format,
+        note,
+        /* the goal's own reading level, not the caller's: one plan, one voice */
+        level: goal.level,
+        mockup: mockup === true,
+        context: await goalContextFor(goal, 30_000),
+        emit,
+      })
       let artifact = artifacts.saveText({ workspace, name: briefName(goal, task, answer.format), text: answer.text })
       /* The shelf follows the goal: a private goal's brief must not land in the
          shared `artifacts/` tree, and a workspace goal's brief is for the team. */
       if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
       const brief = { id: artifact.id, format: answer.format, at: new Date().toISOString() }
+      /* One row, one field — not the whole task list from the copy read before
+         the turn. Three briefs run at once, and each of them started from a goal
+         that had no links yet; writing the list back whole meant the last turn
+         home erased the other two. */
+      const next = goalsStore.briefTask({ workspace, id: goal.id, task: task.id, brief })
+      return { ...next, artifact, taskId: task.id }
+    },
+    /* The goal brief: ONE turn for the whole plan, saved as an artifact and linked
+       from the goal. It is the document that elaborates step 2 — the problem, the
+       changes, the plan, the decisions, and the mockup when the work is visual —
+       and it lands before any per-task brief, because it is what makes the plan
+       legible. Rewriting it allocates a new file; the old one stays on the shelf. */
+    'goals.briefGoal': async (args) => {
+      const { workspace, goalId, note = '', harness, model } = args || {}
+      const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
+      if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
+      if (!Array.isArray(goal.tasks) || !goal.tasks.length) {
+        throw new Error('This goal has no tasks, so there is no plan to write up. Nothing was written.')
+      }
+      const answer = await goalBrief.writeGoal({
+        workspace,
+        harness,
+        model,
+        goal,
+        note,
+        level: goal.level,
+        context: await goalContextFor(goal),
+        emit,
+      })
+      let artifact = artifacts.saveText({ workspace, name: goalBriefName(goal), text: answer.text })
+      if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
       const next = goalsStore.update({
         workspace,
         id: goal.id,
-        tasks: goal.tasks.map((entry) => (entry.id === task.id ? { ...entry, brief } : entry)),
+        brief: { id: artifact.id, format: answer.format, at: new Date().toISOString() },
       })
-      return { ...next, artifact, taskId: task.id }
+      return { ...next, artifact }
     },
     /* Linking one that already exists is free: no turn, just a reference. An
        empty id unlinks; the file itself is never deleted from here. */
@@ -509,11 +573,7 @@ function createRpc({
         const ext = String(meta.ext || '').toLowerCase()
         brief = { id: meta.id, format: ext === '.html' ? 'html' : 'md', at: new Date().toISOString() }
       }
-      const next = goalsStore.update({
-        workspace,
-        id: goal.id,
-        tasks: goal.tasks.map((entry) => (entry.id === task.id ? { ...entry, brief } : entry)),
-      })
+      const next = goalsStore.briefTask({ workspace, id: goal.id, task: task.id, brief })
       return { ...next, taskId: task.id }
     },
     'goals.image': (args) => goalsStore.image(args),

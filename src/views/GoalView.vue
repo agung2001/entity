@@ -13,6 +13,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ArtifactDialog from '@/components/ArtifactDialog.vue'
+import ArtifactHtmlPreview from '@/components/ArtifactHtmlPreview.vue'
 import DraftCalendar from '@/components/goal/DraftCalendar.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
@@ -28,12 +30,14 @@ import TaskDialog from '@/components/goal/TaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import UiIcon from '@/components/UiIcon.vue'
-import { ago, hub } from '@/stores/hub'
+import { ago, hub, openArtifactPreview } from '@/stores/hub'
 import { markFor, moodGlyph } from '@/composables/entityMark'
-import { onRunEvent } from '@/composables/localBridge'
-import { BRIEF_PARALLEL, applyOps, barOf, blankTask, countsOf, day, effortWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
+import { dialogDepth } from '@/composables/useDialog'
+import { call, onRunEvent } from '@/composables/localBridge'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
+import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, countsOf, day, effortWord, levelOf, levelWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
-import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, restoreGoal, saveChats, saveGoalImage, tickTask, updateGoal, writeTaskBrief } from '@/stores/goals'
+import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, restoreGoal, saveChats, saveGoalImage, tickTask, updateGoal, writeGoalBrief, writeTaskBrief } from '@/stores/goals'
 
 const route = useRoute()
 const router = useRouter()
@@ -65,6 +69,32 @@ const briefRun = ref(null)
 let briefClock = null
 let briefEvents = null
 let briefTimer = null
+
+/* The goal brief: one document for the whole plan, read in place. The shelf owns
+   the file; this page keeps the text it read, and asks for it again when the
+   reference changes — never a second copy of the truth. */
+const goalBriefArtifact = ref(null)
+const goalBriefReading = ref(false)
+const goalBriefError = ref('')
+const goalBriefRun = ref(null)
+/* The level changed after the document was written. Shown, never silently stale:
+   the brief below still speaks in the old voice until it is written again. */
+const briefLevelStale = ref(false)
+let goalBriefEvents = null
+let goalBriefClock = null
+let goalBriefTimer = null
+
+/* Batch selection. The box exists on the goal page only: on the draft a row's
+   box is the lock, and the backlog is a filter over many plans rather than the
+   place that owns one. */
+const selected = ref(new Set())
+/* A batch of task briefs is usually the visual rows, so the mockup section is on
+   for the batch and off for the single-row turn that predates it. */
+const bulkMockup = ref(true)
+/* The two verbs in the plan card's head are shortcuts like every other control
+   on this page — the key comes from the catalog, never from a literal. */
+const taskKey = shortcutLabel('goal-task')
+const chatKey = shortcutLabel('goal-chat')
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
 const goal = computed(() => goals.items.find((entry) => entry.id === String(route.params.id || '')))
@@ -136,19 +166,27 @@ const statCells = computed(() => [
 
 onMounted(async () => {
   if (!goals.loaded || goals.workspace !== workspace.value) await loadGoals(workspace.value)
-  /* The create page hands over `?briefs=1`; the flag is removed before the run
-     starts, so a reload does not spend the turns twice. A direct URL waits for
-     the goal list, because the flag is a promise the page has to honour. */
-  if (String(route.query.briefs || '') === '1' && goal.value) {
+  /* The create page hands over `?briefs=plan,tasks`: one turn for the whole plan,
+     then — only if it was asked for — the per-task run. The flag is removed
+     before either starts, so a reload does not spend the turns twice. A direct
+     URL waits for the goal list, because the flag is a promise the page has to
+     honour. */
+  const asked = String(route.query.briefs || '')
+  if (asked && goal.value) {
+    const runs = asked.split(',').map((entry) => entry.trim()).filter(Boolean)
     const query = { ...route.query }
     delete query.briefs
     router.replace({ name: 'goal', params: { workspace: workspace.value, id: goal.value.id }, query })
     await nextTick()
-    startBriefRun(goal.value?.tasks)
+    if (runs.includes('plan')) await startGoalBriefRun()
+    if (runs.includes('tasks')) startBriefRun(goal.value?.tasks)
   }
 })
 
-onBeforeUnmount(stopBriefRun)
+onBeforeUnmount(() => {
+  stopBriefRun()
+  stopGoalBrief()
+})
 
 watch(
   () => goal.value?.id,
@@ -168,6 +206,17 @@ watch(
   async (id) => {
     if (!id) return
     imageData.value = await loadGoalImage(id, workspace.value)
+  },
+  { immediate: true },
+)
+
+/** The goal brief is a file, not a field: it is read when its reference changes,
+    which is what makes a rewrite appear without a reload. */
+watch(
+  () => String(goal.value?.brief?.id || ''),
+  async () => {
+    briefLevelStale.value = false
+    await readGoalBrief()
   },
   { immediate: true },
 )
@@ -248,10 +297,16 @@ function stopBriefRun() {
   briefEvents = null
 }
 
-/** One turn per task, in order, on the page that just appeared. A failure is
-    counted and skipped: one bad brief must not stop the rest of the plan. */
-async function startBriefRun(tasks) {
-  const pending = (tasks || []).filter((task) => !task.brief)
+/** One turn per task, in a small pool. A failure is counted and skipped: one bad
+    brief must not stop the rest.
+
+    `rewrite` is the difference between the two callers. The post-create run fills
+    the rows that have nothing yet, so a reload cannot spend a turn twice; a batch
+    the person selected writes exactly the rows they ticked, even ones that already
+    have a brief — writing a new one allocates a new artifact and relinks, so the
+    old document stays on the shelf as the history. */
+async function startBriefRun(tasks, { rewrite = false, mockup = false } = {}) {
+  const pending = (tasks || []).filter((task) => rewrite || !task.brief)
   if (!pending.length || !goal.value) return
   stopBriefRun()
   const parallel = Math.min(BRIEF_PARALLEL, pending.length)
@@ -296,7 +351,7 @@ async function startBriefRun(tasks) {
         await writeTaskBrief(
           goal.value.id,
           task.id,
-          { format: 'html', harness: harnessFor(task) },
+          { format: 'html', harness: harnessFor(task), mockup },
           workspace.value,
         )
       } catch {
@@ -312,6 +367,125 @@ async function startBriefRun(tasks) {
   briefTimer = setTimeout(() => {
     briefRun.value = null
   }, run.failed.length ? 12000 : 4500)
+}
+
+const selection = computed(() => sortedTasks.value.filter((task) => selected.value.has(task.id)))
+const selectedCount = computed(() => selection.value.length)
+const allSelected = computed(
+  () => Boolean(sortedTasks.value.length) && selected.value.size >= sortedTasks.value.length,
+)
+
+function toggleSelect(task) {
+  const next = new Set(selected.value)
+  if (next.has(task.id)) next.delete(task.id)
+  else next.add(task.id)
+  selected.value = next
+}
+
+function toggleSelectAll() {
+  selected.value = allSelected.value ? new Set() : new Set(sortedTasks.value.map((task) => task.id))
+}
+
+function clearSelection() {
+  selected.value = new Set()
+}
+
+/** The batch: exactly the rows that were ticked, in the same pool as a
+    post-create run, each with the mockup section when it is on. A ticked row is
+    rewritten even if it already has a brief — the old file stays on the shelf. */
+async function writeSelectedBriefs() {
+  if (!editable.value || !selectedCount.value) return
+  const tasks = [...selection.value]
+  clearSelection()
+  await startBriefRun(tasks, { rewrite: true, mockup: bulkMockup.value })
+}
+
+/** A level is written to the goal, so the next document — task briefs included —
+    is written in it. The one already on the shelf is not rewritten behind a
+    click: the card says it is out of date and offers the turn. */
+async function setLevel(id) {
+  if (!editable.value || levelOf(goal.value?.level) === id) return
+  const hadBrief = Boolean(goal.value?.brief?.id)
+  await save({ level: id })
+  if (hadBrief) briefLevelStale.value = true
+}
+
+/** Read the stored document. It is a file on the shelf, so a read is a call. */
+async function readGoalBrief() {
+  const brief = goal.value?.brief
+  if (!brief?.id) {
+    goalBriefArtifact.value = null
+    return
+  }
+  goalBriefReading.value = true
+  goalBriefError.value = ''
+  try {
+    goalBriefArtifact.value = await call('artifact.read', { workspace: workspace.value, id: brief.id })
+  } catch (problem) {
+    goalBriefArtifact.value = null
+    goalBriefError.value = problem?.message || 'The goal brief could not be read.'
+  } finally {
+    goalBriefReading.value = false
+  }
+}
+
+function openGoalBriefInShelf() {
+  const id = goal.value?.brief?.id
+  if (!id) return
+  router.push({ name: 'artifact', params: { workspace: workspace.value, id } })
+}
+
+function stopGoalBrief() {
+  if (goalBriefClock) clearInterval(goalBriefClock)
+  if (goalBriefTimer) clearTimeout(goalBriefTimer)
+  goalBriefClock = null
+  goalBriefTimer = null
+  goalBriefEvents?.()
+  goalBriefEvents = null
+}
+
+/**
+ * One turn for the whole plan. The card draws the same live log a draft does,
+ * because this turn is the long one — a page, not a paragraph — and a spinner
+ * with no clock is how a slow turn reads as a hung one.
+ */
+async function startGoalBriefRun(note = '') {
+  if (goalBriefRun.value?.writing || !goal.value) return
+  stopGoalBrief()
+  goalBriefError.value = ''
+  goalBriefRun.value = { writing: true, seconds: 0, step: '', failed: false }
+  const run = goalBriefRun.value
+  const started = Date.now()
+  goalBriefClock = setInterval(() => {
+    if (run.writing) run.seconds = Math.round((Date.now() - started) / 1000)
+  }, 1000)
+  goalBriefEvents = onRunEvent((event) => {
+    if (!event || event.kind !== 'goal.brief' || event.phase !== 'step' || !event.data) return
+    if (String(event.draftId || '') !== 'goal-brief') return
+    if (event.data.type === 'status') return
+    run.step = String(event.data.detail || event.data.tool || '').slice(0, 180)
+  })
+  try {
+    await writeGoalBrief(
+      goal.value.id,
+      { note: String(note || '').trim(), harness: harnessFor(null) },
+      workspace.value,
+    )
+    /* the write answers with the file's metadata; the text is read back through
+       the shelf, so what the card shows is the file and not the turn's echo */
+    goalBriefArtifact.value = null
+    briefLevelStale.value = false
+    await readGoalBrief()
+  } catch (problem) {
+    run.failed = true
+    goalBriefError.value = problem?.message || 'The goal brief was not written.'
+  } finally {
+    run.writing = false
+    stopGoalBrief()
+    goalBriefTimer = setTimeout(() => {
+      goalBriefRun.value = null
+    }, run.failed ? 12000 : 3500)
+  }
 }
 
 const harnessFor = (task) => {
@@ -388,17 +562,33 @@ async function submitTask(text, entityName, attached = []) {
   })
 }
 
-/** The brief dialog is the page's, not the editor's: the brief outlives the
-    field edits, and opening one must not leave a second dialog underneath. */
+/**
+ * Reading a brief is the app's artifact dialog — the same surface a chat opens a
+ * screenshot in, with its bar, its actions and its Escape. A brief is an
+ * artifact, so it does not get a second full-screen presentation with a second X
+ * and its own account of what the verbs do.
+ */
 function openBrief(task) {
   if (!task) return
+  if (task.brief?.id) {
+    openArtifactPreview(task.brief.id)
+    return
+  }
+  briefTarget.value = task
+}
+
+/** Writing (or rewriting) one is a turn, so it is always an explicit door. */
+function writeBrief(task) {
+  if (!task || !editable.value) return
   briefTarget.value = task
 }
 
 function openBriefFromEdit() {
   const task = editingTask.value
   editingTask.value = null
-  openBrief(task)
+  if (!task) return
+  if (task.brief?.id) openArtifactPreview(task.brief.id)
+  else writeBrief(task)
 }
 
 function openTaskEdit(task) {
@@ -488,6 +678,31 @@ async function refresh() {
     refreshing.value = false
   }
 }
+
+/**
+ * The page's keys. Two rules, both already in DESIGN.md: a modal owns the
+ * keyboard while it is open (`dialogDepth`), and a key typed into a field is
+ * text, not a command. Everything else is the visible control, pressed.
+ */
+function onKey(event) {
+  if (event.defaultPrevented) return
+  if (dialogDepth()) return
+  const el = event.target
+  if (el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (!editable.value) return
+  if (matchesShortcut('goal-task', event)) {
+    event.preventDefault()
+    openAdd()
+    return
+  }
+  if (matchesShortcut('goal-chat', event)) {
+    event.preventDefault()
+    if (!busy.value) chatOpen.value = true
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 function onChats(next) {
   chats.value = next
@@ -692,6 +907,98 @@ async function archive() {
           </div>
         </section>
 
+        <!-- The goal brief: ONE document that elaborates the plan — the problem
+             in detail, what changes, every row with what it produces, the
+             decisions only the person can make, and the mockup when the work is
+             visual. An artifact, read in place: the shelf owns the file. -->
+        <section class="panel goal-doc">
+          <div class="dph gb-head">
+            <h2>The brief</h2>
+            <span class="c">{{ goalBriefArtifact ? 'one page for the whole plan' : 'not written yet' }}</span>
+            <span class="sp"></span>
+            <span class="lv" role="radiogroup" aria-label="How technical the brief is">
+              <button
+                v-for="option in GOAL_LEVELS"
+                :key="option.id"
+                type="button"
+                :aria-pressed="levelOf(goal.level) === option.id ? 'true' : 'false'"
+                :disabled="!editable || busy"
+                :title="option.hint"
+                @click="setLevel(option.id)"
+              >{{ option.label }}</button>
+            </span>
+            <button
+              v-if="goal.brief?.id"
+              class="btn btn-sm"
+              type="button"
+              @click="openArtifactPreview(goal.brief.id)"
+            >Full page</button>
+            <button
+              v-if="goal.brief?.id"
+              class="btn btn-sm"
+              type="button"
+              @click="openGoalBriefInShelf"
+            >Open in shelf</button>
+            <button
+              v-if="editable"
+              class="btn btn-sm btn-primary"
+              type="button"
+              :disabled="Boolean(goalBriefRun?.writing)"
+              @click="startGoalBriefRun()"
+            >{{ goal.brief?.id ? 'Write it again' : 'Write the brief' }}</button>
+          </div>
+
+          <p class="gb-lede">
+            What this goal actually asks for, written out: where it starts, what changes, the plan row by
+            row, the decisions only you can make, and — when the work is visual — the screens themselves.
+            Written for <b>{{ levelWord(goal.level) }}</b>. One turn.
+          </p>
+
+          <div v-if="goalBriefRun" class="gb-run" role="status">
+            <span v-if="goalBriefRun.writing" class="model-spin" aria-hidden="true"></span>
+            <b>{{ goalBriefRun.writing ? 'Writing the brief' : goalBriefRun.failed ? 'The brief was not written' : 'Brief written' }}</b>
+            <span class="br-clock">{{ goalBriefRun.seconds }}s</span>
+            <span v-if="goalBriefRun.writing && goalBriefRun.step" class="gb-step">{{ goalBriefRun.step }}</span>
+          </div>
+
+          <div v-if="goalBriefError" class="errbar" role="status">
+            <b>The goal brief did not answer.</b>
+            <p>{{ goalBriefError }}</p>
+            <div class="err-actions">
+              <button class="btn btn-sm" type="button" :disabled="!editable" @click="startGoalBriefRun()">Retry</button>
+            </div>
+          </div>
+
+          <p v-if="briefLevelStale && goal.brief?.id" class="gb-stale">
+            The brief below was written at another reading level.
+            <button class="lnk" type="button" :disabled="Boolean(goalBriefRun?.writing)" @click="startGoalBriefRun()">
+              Write it again at {{ levelWord(goal.level) }}
+            </button>
+          </p>
+
+          <div v-if="goalBriefReading" class="gb-skel" aria-busy="true">
+            <span class="skel" style="width: 42%; height: 12px"></span>
+            <span class="skel" style="width: 88%; height: 10px"></span>
+            <span class="skel" style="width: 74%; height: 10px"></span>
+          </div>
+
+          <div v-else-if="goalBriefArtifact" class="gb-frame">
+            <ArtifactHtmlPreview
+              v-if="goal.brief?.format === 'html'"
+              :html="goalBriefArtifact.text"
+              :id="goal.brief.id"
+              :name="goalBriefArtifact.name || 'The goal brief'"
+            />
+            <pre v-else class="gb-text">{{ goalBriefArtifact.text }}</pre>
+          </div>
+
+          <p v-else class="gb-empty">
+            <b>No brief yet.</b> The table below says what to do; the brief says why, in enough detail to
+            start — and draws the screens when the work is visual. Writing it is one turn, and it takes
+            longer than the plan did.
+          </p>
+        </section>
+
         <section class="panel draft-plan goal-plan">
           <div class="dph">
             <h2>The tasks</h2>
@@ -705,16 +1012,28 @@ async function archive() {
               <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
               </svg>
-              Chat
+              Chat<kbd class="add-kbd">{{ chatKey }}</kbd>
             </button>
-            <button v-if="editable" class="add" type="button" :disabled="busy" @click="openAdd">+ Task</button>
+            <button v-if="editable" class="add" type="button" :disabled="busy" @click="openAdd">
+              + Task<kbd class="add-kbd">{{ taskKey }}</kbd>
+            </button>
           </div>
 
           <DraftCalendar v-if="planView === 'calendar'" :tasks="goal.tasks" :deadline="goal.deadline" />
 
           <div v-else-if="counts.all" class="dtable">
-            <div class="dhead" aria-hidden="true">
-              <span></span><span>Priority · effort</span><span>Task</span><span>Entity</span><span>Due</span><span></span>
+            <div class="dhead">
+              <span class="dh-pick">
+                <input
+                  type="checkbox"
+                  :checked="allSelected"
+                  :disabled="!counts.all || !editable"
+                  :aria-label="allSelected ? 'Clear the selection' : `Select all ${counts.all} tasks`"
+                  @change="toggleSelectAll"
+                />
+              </span>
+              <span aria-hidden="true"></span>
+              <span>Priority · effort</span><span>Task</span><span>Entity</span><span>Due</span><span aria-hidden="true"></span>
             </div>
             <ul class="tasks">
               <TaskRow
@@ -729,15 +1048,37 @@ async function archive() {
                 show-effort
                 :show-source="false"
                 allow-chat
+                :selectable="editable"
+                :selected="selected.has(task.id)"
+                @select="toggleSelect(task)"
                 @chat="chatAbout(task)"
                 @tick="tick(task, $event)"
                 @update="patchTask(task, $event)"
                 @edit="openTaskEdit(task)"
                 @brief="openBrief(task)"
+                @write-brief="writeBrief(task)"
                 @lock="toggleLock(task)"
                 @remove="askRemove(task)"
               />
             </ul>
+
+            <!-- The batch: a tick is a row to write for, and the bar only exists
+                 while something is ticked. -->
+            <div v-if="selectedCount" class="bulkbar" role="status">
+              <b>{{ selectedCount }} selected</b>
+              <label class="bulk-mock">
+                <input v-model="bulkMockup" type="checkbox" />
+                with a mockup
+              </label>
+              <span class="sp"></span>
+              <button class="btn btn-sm" type="button" @click="clearSelection">Clear</button>
+              <button
+                class="btn btn-sm btn-primary"
+                type="button"
+                :disabled="Boolean(briefRun && !briefRun.done)"
+                @click="writeSelectedBriefs"
+              >{{ selectedCount === 1 ? 'Write the brief' : `Write ${selectedCount} briefs` }}</button>
+            </div>
           </div>
 
           <div v-if="!counts.all" class="blank">
@@ -832,6 +1173,10 @@ async function archive() {
         :task="briefTarget"
         @close="briefTarget = null"
       />
+
+      <!-- The artifact page as a dialog over the goal: opened by "Full page" on
+           the goal brief and by a row's document mark. Closing returns here. -->
+      <ArtifactDialog />
 
       <NewThreadDialog
         :open="sessionOpen"

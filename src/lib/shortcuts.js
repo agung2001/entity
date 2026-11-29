@@ -252,7 +252,7 @@ export const SHORTCUT_GROUPS = [
   },
   {
     id: 'goals',
-    label: 'On the new goal page',
+    label: 'On the goals pages',
     items: [
       {
         id: 'goal-title',
@@ -290,11 +290,18 @@ export const SHORTCUT_GROUPS = [
         browser: ['alt', 'shift', '5'],
       },
       {
+        id: 'goal-level',
+        label: 'Choose how it reads',
+        desc: 'On New goal: focus the three reading cards. Plain, Practitioner or Technical — it sets how the plan, the goal brief and every task brief are written.',
+        desktop: ['alt', 'shift', '6'],
+        browser: ['alt', 'shift', '6'],
+      },
+      {
         id: 'goal-privacy',
         label: 'Choose who can see it',
         desc: 'On New goal: focus the privacy cards; arrows move between them.',
-        desktop: ['alt', 'shift', '6'],
-        browser: ['alt', 'shift', '6'],
+        desktop: ['alt', 'shift', '7'],
+        browser: ['alt', 'shift', '7'],
       },
       {
         id: 'goal-draft',
@@ -306,9 +313,19 @@ export const SHORTCUT_GROUPS = [
       {
         id: 'goal-task',
         label: 'Add a task',
-        desc: 'On a drafted plan: open the Add a task dialog.',
+        desc: 'On a drafted plan or a stored goal: open the Add a task dialog.',
         desktop: ['mod', 'shift', 'T'],
         browser: ['alt', 'shift', 'T'],
+      },
+      {
+        id: 'goal-chat',
+        label: 'Chat about the plan',
+        desc: 'On a stored goal: open the plan’s own conversation — the drawer that reads the plan and proposes changes to it.',
+        /* The same pair `annotate` uses for the browser: the desktop app can take
+           Cmd+Shift+C, and a tab hands Option+Shift+C to the page. Letters match
+           on `event.code`, so a macOS dead-key character does not break it. */
+        desktop: ['mod', 'shift', 'C'],
+        browser: ['alt', 'shift', 'C'],
       },
     ],
   },

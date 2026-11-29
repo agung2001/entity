@@ -1308,10 +1308,22 @@ const PROJECT_SKIP = new Set([
 ])
 
 /** Relative file paths under a project base directory, bounded and shallow. */
-function listProjectFiles(root, limit = 800) {
+/**
+ * The file list a mention picker or a plan's context is built from.
+ *
+ * The walk stops at a ceiling, so the ceiling has to be *bigger* than the list
+ * that is returned and the sort has to happen **before** the slice. It did the
+ * opposite: 320 entries of whatever `readdir` happened to visit first — one deep
+ * directory can fill it — and only then sorted. That is how a repository's entire
+ * renderer (`src/`, 294 files) was invisible to a UX plan while `docs/` and
+ * `electron/` were listed in full, and how a brief ended up saying "no renderer
+ * files at all".
+ */
+function listProjectFiles(root, limit = 800, ceiling = Math.max(limit, limit * 4)) {
+  const cap = ceiling
   const out = []
   const walk = (rel, depth) => {
-    if (out.length >= limit || depth > 5) return
+    if (out.length >= cap || depth > 5) return
     let entries = []
     try {
       entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true })
@@ -1319,7 +1331,7 @@ function listProjectFiles(root, limit = 800) {
       return
     }
     for (const entry of entries) {
-      if (out.length >= limit) return
+      if (out.length >= cap) return
       if (PROJECT_SKIP.has(entry.name)) continue
       const child = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.isSymbolicLink()) continue
@@ -1332,7 +1344,10 @@ function listProjectFiles(root, limit = 800) {
   }
   walk('', 0)
   out.sort()
-  return out
+  /* path order, so a caller that takes the first N gets the first N by name
+     instead of the first N by filesystem order. `Infinity` asks for everything
+     the walk was allowed to see, which is what a fairness pass needs. */
+  return Number.isFinite(limit) ? out.slice(0, limit) : out
 }
 
 async function fetchPage(ctx, kind, fields, limit, offset) {

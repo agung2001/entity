@@ -168,8 +168,25 @@ export async function saveGoalImage(id, image, workspace = hub.workspace) {
    One turn, saved as a real artifact and linked from the task. The file is the
    brief; the goal only keeps the reference, so a plan read never carries a
    document. Linking an existing artifact costs nothing. */
-export async function writeTaskBrief(id, taskId, { format = 'md', note = '', harness = '' } = {}, workspace = hub.workspace) {
-  const answer = await call('goals.brief', { workspace, goalId: id, taskId, format, note, harness })
+export async function writeTaskBrief(
+  id,
+  taskId,
+  { format = 'md', note = '', harness = '', mockup = false } = {},
+  workspace = hub.workspace,
+) {
+  const answer = await call('goals.brief', { workspace, goalId: id, taskId, format, note, harness, mockup: mockup === true })
+  applyGoals(workspace, answer)
+  return answer
+}
+
+/* ── the goal's own brief ──────────────────────────────────────────────────
+   ONE turn for the whole plan, not one per row: the document that turns a table
+   of tasks into work someone can start — the problem in detail, what changes,
+   the plan with its numbers, the decisions, and the mockup when the work is
+   visual. It is an artifact like a task's, so the record keeps a reference and
+   the plan read stays a plan read. */
+export async function writeGoalBrief(id, { note = '', harness = '', model = '' } = {}, workspace = hub.workspace) {
+  const answer = await call('goals.briefGoal', { workspace, goalId: id, note, harness, model })
   applyGoals(workspace, answer)
   return answer
 }

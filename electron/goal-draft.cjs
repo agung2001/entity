@@ -23,11 +23,13 @@ const harnesses = require('./harness-store.cjs')
 const mention = require('./mention-ref.cjs')
 const { lastJson } = require('./oneshot.cjs')
 const { chatInvocation } = require('./runner-local.cjs')
+const levels = require('./goal-level.cjs')
+const priorities = require('./goal-priority.cjs')
 const workspaces = require('./workspace-store.cjs')
 
 const TIMEOUT_MS = 120_000
 const MAX_TASKS = 24
-const MAX_TREE = 320
+const MAX_TREE = 420
 const MAX_DOC = 6_000
 const MAX_DOCS = 8
 const MAX_DIGEST = 48_000
@@ -62,6 +64,84 @@ function listable(rel) {
 }
 
 /**
+ * The tree, dealt fairly across its top-level directories.
+ *
+ * One deep directory must not eat the whole budget: a repository with 116 docs and
+ * 142 main-process files filled a 320-entry list on its own, so `src/` — the
+ * renderer a UX goal is about — was never listed, and the model had to say "no
+ * renderer files at all". Every top-level directory now gets at least a few lines,
+ * and a directory that was cut says so, so nobody quotes a partial list as a total.
+ */
+/**
+ * The tree, dealt fairly across its top-level directories.
+ *
+ * One deep directory must not eat the whole budget: a repository with 116 docs and
+ * 142 main-process files filled a 320-entry list on its own, so `src/` — the
+ * renderer a UX goal is about — was never listed at all, and the brief had to say
+ * "no renderer files at all". Every top-level directory gets a share, and one that
+ * was cut says so, so nobody quotes a partial list as a total.
+ *
+ * (Matching the goal's own words against paths was tried and removed: the project
+ * is called "entity", so "entity" matched every file, and the list opened with
+ * `release/*.zip` and logo PNGs. A fair spread is duller and honest.)
+ */
+function treeOf(root, limit) {
+  /* every file the walk is allowed to see — not a slice: a slice in path order is
+     exactly the unfair cut this function exists to undo */
+  const files = mention.listProjectFiles(root, Number.POSITIVE_INFINITY, limit * 16).filter(listable)
+  const byTop = new Map()
+  for (const rel of files) {
+    const top = rel.includes('/') ? rel.split('/')[0] : '.'
+    if (!byTop.has(top)) byTop.set(top, [])
+    byTop.get(top).push(rel)
+  }
+  const dirs = [...byTop.keys()].sort()
+  const share = Math.max(6, Math.floor(limit / Math.max(1, dirs.length)))
+  const lines = []
+  for (const dir of dirs) {
+    const list = byTop.get(dir).sort()
+    const kept = spread(list, share)
+    lines.push(...kept)
+    if (list.length > kept.length) lines.push(`${dir}/… (+${list.length - kept.length} more in this folder)`)
+  }
+  return { lines, total: files.length }
+}
+
+/**
+ * One directory's share, taken across its sub-folders in turn.
+ *
+ * Alphabetical order is the wrong cut inside a folder: `src/` sorted and sliced
+ * gives `App.vue` plus the first twenty components, and `src/views/` — where the
+ * screens a UX goal is about actually live — falls off the end. Round-robin means
+ * every sub-folder is represented before any of them gets a second line.
+ */
+function spread(list, share) {
+  if (list.length <= share) return list
+  const buckets = new Map()
+  for (const rel of list) {
+    /* by the file's own directory, not its top two segments: `src/components/goal/`
+       is a different place from `src/components/`, and a two-segment key merged
+       them so `AppRail.vue` stood in for the whole goal surface */
+    const key = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '.'
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key).push(rel)
+  }
+  const queues = [...buckets.keys()].sort().map((key) => buckets.get(key))
+  const out = []
+  for (let round = 0; out.length < share; round += 1) {
+    let added = 0
+    for (const queue of queues) {
+      if (!queue[round]) continue
+      out.push(queue[round])
+      added += 1
+      if (out.length >= share) break
+    }
+    if (!added) break
+  }
+  return out.sort()
+}
+
+/**
  * The bounded, machine-readable half of "the context this sentence names": the
  * mentioned Orca projects as a tree and their own docs, plus the composer's
  * attachments as labels. Nothing is fetched over the network here.
@@ -93,11 +173,12 @@ async function digest(sentence, context) {
         continue
       }
       const root = path.resolve(String(repo.path))
-      const files = mention.listProjectFiles(root, MAX_TREE).filter(listable)
+      const tree = treeOf(root, MAX_TREE)
+      const files = tree.lines.filter((rel) => !rel.startsWith(`${rel.split('/')[0]}/…`))
       const head = [
         `## @orca:${repo.displayName || path.basename(root)} — ${root}`,
-        `Files (${files.length}):`,
-        ...files,
+        `Files (${tree.total} in this project; listed by folder, cut to fit):`,
+        ...tree.lines,
       ]
       const docs = files
         .filter((rel) => /^(README[^/]*|package\.json|pyproject\.toml|Cargo\.toml|docs\/[^/]+\.md)$/i.test(rel))
@@ -309,38 +390,67 @@ function runStreaming({
 }
 
 const INSTRUCTION = [
-  'You plan a dated goal. Turn the person’s sentence into the smallest list of',
-  'concrete tasks that would make it true by its deadline.',
+  'You plan a dated goal. Turn the person’s sentence into the shortest list of',
+  'tasks that would make it true by its deadline.',
+  '',
+  'Who reads the plan: the person who will do the work, in a hurry. Nothing here is',
+  'allowed to need a second read.',
+  levels.FLOOR,
+  '',
+  'A row is a change, not an activity:',
+  '- It names what is true when the row is done, and the place it applies to. The',
+  '  place can be a screen, a document, a sheet, a tracker, a mailbox, a routine, a',
+  '  conversation — whatever the context actually shows. Never assume the work is',
+  '  code.',
+  '- Everyday words, and short: the title is the change in about a dozen words. “Send',
+  '  button under the message box, not above it” is a row. “Audit the composer',
+  '  affordances” is not. What is wrong today, and why, belongs in the brief — put a',
+  '  number or a rule in the title only when that number is the point (“the rail is',
+  '  240px on one screen and 236px on the next”).',
+  '- If the work is to find something out first, the row still names what exists',
+  '  afterwards — the list, the ruling, the decision — and by when. A task whose',
+  '  only verb is audit, review, explore, define, investigate or look into is not a',
+  '  task: say what it produces (“the six screens that change, with before and',
+  '  after”), not what it inspects.',
+  '- One row is one job a person can finish and tick. Never a heading, a restatement',
+  '  of the sentence, or a section of a plan.',
+  '',
+  'Priority is consequence, not size. Answer “what happens if this row is never',
+  'done?” — the same answer for a screen, a budget, a launch or a meal plan:',
+  priorities.promptLine,
   '',
   'Rules:',
   '- Do not use tools, run commands, or read files. Everything you need is below;',
   '  answer in one message.',
-  '- One task is one job a person can finish and tick. Never a heading, a restatement',
-  '  of the sentence, or a section of a plan.',
-  '- Read the context. If the sentence asks to compare or migrate between projects,',
-  '  name the actual features, screens, endpoints or files that have to move, taken',
-  '  from the context. Do not invent what you cannot see; leave it out instead.',
-  '- Order the tasks in the order the work has to happen.',
-  '- "priority" is exactly one of: Critical, Major, Normal, Minor.',
+  '- Read the context. If the sentence asks to compare or migrate between two',
+  '  things, name the actual parts that have to move, taken from the context. Do',
+  '  not invent what you cannot see; leave it out instead — and never state a count,',
+  '  a price or a date that is not in the context.',
+  '- The file list in the context is a **sample cut to fit**: a folder that was cut',
+  '  ends with “(+N more in this folder)”. Name a file you can see; never write “the',
+  '  only…”, and never count a kind of file from it.',
+  '- Order the rows in the order the work has to happen. A row that needs another',
+  '  row’s result comes after it, and the last row still lands on or before the',
+  '  deadline.',
+  '- "priority" is exactly one of: Critical, Major, Normal, Minor. If nothing you',
+  '  can see is broken today, leave Critical empty rather than promoting a row to',
+  '  look thorough.',
   '- "date" is YYYY-MM-DD, between today and the deadline, in that order.',
   '- "entity" is exactly one of the entity names provided, the one best suited to',
   '  the job. Do not invent an entity. Omit it only when no entity fits.',
-  '- "effort" is Small, Medium or Large — the size of the job, not its urgency.',
-  '- "token" is the project or file the task was reasoned from, short.',
-  '- 3 to 20 tasks. If the sentence only supports one job, return one.',
-  '- "summary" is 2–4 sentences for the person deciding whether to pursue the goal:',
-  '  what the plan covers, which entity carries the load, and the one risk or gap',
-  '  that is easiest to miss. No marketing, no restating the tasks one by one.',
+  '- "effort" is Small, Medium or Large — the size of the job, not its priority.',
+  '- "token" is where the row came from, short: a file, a doc, a sheet, or the name',
+  '  of a connector’s read.',
+  '- 3 to 20 rows. If the sentence only supports one job, return one.',
+  '- "summary" is 2–4 plain sentences for the person deciding whether to pursue the',
+  '  goal: the first says what this goal actually is, in words a stranger would',
+  '  understand; then what the plan covers; then the one thing most likely to make',
+  '  it miss. No marketing, no restating the rows one by one.',
   '',
   'Answer with JSON only, no prose and no code fences:',
-  '{"summary":"…","tasks":[{"title":"…","priority":"Major","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"@orca:One"}]}',
+  '{"summary":"…","tasks":[{"title":"…","priority":"Major","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…"}]}',
 ].join('\n')
 
-/**
- * A revision is the same plan, changed — not a new one. Saying so is most of the
- * prompt: a model told to "plan" again quietly rewrites titles the person edited,
- * and a model told to "adjust" keeps them.
- */
 const REVISE_INSTRUCTION = [
   'You are revising an existing dated goal plan. The person changed something: a',
   'task to add, a task that was removed, or an adjustment to the plan.',
@@ -353,8 +463,11 @@ const REVISE_INSTRUCTION = [
   '- Re-date only the tasks whose date no longer holds, so the work still finishes by',
   '  the deadline. A new task gets a real date inside the window.',
   '- Keep the same shape as the plan you are given, and the same field rules:',
-  '  "priority" Critical|Major|Normal|Minor, "date" YYYY-MM-DD inside the window,',
+  '  "priority" Critical|Major|Normal|Minor by consequence (broken today / biggest',
+  '  difference / consistency / optional), "date" YYYY-MM-DD inside the window,',
   '  "entity" exactly one of the provided names, "effort" Small|Medium|Large.',
+  '- Keep every row readable on the first read: a change and its place, in everyday',
+  '  words, about 20 words. A row you are asked to change is rewritten in that shape.',
   '- "summary" is 2–4 sentences about the plan as it now stands.',
   '',
   'Answer with JSON only, no prose and no code fences:',
@@ -421,6 +534,9 @@ async function draft({
   entities = [],
   scope = 'auto',
   locked = [],
+  /* how the plan should read — the goal's own field, so the rows and the briefs
+     that come later speak in one voice */
+  level = '',
   draftId = '',
   emit = () => {},
 } = {}) {
@@ -465,6 +581,7 @@ async function draft({
   const prompt = [
     `Entity planning this goal: ${planner || '(none)'}`,
     scopeLine(available, scope),
+    `How the plan should read: ${levels.planLine(level)}`,
     `Today: ${today}`,
     `Deadline: ${due || '(none)'}`,
     '',
@@ -542,6 +659,7 @@ async function revise({
   entities = [],
   tasks = [],
   scope = 'auto',
+  level = '',
   instruction,
   draftId = '',
   emit = () => {},
@@ -574,6 +692,7 @@ async function revise({
   const prompt = [
     `Entity planning this goal: ${planner || '(none)'}`,
     scopeLine(available, scope),
+    `How the plan should read: ${levels.planLine(level)}`,
     `Today: ${today}`,
     `Deadline: ${due || '(none)'}`,
     '',
@@ -621,4 +740,21 @@ async function revise({
   return { summary, tasks: next, harness: answer.harness, model: answer.model }
 }
 
-module.exports = { draft, revise, planOf, runStreaming, cleanTasks, digest, stepLabel, dayOf, localDay, trim }
+module.exports = {
+  draft,
+  revise,
+  planOf,
+  runStreaming,
+  cleanTasks,
+  digest,
+  stepLabel,
+  dayOf,
+  localDay,
+  trim,
+  /* the tree's fairness, exported so a test can build a lopsided repository and
+     assert that the renderer is not the folder that falls off the end */
+  treeOf,
+  /* the two prompts, exported so a test can assert the rules without a turn */
+  INSTRUCTION,
+  REVISE_INSTRUCTION,
+}

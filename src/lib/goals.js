@@ -18,6 +18,36 @@ export const effortWeight = (value) => EFFORT_WEIGHT[String(value)] || 0
 /** Worst first: the order a group is drawn in, and the tie-break in "next". */
 export const PRIORITY_ORDER = ['critical', 'major', 'normal', 'minor']
 
+/**
+ * What each priority *costs if it is skipped*. Mirrors
+ * `electron/goal-priority.cjs`, which is the copy the planner and the briefs are
+ * given; this one is for the interface, so a person choosing a word sees the
+ * consequence instead of guessing at a scale.
+ *
+ * The axis is consequence, not size — the same four sentences hold for a screen, a
+ * content calendar, a nutrition plan or a portfolio.
+ */
+export const PRIORITY_MEANING = {
+  critical: {
+    when: 'Broken today: a person cannot finish the job at all, or the result is wrong and they would not notice.',
+    skipped: 'Nothing else matters until it is done.',
+  },
+  major: {
+    when: 'It works today, but this is the change that makes the biggest difference to the outcome.',
+    skipped: 'The goal mostly fails even if everything else lands.',
+  },
+  normal: {
+    when: 'It works and people get by; this makes it consistent with what the rest already does.',
+    skipped: 'It stays slightly off, and nobody is blocked.',
+  },
+  minor: {
+    when: 'Optional. Good if there is time, harmless if it moves to the next goal.',
+    skipped: 'Nothing is lost; it is the first thing to cut.',
+  },
+}
+
+export const priorityMeaning = (value) => PRIORITY_MEANING[String(value)] || PRIORITY_MEANING.normal
+
 /** Unknown or missing is `Normal`: the middle word, never a silent fifth one. */
 export const priorityWord = (value) => PRIORITY_WORDS[String(value)] || PRIORITY_WORDS.normal
 
@@ -288,7 +318,51 @@ export function draftFrom(sentence, deadline, accepted = []) {
   return mergeTasks(accepted, proposed)
 }
 
-/** A new empty row in a group. The store refuses an empty title on save. */
+/**
+ * A new empty row in a group. The store refuses an empty title on save. */
+/* ── how technical the writing is ─────────────────────────────────────────
+   One axis, three stops, chosen per goal and inherited by every document that
+   goal writes: the plan's rows, its goal brief, and each task brief — even one
+   written a week later. The axis is *how much the reader already knows*, not how
+   hard the work is; difficulty is `effort`, and the two used to be confused.
+
+   Exported here so the create form, the goal page and the dialog print the same
+   three words instead of three spellings of them. The store validates the same
+   three ids, so a fourth spelling cannot reach a record. */
+export const GOAL_LEVELS = [
+  {
+    id: 'plain',
+    label: 'Plain',
+    hint: 'What changes, and where. No paths, no code, no numbers that are not the point.',
+  },
+  {
+    id: 'practitioner',
+    label: 'Practitioner',
+    hint: 'What changes, why it is wrong today, and the value or rule it should match.',
+  },
+  {
+    id: 'technical',
+    label: 'Technical',
+    hint: 'The same, measured against a guideline, standard or the code — and how to check it.',
+  },
+]
+
+export const DEFAULT_LEVEL = 'practitioner'
+
+/** Unknown or missing is `Practitioner`: the middle stop, never a silent fourth. */
+export const levelOf = (value) =>
+  GOAL_LEVELS.some((entry) => entry.id === String(value || '')) ? String(value) : DEFAULT_LEVEL
+
+export const levelWord = (value) =>
+  GOAL_LEVELS.find((entry) => entry.id === levelOf(value))?.label || 'Practitioner'
+
+export const levelHint = (value) =>
+  GOAL_LEVELS.find((entry) => entry.id === levelOf(value))?.hint || ''
+
+/* The three levels are a *depth of evidence*, not a difficulty of prose: every one
+   of them is read on the first pass. Exported so the cards can say so. */
+export const LEVEL_FLOOR = 'Every level is written to read easily — the level adds evidence, not jargon.'
+
 /** A task's number is how a person points at one row in a sentence. It is
     assigned once, when the row enters the plan, and never reused — a renumber
     would make every earlier reference, in a chat or a commit, point at another
@@ -349,6 +423,7 @@ export function applyOps(tasks, ops) {
   return withSeqs(next)
 }
 
+/** A new empty row in a group. The store refuses an empty title on save. */
 export const blankTask = (priority) => ({
   id: newId(),
   priority,

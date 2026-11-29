@@ -23,16 +23,21 @@ const initialTitle = computed(() => String(route.query.title || ''))
 const step = ref(1)
 
 async function save(payload) {
-  /* `briefs` is a decision for the page we land on, not a field of the goal */
-  const { briefs, ...goal } = payload
+  /* `planBrief` and `taskBriefs` are decisions for the page we land on, not
+     fields of the goal */
+  const { planBrief, taskBriefs, ...goal } = payload
   const answer = await createGoal(
     { ...goal, owner: String(hub.session?.email || '') },
     workspace.value,
   )
+  /* `?briefs=plan,tasks` is the promise the goal page honours: one turn for the
+     plan, then the per-task run only if it was asked for. Both flags are removed
+     before the runs start, so a reload never spends them twice. */
+  const runs = [planBrief ? 'plan' : '', taskBriefs ? 'tasks' : ''].filter(Boolean).join(',')
   await router.push({
     name: 'goal',
     params: { workspace: workspace.value, id: answer.goal.id },
-    query: briefs ? { briefs: '1' } : {},
+    query: runs ? { briefs: runs } : {},
   })
 }
 

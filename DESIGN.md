@@ -86,7 +86,16 @@ const hint = shortcutLabel('rail')                  // tooltip / <kbd>
 - If an action gets a shortcut, it belongs in the guide. A shortcut nobody can
   discover is a private joke.
 
-### 3. Inventories are searchable and carry their brand marks
+#**A key printed on a control inside a dialog is that dialog's promise.** The page
+handler returns as soon as any surface is open (`dialogDepth()`), which is right —
+but the confirmation printed its primary's key on `Create goal`, and the key did
+nothing: the guard returned before the match. A dialog whose footer advertises a
+combo answers it itself (the confirmation handles `goal-draft` before the guard
+and hands everything else, Escape included, to the dismiss stack). The rule is
+narrow and worth stating: **if a hint is visible while a dialog is open, the
+dialog is what makes it true.**
+
+## 3. Inventories are searchable and carry their brand marks
 
 A machine's harness/model inventory is a list, not a paragraph. It can hold
 hundreds of model ids, so the page must let a person narrow it without relying
@@ -873,6 +882,13 @@ sync. Editing the goal belongs in the step that owns it.
   Step 2's `Back` returns there; if the fields still match the plan the primary is
   `Back to the tasks`, and if they changed it is `Draft again`. That button, not a
   dialog, is the explicit act that changes the plan's shape.
+- **Two documents, two drawings.** The confirmation's two cost choices were one
+  bordered box with two paragraphs at 540 px: a footnote, not a choice, and the
+  second option's price line was cut by the shell's 620 px ceiling. It is one row
+  per document now — a checkbox, a drawing of what you get (a page, a stack of
+  pages), the sentence, and the price in a mono line of its own — in a 700 px
+  dialog with its own height cap. A page and a stack of pages are different things
+  and different costs; they should not share a line.
 - **The confirmation reads the plan back as facts.** `Title · Plan · Work goes to
   · Deadline · Planned by · Who can see it`, then `Edit the goal` (closes and
   returns to step 1), `Cancel`, `Create goal`. No fields, no second step.
@@ -953,7 +969,7 @@ the sentence and a thread use.
   does not jump when the editor opens, and the column's empty right side is not
   a border the text refuses to cross.
 
-## A new goal arrives dressed, dated, and briefed## A new goal arrives dressed, dated, and briefed
+## A new goal arrives dressed, dated, and briefed
 
 Three things used to be left to the person after `Create`, and all three are
 defaults the surface can answer.
@@ -965,14 +981,18 @@ defaults the surface can answer.
   from the goal's own words — a stable hash chooses one of eight marks, a hue from
   `COLORS`, and `sky` or `stars`. The same sentence always gets the same clothes;
   Customize is for changing them, not for finding them.
-- **Briefs are written after the write, unless you say no.** The confirmation
-  names the cost — one turn per task, **up to three at a time** (one goal can
-  have many tasks; a queue spends the wall-clock for nothing) — and a checkbox
-  (on by default) turns it off. The turns run in a small pool, and the panel
-  counts *finished* work, not started work. On the goal page a `brief-run` panel does the work in order: the task it is
-  on, `N of M`, the elapsed clock, the last steps of the turn (the same log the
-  draft shows) and a progress bar. A failed brief is counted and skipped, never a
-  reason to stop the rest. The page arrives with `?briefs=1`, removes the flag
+- **Two documents, two costs, two checkboxes.** The confirmation offers the goal
+  brief — **one turn for the whole plan**, on by default, because it is the page
+  that makes the rows legible — and a working brief per task, **off by default**,
+  because that one is a turn each. Off is not a refusal: the goal page writes a
+  selected row on demand (§*A goal has one brief*). The goal brief runs first, so
+  the page that appears already explains the plan.
+- **A per-task run is a pool, and the panel counts finished work.** When the
+  per-task box is ticked the turns run **up to three at a time** (a goal can have
+  many tasks; a queue spends the wall-clock for nothing) and the `brief-run` panel
+  shows the task it is on, `N of M`, the elapsed clock, the last steps of the turn
+  and a progress bar. A failed brief is counted and skipped, never a reason to
+  stop the rest. The page arrives with `?briefs=plan,tasks`, removes the flag
   before starting (a reload must not spend the turns twice), and waits for the
   goal list if the URL is opened directly.
 - **The panel is a proxy write, not a raw one.** The first version mutated the
@@ -981,6 +1001,163 @@ defaults the surface can answer.
   `const run = briefRun.value` is the whole fix.
 - **The log names the turn.** A brief's text step says "Writing the brief", a
   plan's says "Writing the plan" — the same streaming reader serves both.
+
+## A goal has one brief; a task's is its expansion
+
+A plan of rows answers *what* and leaves *why* to the person reading it. The first
+version answered that with a brief per task — N turns before the page had been
+read, and every one of them blind: `goal-brief.cjs` was handed a title, a date and
+an entity, and nothing else, so "concrete" could only mean "concrete about the
+title". The result read as a description of an audit, because that is all a blind
+turn can write.
+
+- **One document per goal, one turn, read in one place.** It sits in its own card
+  between the summary and the table (`Full page` opens the artifact dialog over
+  the goal, closable back to it; `Open in shelf` is the routed page). `goals.briefGoal` writes the goal brief:
+  where the work starts, what changes, the plan as a numbered table with what each
+  row produces, the decisions only the person can make, what done means, and — when
+  the work is visual — the screens themselves as HTML. It is read **in place**
+  between the summary and the table, in a bounded frame (a full page inline would
+  push the rows off the screen), and `Open in shelf` is one click away.
+- **The context tree is dealt fairly, because an unfair one writes a wrong page.**
+  The first brief on a real repository stated *"the only stylesheet under
+  `src/styles/` is `account-backups.css`"* — true of the list it was given and
+  false of the repository: the walk stopped at 320 entries before sorting, so
+  `docs/` and `electron/` filled it and `src/` was never listed at all. Fixed at
+  the source (`listProjectFiles` sorts before it slices; `treeOf` gives every
+  top-level directory a share, round-robins a crowded one by its sub-folders, and
+  marks a cut with `(+N more)`), and fixed in the prompt (the list is a sample, so
+  never say "the only…" and never count a kind of file from it). A sampled context
+  must say it is sampled, or the document will report the sample as the world.
+- **A brief's ceiling is the harness, so the ceiling is not 300 seconds.** With the
+  readability floor, the priority table and the context digest in the prompt, two
+  of three briefs in a pool of three hit exactly 300s and were killed. A timeout
+  that fires on healthy turns is a bug, not a guard: it is 600s, and a pool of
+  three full documents needs the room.
+- **Both documents are grounded, not guessed.** The prompt carries the same
+  bounded digest the planner read — the `@orca:` project's tree and README/docs,
+  plus the composer's attachments — the goal's sentence and summary, and every row
+  of the plan. This is the whole fix: a brief that has seen `src/GoalView.vue` can
+  name it; one that has not can only rephrase the task title.
+- **A task's brief is the expansion of one row.** Same shelf, same reference, same
+  draft-then-link rules; it exists for the person doing that task, not for the
+  person deciding whether to pursue the goal.
+- **The plan asks for an artefact, not an audit.** `INSTRUCTION` in
+  `goal-draft.cjs` requires every task to produce a named thing that exists
+  afterwards, and names the verbs that fail it (`audit`, `review`, `explore`,
+  `define`) — because "Audit the onboarding UX" passes every other rule (one job, a
+  person can tick it) and elaborates into a page of things to look at.
+
+### How technical is a field of the goal
+
+The same task is a different document for a founder, a designer and the engineer
+who builds it. `goal.level` is one axis with three stops — `plain`,
+`practitioner`, `technical` — and it is a field of the **goal**, not of the turn:
+one plan, one voice, inherited by the goal brief and by a task brief written a
+week later.
+
+- **The axis is depth of evidence, not difficulty of prose.** This was wrong in
+  the first version: `technical` was written as "assume fluency, no explanations",
+  and the document it produced was accurate and hard to read. A level now decides
+  *how much backs the claim* — `plain` says what changes and where, `practitioner`
+  adds what is wrong today and why, `technical` adds the guideline, standard,
+  research or benchmark it is measured against and the check that proves it.
+- **Readability is a floor, not a setting.** `levels.FLOOR` is prepended to both
+  prompts at every level: one idea per sentence, the thing before the reason,
+  everyday words, a term explained in the same breath, and *"if a sentence needs a
+  second read, rewrite it"*. A reader in a hurry is the constraint at all three
+  stops, so "easy to understand" cannot be a level somebody chose.
+- **The words live in one module.** `electron/goal-level.cjs` is the only place
+  the three levels are worded; the store validates the same three ids and
+  `src/lib/goals.js` mirrors them for the interface.
+- **It changes the plan too.** The level goes into the planning prompt
+  (`How the plan should read: …`), so a plain goal does not get row titles that
+  need a glossary.
+- **Asked once, changeable where it is read — and written in one place.** Three
+  cards in step 1's form (`name="goal-level"`, `⌥⇧6`), a three-button switch in the
+  goal brief card's head, and the same three segments in the task-brief dialog.
+  All three write `goal.level`, so there is one answer to "how does this goal
+  read?" and no per-brief override to drift from step 1.
+
+  The dialog is the one place where that is a *side* effect, so it says so in the
+  label: *the goal’s level — the plan and every brief it writes inherit it*. A
+  control that quietly changes four other documents has to name them.
+- **A level change never rewrites a document behind the click.** The goal brief
+  card says the brief below was written at another level and offers the turn; a
+  task brief is rewritten by asking for one.
+
+### A priority is what skipping the row costs
+
+The four words were a scale with no definition, so `Major` meant "felt important"
+and nobody could say whether `Critical` meant "the biggest job" or "this is on
+fire". Both are answers to a question nobody asked.
+
+- **One question, four answers.** *What happens if this row is never done?*
+  **Critical** — broken today: a person cannot finish the job, or the result is
+  wrong and they would not notice. **Major** — it works, but this is the change
+  that makes the biggest difference. **Normal** — it works; this makes it
+  consistent with the rest. **Minor** — optional, first to cut.
+- **Priority is not size, and not urgency.** `effort` is how big the job is, and
+  the two are allowed to disagree: a one-line error in a budget is Critical, a week
+  of redesign can be Normal. The plan prompt says so, because a planner that
+  conflates them produces a table where everything important is also everything
+  large.
+- **The sentences carry no domain.** No button, no screen, no commit, no deploy —
+  "a person cannot finish the job" covers a broken control, an unbalanced budget
+  and a meal plan with no protein in it. A test greps the four meanings for
+  software words, because that is how a framework silently stops applying to
+  health, money and content.
+- **Three places read it.** `electron/goal-priority.cjs` is the copy the planner
+  and the briefs get; `src/lib/goals.js` mirrors it for the interface, where the
+  word appears with its consequence in the chip's title and under the segments in
+  the task editor — a word alone is a scale with no definition.
+
+### The brief dialog is a request, not a form
+
+It used to be two big cards (HTML / Markdown) stacked under uppercase field heads,
+a five-button footer, and a four-line paragraph explaining that a brief is an
+artifact. Nothing was wrong and nothing was pleasant to look at.
+
+- **One line of context per answer, the control on the same line.** `How it reads`
+  → three segments, `Format` → two segments, then the note. A choice worth two
+  words does not get a panel; the turn is the only expensive thing in the dialog.
+- **The head says what is being written**: the task title, then one mono line —
+  goal · due · `one turn with <entity>`. Not a paragraph about the store.
+- **A linked document is a bar, not a footer full of verbs.** The file name,
+  `Open`, `Unlink`. Opening hands off to the artifact dialog, so the dialog keeps
+  one job.
+- **Three buttons**: `Link an existing artifact` on the left, `Cancel` and the
+  primary on the right. A footer with five verbs is a menu in disguise.
+
+### A batch of briefs is a selection, not a second mode
+
+- **The box is its own control.** The goal page's table gains one narrow column;
+  the tick beside it is still progress. Both live on one row and neither means the
+  other. The draft keeps its tick-as-lock, and the backlog has no box — a filter
+  over many plans is not the place that owns one.
+- **The bar exists only while something is ticked**, and it says what it will
+  spend: `N selected · with a mockup · Write N briefs`. It runs in the same pool as
+  the post-create run and the same `brief-run` panel counts it.
+- **A batch rewrites exactly what was ticked.** The post-create run skips rows that
+  already have a brief (a reload must not spend a turn twice); a selection writes
+  the rows the person chose even if one already has a document, because writing
+  allocates a new artifact and relinks — the old file is the history.
+- **`with a mockup` is on for the batch.** A batch of rows is usually the visual
+  ones, and the mockup is the reason the document is worth a page.
+- **A model's preamble is not part of the document.** The first cleaner stripped
+  a fence only at position 0. A model that opens with "This is a complete,
+  self-contained HTML document…" and *then* fences the page kept its apology, the
+  shell was wrapped around it, and the preview printed that sentence above the
+  document it apologised for — one file, two doctypes. `clean()` now cuts to the
+  first document tag and to the last closing one before touching the fence, and a
+  test pins the preamble, the fence and the trailing note.
+- **A link is one row and one field.** `goals.brief` used to read the goal, spend
+  the turn, then write the **whole task list** back from the copy it had read
+  before the turn. In a pool of three, the last turn home won: the panel said
+  "3 of 3 briefs written" and the table had one document. A tick has been one
+  task and one boolean since the beginning for exactly this reason, so a brief
+  link is now the same shape (`goalsStore.briefTask`) — and any future verb that
+  writes after an `await` owes the same test.
 
 ## A task's brief is an artifact, not a field
 
@@ -1009,12 +1186,25 @@ that is a document, not a column.
 - **Unlink does not delete.** The brief is somebody's afternoon; removing the
   reference leaves the artifact where it is. Writing a new one allocates a new
   artifact and relinks, so the old one is the history.
-- **Where it shows.** A document mark on the row, `Open brief` / `Write a brief`
-  in its menu, and a `Brief` field in the task editor — but only on a stored goal
-  (`stored`), because step 2 has no shelf promise to make. The dialog reads the
-  artifact through `artifact.read`, renders Markdown with the prose engine and
-  HTML in the sandboxed preview, and hides the preview's annotate dock: in a
-  dialog that dock floats over the footer's verbs.
+- **Where it shows.** A document mark on the row, `Open brief` / `Write a brief` /
+  `Write a new brief` in its menu, and a `Brief` field in the task editor — but
+  only on a stored goal (`stored`), because step 2 has no shelf promise to make.
+- **Reading is the artifact dialog, and writing is the only thing the brief
+  dialog does.** A brief used to get its own full-screen `view` mode: a second
+  presentation of the same file, with a second X and a second footer of verbs
+  (Open in the shelf / Unlink / Write a new one) to keep in step with the
+  artifact page — and a 760 px column showing a 1200 px design through a
+  letterbox. There is one reader in the app (`ArtifactDialog` →
+  `ArtifactDetailView modal`) and the goal page mounts it; "Full page" on the goal
+  brief and the row's document mark both open it, and closing it returns to the
+  goal. `TaskBriefDialog` keeps two modes, both of which spend or bind something:
+  **write** (a turn) and **link** (free). After either lands it closes and hands
+  the new file to the reader, because the thing the person wanted was the
+  document. Two doors, because they are two verbs: `openBrief` reads,
+  `writeBrief` writes.
+- **A view mode is a second implementation of a surface that exists.** When a
+  file needs a viewer, mount the one the app has; a per-feature `view` mode drifts
+  the moment the shared one gains an action, an annotation or a shortcut.
 
 ## A popover is never a child of the row it belongs to
 
@@ -1028,6 +1218,15 @@ clicked. A menu that is drawn but not hittable is worse than no menu.
 composer's `/` and `@` menu) is teleported to `<body>` and `position: fixed`,
 with coordinates computed from the trigger. `PickMenu` already worked this way;
 the row menu and the composer menu did not.
+
+**A full-screen surface is teleported too**, and for a different reason: a
+stacking context. `ArtifactDialog` was a child of the view it covered, and the
+app top bar is `position: relative; z-index: 30` — so the dialog's `z-index: 95`
+counted for nothing outside its own ancestor, and the top bar painted over the
+artifact's bar. The X, Share, Download, Reveal and Delete all sat at y ≈ 19 under
+the chrome: drawn, focusable, unclickable. `z-index` only competes inside one
+stacking context, so the surface that is meant to own the window is mounted on
+the window (`<Teleport to="body">`), not on the page beneath it.
 
 The composer menu was the second instance of the same bug, one surface away:
 absolute inside the composer, so in a task dialog whose body scrolls it opened

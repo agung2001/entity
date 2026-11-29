@@ -1607,7 +1607,9 @@
 .goals-page .dph .chat-plan:disabled {
   opacity: 0.5;
 }
-.goals-page .dph .add .add-kbd {
+/* the key hint lives inside the control it describes: `+ Task` and `Chat` are
+   both in this row, and both are in the catalog */
+.goals-page .dph .add-kbd {
   margin-left: 6px;
   padding-left: 6px;
   border-left: 1px solid var(--border);
@@ -2026,11 +2028,16 @@
 }
 
 /* the confirmation: a summary of what will be stored */
+/* Two brief options with a paragraph each do not fit a 540 px column: the box
+   grew, and the ledger beside it keeps its reading measure. The shell's 620 px
+   ceiling cut the second option's price line in half, so this dialog sets its
+   own: it is a summary with choices under it, not a form. */
 .modal.goalconfirm {
-  width: min(540px, 94vw);
+  width: min(700px, 94vw);
+  max-height: min(86vh, 760px);
 }
 .goalconfirm .galede {
-  max-width: 52ch;
+  max-width: 62ch;
 }
 .goalconfirm-body {
   padding: 14px 20px 10px;
@@ -4145,46 +4152,6 @@
   width: min(760px, 94vw);
   max-height: min(90vh, 820px);
 }
-/* A brief is an artifact, so the reading takes the surface: the document is
-   the reason the dialog exists, and a 760 px column was showing a 1200 px
-   design through a letterbox. Writing stays narrow — the form is a form. */
-.modal.taskbrief[data-mode='view'] {
-  width: calc(100vw - 40px);
-  height: calc(100dvh - 40px);
-  max-height: none;
-}
-.taskbrief[data-mode='view'] .tasklede {
-  display: none;
-}
-.taskbrief[data-mode='view'] .taskbrief-body {
-  display: flex;
-  min-height: 0;
-  overflow: hidden;
-  padding: 12px 16px;
-}
-.taskbrief[data-mode='view'] .brief-file {
-  flex: none;
-}
-.taskbrief[data-mode='view'] .brief-preview {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.taskbrief[data-mode='view'] .brief-preview .artifact-preview {
-  min-height: 0;
-}
-.taskbrief[data-mode='view'] .brief-prose {
-  flex: 1;
-  max-width: 84ch;
-  overflow: auto;
-}
-@media (max-width: 760px) {
-  .modal.taskbrief[data-mode='view'] {
-    width: calc(100vw - 16px);
-    height: calc(100dvh - 16px);
-  }
-}
 .taskbrief .brief-n {
   margin-left: 6px;
   font-family: var(--mono);
@@ -4223,86 +4190,118 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.brief-file {
+/* The dialog is a request, not a form: one line of context per answer, a control
+   on the same line, and no card inside a card. Two choices side by side in cards
+   made the format look as consequential as the turn it spends. */
+/* `.mo-head p` caps a lede at 42ch, which is a reading measure for prose — not
+   for a headline or for one line of mono facts. */
+.taskbrief .tasklede {
+  max-width: 58ch;
+}
+.taskbrief .brief-meta {
   display: flex;
   align-items: baseline;
-  gap: 8px;
   flex-wrap: wrap;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.brief-file .bf-name {
-  font-family: var(--mono);
-  font-size: var(--fs-secondary);
-  color: var(--ink);
-}
-.brief-file .bf-meta {
+  gap: 3px 8px;
+  max-width: none;
+  margin: 6px 0 0;
   font-family: var(--mono);
   font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
   color: var(--muted);
 }
-.taskbrief .brief-prose {
-  max-width: 72ch;
-  font-size: var(--fs-small);
-  line-height: 1.65;
-  color: var(--ink);
+/* the separator trails the item it belongs to, so a wrapped line starts with a
+   word and never with a stranded dot */
+.taskbrief .brief-meta span:not(:last-child)::after {
+  content: '·';
+  margin-left: 8px;
+  color: var(--border-strong);
 }
-.taskbrief .brief-preview {
-  min-height: 360px;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
+.taskbrief .brief-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
-/* the artifact viewer's annotate dock belongs to its own page: in a dialog it
-   floats over the footer and hides the verbs */
-.taskbrief .annotate-dock {
-  display: none;
+.taskbrief .brief-row:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
-.taskbrief .brief-fld {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.brief-fld-head b {
+.taskbrief .brief-label b {
   display: block;
   font-size: var(--fs-small);
   font-weight: 500;
   color: var(--ink);
 }
-.brief-fld-head span {
+.taskbrief .brief-label span {
   display: block;
   margin-top: 2px;
   font-size: var(--fs-secondary);
   color: var(--muted);
 }
-.brief-formats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.brief-format {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
+/* the one segmented control of this dialog: level, format, and nothing else */
+.taskbrief .brief-seg {
+  display: inline-flex;
+  flex: none;
   border: 1px solid var(--border);
-  border-radius: var(--r);
+  border-radius: var(--r-2xs);
+  overflow: hidden;
+}
+.taskbrief .brief-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
   background: var(--bg);
-  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
   cursor: pointer;
 }
-.brief-format[aria-pressed='true'] {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+.taskbrief .brief-seg button + button {
+  border-left: 1px solid var(--border);
 }
-.brief-format b {
-  font-size: var(--fs-small);
-  font-weight: 500;
+.taskbrief .brief-seg button:hover {
+  background: var(--surface-2);
   color: var(--ink);
 }
-.brief-format span {
+.taskbrief .brief-seg button[aria-checked='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.taskbrief .brief-hint {
+  margin: -6px 0 0;
   font-size: var(--fs-secondary);
   color: var(--muted);
+  max-width: 64ch;
+}
+.taskbrief .brief-note-label {
+  margin-top: 2px;
+}
+.taskbrief .brief-linked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.taskbrief .brief-linked .bl-file {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.taskbrief .brief-linked .lnk {
+  font-size: var(--fs-secondary);
 }
 .brief-note {
   width: 100%;
@@ -4329,20 +4328,17 @@
   color: var(--ink-2);
   font-weight: 500;
 }
-.brief-empty {
-  padding: 12px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--r);
-  font-size: var(--fs-secondary);
-  color: var(--ink-2);
-}
-.brief-empty b {
-  display: block;
-  color: var(--ink);
-}
 @media (max-width: 640px) {
-  .brief-formats {
+  /* the control drops under its label instead of squeezing it */
+  .taskbrief .brief-row {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .taskbrief .brief-seg button {
+    flex: 1;
+  }
+  .taskbrief .brief-seg {
+    display: flex;
   }
 }
 
@@ -4489,32 +4485,90 @@
 }
 
 /* the confirm dialog's one optional cost: a brief per task */
+/* One row per document, not one box for both: a page and a stack of pages are
+   different things and different costs, and they were sharing a line. */
 .conf-briefs {
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin-top: 12px;
-  padding: 10px 11px;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.conf-brief {
+  display: grid;
+  grid-template-columns: 14px 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  padding: 11px 13px;
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: var(--bg);
   cursor: pointer;
 }
-.conf-briefs input {
-  margin-top: 3px;
-  accent-color: var(--ink);
-  flex: none;
+.conf-brief:hover {
+  border-color: var(--border-strong);
 }
-.conf-briefs > span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--fs-secondary);
+.conf-brief[data-on='0'] {
+  background: var(--surface);
+}
+.conf-brief input {
+  margin: 4px 0 0;
+  accent-color: var(--ink);
+}
+.conf-brief .cb-ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-2);
   color: var(--muted);
 }
-.conf-briefs b {
+.conf-brief[data-on='1'] .cb-ico {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.conf-brief .cb-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.conf-brief .cb-text b {
+  font-size: var(--fs-small);
   font-weight: 500;
   color: var(--ink);
+}
+.conf-brief[data-on='0'] .cb-text b {
+  color: var(--ink-2);
+}
+.conf-brief .cb-text > span {
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--muted);
+}
+/* the price of the box, on its own line: it is the last thing read and the first
+   thing that decides */
+.conf-brief .cb-text em {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+@media (max-width: 560px) {
+  /* the drawing stays — it is the reason the two rows are told apart — and the
+     padding gives up its room instead */
+  .conf-brief {
+    grid-template-columns: 14px 24px minmax(0, 1fr);
+    gap: 9px;
+    padding: 10px 10px;
+  }
+  .conf-brief .cb-ico {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 /* ── the post-create brief run ──────────────────────────────────────────
@@ -4699,4 +4753,224 @@
   text-transform: uppercase;
   color: var(--muted);
   white-space: nowrap;
+}
+
+/* ── the reading level: one axis, three cards ─────────────────────────────
+   The same card geometry as the privacy pair — because it is the same kind of
+   choice — but three across, so the middle stop stays the obvious default. */
+.goals-page .lv-cards label {
+  flex: 1 1 170px;
+  padding: 9px 10px;
+}
+.goals-page .lv-cards .t span {
+  font-size: var(--fs-label);
+}
+
+/* ── the goal brief: one document for the whole plan ────────────────────
+   It is the plan elaborated, not a second report, so it sits between the
+   summary and the table and is read in place. The frame is bounded: a full
+   page inline would push the rows the person actually ticks off the screen. */
+.goals-page .goal-doc .gb-head {
+  flex-wrap: wrap;
+}
+.goals-page .goal-doc .gb-lede {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+.goals-page .goal-doc .gb-lede b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.goals-page .goal-doc .lv {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  overflow: hidden;
+}
+.goals-page .goal-doc .lv button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.goals-page .goal-doc .lv button + button {
+  border-left: 1px solid var(--border);
+}
+.goals-page .goal-doc .lv button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.goals-page .goal-doc .lv button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.goals-page .goal-doc .lv button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.goals-page .goal-doc .gb-run {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-label);
+}
+.goals-page .goal-doc .gb-run b {
+  font-weight: 500;
+}
+.goals-page .goal-doc .gb-run .br-clock {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .goal-doc .gb-step {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+.goals-page .goal-doc .gb-stale {
+  margin: 0;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-label);
+  color: var(--muted);
+}
+.goals-page .goal-doc .gb-empty {
+  margin: 0;
+  padding: 18px 14px 20px;
+  font-size: var(--fs-body);
+  color: var(--muted);
+  max-width: 76ch;
+}
+.goals-page .goal-doc .gb-empty b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.goals-page .goal-doc .gb-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 14px;
+}
+.goals-page .goal-doc .gb-frame {
+  max-height: 580px;
+  overflow: auto;
+  background: #fff;
+}
+.goals-page .goal-doc .gb-frame .artifact-preview {
+  min-height: 520px;
+}
+/* the annotate dock is a review tool for a dialog; inline it would float over
+   the table the card sits on */
+.goals-page .goal-doc .annotate-dock {
+  display: none;
+}
+.goals-page .goal-doc .gb-text {
+  margin: 0;
+  padding: 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  white-space: pre-wrap;
+}
+
+/* ── the batch column, and the bar that appears while rows are ticked ────
+   The box is its own control: a tick is progress, a selection is which
+   documents to buy. Both live on one row and neither means the other. */
+.goals-page .goal-plan .dhead {
+  grid-template-columns: 18px 13px max-content minmax(0, 1fr) 160px 96px 80px;
+}
+.goals-page .goal-plan .dhead span:nth-child(3) {
+  padding-left: 0;
+}
+.goals-page .goal-plan .dhead span:nth-child(4) {
+  padding-left: 5px;
+}
+.goals-page .goal-plan .dhead .dh-pick {
+  display: grid;
+  place-items: center;
+}
+.goals-page .goal-plan .task.task-wide,
+.goals-page .goal-plan .task.task-wide.task-no-source {
+  grid-template-columns: 18px 13px max-content minmax(0, 1fr) 160px 96px 80px;
+}
+.goals-page .task .pick,
+.goals-page .dhead .dh-pick input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.goals-page .task[data-selected='1'] {
+  background: var(--surface-2);
+}
+.goals-page .dtable .bulkbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-label);
+}
+.goals-page .bulkbar b {
+  font-weight: 500;
+}
+.goals-page .bulkbar .sp {
+  flex: 1;
+}
+.goals-page .bulk-mock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+}
+.goals-page .bulk-mock input {
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  /* the phone keeps the batch box: selecting rows is how a brief gets written
+     without opening each one on a small screen */
+  .goals-page .goal-plan .dhead {
+    display: none;
+  }
+  .goals-page .goal-plan .task.task-wide,
+  .goals-page .goal-plan .task.task-wide.task-no-source {
+    grid-template-columns: 18px 13px max-content minmax(0, 1fr) 26px;
+  }
+  .goals-page .goal-plan .task.task-wide .te {
+    grid-column: 4;
+  }
+  .goals-page .goal-plan .task.task-wide .tdate {
+    grid-column: 4;
+  }
+  .goals-page .goal-doc .gb-frame {
+    max-height: 420px;
+  }
 }

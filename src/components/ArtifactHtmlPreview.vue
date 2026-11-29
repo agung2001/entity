@@ -52,8 +52,12 @@ let overlay = null
    document. Say so once instead of showing a page with broken images. */
 const missingAssets = computed(() => {
   const source = String(props.html || '')
+  /* The attribute has to belong to a real tag. A document that *quotes* a sample
+     — `<code>&lt;img src="….poster.jpg"&gt;</code>` — is not pointing at
+     anything, and warning about it put a strip above a page whose only sin was
+     being well illustrated. */
   const match = source.match(
-    /(?:src|href)=["'](?!https?:|data:|#|\/\/)([^"']+\.(?:png|jpe?g|gif|webp|avif|svg|css|js|woff2?))/i,
+    /<(?:img|source|image|link|script|video|audio|track)\b[^>]*?(?:src|href|srcset)=["'](?!https?:|data:|#|\/\/)([^"']+\.(?:png|jpe?g|gif|webp|avif|svg|css|js|woff2?))["']/i,
   )
   return match ? match[1] : ''
 })

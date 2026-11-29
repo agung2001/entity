@@ -19,7 +19,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { day, effortWord, numberOf, priorityWord, taskState } from '@/lib/goals'
+import { day, effortWord, numberOf, priorityMeaning, priorityWord, taskState } from '@/lib/goals'
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -44,8 +44,11 @@ const props = defineProps({
   lockable: { type: Boolean, default: false },
   /** on a stored goal, the menu pins the row; the lock survives reloads */
   pinnable: { type: Boolean, default: false },
+  /** the goal page's batch column: one box per row, for writing several briefs */
+  selectable: { type: Boolean, default: false },
+  selected: { type: Boolean, default: false },
 })
-const emit = defineEmits(['tick', 'update', 'remove', 'chat', 'edit', 'lock', 'brief'])
+const emit = defineEmits(['tick', 'update', 'remove', 'chat', 'edit', 'lock', 'brief', 'write-brief', 'select'])
 
 const menuOpen = ref(false)
 /* The menu is teleported to <body> and positioned from its button: a row menu
@@ -159,7 +162,19 @@ function hit() {
     }"
     :data-state="state"
     :data-locked="locked ? '1' : undefined"
+    :data-selected="selected ? '1' : undefined"
   >
+    <!-- The batch box is its own control, not a second meaning on the tick: a
+         tick is progress, a selection is which documents to buy. It sits before
+         the tick so every grid column after it keeps its place. -->
+    <input
+      v-if="selectable"
+      class="pick"
+      type="checkbox"
+      :checked="selected"
+      :aria-label="`Select “${task.title || 'this task'}”`"
+      @change="emit('select')"
+    />
     <button
       class="chk"
       :class="{ 'chk-lock': lockable }"
@@ -189,7 +204,9 @@ function hit() {
 
     <template v-else>
       <span class="pri-wrap">
-        <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
+        <!-- the word alone is a scale with no definition; the title carries what
+             skipping the row costs, which is the only thing the word means -->
+        <span class="pri" :data-p="task.priority" :title="priorityMeaning(task.priority).when">{{ priorityWord(task.priority) }}</span>
         <span v-if="showEffort && task.effort" class="eff-in">{{ effortWord(task.effort) }}</span>
       </span>
 
@@ -290,13 +307,24 @@ function hit() {
         >
           Chat with {{ task.entity }}
         </button>
+        <!-- Two doors, because they are two verbs: reading is the artifact
+             dialog (free), writing is a harness turn. A row with a brief gets
+             both; a row without gets the one that makes a document. -->
         <button
           v-if="!compact && !readonly"
           type="button"
           role="menuitem"
-          @click="menuOpen = false; emit('brief')"
+          @click="menuOpen = false; task.brief ? emit('brief') : emit('write-brief')"
         >
           {{ task.brief ? 'Open brief' : 'Write a brief' }}
+        </button>
+        <button
+          v-if="!compact && !readonly && task.brief"
+          type="button"
+          role="menuitem"
+          @click="menuOpen = false; emit('write-brief')"
+        >
+          Write a new brief
         </button>
         <button
           v-if="pinnable"

@@ -1,39 +1,96 @@
 /**
- * A task's brief — one harness turn, one document.
+ * The two documents a goal writes — one goal brief, one brief per task.
  *
- * The plan says *what*; a brief says *how*. It is not a field on the task and not
- * a paragraph in `goals.json`: it is an artifact on the workspace shelf, and the
- * task keeps a reference to it (`task.brief = { id, format, at }`). That is why
- * this module returns text and nothing else — the artifact store owns the file,
- * and `rpc.cjs` composes the turn, the save, the share and the link.
+ * A plan says *what*; a brief says *how*. There are two sizes of that, and the
+ * difference is which question is being answered:
  *
- * The format is explicit (`md` or `html`), never guessed: a wrong guess is a
- * spent turn and a shelf full of half-pages. Markdown is the default; HTML is a
- * self-contained mockup with inline CSS, because the shelf preview renders it in
- * a sandbox and cannot fetch anything.
+ * - **The goal brief** (one per goal) is the document you read to understand the
+ *   work before starting it: the current state, what changes, the plan in detail,
+ *   the decisions only the person can make, and — when the work is visual — the
+ *   actual screens. It is the elaboration of step 2, which is why it is written
+ *   once for the whole plan instead of once per row.
+ * - **A task brief** (one per task, on demand) is the document the person doing
+ *   that one task works from: objective, done-when, steps, risks.
+ *
+ * Neither is a field on the goal and neither is a paragraph in `goals.json`: both
+ * are artifacts on the workspace shelf, and the record keeps a reference
+ * (`goal.brief = { id, format, at }`, `task.brief = { id, format, at }`). That is
+ * why this module returns text and nothing else — the artifact store owns the
+ * file, and `rpc.cjs` composes the turn, the save, the share and the link.
+ *
+ * Both are **grounded**, not guessed: the prompt carries the same bounded context
+ * digest the planner read (`goalDraft.digest` — the `@orca:` project's tree and
+ * docs, plus the composer's attachments), the goal's own sentence and summary, and
+ * every row of the plan. A model writing blind can only restate the task title,
+ * which is exactly the "explains what to be audited" failure this replaced.
+ *
+ * The format is explicit (`md` or `html`), never guessed: a wrong guess is a spent
+ * turn and a shelf full of half-pages. HTML is the default — a styled page with
+ * inline CSS, because the shelf preview renders it in a sandbox and cannot fetch
+ * anything.
  */
 const { runStreaming, trim } = require('./goal-draft.cjs')
+const levels = require('./goal-level.cjs')
+const priorities = require('./goal-priority.cjs')
 
 const MAX_CHARS = 200_000
 /* Three briefs can run at once; each is a full document, so the turn needs more
-   room than a plan's 120s before the pool is blamed for a slow model. */
-const BRIEF_TIMEOUT_MS = 300_000
+   room than a plan's 120s before the pool is blamed for a slow model. It was 300s
+   and that was the wrong ceiling: with the readability floor, the priority table
+   and the context digest in the prompt, two of three briefs hit exactly 300s and
+   were killed — a timeout that fires on healthy turns is a bug, not a guard. */
+const BRIEF_TIMEOUT_MS = 600_000
 
 const SHARED = [
-  'You are writing the working brief for ONE task in a dated goal.',
-  'The person doing the task reads it without the conversation that produced it,',
-  'so it has to stand alone: name the goal, say what becomes true, and say how to',
-  'know it is done.',
+  'You are writing a working document for a dated goal.',
+  'The person reading it does not have the conversation that produced it, so it has',
+  'to stand alone: name the goal, say what becomes true, and say how to know it is',
+  'done. They will read it once, on a phone, between other things.',
+  '',
+  levels.FLOOR,
+  '- Every section opens with one sentence that answers its own heading. The detail',
+  '  comes after that sentence, not instead of it.',
+  '- Say a thing once. A page that repeats the plan in four sections is harder to',
+  '  read than the plan.',
   '',
   'Rules:',
   '- Do not use tools, run commands, or read files. Everything you need is below;',
   '  answer in one message.',
-  '- Do not restate the plan. This is the task, not the goal.',
-  '- Be concrete: real steps, real surfaces, real acceptance checks. Never a heading',
-  '  followed by the same sentence as the plan.',
-  '- Never invent files, endpoints or people you were not given. If something is',
-  '  unknown, say it is an open question.',
-  '- The task belongs to the entity named below; write for that entity.',
+  '- Be concrete. A heading followed by a rephrasing of the plan is a wasted page.',
+  '- The work may be anything: a screen, a document, a spreadsheet, a nutrition',
+  '  plan, a portfolio, a launch. Never assume it is code. A “place” is whatever the',
+  '  context actually shows — a file, a sheet, a tracker, a mailbox, a routine — and',
+  '  a connector’s read is a place too.',
+  '- Use only what you were given: the goal, the plan, and the context. Never invent',
+  '  a file, an endpoint, a person, a number or a screen you were not shown. If',
+  '  something you would need is missing, it is an open question, and you say so.',
+  '- The file list is a **sample cut to fit**, not an inventory: a folder that was',
+  '  cut ends with “(+N more in this folder)”. So never write “the only file”, never',
+  '  count a kind of file, and never treat the list as complete. Two visible',
+  '  stylesheets are two stylesheets you can see.',
+  '- Every step produces something that exists afterwards. "Audit X" is not a step;',
+  '  "the six screens that change, with a before/after for each" is.',
+]
+
+const PAGE = [
+  '- All CSS inline in a `<style>` block. No scripts, no remote fonts, images or',
+  '  URLs; the preview is sandboxed and has no network.',
+  '- It has to read as a real document, not a wall of text: a header, a short',
+  '  summary, then the sections below. Use headings, a real table where the plan is',
+  '  a table, and lists where the order matters.',
+  '- Typography and spacing matter: a calm page, readable at 1200 px and at 430 px.',
+  '  Use a system font stack, generous line-height, and no colour that depends on',
+  '  the app theme.',
+  '- Print-friendly: the page is also read as a file.',
+]
+
+const MOCKUP = [
+  'The mockup: this work is visual, so the document carries the thing itself, not a',
+  'description of it. Draw the screens as HTML and CSS inside the page — real layout,',
+  'real labels, real states (empty, loading, and the one that goes wrong). A wireframe',
+  'of grey boxes is worth less than a plain page that reads like the product. Label',
+  'each screen with what it is and which task it belongs to, and keep every screen in',
+  'the page itself — no inner frames, no images.',
 ]
 
 const INSTRUCTION_MD = [
@@ -55,27 +112,76 @@ const INSTRUCTION_HTML = [
   'Write ONE complete, self-contained HTML brief — the document the person doing',
   'the task works from. Start with `<!doctype html>`.',
   '',
-  'Rules:',
-  '- All CSS inline in a `<style>` block. No scripts, no remote fonts, images or',
-  '  URLs; the preview is sandboxed and has no network.',
-  '- It has to read as a real document, not a wall of text: a header naming the',
-  '  task, the goal and the number; a short summary; then these sections in order:',
-  '  **Done when** (a real checklist), **Steps** (an ordered list), **Risks and',
-  '  open questions**, **Context** (the goal sentence, the date, the source).',
-  '- If the task is visual (a screen, a flow, a mockup), include the actual',
-  '  mockup as HTML/CSS inside the brief — the thing itself, not a description.',
-  '- Typography and spacing matter: a calm page, readable at 1200 px and at 430 px.',
-  '  Use a system font stack, generous line-height, and no colour that depends on',
-  '  the app theme.',
-  '- Print-friendly: the page is also read as a file.',
+  ...PAGE,
+  '',
+  'The sections, in this order:',
+  '- a header naming the task and its number, the goal, and the deadline;',
+  '- **Done when** — a real checklist;',
+  '- **Steps** — an ordered list, each item naming the artefact it produces;',
+  '- **Risks and open questions**;',
+  '- **Context** — the goal sentence, the date, and where this came from.',
   '',
   'Answer with the document only. No markdown fences, no commentary.',
 ].join('\n')
 
-/** Strip a fence a model added anyway, and give HTML a document shell. */
+const INSTRUCTION_GOAL = [
+  ...SHARED,
+  '',
+  'This is the GOAL brief: the document that turns a plan of rows into work someone',
+  'can understand and start. It is read instead of the plan, so it has to carry the',
+  'whole thing — the problem, the approach, every task, and what done looks like.',
+  '',
+  'Write ONE complete, self-contained HTML page. Start with `<!doctype html>`.',
+  '',
+  ...PAGE,
+  '',
+  'The sections, in this order:',
+  '- a header: the goal, its sentence, the deadline, and the span in words;',
+  '- **What this is** — the outcome, in 3–5 sentences, for someone opening this cold;',
+  '- **Where it starts** — the current state and the problem, in detail. Name the',
+  '  real things you were shown (screens, files, documents, numbers) and what is',
+  '  wrong or missing about them. This section is the one that makes the document',
+  '  worth reading, so it gets the most care: no restating the goal sentence.',
+  '- **What changes** — the approach, numbered. Each item says what exists',
+  '  afterwards. Keep it to the changes the plan actually makes.',
+  '- **The plan** — a table of the tasks as numbered rows (#1, #2 …), with the due',
+  '  date, who it is for, and beside each row two short things: what exists when it',
+  '  is finished, and what is lost if it is skipped. Take that second line from the',
+  '  row’s priority, using the meanings you are given — do not invent a consequence',
+  '  and do not re-judge the priority. Use the rows you were given: do not add a row,',
+  '  drop a row, renumber one, or invent a date.',
+  '- **Start here** — the first three moves, in order, small enough to do today;',
+  '- **Open decisions** — what the person has to decide for this to be unblocked,',
+  '  each with the real options and your recommendation;',
+  '- **Done means** — the checks that make the goal met, not a mood.',
+  '',
+  'When the plan is visual, add a **mockup** section, after "What changes" and',
+  'before "The plan", built to these rules:',
+  ...MOCKUP,
+  '',
+  'Answer with the document only. No markdown fences, no commentary.',
+].join('\n')
+
+/**
+ * The document, and nothing around it.
+ *
+ * A model that opens with "This is a complete, self-contained HTML document…"
+ * and *then* fences the page is the common case, not the edge case — and the
+ * first version only stripped a fence at position 0, so that preamble was kept,
+ * the shell was wrapped around it, and the preview printed the model's apology
+ * above the document it apologised for. So: cut to the first document tag and to
+ * the last closing tag, then strip whatever fence is left.
+ */
 function clean(text, format) {
   let body = String(text || '').trim()
-  body = body.replace(/^```(?:md|markdown|html)?\s*/i, '').replace(/```\s*$/, '').trim()
+  if (!body) return ''
+  if (format === 'html') {
+    const start = body.search(/<!doctype\s+html|<html[\s>]/i)
+    if (start > 0) body = body.slice(start)
+    const close = body.toLowerCase().lastIndexOf('</html>')
+    if (close >= 0) body = body.slice(0, close + '</html>'.length)
+  }
+  body = body.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim()
   if (!body) return ''
   if (format === 'html' && !/^<!doctype html/i.test(body) && !/^<html[\s>]/i.test(body)) {
     body = [
@@ -87,6 +193,34 @@ function clean(text, format) {
     ].join('\n')
   }
   return body.slice(0, MAX_CHARS)
+}
+
+/** The plan as the document should print it: the numbers, and nothing else. */
+function rowsOf(tasks, limit = 40) {
+  return (Array.isArray(tasks) ? tasks : [])
+    .filter((task) => String(task?.title || '').trim())
+    .slice(0, limit)
+    .map((task) => {
+      const n = Number(task.seq) > 0 ? `#${task.seq}` : '(no number)'
+      return [
+        `${n} ${trim(task.title, 300)}`,
+        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}`,
+      ].join('\n')
+    })
+    .join('\n')
+}
+
+/** The goal block both prompts start from. */
+function goalBlock(goal, level) {
+  return [
+    `Reading level: ${levels.labelOf(level)} — ${levels.briefLine(level)}`,
+    `Today: ${new Date().toISOString().slice(0, 10)}`,
+    `Goal deadline: ${trim(goal?.deadline, 10) || '(none)'}`,
+    `Goal title: ${trim(goal?.title, 500)}`,
+    `Goal sentence: ${trim(goal?.sentence, 4_000)}`,
+    ...(trim(goal?.summary, 1_400) ? [`Plan summary the person accepted: ${trim(goal.summary, 1_400)}`] : []),
+    `Work goes to: ${trim((goal?.entities || []).join(', '), 400) || 'any entity that fits'}`,
+  ].join('\n')
 }
 
 /**
@@ -101,20 +235,19 @@ async function write({
   task,
   format = 'md',
   note = '',
+  mockup = false,
+  context = '',
+  level = '',
   emit = () => {},
 } = {}) {
   const id = String(harness || '').trim()
   if (!id) throw new Error('That task has no entity harness to write with. Nothing was written.')
   const kind = format === 'html' ? 'html' : 'md'
   const taskNumber = Number(task?.seq) > 0 ? `#${task.seq}` : 'this task'
+  const instruction =
+    kind === 'html' ? (mockup ? [INSTRUCTION_HTML, '', ...MOCKUP].join('\n') : INSTRUCTION_HTML) : INSTRUCTION_MD
   const prompt = [
-    `Entity writing it: ${trim(task?.entity, 200) || trim(goal?.plannedBy, 200) || '(none)'}`,
-    `Today: ${new Date().toISOString().slice(0, 10)}`,
-    `Goal deadline: ${trim(goal?.deadline, 10) || '(none)'}`,
-    '',
-    'The goal:',
-    `Title: ${trim(goal?.title, 500)}`,
-    `Sentence: ${trim(goal?.sentence, 4_000)}`,
+    goalBlock(goal, level),
     '',
     'The task:',
     `Number: ${taskNumber}`,
@@ -124,32 +257,118 @@ async function write({
     `Effort: ${trim(task?.effort, 20) || '(not set)'}`,
     `Date: ${trim(task?.date, 10) || '(no date)'}`,
     `Source: ${trim(task?.token?.label, 200) || '(none)'}`,
+    ...(trim(task?.token?.value, 500) ? [`Source location: ${trim(task.token.value, 500)}`] : []),
+    '',
+    'The plan it belongs to:',
+    rowsOf(goal?.tasks) || '(no rows)',
+    '',
+    'What the workspace shows:',
+    trim(context, 30_000) || '(nothing was read for this goal)',
     ...(trim(note, 2_000) ? ['', 'What the person asked for:', trim(note, 2_000)] : []),
   ].join('\n')
 
-  let answer
-  try {
-    answer = await runStreaming({
-      harness: id,
-      model: String(model || ''),
-      instruction: kind === 'html' ? INSTRUCTION_HTML : INSTRUCTION_MD,
-      prompt,
-      workspace,
-      draftId: `brief-${task?.id || ''}`,
-      emit,
-      eventKind: 'goal.brief',
-      writing: 'Writing the brief',
-      timeoutMs: BRIEF_TIMEOUT_MS,
-    })
-  } catch (error) {
-    throw new Error(`${String(error?.message || error)} Nothing was linked.`)
-  }
+  const answer = await turn({
+    harness: id,
+    model,
+    instruction,
+    prompt,
+    workspace,
+    draftId: `brief-${task?.id || ''}`,
+    writing: 'Writing the brief',
+    emit,
+    nothing: 'Nothing was linked.',
+  })
 
   const text = clean(answer.text, kind)
-  if (!text || text.length < 40) {
-    throw new Error(`${answer.harness || id} answered nothing usable. Nothing was linked.`)
-  }
   return { text, format: kind, harness: answer.harness, model: answer.model }
 }
 
-module.exports = { write, clean, INSTRUCTION_MD, INSTRUCTION_HTML, MAX_CHARS }
+/**
+ * The goal brief: one turn for the whole plan, instead of one per row.
+ *
+ * It is the document that elaborates step 2 — the problem in detail, the changes,
+ * the plan as a table, the decisions, and the mockup when the work is visual. The
+ * tasks are handed over *numbered*, because the page numbers them and a document
+ * that renumbers its own rows cannot be cross-read with the table beside it.
+ */
+async function writeGoal({
+  workspace,
+  harness,
+  model,
+  goal,
+  note = '',
+  context = '',
+  level = '',
+  emit = () => {},
+} = {}) {
+  const id = String(harness || '').trim()
+  if (!id) throw new Error('This goal has no entity harness to write with. Nothing was written.')
+  const rows = rowsOf(goal?.tasks)
+  if (!rows) throw new Error('This goal has no tasks, so there is no plan to write up. Nothing was written.')
+  const prompt = [
+    goalBlock(goal, level),
+    '',
+    'The plan, as stored (write about these rows, in this order):',
+    rows,
+    '',
+    'What a priority means in this plan (use it for “what is lost if skipped”):',
+    priorities.promptLine,
+    '',
+    'What the workspace shows:',
+    trim(context, 40_000) || '(nothing was read for this goal)',
+    ...(trim(note, 2_000) ? ['', 'What the person asked for:', trim(note, 2_000)] : []),
+  ].join('\n')
+
+  const answer = await turn({
+    harness: id,
+    model,
+    instruction: INSTRUCTION_GOAL,
+    prompt,
+    workspace,
+    draftId: 'goal-brief',
+    writing: 'Writing the goal brief',
+    emit,
+    nothing: 'The goal was not linked to anything new.',
+  })
+
+  const text = clean(answer.text, 'html')
+  return { text, format: 'html', harness: answer.harness, model: answer.model }
+}
+
+/** One harness turn, and the one shape of failure both documents share. */
+async function turn({ harness, model, instruction, prompt, workspace, draftId, writing, emit, nothing }) {
+  let answer
+  try {
+    answer = await runStreaming({
+      harness,
+      model: String(model || ''),
+      instruction,
+      prompt,
+      workspace,
+      draftId,
+      emit,
+      eventKind: 'goal.brief',
+      writing,
+      timeoutMs: BRIEF_TIMEOUT_MS,
+    })
+  } catch (error) {
+    throw new Error(`${String(error?.message || error)} ${nothing}`)
+  }
+  const text = String(answer.text || '').trim()
+  if (!text || text.length < 40) {
+    throw new Error(`${answer.harness || harness} answered nothing usable. ${nothing}`)
+  }
+  return { ...answer, text }
+}
+
+module.exports = {
+  write,
+  writeGoal,
+  clean,
+  rowsOf,
+  goalBlock,
+  INSTRUCTION_MD,
+  INSTRUCTION_HTML,
+  INSTRUCTION_GOAL,
+  MAX_CHARS,
+}
