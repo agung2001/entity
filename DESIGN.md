@@ -54,6 +54,12 @@ inside that element, which is exactly the bug this file was written for.
 **Do not** add a per-component `document.addEventListener('keydown')` for
 Escape; two layers then fight, or close together.
 
+The composer's `/` and `@` menu is a surface in that stack too: it registers with
+`useDialogDismiss` while open, so one Escape closes the menu and leaves the
+dialog that hosts the composer standing. Before that it listened only on its own
+textarea, the capture-phase dialog listener ran first, and the first Escape threw
+the dialog away with the menu.
+
 ### 2. Every shortcut lives in one catalog
 
 `src/lib/shortcuts.js` is the single source. It holds the action id, the label,
@@ -186,6 +192,13 @@ The message box is for the prompt. Attachments belong in a tray below it.
   focus out of that window, so the key never arrives. A frame that hosts page
   content forwards Escape itself (`@escape`), and any picker inside it registers
   with `useDialogDismiss` so one Escape still closes one layer.
+- **A control belongs to the composer, not to the page that hosts it.** The
+  composer is mounted in the chat dock and, unchanged, on the goal form. Its
+  controls' CSS therefore lives in `SlashComposer.vue`, scoped to the component
+  — `.slash-enh` was styled under `.cp-dock`, so on the goal page the same
+  button rendered as a raw `<button>` with a bevel and a `⌥⇧↵` keycap inside it.
+  A host styles the host; it does not own the box's buttons. The shortcut for a
+  control goes in its tooltip, never as a second keycap inside it.
 - **A draft belongs to the thread it was typed in.** The composer is one box for
   every conversation, so the text is keyed by thread in the store and persisted
   in `localStorage` (`src/lib/drafts.js`) — never in the workspace files, which
@@ -202,6 +215,60 @@ The message box is for the prompt. Attachments belong in a tray below it.
   the visible second-tier search field instead of importing one component.
 - Previous/next conversation shortcuts live in the shortcut catalog and wrap at
   the ends only if the rail wraps; they are not a hidden component handler.
+
+## A selector is the app's picker
+
+Every axis a person chooses — **entity, machine, harness** — is `PickMenu`, never a
+native `<select>` and never a bespoke dropdown. The picker is one control with one
+set of behaviours, and a `<select>` can carry none of them. `options` is
+`[{ id, label, meta, glyph }]`:
+
+```html
+<PickMenu
+  class="field-select"
+  head="Entity"
+  icons="entity"
+  :options="entityOptions"
+  :model-value="entity"
+  @update:model-value="entity = $event"
+/>
+```
+
+- **The mark is the identity.** `icons="entity"` paints the animated `EntityMark`
+  plus `moodGlyph(markFor(workspace, id, mark).mood)` on the trigger and on every
+  row; `machine` and `harness` use their own brand marks. A `<select>` can only
+  print a name, so two entities read as two strings.
+- **It is searchable, teleported and keyboard-complete.** The menu goes to
+  `<body>` so a scrolling dialog cannot clip it, flips above the trigger when the
+  bottom is near, filters on every axis, and closes with the shared `Esc` stack.
+- **A locked axis says it is locked** (`disabled` → lock glyph, title with the
+  reason). A disabled native select says nothing.
+- Filter and sort strips may stay native selects where the value is a word with
+  no identity; the rule is about **choosing an entity, a machine or a harness** —
+  where a person is picking a thing that has a face.
+
+The New-thread dialog and the chat's context row are the reference
+(`NewThreadDialog.vue`, `ChatView.vue`), and `forms.css` owns `.field-select`
+(100 % wide, 36 px, `--border-strong`). Reuse both; do not restyle a select to
+look like them.
+
+## A destination's mark is drawn once
+
+The rail, the phone tab bar, an empty state and a note on a page all wear the
+**same** drawing, and that drawing has one definition: `src/components/NavIcon.vue`
+(or `HarnessIcon` / `MachineIcon` / `VoxelMark` for their own families).
+
+```html
+<NavIcon name="goal" />    <!-- rail, tab, empty state, note -->
+```
+
+- A page that copies the glyph's `<path>`/`<circle>` markup into its template has
+  created a second mark that will drift the first time either changes — and the
+  empty state was the copy that stopped matching its own rail.
+- The shared component is sized by the context (`svg { width; height }` in the
+  surrounding block), so reuse costs no CSS.
+- Add a new destination by adding one `<svg v-else-if="name === '…'">` branch to
+  `NavIcon.vue`; read it from `NAV` everywhere else.
 
 ## A roster is a table, and a copy is a decision
 
@@ -761,6 +828,12 @@ became a 1080 px slab.
   one labelled column and gives the body its only scroller; `min-width: 0` and
   `overflow-wrap: anywhere` stay on every cell. A second scrollbar at 390 px is
   the failure, not a clipped line.
+- **The close control is the shell's, never the dialog's.** A close is
+  `<button class="x mo-x">` — `.x` draws the 28 px hit, the hover fill and the
+  focus ring; `.mo-x` only says *top-right*. A bare `<button class="mo-x">` gets
+  the user agent's border, which is what the goal dialogs shipped: an X in a box
+  that belonged to no design system. If a dialog needs a different X, the shell
+  changes for every dialog.
 - **`scrim-dialog` is the one dialog variant**, next to `.scrim` in
   `surfaces.css`: deeper (42%) and blurred. Drawers keep the base scrim. Do not
   fork one variant per dialog — `EntityLearnDialog` is the surface that paid for
@@ -788,6 +861,530 @@ read. The scope is the thing a person is paying for, so it is chosen first.
 - **A ceiling nobody can move is stated.** The wait names its limit
   (`gives up after 5 minutes`) from a constant that mirrors `TIMEOUT_MS`; there
   is no streaming for `entity.learn`, so a clock is what the wait has.
+
+### A write is confirmed by a summary; the goal is edited in step 1
+
+`Create goal` used to store on click, then briefly opened a second copy of step 1's
+form. Both were wrong: a count confirms nothing, and a form in a dialog is not a
+confirmation — it is the same form twice, with two validation states to keep in
+sync. Editing the goal belongs in the step that owns it.
+
+- **One form, one mount.** `GoalFields` is rendered by step 1 and nothing else.
+  Step 2's `Back` returns there; if the fields still match the plan the primary is
+  `Back to the tasks`, and if they changed it is `Draft again`. That button, not a
+  dialog, is the explicit act that changes the plan's shape.
+- **The confirmation reads the plan back as facts.** `Title · Plan · Work goes to
+  · Deadline · Planned by · Who can see it`, then `Edit the goal` (closes and
+  returns to step 1), `Cancel`, `Create goal`. No fields, no second step.
+- **Nothing is written until the primary says so**, and a refusal lands in the
+  dialog that asked — closing it to read the error moves the person away from the
+  fix.
+- **A confirmation is dismissible like any surface.** `useDialogDismiss`, the
+  `scrim-dialog` variant, and the `x mo-x` shell control.
+
+## Delete is reachable only from the archive
+
+Archive is reversible; delete is not. The two live one click apart, so the
+stronger one is fenced twice.
+
+- **Archive first.** `goals.delete` refuses a goal without `archivedAt` — the row
+  must already be out of the index. A permanent delete is never one click from a
+  live goal.
+- **The dialog names what goes**: the record, its tasks (with their ticks,
+  entities, dates and sources), its GOAL.js, its conversation and its background
+  image. "Everything that was only its own."
+- **The shelf files are a separate, visible decision.** Task briefs are
+  documents on a shared shelf, so deleting them is a checkbox, on by default but
+  plainly a choice; unchecked, the goal goes and the files stay.
+- **A shared brief is not this goal's to delete.** Only briefs no other goal
+  links are removed; the dialog counts the ones that stay, because one document
+  can be the working brief of two goals.
+- **A second checkbox gates the danger primary** — "I understand this cannot be
+  undone" — so the button is not armed on open. `Esc` and the scrim close it
+  until the delete is running.
+- **The record's own sidecars go with it**: its conversation and its background
+  image are part of the goal, not the shelf, and are removed without a checkbox.
+
+## Archive is a place, not a disappearance
+
+`goals.remove` stamps `archivedAt`; the record, its tasks, its reads and its
+briefs are untouched. Until now the stamp had one visible effect — the row left
+the index — and no way back, which reads as "delete" without saying so.
+
+- **The sub-nav carries the archive.** A fourth tab next to Backlog and Calendar,
+  with the archived count, so an archived goal is findable from the page that
+  lost it.
+- **The archive page is a list, not a second index.** Title and privacy, the count
+  it stopped at, its deadline, the day it was archived, and `Restore`. Newest
+  archive first. The empty state says plainly that nothing was deleted.
+- **Restore is clearing the stamp.** `goals.restore` sets `archivedAt = ''` and
+  changes nothing else: the goal returns to the index with every task, read and
+  brief, and nothing is duplicated.
+- **An archived goal still opens.** From the archive, the goal page shows the
+  archived date in a bar and swaps `Archive` for `Restore` — the page is the same
+  page, not a read-only shadow of it.
+- **`archivedAt` is a timestamp.** A date formatter handed an ISO stamp prints
+  `—`; the page slices the day first. The same trap caught both the list and the
+  goal bar.
+
+### The plan's paragraph is a field, not a verdict
+
+The planner writes the summary, but it is the person's plan. Step 2 renders it as
+the report's opening sentence; clicking it opens the app's own composer in place —
+`/` skills, `@` mentions and Enhance all work there, because it is the same box
+the sentence and a thread use.
+
+- **Click to edit, blur to commit.** A paragraph that is always a textarea makes
+  the report look like a form; a paragraph that cannot be edited makes the
+  planner's wording final. The editor appears in place, and focus leaving it
+  commits — except a click on the composer's own menu, which `relatedTarget`
+  keeps from counting as "left".
+- **`Esc` reverts, and it is a field's Escape.** Added through one
+  `onSummaryKey` handler, not `@keydown.esc` on the element: the composer's menu
+  listens first and closes itself; a second Escape puts the committed text back.
+- **Enhance rewrites the field it was opened on.** The dialog is one; the target
+  is the sentence or the summary. Undo restores the field that changed, not the
+  other one.
+- **An empty paragraph is still a field.** The planner's "no summary" line is the
+  placeholder, and clicking it opens the same editor — an empty brief is an
+  invitation, not a dead end.
+- **The paragraph fills the card's main column.** It does not keep a 68ch
+  reading measure: at rest and in edit it is the same width, so the sentence
+  does not jump when the editor opens, and the column's empty right side is not
+  a border the text refuses to cross.
+
+## A new goal arrives dressed, dated, and briefed## A new goal arrives dressed, dated, and briefed
+
+Three things used to be left to the person after `Create`, and all three are
+defaults the surface can answer.
+
+- **A week is the default date.** Step 1's pills already offer `Today + 1 w`;
+  opening the page on it means the sentence is the only missing answer, and
+  `Create` is never disabled for a date nobody chose.
+- **A page is dressed before it exists.** `Create` sends an `appearance` picked
+  from the goal's own words — a stable hash chooses one of eight marks, a hue from
+  `COLORS`, and `sky` or `stars`. The same sentence always gets the same clothes;
+  Customize is for changing them, not for finding them.
+- **Briefs are written after the write, unless you say no.** The confirmation
+  names the cost — one turn per task, **up to three at a time** (one goal can
+  have many tasks; a queue spends the wall-clock for nothing) — and a checkbox
+  (on by default) turns it off. The turns run in a small pool, and the panel
+  counts *finished* work, not started work. On the goal page a `brief-run` panel does the work in order: the task it is
+  on, `N of M`, the elapsed clock, the last steps of the turn (the same log the
+  draft shows) and a progress bar. A failed brief is counted and skipped, never a
+  reason to stop the rest. The page arrives with `?briefs=1`, removes the flag
+  before starting (a reload must not spend the turns twice), and waits for the
+  goal list if the URL is opened directly.
+- **The panel is a proxy write, not a raw one.** The first version mutated the
+  plain object after putting it in a `ref`; the clock moved and the rows appeared,
+  but `done` never rendered and the panel vanished instead of saying "2 of 2".
+  `const run = briefRun.value` is the whole fix.
+- **The log names the turn.** A brief's text step says "Writing the brief", a
+  plan's says "Writing the plan" — the same streaming reader serves both.
+
+## A task's brief is an artifact, not a field
+
+A plan row says *what*; a brief says *how*. On step 2 that difference does not
+exist yet — the plan is being arranged, and a paragraph per row would turn a
+decision screen into a document. On a stored goal it does: the person doing the
+task needs the objective, the acceptance checks, the order and the risks, and
+that is a document, not a column.
+
+- **The task keeps a reference; the shelf keeps the file.**
+  `task.brief = { id, format, at }`. The document is a real artifact — found,
+  opened, edited and shared like any other — never a base64 string in
+  `goals.json`, which the index reads for every goal.
+- **The shelf follows the goal.** A private goal's brief is saved on the personal
+  shelf; a workspace goal's is saved and then `share`d. A private document cannot
+  leak by living in the wrong tree.
+- **Two ways to get one, one of them free.** `Write a brief` is one harness turn
+  by the entity that owns the task; `Link an existing artifact` is a reference and
+  spends nothing. Writing is never a side effect of opening the dialog — the
+  primary is the click that pays.
+- **HTML is the brief.** A styled, self-contained page with the sections —
+  *Done when*, *Steps*, *Risks and open questions*, *Context* — and, when the task
+  is visual, the mockup itself inside it. Markdown is still offered as the plain
+  file, but the default and the post-create run are HTML: a brief that reads like
+  a page is read; a `.md` file beside it is not.
+- **Unlink does not delete.** The brief is somebody's afternoon; removing the
+  reference leaves the artifact where it is. Writing a new one allocates a new
+  artifact and relinks, so the old one is the history.
+- **Where it shows.** A document mark on the row, `Open brief` / `Write a brief`
+  in its menu, and a `Brief` field in the task editor — but only on a stored goal
+  (`stored`), because step 2 has no shelf promise to make. The dialog reads the
+  artifact through `artifact.read`, renders Markdown with the prose engine and
+  HTML in the sandboxed preview, and hides the preview's annotate dock: in a
+  dialog that dock floats over the footer's verbs.
+
+## A popover is never a child of the row it belongs to
+
+The task row's `⋯` menu was `position: absolute; top: 28px` inside the plan card.
+The card and the task list both set `overflow: hidden` (for their rounded
+corners), so the menu was clipped by the very surfaces it opened over: on the
+last rows it was cut in half, and `Remove task` — the bottom item — could not be
+clicked. A menu that is drawn but not hittable is worse than no menu.
+
+**The rule.** Every anchored overlay (a row menu, a picker, a filter popover, the
+composer's `/` and `@` menu) is teleported to `<body>` and `position: fixed`,
+with coordinates computed from the trigger. `PickMenu` already worked this way;
+the row menu and the composer menu did not.
+
+The composer menu was the second instance of the same bug, one surface away:
+absolute inside the composer, so in a task dialog whose body scrolls it opened
+upward under the body's top edge — visible in the DOM, half of it unreachable.
+It is teleported now, and its stylesheet `max-height` moved to 320 px so the
+placement can measure the natural height before choosing a side; a clamp applied
+by CSS before the measurement is how a menu ends up 50 px taller than the space
+that was reserved for it.
+
+- **Teleport, do not nest.** `position: fixed` is not enough if the element is
+  still a DOM child of a scrolling or clipped box: the browser clips it before
+  the viewport matters. `Teleport to="body"` makes the overlay a sibling of the
+  page, so no ancestor's `overflow` can reach it.
+- **Measure, clamp, flip.** Read the trigger's rect, choose the side with room
+  (below if it fits, otherwise above), cap `max-height` to the space on that
+  side, and clamp `left` to the viewport with an 8 px gutter.
+- **Re-place on scroll and resize**, in capture phase for scroll — the trigger
+  can move under the overlay, and a menu left at the old coordinates is a menu
+  pointing at the wrong row.
+- **Close on outside click and on Escape.** Escape goes through
+  `useDialogDismiss`, so it closes the menu before the dialog beneath it.
+- **`z-index: 110`** (the picker's number) — above panels and dialogs, below the
+  artifact and command overlays that must cover everything.
+
+**Checklist for any new dropdown.** Teleported · fixed · measured · flipped ·
+clamped · re-placed on scroll/resize · closes on outside click · closes on Esc ·
+focusable items. A `position: absolute` menu inside a card is a bug, even when it
+looks right in the row you happened to test.
+
+**A desktop track needs a phone rule.** The goal table grew a second menu column
+for the lock button (54 px). Written after the media queries, that grid also
+applied at 430 px, where the title had no room and rendered one letter per line.
+Any per-surface grid override belongs either inside the mobile block or below it
+with its own phone override — and it needs a screenshot at 430 before it lands.
+
+## A composer is portable only if its host pays for the box
+
+`SlashComposer` is the app's composer, but three of its rules were written for
+the one place it started: the chat dock. Mounting it elsewhere found all three.
+
+- **The dock's `order` is the dock's.** `.cp-dock` reorders its row (attach,
+  hint, grow, send). Applied globally, that `order` puts the grow *after* the
+  send button, so a composer in a drawer had its send arrow stranded mid-row.
+  Ordering lives under `.cp-dock`; every other host keeps document order.
+- **The command menu needs a positioning context.** `.ask-cmdbox` is absolute
+  above the composer, so the host must be `position: relative`. A drawer that
+  mounts the composer directly gets a menu anchored to the fixed panel — open,
+  populated, and entirely off-screen.
+- **The menu is a surface too.** It sits in the same Escape stack as a dialog:
+  one Escape closes the menu, the next closes what holds it. The composer's own
+  `keydown` never gets the key first — the stack listens in capture.
+
+## A control that cannot act is not drawn
+
+A composer draws a stop button while `sending`, and an `Enhance` while there is
+text. In the plan's drawer neither has a handler — the turn is a one-shot and
+nothing enhances a message — so both were visible and dead. Pass
+`show-enhance="false"` and do not pass `sending`; show the work with the app's
+spinner in the drawer's own wait row instead. A disabled control is honest; a
+live-looking one that swallows the click is not.
+
+### The goal page is the report step 2 ended on
+
+The page you land on after `Create` used to be a different design: four stat
+cards, a bar, a list grouped by priority with a `+ task` per group, and three
+prose panels down the right. It was the same plan as step 2 wearing another
+layout, and the second layout is where the page got ugly.
+
+- **Same band, same three parts.** The brief card, one table
+  (`Priority · Task · Entity · Effort · Due`), and the List / Calendar reading.
+- **The brief reads in this order: summary → numbers → timeline.** The
+  paragraph the planner wrote (`goal.summary`, stored by `Create`) is the
+  summary; an older goal without one gets a computed line instead. The four-number
+  floor (`Done · Open · Late · Deadline`) follows; the bar is its own row **under**
+  the numbers, because it is a reading of them, not their header. The next-up
+  list was removed: it duplicated the table's order, and a goal page that ranks
+  its own rows twice says the ranking matters more than the work.
+- **The name is edited where it is read.** The title is a click target; it
+  becomes a field in place, `Enter` saves, `Escape` reverts (a field's Escape is
+  a revert, not a dismissible surface). `goals.update` accepts `title` and
+  refuses an empty one.
+- **One table, one `+ Task`, one `Chat`.** No per-priority groups and no
+  per-group add button: the groups repeated the column the table already sorts
+  by. `Edit task` opens `TaskEditDialog`, `+ Task` opens `TaskDialog`.
+- **Sources is gone.** The page already says `not read yet · Refresh` twice; a
+  panel that repeated the absence of a read was the third time.
+
+## A page's clothes are not its data
+
+`Customize` changes the goal's icon and backdrop. Both are stored on the goal;
+the picture is not.
+
+- **An icon is a mark, not a label, and its picker is the entity's.** The icon
+  control opens the same searchable emoji drawer (`EMOJI_GROUPS` in
+  `entityMark.js`) the entity mark uses, not a text field with suggestions. It is
+  one emoji (`appearance.icon`), shown before the title and in the goals index.
+- **A colour is a colour, and its wheel is the entity's.** `appearance.color` is
+  a hex from the same `COLORS` palette and the same `mk-wheel`, and the page
+  wears it: a wash on the background, the hue of the `sky`/`stars` stage, and a
+  tint in the picture's overlay. Empty means the app accent, not a second grey.
+- **A backdrop is a name.** `none | sky | stars | image`, validated in the store.
+  `GoalBackdrop` renders `sky` and `stars`; `image` renders no animation at all,
+  and the page draws the picture underneath with a washing overlay so the report
+  stays readable.
+- **The picture is an image, not a field.** It is downscaled in the dialog
+  (1600 px, JPEG 0.82) and stored in `goals.images.json`, read only when the page
+  asks; a base64 upload in `goals.json` would ride along on every index read.
+  Switching to `Sky` keeps the file — only `Remove` deletes it.
+- **A lock is a control, not a menu item.** A stored row shows a padlock button
+  beside its `⋯`; the menu keeps the same verb for a phone, where the button is
+  hidden. `Lock task` / `Unlock task` is the second thing a person reaches for
+  while adjusting a goal that already exists.
+
+### A calendar chip says what it is
+
+The chip is 20 px and most of a task's title is not in it. Both calendars (the
+draft's and the stored goal's) draw the same chip, so the answer is one tooltip
+in `DraftCalendar`, teleported to the body and fixed: a day cell cannot clip it,
+and the month and week views cannot disagree. It carries the title, priority,
+entity, effort, date and the source label, and opens on hover **and** focus.
+A native `title` was the cheap version and it could not be read with a keyboard.
+
+### A page's verbs are coloured by what they do
+
+The goal head reads `Archive` (quiet, with the box), `Refresh` (ink, the one
+verb that writes a figure) and `Customize` (the accent: the only one that
+changes how the page looks, not what it says). A row of three identical grey
+buttons made the page look unfinished and made the important one impossible to
+find.
+
+### A brief is read at its own size
+
+The brief dialog opens full-bleed (`calc(100vw - 40px)` × `calc(100dvh - 40px)`)
+when it is **showing** a document: the artifact is a real page with its own
+1200 px and 430 px rules, and a 760 px column showed it through a letterbox. The
+header keeps the number and the file line and drops the long explanation in
+view mode; the body stops scrolling so the document's own scroll owns the page.
+**Writing** stays a narrow dialog — a form is still a form.
+
+### A row's conversation is a session
+
+`Chat with {entity}` in a task's menu used to open the plan drawer. It opens the
+**New thread** dialog instead, with the entity pre-picked and the first message
+written:
+
+```
+goal: Entity UX Improvement — due 6 Dec 2026
+task #1 of 3: …
+brief: entity-ux-improvement-1-….html
+```
+
+- **`goal:` is the context.** The entity is being asked about a task that came
+  out of a plan; naming the goal means it does not have to reconstruct one.
+- **The dialog still asks the four choices** (entity, machine, harness, model),
+  and the message is editable. Start creates the thread and hands the message to
+  the chat page, whose composer sends it — one owner for a turn, one live fold,
+  one Stop control. The plan drawer stays available for `Chat` on the goal
+  itself; a row starts work, it does not revise the plan.
+- **A title is data, not mention syntax.** The mention grammar claims every bare
+  `@word` and refuses the turn when no entity has that name, so `the @mention
+  and slash pickers` stopped the message before it started. The message builder
+  quotes `@…` in a title (`‘@mention’`); the words survive, the grammar does not
+  fire.
+
+### The table reads in the plan's order
+
+The rows carry `#1…` numbers and the drawer, the chat and the brief all name a
+task by its number. Sorting the table by priority printed `#1, #3, #2` — the
+numbers read as a bug and the order the planner chose (the order the work
+happens) disappeared. Priority is a column; `seq` is the order.
+
+### The table is a table, and the row is a door
+
+The plan table used to be a form drawn as a table: the title swapped into a text
+field, priority into a `<select>`, the date into a date input, each with its own
+commit rules. Every row was a second copy of `TaskEditDialog`, with fewer fields
+and different behaviour.
+
+- **Clicking a task opens its dialog.** The title is a button that emits `edit`;
+  priority, effort, entity, date and source are read, not edited in place. One
+  editor means one place rules live, and the row's columns stay columns.
+- **Priority and effort share one cell.** The effort reads under the priority
+  pill (`CRITICAL` then `MEDIUM`) and the header says `Priority · effort`; the
+  separate effort column gave a word its own 66 px to say "Medium".
+- **A brief is an action, not a hint.** A document button sits beside the lock
+  and the menu when a task has one; a glyph inside the title was too quiet to
+  find and could not be clicked separately from the title that opened the editor.
+
+## A plan's conversation belongs to the plan, not the rail
+
+Step 2 asks you to operate a plan. Sometimes the next move is easier to say than
+to click — and sometimes you do not know the move until you have talked it
+through. So the plan has a conversation, on its right, and it is **not a
+thread**:
+
+- **No goal, no drawer.** A conversation about a plan needs a plan to point at,
+  so the drawer exists on step 2 and step 3 and nowhere else. Step 1 has no
+  right panel; there is nothing to talk about yet.
+- **It stays with the plan.** `goals.chat` is one harness turn that answers with
+  prose *and* a proposal. The transcript is stored beside the goal
+  (`goals.chats.json`), never in the chat rail: the index does not read it, the
+  rail does not list it, and "spawn an entity" does not mean "add a thread".
+- **Any entity can be asked, and each keeps its own conversation.** Entities
+  have specialised knowledge; the drawer's header is the app's `PickMenu`, and
+  switching it switches conversations rather than merging two voices.
+- **The answer is a proposal, and the card is the confirmation.** The drawer
+  renders `sentence · add · edit · remove` against the plan's own numbers, with
+  `Apply to the plan` and `Discard`. The drawer never writes: it emits `apply`,
+  and the page that owns the plan performs one local edit. Applying refreshes the
+  draft's signature — a change you accepted is not drift.
+- **Locked rows are off limits to the model too.** The brief says so, and the
+  server drops an operation that names one. A pin that only holds on the button
+  path is not a pin.
+- **A turn is not a re-plan.** No turn is spent applying the card, and no card
+  applies itself. Prose without operations stays prose.
+- **The drawer pushes the page on a wide screen.** It is fixed at 380–400 px;
+  above 1180 px the content makes room, so the head's `Create goal` is never
+  hidden behind the panel it opened with. Under it, the drawer overlays and its
+  own `x mo-x` is the exit.
+
+## Three sub-pages, one stage, one calendar
+
+The index, the backlog and the calendar were the only goals pages with a blank
+background. They now sit on the create page's stage (`GoalBackdrop`, the `sky`
+variant): the backdrop is behind the page (`z-index: 0`), the subnav and the
+content above it, and nothing on it is focusable.
+
+**The stage fills the scroller, not its content.** An absolutely positioned sky
+inside a view that shrinks to its content ends where the last row does, leaving
+a white strip under a page with one goal. `min-height: 100%` on the stage views
+(and the goal and create pages, which have the same sky) makes the view as tall
+as the scroller at minimum; tall content still grows it.
+
+- **One calendar, not two.** The calendar page mounts `DraftCalendar` instead of
+  its own 42-cell grid: the same month/week toggle, range heading, stepping and
+  chip tooltip the goal page uses. Extra props make it span goals — `entries`
+  (`{ task, goal }`) links a chip to its goal, `dueGoals` adds a `due` chip, and
+  `v-model:month` keeps the month in the address on the calendar page while the
+  goal page keeps it internal.
+- **A phone gets an agenda.** A month cell on a phone is 53 px, so the grid is a
+  spark there; the day-grouped `agenda` under it is the same tasks with room to
+  read and tick them. This is the one thing the old custom page had right.
+- **A deadline is not a task.** `due` chips are capped at two per day with a
+  `+N goals due` line, because sixteen goals sharing a date must not fill a cell.
+
+## A backlog filter has to change the table
+
+The backlog's filter row used to hold a fake `All goals` token and one real
+`late` switch, with a comment saying a goal picker would be a control that
+changes nothing. That was true before there was a search: with one, the goal
+picker is the filter that makes a long backlog readable.
+
+- **Search over the row's own words** — title, entity, goal, source label — and
+  **one goal**, both in the address (`?q=`, `?goal=`), both cleared by the same
+  button. `router.replace`, so a keystroke is not a history entry.
+- **The entity replaces the source column.** A backlog row is read outside its
+  goal, where the entity is who does the job; the token is the planner's
+  reasoning, not a fact the table needs. `TaskRow` gained `wide` so the backlog
+  keeps its own five-column grid instead of inheriting the plan table's eight.
+
+## A goal has a planner and a scope, and they are not one picker
+
+Step 1 asked one `Entity` control to mean two things: whose harness and skills run
+the draft, and who the tasks are for. It only ever did the first; the second was
+already "any entity that fits", decided by the model with no way to say
+otherwise. One label, two questions, and the wrong one seemed answered.
+
+- **`Planned by` is the technical answer.** It is a single entity because a
+  harness turn has one harness: it decides the skills the composer offers and
+  the model that plans. Its hint says so — *who writes the plan, not who the
+  tasks are for*.
+- **`Work goes to` is the product answer.** Two cards: `Automatic` (the default —
+  each task goes to whichever entity fits) and `Only these`, a row of entity
+  chips. Automatic is not a fallback for a missing selection; it is the honest
+  default, because the planner has the whole roster.
+- **A mention is a structured fact, not prose.** `@reviewer` is already a token
+  the composer writes, so the sentence is the scope. Choosing an entity chip
+  **writes the mention into the sentence** (before the final full stop), and
+  choosing it again takes it out; `Automatic` removes the entity mentions with
+  one undo. The chips are a shortcut for the sentence, not a second list — a
+  selection the sentence does not say is a selection nobody can read. Do not
+  parse names out of prose: a mention is a token, which is why it can win.
+- **A scope is enforced at the draft boundary.** The brief lists only the scoped
+  names and says `Work goes to: only …`; `cleanTasks` assigns a one-entity scope
+  to any row that omitted or invented another. The prompt is a request — the
+  closed set is the rule. An empty scope is `automatic`, never "plan nothing".
+- **The record says `plannedBy`, not `entity`.** Old records are read as
+  `plannedBy`; a new write never produces `entity` again. The goal page prints
+  the constraint only when there is one: `… · planned by broken-dir · only
+  reviewer`.
+
+### A plan edit is local; coherence is bought, not charged per click
+
+A drafted plan is dates, entities and efforts the planner reasoned about
+together — so a hand edit can leave it incoherent. The answer used to be a
+planning turn on every add and remove, which made arranging your own list cost
+tokens and time per keystroke. It is not the answer:
+
+- **Adding, editing and removing are local writes.** The row is on the list
+  immediately, the table stays editable, and no harness is called. A row's menu
+  edits it in full; `+ Task` writes what you typed.
+- **On the draft, the row's tick is a lock.** A task cannot be "done" before the
+  goal exists, so the box toggles a lock instead: a locked row keeps its edit
+  menu hidden, its title unclickable and its remove refused. The lock is stored
+  with the draft (a reload keeps it) and **kept when the goal is created**: the
+  goal page offers the same pin on the row's menu, so the promise made while
+  arranging survives the write.
+- **A pin on a stored row is a real one.** `Lock task` / `Unlock task` lives in
+  the row's menu; a pinned row hides `Edit task` and `Remove task`, keeps its
+  tick (progress is not the plan), and names the lock in the row. The store
+  refuses an `update` that would drop a pinned row, and a chat proposal cannot
+  edit or remove one. A lock that only lives in the component would be a
+  suggestion, not a pin.
+- **A lock is a pin across a re-draft, not just a disabled row.** `Draft again`
+  replaces the plan with the planner's new one, except the locked rows: they are
+  kept verbatim (id, title, date, entity), named to the planner as untouchable,
+  and a planned row with the same title yields to them (`pinLocked`). A locked
+  row outside a *new* deadline or scope is kept and **flagged**, never silently
+  moved or reassigned — the plan's confirmation prints those consequences.
+- **A plan may be dirty.** Dates that no longer fit after a removal are visible
+  as dates, not silently re-dated under you. Drift is the accepted price of
+  cheap edits; a re-plan, when it exists, is an explicit action in the plan's
+  header — never a consequence of a click.
+- **The planner is still the author of the first plan.** `goals.draft` plans;
+  `goals.revise` (kept in the main process) is instructed as a change — keep
+  titles the change does not touch, a removed task must not come back — for the
+  day the explicit button ships. It is not wired to add or remove.
+- **A task's source is an attachment, not a second field.** The composer already
+  carries the paperclip; the first attachment becomes the task's token
+  (`kind`/`label`/`value`), and only the reference is stored — the bytes belong
+  to the turn, not the goal. A separate `Source` input asked the person to type a
+  path the box could already keep, and a planner's `draft` label is not a file,
+  so it does not become one.
+- **An enhance belongs to the field it rewrites.** Both task dialogs offer
+  `Enhance` next to the field and reuse `PromptEnhanceDialog`; the answer applies
+  to that one field. Where a dialog draws its own Enhance, the composer's copy
+  stands down (`show-enhance="false"`) — two buttons for one verb is a bug.
+- **`+ Task` opens a composer, not a form.** Title, priority, entity, effort and
+  date are set in the row or its edit dialog; a modal that asks for all of them
+  first asks the person to do the planning. The dialog says `Add task`, not
+  "and re-plan".
+- **A task's number is a reference, assigned once.** The plan prints `#3`, a
+  conversation says "move #3", and the card's diff says `#3`. The number is
+  `seq`, taken when a row enters the plan and never reused — a positional
+  number would renumber on the next removal and make every earlier reference
+  point at a different row. A row that arrives without one is numbered; two rows
+  that arrive with the same one are split. It survives `Create`, so step 3 reads
+  the same numbers the conversation used.
+- **A removal asks on the row's own words.** `Remove task` sits one item under
+  `Edit task` in a menu opened on a row you are reading quickly, and a plan is a
+  list somebody arranged. So removal opens `RemoveTaskDialog`, which reads the
+  task back — title, priority, effort, date, entity — before the list shrinks.
+  The dialog does not know where the plan lives: the host passes the sentence
+  that says what the loss means (`Nothing is written yet` on a draft, `saved to
+  the goal` on the stored page) and performs the write on `confirm`. The dialog
+  owns the question; the host owns the write.
+
 
 ## Common mistakes
 
@@ -849,6 +1446,11 @@ read. The scope is the thing a person is paying for, so it is chosen first.
 | The desk's labels do not line up with the cells below | `auto` / `max-content` in a grid's tracks resolve per row; use lengths | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A reading rail squeezes a five-column roster into a third of the band | Prose gets a rail, an inventory gets the band: the facts become a row above the table | `npm test` (`ui-contract`), `tests/e2e/full/24-machines-fleet.spec.js` |
 | A page nobody gave a rail arrives with a list of ssh hosts beside it | A route with no section draws **no** second tier: `section` returns `null`, the `<aside>` is `v-if`, and `meta.rail: false` tells the phone not to offer a drawer. Never a fall-through to Overview — a default section means every unlisted route inherits another page's list | `npm test` (`artifacts-index`: *a route with no rail specification gets no rail*), `src/components/RailContext.vue` |
+| A long harness call on a page is a bare spinner | Stream its phases over `emit` (`goals.draft` → `goal.draft`) and draw the steps plus a local elapsed clock on the page; a spinner says nothing about whether the child is working or stuck | `npm test` (`ui-contract`: the planning turn is streamed) / browser pass |
+| A half-written form is lost when the person looks at another page | A multi-step page keeps its draft in the tab: `src/lib/draftCache.js` (sessionStorage, per workspace, 24 h expiry), a restore banner with **Start over**, and a clear on save and on cancel | `npm test` (`ui-contract`: the draft cache is bounded and expiring) / browser pass |
+| A page docks the composer and hides its rail, or leaves a "send" the page does not have | Attach and enhance are part of the input: keep `v-model:attachments` bound, and a page whose real action is its own button passes `:show-send="false"` — never `display: none` on `.slash-actions`, which also hides the attachment chips' only path | `src/components/goal/GoalCreate.vue` (attach, enhance, harness; the page's own `Draft tasks`) |
+| A surface picks an entity/machine/harness from a native `<select>` | It is `PickMenu`: `<PickMenu class="field-select" icons="entity" :options="…" />` — the mark, the search, the teleported menu and the locked state are the control's, not the page's | `npm test` (`ui-contract`: *a goal's selector and mark*) |
+| The same destination has three drawings for one icon | One definition in `NavIcon.vue`; the empty state and notes render `<NavIcon name="…" />` instead of copying the path | `npm test` (`ui-contract`: *a goal's selector and mark*) |
 | A roster is drawn as a three-up card gallery | A table with one bounded scroller, 60 px rows and five fixed cells | `npm test` (`ui-contract`) |
 | A sweep control appears on a machine that cannot run a pass | The button only where the capability is; a word (`owner decides`) everywhere else | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A settings card mixes two populations that have different rules | One shelf per tab, in the URL as a second axis (`?tab=artifacts&shelf=personal`), and the rule renders only on the shelf it governs | `npm test` (`ui-contract`), `tests/e2e/full/23-artifact-shelves.spec.js` |

@@ -39,6 +39,16 @@ const props = defineProps({
      draft, never in the rail, so it can never be mistaken for something you
      type over. Dismissal belongs to this component (see `onKey`). */
   sendError: { type: String, default: '' },
+  /* What the box is, for a screen reader. The chat says "Message"; a page that
+     docks the same composer for another job says what that job is. */
+  label: { type: String, default: 'Message' },
+  /* A page whose real action is its own button does not need a second "send" in
+     the rail: the attach and enhance controls stay, the arrow and its hint go.
+     Cmd+Enter still emits `send` (the shortcut is the composer's). */
+  showSend: { type: Boolean, default: true },
+  /* a page that draws its own enhance next to the field turns this off, so the
+     same action is not offered twice in one box */
+  showEnhance: { type: Boolean, default: true },
 })
 const emit = defineEmits(['send', 'stop', 'enhance', 'dismiss', 'update:attachments', 'update:draft'])
 
@@ -83,6 +93,9 @@ const requested = new Set()
 
 const open = computed(() => menu.value.length > 0)
 const menuMode = ref('slash')
+const root = ref(null)
+const menuBox = ref(null)
+const menuStyle = ref({})
 const mentionSources = ref(null)
 let mentionAsked = false
 
@@ -467,6 +480,49 @@ const closeAttachment = () => {
 }
 useDialogDismiss({ active: () => Boolean(attachmentOpen.value), close: closeAttachment })
 
+/* The `/` and `@` menu is a surface too: Escape closes it before it reaches the
+   dialog the composer sits in. Without this the composer's own keydown never
+   fires — the stack listens in capture phase and takes the key first. */
+useDialogDismiss({ active: () => boxOpen.value, close: settle })
+
+watch(
+  [boxOpen, () => menu.value.length, scanning, searching, note],
+  () => {
+    if (boxOpen.value) nextTick(placeMenu)
+  },
+)
+
+/* The `/` and `@` menu is teleported to <body>: inside a dialog whose body
+   scrolls, a menu that opens upward was clipped by the body's top edge. Same
+   rule as `PickMenu` — a popover is never a child of the box it belongs to. */
+function placeMenu() {
+  const trigger = root.value
+  const el = menuBox.value
+  if (!trigger || !el) return
+  const rect = trigger.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const width = Math.min(rect.width, vw - 16)
+  const left = Math.min(Math.max(8, rect.left), vw - width - 8)
+  menuStyle.value = { left: `${left}px`, top: '0px', width: `${width}px`, maxHeight: '320px' }
+  const height = el.offsetHeight
+  const below = vh - rect.bottom - 12
+  const above = rect.top - 12
+  const down = below >= Math.min(height, 220) || below >= above
+  const maxHeight = Math.max(120, Math.min(320, down ? below : above))
+  const shown = Math.min(height, maxHeight)
+  menuStyle.value = {
+    left: `${left}px`,
+    top: `${down ? Math.min(rect.bottom + 6, vh - shown - 8) : Math.max(8, rect.top - shown - 6)}px`,
+    width: `${width}px`,
+    maxHeight: `${maxHeight}px`,
+  }
+}
+
+function onMenuViewportChange() {
+  if (boxOpen.value) placeMenu()
+}
+
 /** Move complete `@file:` / `@mcp:` / `@connector:` tokens below the prompt. */
 function harvestAttachments(final = false) {
   const pattern = final
@@ -648,6 +704,8 @@ function regrow() {
   nextTick(grow)
 }
 onMounted(() => {
+  window.addEventListener('resize', onMenuViewportChange)
+  window.addEventListener('scroll', onMenuViewportChange, true)
   nextTick(grow)
   window.addEventListener('resize', regrow)
 })
@@ -878,6 +936,14 @@ useDialogDismiss({
   close: () => (attachMenu.value = false),
 })
 
+/* The `/` and `@` menu is a surface of its own: Escape closes the menu, not the
+   dialog that is hosting the composer. Registered here because the composer is
+   the thing that opened it, and the stack closes what opened last first. */
+useDialogDismiss({
+  active: () => open.value,
+  close: () => settle(),
+})
+
 onMounted(() => document.addEventListener('click', onDocumentClick))
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 
@@ -909,13 +975,17 @@ defineExpose({ focus, addFiles, addDrop, restore })
 </script>
 
 <template>
-  <div class="slash-compose">
-    <div
-      class="ask-cmdbox"
-      :data-open="boxOpen ? '1' : '0'"
-      :role="open ? 'listbox' : null"
-      :aria-label="menuMode === 'mention' ? 'Mentions' : 'Skills'"
-    >
+  <div ref="root" class="slash-compose">
+    <Teleport to="body">
+      <div
+        v-if="boxOpen"
+        ref="menuBox"
+        class="ask-cmdbox"
+        data-open="1"
+        :style="menuStyle"
+        :role="open ? 'listbox' : null"
+        :aria-label="menuMode === 'mention' ? 'Mentions' : 'Skills'"
+      >
       <div v-if="scanning || searching" class="ask-cmd-loading" role="status">
         <span class="model-spin" aria-hidden="true"></span>
         {{ searching ? 'Searching…' : 'Scanning skill libraries…' }}
@@ -950,7 +1020,8 @@ defineExpose({ focus, addFiles, addDrop, restore })
       >
         {{ loadingMore ? 'Loading…' : `Show ${PAGE} more` }}
       </button>
-    </div>
+      </div>
+    </Teleport>
 
     <form class="slash-form" @submit.prevent="submit">
       <!-- The failure band is the first line of the message band, above the
@@ -974,7 +1045,7 @@ defineExpose({ focus, addFiles, addDrop, restore })
         :placeholder="placeholder"
         autocomplete="off"
         spellcheck="false"
-        aria-label="Message"
+        :aria-label="label"
         :title="focusShortcut ? `Message (${focusShortcut} to focus)` : 'Message'"
         :disabled="disabled"
         @input="refresh"
@@ -1010,14 +1081,16 @@ defineExpose({ focus, addFiles, addDrop, restore })
           <template v-if="stopping">Stopping…</template>
           <template v-else-if="sending">Working…</template>
           <template v-else-if="!canEnhance">
-            <kbd>{{ sendShortcut }}</kbd> to send
-            <template v-if="terminalShortcut">
-              <span class="slash-hint-sep" aria-hidden="true">·</span>
-              <span class="slash-hint-term"><kbd>{{ terminalShortcut }}</kbd> terminal</span>
+            <template v-if="showSend">
+              <kbd>{{ sendShortcut }}</kbd> to send
+              <template v-if="terminalShortcut">
+                <span class="slash-hint-sep" aria-hidden="true">·</span>
+                <span class="slash-hint-term"><kbd>{{ terminalShortcut }}</kbd> terminal</span>
+              </template>
             </template>
           </template>
           <button
-            v-if="canEnhance"
+            v-if="canEnhance && showEnhance"
             class="slash-enh"
             type="button"
             :title="`Enhance this prompt (${enhanceShortcut})`"
@@ -1025,7 +1098,11 @@ defineExpose({ focus, addFiles, addDrop, restore })
             aria-haspopup="dialog"
             @click="emit('enhance')"
           >
-            <kbd>{{ enhanceShortcut }}</kbd> enhance
+            <svg class="enh-spark" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 1.8l1.5 4.7L14.2 8l-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z" />
+              <path d="M12.6 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" opacity=".55" />
+            </svg>
+            Enhance
           </button>
         </span>
         <span class="slash-grow"></span>
@@ -1045,7 +1122,7 @@ defineExpose({ focus, addFiles, addDrop, restore })
           </svg>
         </button>
         <button
-          v-else
+          v-else-if="showSend"
           class="go"
           type="submit"
           data-sfx="off"
@@ -1169,6 +1246,40 @@ defineExpose({ focus, addFiles, addDrop, restore })
 /* Everything else on this card lives with the dock: `.cp-dock` in `chat.css`
    styles the bands as one card, the field, the rail, the chips and the alert.
    What stays here is the part that belongs to the component alone. */
+/* An enhance carries text, so it is always visible once there is a draft. It is
+   a quiet action, not a keycap: a sparkle and a word, with the shortcut in the
+   tooltip — a key hint inside a bordered button read like a key inside a key.
+   It lives here, not in `.cp-dock`: the same composer is docked on the goal page,
+   where a dock-scoped rule would leave it looking like a raw `<button>`. */
+.slash-enh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: 0 0 0 2px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease-out, border-color 0.14s ease-out, color 0.14s ease-out;
+}
+.slash-enh:hover {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.slash-enh .enh-spark {
+  flex: none;
+  color: var(--muted);
+}
+.slash-enh:hover .enh-spark {
+  color: var(--accent-ink);
+}
 @media (prefers-reduced-motion: reduce) {
   .slash-enh {
     transition: none;
@@ -1301,3 +1412,8 @@ defineExpose({ focus, addFiles, addDrop, restore })
   max-width: min(100%, 420px);
 }
 </style>
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onMenuViewportChange)
+  window.removeEventListener('scroll', onMenuViewportChange, true)
+})

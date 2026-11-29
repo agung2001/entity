@@ -50,7 +50,7 @@
    The shared `.thread-body` leaves overflow visible (drawers rely on it), so
    this form gets its own scroll area and a footer that stays reachable. */
 .newthread-modal {
-  max-height: min(92vh, 780px);
+  max-height: min(94vh, 860px);
 }
 .modal .newthread-body {
   min-height: 0;
@@ -67,6 +67,17 @@
   background: var(--bg);
 }
 
+
+/* ── new-thread first message: the instruction the goal page hands over ── */
+.newthread-body .nt-first-input {
+  min-height: 76px;
+  max-height: 220px;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
 
 /* ── new-thread folder: opt-in ──────────────────────────────────────── */
 .dir-toggle {

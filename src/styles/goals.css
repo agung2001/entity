@@ -1,0 +1,4702 @@
+/* Goals — the seventh destination.
+   Class hooks are ported verbatim from the design's `index.html` (§2); every value
+   resolves to a declaration in `tokens.css`, so no colour, radius or type step is
+   introduced by this feature. Everything is scoped to `.goals-page`: several of
+   these names (`.panel`, `.ask`, `.wiz`, `.src`, `.bar`) already belong to other
+   surfaces, and this sheet is imported last.
+
+   No `.subnav` bleed: `.directory.css` pays the page gutter on `.detail-view`'s
+   measure, so the band inside it has no horizontal padding to cancel. A `-14px`
+   here would push the rule past the panel — the 2 px defect §6.1 records. */
+
+/* ── the sub-nav is the page's top edge ─────────────────────────────────
+   `.entp-bar` (directory.css) is the app's one bar geometry: sticky, glass,
+   56 px, `0 var(--view-pad)`, spanning the whole content area. The links are a
+   tab strip inside that material, with the current page's rule on the bar's own
+   hairline. Because the bar pays the page gutter itself, there is no bleed to
+   compute here — the §6.1 rule was the price of a strip inside the measure. */
+.goals-subnav {
+  gap: 18px;
+}
+.goals-subnav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 56px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.goals-subnav a:hover {
+  color: var(--ink);
+}
+.goals-subnav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.goals-subnav a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink);
+  border-radius: var(--r-pill);
+}
+.goals-subnav .n {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* ── the page head ─────────────────────────────────────────────────────── */
+.goals-page .board-eyebrow {
+  margin: 0 0 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .board-eyebrow b {
+  color: var(--muted);
+  font-weight: 400;
+  padding: 0 2px;
+}
+.goals-page .page-sub {
+  margin: 4px 0 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  max-width: 68ch;
+}
+.goals-page .head-actions {
+  flex-wrap: wrap;
+}
+.goals-page .spacer,
+.goals-page .pty {
+  flex: 1;
+}
+.goals-page .list-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.goals-page .list-meta b {
+  color: var(--danger);
+  font-weight: 400;
+}
+.goals-page .ctx-note {
+  margin: 7px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.goals-page .ctx-note b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* ── the index: a goal is a line, not a card ──────────────────────────── */
+.goals-page .ghead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content 264px 92px 26px;
+  gap: 12px;
+  padding: 7px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .glist {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--bg);
+}
+.goals-page .ghead + .glist {
+  border-top: 0;
+  border-radius: 0 0 var(--r) var(--r);
+}
+.goals-page .grow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content 264px 92px 26px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+.goals-page .grow:first-child {
+  border-top: 0;
+}
+.goals-page .grow:hover {
+  background: var(--surface);
+}
+.goals-page .grow .nm {
+  min-width: 0;
+}
+.goals-page .grow .nm b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .grow .nm span {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .grow .cnt {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.goals-page .grow .cnt b {
+  color: var(--danger);
+  font-weight: 400;
+}
+.goals-page .grow .tmenu {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+.goals-page .goals-foot {
+  margin-top: 8px;
+}
+.goals-page .examples {
+  margin-top: 16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.goals-page .examples .cxn {
+  text-decoration: none;
+  color: var(--ink);
+}
+
+/* ── a bar, in three sizes ────────────────────────────────────────────── */
+.goals-page .bar {
+  position: relative;
+  height: 4px;
+  margin: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.goals-page .bar .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  border-radius: var(--r-pill);
+  background: var(--ok);
+}
+.goals-page .bar .proj {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
+  border-radius: var(--r-pill);
+}
+.goals-page .bar .tick {
+  position: absolute;
+  top: -3px;
+  z-index: 2;
+  width: 2px;
+  height: 10px;
+  background: var(--ink);
+}
+/* the state colours must beat the generic `.fill` above (§9 line 22) */
+.goals-page .bar[data-state='behind'] .fill,
+.goals-page .bar[data-state='missed'] .fill {
+  background: var(--danger);
+}
+.goals-page .bar[data-state='stale'] .fill {
+  background: color-mix(in oklab, var(--ok) 45%, var(--surface-2));
+}
+.goals-page .bar[data-state='unread'] .fill {
+  background: var(--skel);
+}
+
+/* ── the goal page: four cards, the bar, one list ─────────────────────── */
+.goals-page .stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.goals-page .stat {
+  min-width: 0;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.goals-page .stat .l {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .stat .v {
+  margin: 5px 0 0;
+  font-family: var(--font);
+  font-size: var(--fs-h4);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .stat .v.small {
+  font-size: var(--fs-h6);
+  line-height: 1.4;
+}
+.goals-page .stat .v small {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.goals-page .stat .n {
+  margin: 3px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .stat[data-tone='late'] .v {
+  color: var(--danger);
+}
+.goals-page .stat[data-tone='ok'] .v {
+  color: var(--ok-ink);
+}
+
+.goals-page .goalbar {
+  margin: 0 0 18px;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.goals-page .goalbar .top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+.goals-page .goalbar .big {
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.goals-page .goalbar .of {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.goals-page .goalbar .top .pace {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.02em;
+  color: var(--ok-ink);
+}
+.goals-page .goalbar .top .pace[data-late='1'] {
+  color: var(--danger);
+}
+.goals-page .goalbar .bar,
+.goals-page .grow .bar {
+  overflow: visible;
+}
+.goals-page .goalbar .bar {
+  height: 6px;
+  margin: 0 0 9px;
+}
+.goals-page .goalbar .bar .tick {
+  top: -3px;
+  height: 12px;
+}
+.goals-page .goalbar .axis {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goals-page .goalbar .axis span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.goals-page .goalbar .axis .sp {
+  flex: 1;
+}
+
+/* ── the two columns ──────────────────────────────────────────────────── */
+.goals-page .split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 22px;
+  align-items: start;
+}
+
+/* ── a group of task rows ─────────────────────────────────────────────── */
+.goals-page .tgroup {
+  margin: 0 0 14px;
+}
+.goals-page .tgh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 0 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .tgh [data-p='critical'] {
+  color: var(--danger);
+}
+.goals-page .tgh [data-p='major'] {
+  color: var(--accent-ink);
+}
+.goals-page .tgh .c {
+  color: var(--ink-2);
+}
+.goals-page .tgh .sp {
+  flex: 1;
+}
+.goals-page .tgh .add {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.goals-page .tgh .add:hover {
+  color: var(--ink);
+  border-color: var(--field-edge);
+  background: var(--bg);
+}
+
+.goals-page .tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--bg);
+}
+.goals-page .task {
+  display: grid;
+  grid-template-columns: 13px max-content minmax(0, 1fr) auto 78px 26px;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 8px 6px 6px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.goals-page .task:first-child {
+  border-top: 0;
+}
+.goals-page .task:hover {
+  background: var(--surface);
+}
+.goals-page .task[data-state='done'] .tx {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+.goals-page .task[data-state='done'] .pri {
+  opacity: 0.55;
+}
+.goals-page .task[data-state='overdue'] {
+  background: color-mix(in oklab, var(--danger-soft) 55%, var(--bg));
+}
+
+/* The tick draws 13×13 and stays 13×13; its `::after` carries the hit area. */
+.goals-page .chk {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  color: transparent;
+  font-size: 0;
+  line-height: 1;
+  flex: none;
+  cursor: pointer;
+  position: relative;
+}
+.goals-page .chk::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.goals-page .chk[aria-checked='true'] {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--bg);
+}
+.goals-page .chk[aria-checked='true']::before {
+  content: '\2713';
+  font-size: var(--fs-micro);
+  line-height: 1;
+}
+.goals-page .chk[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* On the draft the same box is a lock: open when the row may be edited, closed
+   when a plan edit has to leave it alone. */
+.goals-page .chk.chk-lock {
+  color: var(--muted);
+}
+.goals-page .chk.chk-lock .lock-glyph {
+  display: block;
+}
+.goals-page .chk.chk-lock[aria-checked='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.goals-page .chk.chk-lock[aria-checked='true']::before {
+  content: none;
+}
+.goals-page .task.task-locked {
+  background: color-mix(in oklab, var(--surface) 60%, var(--bg));
+}
+.goals-page .task.task-locked:hover {
+  background: color-mix(in oklab, var(--surface) 85%, var(--bg));
+}
+
+/* Priority: a word plus a 5 px mark — colour is never the only signal. */
+.goals-page .pri {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  width: max-content;
+}
+.goals-page .pri::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-2xs);
+  background: currentColor;
+  flex: none;
+  opacity: 0.75;
+}
+.goals-page select.pri {
+  appearance: none;
+  cursor: pointer;
+  font-family: var(--mono);
+}
+.goals-page .pri[data-p='critical'] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 500;
+}
+.goals-page .pri[data-p='major'] {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--bg));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.goals-page .pri[data-p='normal'] {
+  color: var(--ink-2);
+  border-color: var(--border-strong);
+}
+.goals-page .pri[data-p='minor'] {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.goals-page .task .tx {
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.goals-page button.tx {
+  cursor: text;
+}
+.goals-page .task .crumb {
+  display: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .task-compact .tx b {
+  display: block;
+  font-weight: 500;
+}
+.goals-page .task .tk {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.goals-page .task .tk .tok {
+  height: 19px;
+  padding: 0 6px;
+  font-size: var(--fs-micro);
+}
+.goals-page .tk-input {
+  width: 100%;
+  max-width: 150px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-size: var(--fs-micro);
+  color: var(--ink);
+}
+.goals-page .gl {
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A date is mono and never wraps; the three ways it can be wrong carry a glyph
+   or a rule as well as a colour. */
+.goals-page .tdate {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  text-align: right;
+  padding: 0;
+  border: 0;
+  border-bottom: 0;
+  background: none;
+  cursor: default;
+}
+.goals-page button.tdate {
+  cursor: pointer;
+}
+.goals-page .tdate[data-late='1'] {
+  color: var(--danger);
+  font-weight: 500;
+}
+.goals-page .tdate[data-late='1']::before {
+  content: '▲ ';
+  font-size: 0.75em;
+  vertical-align: 1px;
+}
+.goals-page .tdate[data-none='1'] {
+  color: var(--muted);
+  border-bottom: 1px dotted var(--border-strong);
+}
+.goals-page .tdate[data-soon='1'] {
+  color: var(--accent-ink);
+}
+.goals-page .tdate-input {
+  width: 132px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-size: var(--fs-micro);
+}
+
+.goals-page .tmenu-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.goals-page .tmenu {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  font-size: var(--fs-h6);
+  line-height: 1;
+}
+.goals-page .task:hover .tmenu,
+.goals-page .task:focus-within .tmenu {
+  opacity: 1;
+}
+.goals-page .tmenu:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* Teleported to <body>, positioned from the button: a row menu inside the plan
+   card was clipped by the card's and the list's `overflow: hidden`, so the last
+   rows' menus could not be clicked. Same rule as `PickMenu`. */
+.tmenu-pop {
+  position: fixed;
+  z-index: 110;
+  min-width: 170px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--ink) 14%, transparent);
+}
+.tmenu-pop button {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+.tmenu-pop button:hover,
+.tmenu-pop button:focus-visible {
+  background: var(--surface-2);
+}
+.goals-page .tmenu-pop button + button {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.goals-page .tmenu-pop button:hover {
+  background: var(--surface-2);
+}
+
+.goals-page .tasks-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .tasks-foot b {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+/* ── panels, sources and next ─────────────────────────────────────────── */
+.goals-page .panel {
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  overflow: hidden;
+}
+.goals-page .panel-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .panel-h .t {
+  color: var(--ink-2);
+}
+.goals-page .panel-h .sm {
+  margin-left: auto;
+  color: var(--muted);
+}
+.goals-page .panel-body {
+  padding: 9px 11px;
+}
+.goals-page .panel-note {
+  padding: 9px 11px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .panel-note .ctx-note {
+  margin: 0;
+}
+.goals-page .prow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+.goals-page .prow .lb {
+  width: 72px;
+  flex: none;
+}
+.goals-page .prow .bar {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+}
+.goals-page .prow .ct {
+  width: 46px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-align: right;
+}
+
+.goals-page .cxns {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.goals-page .panel .cxns {
+  border: 0;
+  border-radius: 0;
+}
+.goals-page .cxn {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+}
+.goals-page .cxn:first-child {
+  border-top: 0;
+}
+.goals-page .cxn:hover {
+  background: var(--surface);
+}
+.goals-page .cxn-mk {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.goals-page .cxn-b {
+  min-width: 0;
+  flex: 1;
+}
+.goals-page .cxn-b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .cxn-b span {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .cxn-b .uses {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.goals-page .cxn[data-state='off'] {
+  background: var(--surface);
+}
+.goals-page .cxn[data-state='off'] .cxn-mk {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* ── notes, empty, loading, refused ───────────────────────────────────── */
+.goals-page .notebar {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.goals-page .notebar svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--ink-2);
+}
+.goals-page .notebar p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.goals-page .notebar b {
+  color: var(--ink);
+}
+.goals-page .errbar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 34%, var(--bg));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+}
+.goals-page .errbar b {
+  font-size: var(--fs-small);
+  color: var(--danger);
+}
+.goals-page .errbar p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.goals-page .err-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.goals-page .restored-bar {
+  margin: 0 0 18px;
+}
+.goals-page .restored-bar .lnk {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: var(--fs-meta);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.goals-page .draft-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.goals-page .draft-live-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .draft-live-clock {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.goals-page .draft-steps {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.goals-page .draft-steps li {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .draft-steps li b {
+  flex: none;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.goals-page .draft-steps li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .draft-steps li[data-type='error'] b,
+.goals-page .draft-steps li[data-type='error'] span {
+  color: var(--danger);
+}
+/* ── step 2: the report ──────────────────────────────────────────────────
+   A decision screen, so it reads like a report rather than a form: the
+   verdict (paragraph + shape) on one band, the plan as a single table, and the
+   schedule full-width underneath. Step 1 stays an 820 px form. */
+.view.detail-view.goals-new > .goals-page.goals-wide {
+  width: min(100% - (2 * var(--view-pad)), 1180px);
+}
+
+.goals-page .draft-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  margin-bottom: 14px;
+}
+.goals-page .dbrief-main {
+  display: flex;
+  flex-direction: column;
+  padding: 15px 20px 16px;
+}
+.goals-page .dbrief-main .dsh-body {
+  margin-bottom: 18px;
+}
+.goals-page .dbrief-side {
+  padding: 14px 16px 10px;
+  border-left: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface) 55%, var(--bg));
+}
+.goals-page .dsh-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.goals-page .dsh-t {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.goals-page .dsh-t::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 7px;
+  border-radius: var(--r-2xs);
+  background: var(--accent);
+  vertical-align: 2px;
+}
+.goals-page .dsh-by {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .dsh-body {
+  margin: 9px 0 0;
+  max-width: 68ch;
+  font-size: var(--fs-body);
+  line-height: 1.64;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.goals-page .dsh-empty {
+  color: var(--muted);
+}
+/* the plan's floor: five numbers across the whole card, each with its own read */
+.goals-page .dsh-stats {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface) 55%, var(--bg));
+}
+.goals-page .dsh-stats > div {
+  position: relative;
+  padding: 11px 16px 12px;
+  border-left: 1px solid var(--border);
+  outline: none;
+}
+.goals-page .dsh-stats > div:first-child {
+  border-left: 0;
+}
+.goals-page .dsh-stats > div:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent);
+}
+.goals-page .dsh-stats dt {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .dsh-stats dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-h4);
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.goals-page .stat-tip {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% - 2px);
+  z-index: 4;
+  width: max-content;
+  max-width: 232px;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  pointer-events: none;
+  box-shadow: 0 8px 22px color-mix(in oklab, var(--ink) 22%, transparent);
+}
+.goals-page .dsh-stats > div:hover .stat-tip,
+.goals-page .dsh-stats > div:focus-visible .stat-tip {
+  opacity: 1;
+  transform: translateY(0);
+}
+.goals-page .dsh-stats > div:nth-last-child(-n + 2) .stat-tip {
+  left: auto;
+  right: 10px;
+}
+
+/* the shape side: priority ring, then who carries the plan */
+.goals-page .draft-shape {
+  display: flex;
+  flex-direction: column;
+}
+.goals-page .ds-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 10px;
+}
+.goals-page .ds-donut {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  flex: none;
+}
+.goals-page .ds-donut svg {
+  width: 88px;
+  height: 88px;
+  transform: rotate(-90deg);
+}
+.goals-page .ds-track {
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 11;
+}
+.goals-page .ds-slice {
+  fill: none;
+  stroke-width: 11;
+}
+.goals-page .ds-slice[data-p='critical'] {
+  stroke: var(--danger);
+}
+.goals-page .ds-slice[data-p='major'] {
+  stroke: var(--accent);
+}
+.goals-page .ds-slice[data-p='normal'] {
+  stroke: var(--ink-2);
+}
+.goals-page .ds-slice[data-p='minor'] {
+  stroke: var(--muted);
+}
+.goals-page .ds-n {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.goals-page .ds-n b {
+  font-size: var(--fs-h4);
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.goals-page .ds-n small {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .ds-legend {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.goals-page .ds-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.goals-page .ds-legend li[data-zero='1'] {
+  color: var(--muted);
+}
+.goals-page .ds-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-2xs);
+  flex: none;
+}
+.goals-page .ds-legend i[data-p='critical'] {
+  background: var(--danger);
+}
+.goals-page .ds-legend i[data-p='major'] {
+  background: var(--accent);
+}
+.goals-page .ds-legend i[data-p='normal'] {
+  background: var(--ink-2);
+}
+.goals-page .ds-legend i[data-p='minor'] {
+  background: var(--muted);
+}
+.goals-page .ds-legend b {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.goals-page .ds-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 2px 0 5px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .ds-sub span {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.goals-page .ds-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goals-page .ds-bars li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 72px 16px;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  font-size: var(--fs-secondary);
+  line-height: 1;
+  color: var(--ink-2);
+}
+.goals-page .ds-bars li .mark {
+  width: 16px;
+  height: 16px;
+}
+.goals-page .ds-bars li[data-empty='1'] {
+  color: var(--muted);
+}
+.goals-page .ds-dot {
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.goals-page .ds-bars .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .ds-bars .track {
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.goals-page .ds-bars .track i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--accent) 80%, var(--bg));
+}
+.goals-page .ds-bars b {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the plan card and its one head row */
+.goals-page .draft-plan {
+  margin-bottom: 14px;
+}
+.goals-page .dph {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.goals-page .dph h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.goals-page .dph .c {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .dph .sp {
+  flex: 1;
+}
+.goals-page .dph .add {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.goals-page .dph .add:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.goals-page .dtable .tasks {
+  border: 0;
+  border-radius: 0;
+}
+.goals-page .dhead {
+  display: grid;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 54px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .dhead span:nth-child(n + 4) {
+  justify-self: start;
+}
+.goals-page .dhead span:nth-child(3) {
+  padding-left: 5px;
+}
+
+/* the planner's two extra cells, and the row they sit in */
+.goals-page .task.task-wide {
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 12px 8px 10px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 150px 84px 54px;
+}
+.goals-page .task.task-wide.task-no-source {
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 54px;
+}
+/* no line clamp on a wide row: the task's own words are the thing being read,
+   and a two-line clamp hid the end of a real title. The row grows instead. */
+/* the number a conversation points at: a prefix on the title cell, so every
+   grid (compact, wide, no-source, phone) keeps its columns */
+.goals-page .task .tx[data-seq]::before {
+  content: '#' attr(data-seq);
+  margin-right: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.goals-page .task.task-wide .tx {
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+/* editing swaps the clamped text for a field in the same cell: the clamp is for
+   reading, and a two-line clamp on an input hides the thing you are typing */
+.goals-page .task .tx-input {
+  display: block;
+  -webkit-line-clamp: initial;
+  overflow: visible;
+  width: 100%;
+  margin: -3px -6px;
+  padding: 2px 5px;
+  border: 0;
+  border-bottom: 1px solid var(--accent);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  font-size: var(--fs-body);
+  line-height: 1.35;
+  color: var(--ink);
+}
+.goals-page .te {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.goals-page .te .l {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .eff {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.goals-page .eff[data-e='large'] {
+  color: var(--accent-ink);
+}
+.goals-page .eff[data-e='medium'] {
+  color: var(--ink-2);
+}
+.goals-page .task.task-wide .tdate {
+  justify-self: start;
+  font-size: var(--fs-meta);
+}
+
+/* the priority is a word and a colour, not a form field on every row */
+.goals-page .pri-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.goals-page .pri-wrap[data-edit='1']::after {
+  content: '';
+  width: 0;
+  height: 0;
+  margin-left: -9px;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 3px solid currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+.goals-page .pri-wrap[data-edit='1']:hover::after {
+  opacity: 0.6;
+}
+.goals-page .task .pri {
+  height: 20px;
+  padding: 0 5px;
+  border-color: transparent;
+  background: transparent;
+  letter-spacing: 0.05em;
+}
+.goals-page .task .pri:hover {
+  background: var(--surface-2);
+}
+.goals-page .task .pri[data-p='critical'] {
+  color: var(--danger);
+}
+.goals-page .task .pri[data-p='major'] {
+  color: var(--accent-ink);
+}
+.goals-page select.pri {
+  padding-right: 11px;
+}
+
+/* who may be given a task: two cards, then the entities themselves */
+.goals-page .scope-fld {
+  margin-top: 2px;
+}
+.goals-page .scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.goals-page .scope-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+}
+/* the mark is the entity, mood badge and all. Same size as a task row's mark:
+   at 16–24 px the badge was unreadable, which is why these chips looked faceless. */
+.goals-page .scope-chips button .mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.goals-page .scope-chips button:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.goals-page .scope-chips button[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+}
+.goals-page .scope-chips button:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.goals-page .scope-fld .hint b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.goals-page .scope-fld .hint code {
+  padding: 1px 4px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+/* a week is one row of taller days: the place "what lands now" is read */
+.goals-page .dcal-grid[data-view='week'] .dcal-cell {
+  min-height: 156px;
+}
+.goals-page .dcal-grid[data-view='week'] .dcal-chip {
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+}
+.goals-page .plan-warn {
+  margin: 0;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--danger-soft) 45%, var(--bg));
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--danger);
+}
+.goals-page .plan-warn b {
+  font-weight: 500;
+}
+.goals-page .dph .chat-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.goals-page .dph .chat-plan:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.goals-page .dph .chat-plan:disabled {
+  opacity: 0.5;
+}
+.goals-page .dph .add .add-kbd {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* the plan's two readings: the table, or the month it lands on */
+.goals-page .pview {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 12px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+}
+.goals-page .pview button {
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-2xs);
+  background: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+}
+.goals-page .pview button:hover {
+  color: var(--ink);
+}
+.goals-page .pview button[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.goals-page .dcal {
+  padding: 12px 14px 14px;
+}
+.goals-page .dcal-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.goals-page .dcal-m {
+  margin: 0 2px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .dcal-out,
+.goals-page .dcal-due {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .dcal-due {
+  margin-left: 10px;
+  color: var(--accent-ink);
+}
+.goals-page .dcal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+.goals-page .dcal-wd {
+  padding: 5px 7px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .dcal-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 74px;
+  padding: 4px 5px 5px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.goals-page .dcal-cell[data-off='1'] {
+  background: var(--surface);
+}
+.goals-page .dcal-d {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.goals-page .dcal-d[data-today='1'] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.goals-page .dcal-chip {
+  display: block;
+  padding: 1px 4px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--r-2xs);
+  background: var(--surface-2);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goals-page .dcal-chip[data-p='critical'] {
+  border-left-color: var(--danger);
+}
+.goals-page .dcal-chip[data-p='major'] {
+  border-left-color: var(--accent);
+}
+.goals-page .dcal-chip[data-p='normal'] {
+  border-left-color: var(--ink-2);
+}
+.goals-page .dcal-chip[data-p='minor'] {
+  border-left-color: var(--muted);
+}
+.goals-page .dcal-more {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* segmented words: priority and effort are the app's four/three words, not codes */
+.goals-page .seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.goals-page .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.goals-page .seg button:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.goals-page .seg button[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+}
+.goals-page .seg .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-2xs);
+  background: currentColor;
+}
+.goals-page .seg button[data-p='critical'] .dot {
+  background: var(--danger);
+}
+.goals-page .seg button[data-p='major'] .dot {
+  background: var(--accent);
+}
+.goals-page .seg button[data-p='normal'] .dot {
+  background: var(--ink-2);
+}
+.goals-page .seg button[data-p='minor'] .dot {
+  background: var(--muted);
+}
+
+/* a dialog's quiet action, the same grammar as the composer's Enhance */
+.taskdlg .tasklbl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.taskdlg .tasklbl-row .tasklbl,
+.taskdlg .tasklbl-row .fld-head {
+  margin: 0;
+}
+.taskdlg .task-enh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.taskdlg .task-enh:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.taskdlg .task-enh:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.taskdlg .task-enh svg {
+  color: var(--muted);
+}
+.taskdlg .task-enh:hover:not(:disabled) svg {
+  color: var(--accent-ink);
+}
+
+/* the add-task dialog: one field, then what joining the plan means */
+.modal.taskdlg {
+  width: min(600px, 94vw);
+}
+.modal.taskdlg:focus {
+  outline: none;
+}
+.modal.taskremove {
+  width: min(460px, 94vw);
+}
+.modal.taskremove:focus {
+  outline: none;
+}
+.taskremove .mo-head {
+  padding: 20px 20px 0;
+}
+.taskremove-body {
+  padding: 14px 20px 6px;
+}
+.taskremove .rm-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.taskremove .rm-meta {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taskremove .mo-foot {
+  align-items: center;
+}
+.taskremove .mo-foot .sp {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  /* the question and the buttons are the dialog; the footnote is not */
+  .taskremove .galfoot-why {
+    display: none;
+  }
+}
+.taskdlg .mo-head {
+  padding: 20px 20px 0;
+}
+.taskdlg .tasklede {
+  max-width: 52ch;
+}
+.taskdlg .mo-body {
+  padding: 14px 20px 16px;
+}
+.taskdlg .mo-foot {
+  padding: 12px 20px;
+  align-items: center;
+}
+.taskdlg .tasklbl {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* exactly the goal form's composer: the border is `.cm`'s, the textarea has
+   none, and it is as tall as the one on step 1 */
+.taskdlg .taskfld {
+  border-radius: var(--r);
+}
+.taskdlg .taskfld .slash-input {
+  min-height: 64px;
+}
+.taskdlg .taskex {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 11px;
+}
+.taskdlg .taskex .lbl {
+  margin-right: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taskdlg .taskex-btn {
+  height: 23px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.taskdlg .taskex-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.taskdlg .taskwho {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.taskdlg .taskwho-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 248px;
+  max-width: 100%;
+}
+.taskdlg .taskwho-fld .tasklbl {
+  margin: 0;
+}
+.taskdlg .taskwho-hint {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskdlg .taskctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskdlg .taskctx b {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.taskdlg .taskedit-body {
+  padding: 14px 20px 6px;
+}
+.taskdlg .taskedit-body .fld-solo {
+  margin-bottom: 14px;
+}
+.taskdlg .task-title {
+  min-height: 0;
+}
+.taskdlg .task-title .slash-input {
+  min-height: 44px;
+  padding: 0;
+  font-size: var(--fs-small);
+}
+.taskdlg .taskedit-body .fld-row {
+  gap: 12px;
+}
+.goals-page .seg-pri button {
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 0 8px;
+}
+.taskdlg .taskedit-body .fld-row .fld-solo {
+  margin-bottom: 14px;
+}
+.taskdlg .taskedit-body .opt {
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+/* the close button sits over the head's top-right corner; the lede has to end
+   before it, or a wrapped line runs under the X */
+.taskdlg .tasklede {
+  padding-right: 26px;
+}
+@media (max-width: 600px) {
+  .taskdlg .mo-foot {
+    flex-wrap: wrap;
+  }
+  .taskdlg .taskctx {
+    flex: 1 1 100%;
+    margin: 0 0 4px;
+  }
+  .taskdlg .taskex {
+    margin-top: 9px;
+  }
+}
+
+/* the confirmation: a summary of what will be stored */
+.modal.goalconfirm {
+  width: min(540px, 94vw);
+}
+.goalconfirm .galede {
+  max-width: 52ch;
+}
+.goalconfirm-body {
+  padding: 14px 20px 10px;
+}
+.goalconfirm .conf-facts {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.goalconfirm .conf-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+.goalconfirm .conf-facts dt {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goalconfirm .conf-facts dd {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--ink);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.goalconfirm .conf-note {
+  margin: 10px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.goalconfirm .conf-note.danger {
+  color: var(--danger);
+}
+.goalconfirm .conf-note b {
+  font-weight: 500;
+}
+.goalconfirm .mo-foot {
+  align-items: center;
+}
+.goalconfirm .mo-foot .sp {
+  flex: 1;
+}
+
+/* the foot of step 2: nothing writes itself */
+.goals-page .plan-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 0 8px;
+}
+.goals-page .plan-foot .why {
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.goals-page .draft-note {
+  margin: 2px 4px 8px;
+}
+.goals-page .blank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 34px 24px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  text-align: center;
+}
+.goals-page .blank svg {
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.goals-page .blank h3 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-h6);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.goals-page .blank p {
+  margin: 0;
+  max-width: 56ch;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.goals-page .blank .row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.goals-page .skel {
+  display: block;
+  background: var(--skel);
+  border-radius: var(--r-2xs);
+  animation: goal-pulse 1.4s ease-in-out infinite;
+}
+.goals-page .grow > .skel:only-child,
+.goals-page .bt-row > .skel:only-child {
+  grid-column: 1 / -1;
+}
+@keyframes goal-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goals-page .skel {
+    animation: none;
+  }
+}
+
+/* ── the create flow ──────────────────────────────────────────────────── */
+/* the head, the step track and the plan take the page's full band; step 1's
+   form keeps its own 820 px reading column inside it */
+.goals-page .goal-wiz {
+  max-width: none;
+}
+.goals-page .steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 0 0 20px;
+}
+.goals-page .steps .st {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+}
+.goals-page .steps .st .num {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  flex: none;
+}
+.goals-page .steps .st .lb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .steps .st[data-on='1'] {
+  color: var(--ink);
+}
+.goals-page .steps .st[data-on='1'] .num {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.goals-page .steps .st[data-done='1'] .num {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.goals-page .steps .ln {
+  flex: 1 1 24px;
+  min-width: 14px;
+  height: 1px;
+  margin: 0 10px;
+  background: var(--border);
+}
+.goals-page .wiz {
+  max-width: 820px;
+  padding: 30px 36px 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.goals-page .wiz-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .wiz-foot .why {
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.goals-page .split > .wiz-foot {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.goals-page .fld-solo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+/* entity · harness · MCP: three picks on one line, the composer below */
+.goals-page .fld-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.goals-page .fld-row .fld-solo {
+  margin-bottom: 8px;
+}
+.goals-page .fld-row-hint {
+  display: block;
+  margin: -6px 0 18px;
+}
+.goals-page .fld-row-hint code {
+  padding: 1px 4px;
+  border-radius: var(--r-2xs);
+  background: var(--surface-2);
+}
+@media (max-width: 700px) {
+  /* a 55 px month cell cannot hold a title: the chips become the heat of the plan */
+  .goals-page .dcal-cell {
+    min-height: 46px;
+    padding: 3px;
+  }
+  .goals-page .dcal-chip {
+    height: 3px;
+    padding: 0;
+    border-left: 0;
+    border-radius: var(--r-pill);
+    font-size: 0;
+    background: var(--border-strong);
+  }
+  .goals-page .dcal-chip[data-p='critical'] {
+    background: var(--danger);
+  }
+  .goals-page .dcal-chip[data-p='major'] {
+    background: var(--accent);
+  }
+  .goals-page .dcal-chip[data-p='normal'] {
+    background: var(--ink-2);
+  }
+  .goals-page .dcal-chip[data-p='minor'] {
+    background: var(--muted);
+  }
+  .goals-page .dcal-out {
+    display: none;
+  }
+  .goals-page .fld-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+.goals-page .fld-solo > label,
+.goals-page .fld-solo .fld-head {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .fld-solo > label b {
+  color: var(--danger);
+  font-weight: 400;
+}
+.goals-page .fld-solo input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
+.goals-page .fld-solo input:hover {
+  border-color: var(--field-edge);
+}
+.goals-page .fld-solo input::placeholder {
+  color: var(--muted);
+}
+.goals-page .fld-solo input:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* `surfaces.css` owns `.hint` as a pill control (a harness picker); a field's
+   hint is a sentence, so the goals page resets the pill back to text. */
+.goals-page .hint {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: text;
+  white-space: normal;
+}
+.goals-page .danger {
+  color: var(--danger);
+}
+.goals-page .cm {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+/* The chat's composer is docked in `.cp-dock`; here it is docked in this card,
+   and the card's own foot is the one action row (Draft tasks lives below it), so
+   the composer's attach/send rail is not drawn again. */
+.goals-page .cm-composer {
+  padding: 8px 10px 6px;
+}
+.goals-page .cm-composer .slash-compose {
+  width: 100%;
+}
+.goals-page .cm-composer .slash-input {
+  min-height: 64px;
+  padding: 0;
+  font-size: var(--fs-small);
+}
+/* the composer's own rail is the thread's: attach, enhance, send. It is not a
+   second footer — `Draft tasks` stays the page's one primary button, and a Send
+   here is a send of the sentence, which is the same act. */
+.goals-page .cm:hover {
+  border-color: var(--field-edge);
+}
+.goals-page .cm:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.goals-page .cm[data-state='error'] {
+  border-color: var(--danger);
+}
+.goals-page .cm-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  row-gap: 4px;
+  flex-wrap: wrap;
+  min-height: 30px;
+  padding: 0 10px 6px;
+}
+.goals-page .cm-hint {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.goals-page .cm-hint kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.goals-page .cm-hint.danger {
+  color: var(--danger);
+  white-space: normal;
+}
+.goals-page .cm-grow {
+  flex: 1;
+}
+.goals-page .dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.goals-page .dates button {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+.goals-page .dates button:hover {
+  background: var(--bg);
+  border-color: var(--field-edge);
+  color: var(--ink);
+}
+.goals-page .dates button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+.goals-page .dates .own {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.goals-page .dates input[type='date'] {
+  width: auto;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+.goals-page .priv {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goals-page .priv label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  cursor: pointer;
+}
+.goals-page .priv label:hover {
+  border-color: var(--border-strong);
+}
+.goals-page .priv label[data-on='1'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.goals-page .priv input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+/* the radios are visually hidden, so the visible ring has to be the label's —
+   otherwise a keyboard jump lands on a card with no sign it was focused */
+.goals-page .priv label:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.goals-page .fld-key {
+  margin-left: 4px;
+}
+.goals-page .priv .rd {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.goals-page .priv label[data-on='1'] .rd {
+  border: 4px solid var(--ink);
+}
+.goals-page .priv .t {
+  min-width: 0;
+}
+.goals-page .priv .t b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.goals-page .priv .t span {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.goals-page .skel-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.goals-page .skel-task {
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+  min-height: 40px;
+}
+.goals-page .skel-task:first-child {
+  border-top: 0;
+}
+
+/* ── the backlog: one table, grouped by priority ──────────────────────── */
+.goals-page .filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.goals-page .tok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  cursor: default;
+}
+.goals-page button.tok {
+  cursor: pointer;
+}
+.goals-page .tok .l {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .tok[data-kind='connector'],
+.goals-page .tok[data-kind='goal'] {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--bg));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.goals-page .tok[data-state='missing'] {
+  border-style: dashed;
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.goals-page .tok-empty {
+  border-style: dashed;
+  color: var(--muted);
+  cursor: pointer;
+}
+.goals-page .bt {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--bg);
+}
+.goals-page .bt-row,
+.goals-page .bt-head {
+  display: grid;
+  /* 74 px is the measured fit for `Critical` (69 px) — the one track in this
+     sheet that is fixed, because the head and every row are separate grids and a
+     `max-content` track would size per row and break the column alignment. */
+  grid-template-columns: 18px 74px minmax(0, 1fr) 190px 150px 100px 26px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 8px;
+}
+.goals-page .bt-head {
+  min-height: 30px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .bt-head .r {
+  text-align: right;
+}
+.goals-page .bt-list {
+  border: 0;
+  border-radius: 0;
+}
+.goals-page .bt-row {
+  min-height: 40px;
+  padding: 6px 10px 6px 8px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .bt-row:first-child {
+  border-top: 0;
+}
+.goals-page .bt-row .src,
+.goals-page .bt-row .tk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .bt-row .tdate {
+  text-align: right;
+}
+.goals-page .bt-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.goals-page .bt-group:first-child {
+  border-top: 0;
+}
+.goals-page .bt-group .c {
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.goals-page .bt-group [data-p='critical'] {
+  color: var(--danger);
+}
+.goals-page .bt-group [data-p='major'] {
+  color: var(--accent-ink);
+}
+.goals-page .bt-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .bt-foot b {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+/* ── the calendar ─────────────────────────────────────────────────────── */
+.goals-page .agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.goals-page .agenda .d {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .agenda .d b {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+.goals-page .agenda-empty {
+  padding: 20px 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.goals-page .cal-foot {
+  margin-top: 12px;
+}
+
+/* ── the breakpoints the shell already has ───────────────────────────── */
+@media (max-width: 1180px) {
+  .goals-page .bt-row,
+  .goals-page .bt-head {
+    grid-template-columns: 18px 74px minmax(0, 1fr) 168px 92px 26px;
+  }
+  .goals-page .bt-head .h5,
+  .goals-page .bt-row .gl {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .goals-page .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goals-page .draft-brief {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goals-page .dsh-stats > div {
+    padding: 10px 12px;
+  }
+  .goals-page .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goals-page .ghead {
+    display: none;
+  }
+  .goals-page .grow {
+    grid-template-columns: minmax(0, 1fr) 96px;
+    row-gap: 3px;
+  }
+  .goals-page .grow .bar,
+  .goals-page .grow .tmenu {
+    display: none;
+  }
+  .goals-page .grow .cnt {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .goals-page .grow .due {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: left;
+  }
+}
+@media (max-width: 760px) {
+  .goals-page .agenda {
+    display: flex;
+  }
+  .goals-page .bt-head {
+    display: none;
+  }
+  .goals-page .bt-row {
+    grid-template-columns: 18px max-content minmax(0, 1fr) 92px 26px;
+    row-gap: 2px;
+    padding-block: 8px;
+  }
+  .goals-page .bt-row .chk {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .goals-page .bt-row .pri {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .goals-page .bt-row .tx {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .goals-page .bt-row .tdate {
+    grid-column: 4;
+    grid-row: 1;
+    text-align: right;
+  }
+  .goals-page .bt-row .tmenu-wrap {
+    grid-column: 5;
+    grid-row: 1;
+  }
+  .goals-page .bt-row .gl {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+  .goals-page .bt-row .te {
+    grid-column: 4 / 6;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .goals-page .bt-row .tmenu {
+    opacity: 1;
+  }
+  /* the goal page's row: title on line 1, token and date on line 2. The
+     backlog row has its own five-column template above and must not inherit
+     this one. */
+  .goals-page .task:not(.bt-row) {
+    grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
+    gap: 6px;
+    padding: 9px 8px;
+    row-gap: 4px;
+  }
+  .goals-page .task .tk {
+    grid-column: 3 / 4;
+  }
+  .goals-page .task.task-wide {
+    grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
+  }
+  .goals-page .task.task-wide .te {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .goals-page .task.task-wide .eff {
+    display: none;
+  }
+  .goals-page .task.task-wide .tk {
+    display: none;
+  }
+  .goals-page .task.task-wide .tdate {
+    grid-column: 3;
+    grid-row: 3;
+    justify-self: start;
+  }
+  .goals-page .dhead {
+    display: none;
+  }
+  .goals-page .task.task-wide,
+  .goals-page .task.task-wide.task-no-source {
+    grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
+  }
+  .goals-page .dsh-stats dd {
+    font-size: var(--fs-h6);
+  }
+  .goals-page .dpw-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goals-page .dpw-plot {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 16px 14px 10px;
+  }
+  .goals-page .dpw-cols {
+    height: 108px;
+  }
+  .goals-page .task:not(.bt-row) .tdate {
+    grid-column: 3 / 4;
+    text-align: left;
+    justify-self: start;
+  }
+  .goals-page .task:not(.bt-row) .tmenu-wrap {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .goals-page .task:not(.bt-row) .tmenu {
+    opacity: 1;
+  }
+  .goals-page .task .crumb {
+    display: block;
+    margin-top: 2px;
+  }
+  .goals-page .agenda .task {
+    grid-template-columns: 13px minmax(0, 1fr) 78px;
+  }
+  .goals-page .agenda .task .pri,
+  .goals-page .agenda .task .tk,
+  .goals-page .agenda .task .tmenu-wrap {
+    display: none;
+  }
+  .goals-page .agenda .task .tdate {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .goals-page .cal-meta {
+    margin-bottom: 4px;
+  }
+}
+@media (min-width: 761px) {
+  .goals-page .agenda {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .goals-subnav {
+    gap: 14px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .goals-page .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goals-page .chk::after {
+    inset: -16px;
+  }
+  .goals-page .steps .st .lb {
+    display: none;
+  }
+  .goals-page .steps .st[data-on='1'] .lb {
+    display: inline;
+  }
+  .goals-page .wiz {
+    padding: 20px 16px 24px;
+  }
+  .goals-page .dates button,
+  .goals-page .dates input[type='date'] {
+    height: 34px;
+  }
+  .goals-page .goalbar .top .pace {
+    margin-left: 0;
+    flex: 1 1 100%;
+  }
+}
+
+/* ── the create page's stage ────────────────────────────────────────────
+   The sign-in screen's bargain — a full warm sky, a centred white card — in a
+   goal's own language: the skyline is the work left, the rings are today's pace,
+   the ticks are tasks closing. It fills the whole content area; the wizard is a
+   narrower card over it, so the animation has room instead of living in the two
+   margins of an 1180 band. */
+.view.detail-view.goals-new {
+  position: relative;
+  min-height: calc(100vh - var(--appbar-h));
+  /* no `overflow` here: a clipping ancestor would anchor the sticky sub-nav to
+     this box and it would scroll away. The scene clips its own children. */
+}
+/* `directory.css` hands every `.detail-view` child the reading measure; the
+   scene is not reading content, so it takes the whole page back. */
+.view.detail-view.goals-new > .goals-sky {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  z-index: 0;
+}
+.view.detail-view.goals-new > .goals-page {
+  position: relative;
+  z-index: 1;
+  width: min(100% - (2 * var(--view-pad)), 820px);
+  margin: 26px auto 48px;
+}
+.goals-sky {
+  overflow: hidden;
+  pointer-events: none;
+  contain: paint;
+  background:
+    radial-gradient(120% 90% at 50% -20%, color-mix(in oklab, var(--accent) 34%, var(--bg)), transparent 62%),
+    linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, var(--bg)) 0%, var(--accent-soft) 100%);
+}
+.goals-sky > * {
+  position: absolute;
+  display: block;
+}
+
+/* two warm clouds, drifting out of step */
+.gs-glow {
+  inset: -25%;
+  background:
+    radial-gradient(38% 42% at 14% 12%, color-mix(in oklab, var(--accent) 40%, transparent), transparent 68%),
+    radial-gradient(34% 38% at 88% 78%, color-mix(in oklab, var(--accent) 30%, transparent), transparent 70%);
+  animation: gs-drift 26s ease-in-out infinite alternate;
+}
+@keyframes gs-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 2%, 0) scale(1.08);
+  }
+}
+
+/* the skyline: one bar per week of work, shimmering as it waits */
+.gs-bars {
+  left: -2%;
+  right: -2%;
+  bottom: 0;
+  height: 150px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.gs-bars i {
+  flex: 1;
+  border-radius: var(--r-2xs) var(--r-2xs) 0 0;
+  background: color-mix(in oklab, var(--accent-ink) 16%, transparent);
+  animation: gs-bar 7s ease-in-out infinite alternate;
+}
+.gs-bars i[data-tone='1'] {
+  background: color-mix(in oklab, var(--accent-ink) 24%, transparent);
+}
+.gs-bars i[data-tone='2'] {
+  background: color-mix(in oklab, var(--accent-ink) 32%, transparent);
+}
+@keyframes gs-bar {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* three rings opening where today sits, then a dot */
+.gs-sonar {
+  top: 78px;
+  right: 6%;
+  width: min(360px, 30vw);
+  aspect-ratio: 1;
+}
+.gs-sonar i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid color-mix(in oklab, var(--accent) 82%, transparent);
+  border-radius: 50%;
+  opacity: 0;
+  animation: gs-ping 5.2s ease-out infinite;
+}
+.gs-sonar i:nth-child(2) {
+  animation-delay: 1.7s;
+}
+.gs-sonar i:nth-child(3) {
+  animation-delay: 3.4s;
+}
+.gs-sonar b {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--accent) 88%, var(--bg));
+  box-shadow: 0 0 0 8px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+@keyframes gs-ping {
+  0% {
+    transform: scale(0.12);
+    opacity: 0.85;
+  }
+  70% {
+    opacity: 0.18;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+/* closed tasks, rising and turning as they fade */
+.gs-tick {
+  bottom: -24px;
+  border-radius: var(--r-2xs);
+  background: color-mix(in oklab, var(--accent) 88%, var(--bg));
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--bg) 40%, transparent);
+  opacity: 0;
+  animation-name: gs-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes gs-rise {
+  0% {
+    transform: translate3d(0, 30px, 0) rotate(0deg) scale(0.6);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--dx, 12px), -82vh, 0) rotate(200deg) scale(1);
+    opacity: 0;
+  }
+}
+
+.gs-scan {
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    color-mix(in oklab, var(--ink) 3%, transparent) 0 1px,
+    transparent 1px 4px
+  );
+  opacity: 0.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-glow,
+  .gs-bars i,
+  .gs-sonar i,
+  .gs-tick {
+    animation: none;
+  }
+  .gs-tick {
+    opacity: 0;
+  }
+}
+
+/* the wizard is the card over the scene: near-opaque paper and a blur, so the
+   form is read, not the animation behind it */
+.goals-page.goals-create {
+  position: relative;
+  isolation: isolate;
+}
+.goals-create > .goal-wiz {
+  position: relative;
+  z-index: 1;
+}
+.goals-create .wiz {
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.05);
+  backdrop-filter: blur(10px) saturate(1.05);
+  /* The stage is the one surface that lifts its card off a picture; the shadow is
+     the skyline's warm ink, not a grey drop shadow. */
+  box-shadow: 0 18px 50px color-mix(in oklab, var(--accent-ink) 12%, transparent);
+}
+@media (max-width: 700px) {
+  .gs-sonar {
+    top: 50px;
+    right: 0;
+    width: 170px;
+  }
+  .gs-bars {
+    height: 96px;
+  }
+  .view.detail-view.goals-new > .goals-page {
+    margin-top: 18px;
+  }
+}
+
+/* ── the plan's conversation: a drawer, not a thread ────────────────────────
+   A goal draft has no thread and no rail row, so its conversation lives beside
+   the plan it talks about. The drawer asks; the page writes. */
+.goalchat {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  width: min(400px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  box-shadow: -18px 0 48px rgba(10, 10, 10, 0.12);
+}
+.goalchat .gc-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.gc-title {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 30px;
+}
+.gc-title b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-title span {
+  font-size: var(--fs-micro);
+  font-family: var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goalchat .gc-x {
+  top: 13px;
+  right: 12px;
+}
+.goalchat .gc-pick {
+  align-self: flex-start;
+}
+.goalchat .gc-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.goalchat .gc-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.goalchat .gc-empty b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.goalchat .gc-empty code {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink);
+}
+.gc-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.gc-msg[data-role='user'] {
+  align-items: flex-end;
+}
+.gc-msg[data-role='user'] .gc-who {
+  flex-direction: row-reverse;
+}
+.gc-msg[data-role='user'] .gc-text {
+  background: var(--surface-2, var(--surface));
+  border-color: var(--border);
+}
+.gc-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-who b {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.gc-text {
+  margin: 0;
+  /* shrink to the words: a short answer is a line, not a card */
+  max-width: 92%;
+  align-self: flex-start;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gc-msg[data-role='user'] .gc-text {
+  align-self: flex-end;
+  border-color: var(--border);
+}
+.gc-card {
+  width: 100%;
+  margin-top: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  overflow: hidden;
+}
+.gc-card[data-applied='1'] {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.gc-card-sum {
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.gc-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 5px 0;
+}
+.gc-card li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 11px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.gc-card li .l {
+  flex: none;
+  min-width: 52px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-card li[data-kind='add'] .l {
+  color: var(--accent-ink);
+}
+.gc-card li[data-kind='remove'] .l {
+  color: var(--danger);
+}
+.gc-card li .t {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.gc-card li .m {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-align: right;
+}
+.gc-card li[data-kind='sentence'] {
+  flex-direction: column;
+  gap: 3px;
+}
+.gc-card li[data-kind='sentence'] q {
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink);
+  quotes: '“' '”';
+}
+.gc-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-top: 1px solid var(--border);
+}
+.gc-card-done {
+  margin: 0;
+  padding: 8px 11px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.gc-wait b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-wait .d {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.gc-wait-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.gc-wait-head .model-spin {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+.goalchat .gc-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+/* The `/` and `@` menu is absolutely positioned against the composer. In a card
+   the `.cm` wrapper is the positioned box; in this drawer there is no wrapper,
+   so without this the menu anchors to the fixed panel and opens off-screen. */
+.goalchat .slash-compose {
+  position: relative;
+  width: 100%;
+}
+.gc-err {
+  padding: 7px 9px;
+  border: 1px solid color-mix(in oklab, var(--danger) 26%, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.gc-note {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* The drawer pushes the page on a wide screen, so the head's verbs stay
+   reachable — a panel that hides the button it was opened from is a trap. Under
+   the breakpoint it overlays, and its own close control is the way out. */
+@media (min-width: 1180px) {
+  .goal-wiz.chat-open {
+    padding-right: 420px;
+  }
+  .goals-page.chat-open {
+    padding-right: 420px;
+  }
+}
+@media (max-width: 1179px) {
+  .goal-wiz.chat-open,
+  .goals-page.chat-open {
+    padding-right: 0;
+  }
+}
+@media (max-width: 640px) {
+  .goalchat {
+    width: 100vw;
+    border-left: 0;
+  }
+}
+
+
+/* ── the goal page is the same report, after the write ───────────────────
+   Step 2 ends on a brief, a floor of numbers and one table; the goal opens with
+   the same three, so the page you land on is the plan you decided. */
+.goals-page .goal-brief .dbrief-main {
+  gap: 10px;
+}
+.goals-page .goal-brief .goalbar {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.goals-page .goal-brief .dbrief-side .draft-shape {
+  padding: 0;
+}
+.goals-page .tlock {
+  display: inline;
+  margin-right: 5px;
+  color: var(--muted);
+  vertical-align: -1px;
+}
+/* the plan's header on a phone: the verbs stay on one line and the view toggle
+   takes the second, instead of every label wrapping inside its own word */
+@media (max-width: 640px) {
+  .goals-page .dph {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .goals-page .dph h2,
+  .goals-page .dph .c,
+  .goals-page .dph .add,
+  .goals-page .dph .chat-plan,
+  .goals-page .dph .pview {
+    white-space: nowrap;
+  }
+  .goals-page .dph .pview {
+    order: 4;
+  }
+  .goals-page .goalbar .of .rule {
+    display: none;
+  }
+  .goals-page .dsh-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .goals-page .dsh-stats > div:nth-child(4) {
+    border-left: 0;
+  }
+  .goals-page .dsh-stats > div:nth-child(5) {
+    grid-column: span 2;
+  }
+  .goals-page .dsh-stats dd {
+    font-size: var(--fs-small);
+  }
+}
+
+/* the index, the backlog and the calendar share the stage: a backdrop behind
+   the page, never a backdrop over it. The view fills the scroller even when the
+   content does not, or a short page leaves a white strip under the sky. */
+.view.detail-view.goals-stage,
+.view.detail-view.goals-goal,
+.view.detail-view.goals-new {
+  min-height: 100%;
+}
+.view.detail-view.goals-stage {
+  position: relative;
+}
+.view.detail-view.goals-stage > .goals-sky {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  z-index: 0;
+}
+.view.detail-view.goals-stage > .goals-subnav,
+.view.detail-view.goals-stage > .goals-page {
+  position: relative;
+  z-index: 1;
+}
+
+/* ── a goal's own appearance ─────────────────────────────────────────────
+   The same backdrop the new-goal page uses, plus one picture and an emoji. The
+   report stays above it: a backdrop that dims the plan is not a backdrop. */
+.view.detail-view.goals-goal {
+  position: relative;
+}
+.view.detail-view.goals-goal > .goals-sky,
+.view.detail-view.goals-goal > .goal-photo {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  z-index: 0;
+}
+.view.detail-view.goals-goal > .goal-photo {
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+.view.detail-view.goals-goal > .goal-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--goal-tint, var(--bg)) 26%, color-mix(in oklab, var(--bg) 74%, transparent));
+}
+.view.detail-view.goals-goal > .goals-subnav,
+.view.detail-view.goals-goal > .goals-page {
+  position: relative;
+  z-index: 1;
+}
+/* The mark sits beside the h1, not inside it, so `em` was 0.82 of the body's
+   14 px — an 11 px emoji next to a 34 px title. It is sized from the title's
+   own step and stays a touch smaller than the capitals. */
+.goals-page .goal-emoji {
+  font-size: calc(var(--fs-h1) * 0.9);
+  line-height: 1;
+  vertical-align: -3px;
+}
+.view.detail-view.goals-goal {
+  background: color-mix(in oklab, var(--goal-tint, var(--bg)) 9%, var(--bg));
+}
+.view.detail-view.goals-goal.has-tint > .goals-sky {
+  --accent: var(--goal-tint);
+}
+
+/* the timeline is its own row, after the numbers, not a header above them */
+.goals-page .goal-timeline {
+  grid-column: 1 / -1;
+  padding: 6px 20px 14px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .goal-brief .dbrief-main .dsh-body {
+  margin: 8px 0 14px;
+}
+.goals-page .goal-brief .panel-bare {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+.goals-page .goal-brief .panel-bare .panel-h {
+  padding: 0 0 6px;
+  border: 0;
+  background: none;
+}
+.goals-page .goal-note {
+  margin: 14px 0 0;
+}
+
+/* Dust: the same stage, quieter — warm specks instead of a skyline. */
+.goals-stars {
+  background:
+    radial-gradient(100% 80% at 50% 0%, color-mix(in oklab, var(--accent) 10%, var(--bg)), transparent 70%),
+    linear-gradient(180deg, var(--bg) 0%, color-mix(in oklab, var(--accent) 8%, var(--bg)) 100%);
+}
+.goals-stars .gs-star {
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--accent) 55%, var(--ink));
+  opacity: 0.45;
+  animation: gs-float 18s ease-in-out infinite alternate;
+}
+@keyframes gs-float {
+  from {
+    transform: translate3d(0, 12px, 0);
+    opacity: 0.2;
+  }
+  to {
+    transform: translate3d(14px, -18px, 0);
+    opacity: 0.6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goals-stars .gs-star {
+    animation: none;
+  }
+}
+
+/* the lock is a control, not a hidden menu item: the row shows it */
+.goal-plan .dhead {
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 80px;
+}
+.goal-plan .task.task-wide.task-no-source,
+.goal-plan .task.task-wide {
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 80px;
+}
+.goals-page .tmenu-wrap {
+  gap: 2px;
+}
+.goals-page .tlock-btn,
+.goals-page .tbrief-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.goals-page .tlock-btn:hover,
+.goals-page .tbrief-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.goals-page .tlock-btn[aria-pressed='true'],
+.goals-page .tbrief-btn {
+  color: var(--accent-ink);
+}
+.goals-page .tbrief-btn:hover {
+  color: var(--ink);
+}
+
+/* ── the customize dialog ─────────────────────────────────────────────── */
+.modal.goalcustom {
+  width: min(600px, 94vw);
+  max-height: min(90vh, 780px);
+}
+.goalcustom-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px 20px 10px;
+  overflow-y: auto;
+}
+.gc-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.gc-fld-head b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-fld-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.gc-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gc-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-h5);
+  cursor: pointer;
+}
+.gc-icon-btn:hover {
+  border-color: var(--ink);
+}
+.gc-icon-add {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.gc-icon-txt {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+/* the emoji library, the same drawer the entity mark opens */
+.gc-drawer {
+  margin-top: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  overflow: hidden;
+}
+.gc-drawer-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+}
+.gc-search {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+}
+.gc-count {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.gc-groups {
+  display: flex;
+  gap: 4px;
+  padding: 6px 9px 0;
+  flex-wrap: wrap;
+}
+.gc-groups button {
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+}
+.gc-groups button[aria-selected='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+.gc-glyphs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+  gap: 2px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 8px 9px 10px;
+}
+.gc-glyphs button {
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font-size: var(--fs-body);
+  cursor: pointer;
+}
+.gc-glyphs button:hover,
+.gc-glyphs button:focus-visible {
+  background: var(--surface-2);
+}
+.gc-none {
+  grid-column: 1 / -1;
+  margin: 4px 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.gc-colors {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.gc-swatch {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.gc-swatch[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink);
+}
+.gc-swatch-none {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--surface),
+    var(--surface) 3px,
+    var(--bg) 3px,
+    var(--bg) 6px
+  );
+}
+.gc-wheel-row {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.gc-light {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gc-light input[type='range'] {
+  width: 150px;
+  accent-color: var(--ink);
+}
+.gc-light b {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.gc-backs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.gc-back {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.gc-back[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.gc-back b {
+  margin-top: 5px;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--ink);
+}
+.gc-back > span:last-child {
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.gc-back-sw {
+  display: block;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  overflow: hidden;
+}
+.gc-back-sw[data-back='sky'] {
+  background:
+    radial-gradient(70% 90% at 50% 0%, color-mix(in oklab, var(--sw, var(--accent)) 45%, var(--bg)), transparent 70%),
+    color-mix(in oklab, var(--sw, var(--accent)) 18%, var(--bg));
+}
+.gc-back-sw[data-back='stars'] {
+  background:
+    radial-gradient(2px 2px at 22% 30%, var(--sw, var(--accent)), transparent 60%),
+    radial-gradient(2px 2px at 62% 62%, color-mix(in oklab, var(--sw, var(--accent)) 60%, var(--ink)), transparent 60%),
+    radial-gradient(1.5px 1.5px at 82% 24%, var(--sw, var(--accent)), transparent 60%),
+    color-mix(in oklab, var(--sw, var(--accent)) 8%, var(--bg));
+}
+.gc-back-sw[data-back='none'] {
+  background: var(--surface);
+}
+.gc-back-sw img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gc-photo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.gc-photo {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 78px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow: hidden;
+}
+.gc-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gc-photo-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gc-file {
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+}
+.gc-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.gc-refused {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+@media (max-width: 640px) {
+  .gc-backs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goal-plan .tlock-btn,
+  .goal-plan .tbrief-btn,
+  .goals-page .tbrief-btn {
+    display: none;
+  }
+}
+
+.goals-page .gicon {
+  margin-right: 7px;
+}
+
+.goalcustom .gc-refused-foot {
+  margin: 0;
+  padding: 0 20px 8px;
+}
+
+/* the goal page's brief: title editing, four numbers, and the goal's own hue */
+.goals-page .goal-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.goals-page .goal-title {
+  margin: 0;
+}
+.goals-page .goal-title.is-editable {
+  cursor: text;
+}
+.goals-page .goal-title.is-editable:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 5px;
+}
+.goals-page .goal-title:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: var(--r-2xs);
+}
+.goals-page .goal-title-input {
+  width: min(720px, 100%);
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-h1);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.goals-page .goal-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 640px) {
+  .goals-page .goal-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goals-page .goal-stats > div:nth-child(4) {
+    grid-column: auto;
+  }
+  .goals-page .goal-stats > div:nth-child(3) {
+    border-left: 0;
+  }
+  .goals-page .goal-title-input {
+    font-size: var(--fs-h2);
+  }
+  .goals-page .goal-emoji {
+    font-size: calc(var(--fs-h2) * 0.9);
+  }
+}
+
+/* the calendar chip's reading: title, then the facts the row carries */
+.goals-page .dcal-chipwrap {
+  display: block;
+  min-width: 0;
+}
+.dcal-tip {
+  position: fixed;
+  z-index: 120;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: max-content;
+  max-width: 290px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  box-shadow: 0 14px 34px rgba(10, 10, 10, 0.14);
+  pointer-events: none;
+}
+.dcal-tip b {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dcal-tip span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: normal;
+}
+.dcal-tip .dcal-tip-src {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* the backlog's own search: a field, not a modal — the table is the answer */
+.goals-page .bt-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: min(340px, 100%);
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted);
+}
+.goals-page .bt-search:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.goals-page .bt-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  outline: none;
+}
+.goals-page .bt-search input::placeholder {
+  color: var(--muted);
+}
+
+/* the shared calendar reads as one card, like the plan it draws */
+.goals-page .calendar-card {
+  padding: 4px 0 0;
+}
+.goals-page .calendar-card .dcal {
+  padding: 6px 12px 12px;
+}
+.goals-page .gicon {
+  font-style: normal;
+}
+
+/* the goal table's extra menu column is a desktop track: on a phone the row is
+   four columns again, and the lock lives in the menu */
+@media (max-width: 760px) {
+  .goal-plan .dhead {
+    display: none;
+  }
+  .goal-plan .task.task-wide,
+  .goal-plan .task.task-wide.task-no-source {
+    grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
+  }
+  .goal-plan .tlock-btn {
+    display: none;
+  }
+}
+
+/* ── a task's brief ─────────────────────────────────────────────────────
+   The row shows that one exists; the dialog is where it is read, written or
+   linked. The file lives on the artifact shelf, so the dialog is a viewer with
+   three modes, not a second shelf. */
+.goals-page .tbrief {
+  display: inline;
+  margin-right: 5px;
+  color: var(--accent-ink);
+  vertical-align: -1px;
+}
+.goals-page .brief-field .brief-link-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.goals-page .brief-state {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .brief-state[data-on='1'] {
+  color: var(--ink);
+}
+.modal.taskbrief {
+  width: min(760px, 94vw);
+  max-height: min(90vh, 820px);
+}
+/* A brief is an artifact, so the reading takes the surface: the document is
+   the reason the dialog exists, and a 760 px column was showing a 1200 px
+   design through a letterbox. Writing stays narrow — the form is a form. */
+.modal.taskbrief[data-mode='view'] {
+  width: calc(100vw - 40px);
+  height: calc(100dvh - 40px);
+  max-height: none;
+}
+.taskbrief[data-mode='view'] .tasklede {
+  display: none;
+}
+.taskbrief[data-mode='view'] .taskbrief-body {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 16px;
+}
+.taskbrief[data-mode='view'] .brief-file {
+  flex: none;
+}
+.taskbrief[data-mode='view'] .brief-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.taskbrief[data-mode='view'] .brief-preview .artifact-preview {
+  min-height: 0;
+}
+.taskbrief[data-mode='view'] .brief-prose {
+  flex: 1;
+  max-width: 84ch;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .modal.taskbrief[data-mode='view'] {
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 16px);
+  }
+}
+.taskbrief .brief-n {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskbrief-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 14px 20px 12px;
+}
+.taskbrief .brief-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.taskbrief .brief-wait b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.taskbrief .brief-wait .d {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.brief-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.brief-file .bf-name {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.brief-file .bf-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskbrief .brief-prose {
+  max-width: 72ch;
+  font-size: var(--fs-small);
+  line-height: 1.65;
+  color: var(--ink);
+}
+.taskbrief .brief-preview {
+  min-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+/* the artifact viewer's annotate dock belongs to its own page: in a dialog it
+   floats over the footer and hides the verbs */
+.taskbrief .annotate-dock {
+  display: none;
+}
+.taskbrief .brief-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brief-fld-head b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.brief-fld-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-formats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.brief-format {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.brief-format[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.brief-format b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.brief-format span {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-note {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  color: var(--ink);
+  resize: vertical;
+}
+.brief-note:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.brief-why {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-why b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.brief-empty {
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.brief-empty b {
+  display: block;
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .brief-formats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── the archive ─────────────────────────────────────────────────────────
+   The index's row without the progress bar: a title you can open, the count it
+   stopped at, its deadline and the day it was archived. */
+.goals-page .arch-head,
+.goals-page .arch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 110px 200px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+.goals-page .arch-head {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .arch-list {
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--r) var(--r);
+  background: var(--bg);
+  overflow: hidden;
+}
+.goals-page .arch-list .arch-row:first-child {
+  border-top: 0;
+}
+.goals-page .arch-row {
+  min-height: 56px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .arch-row .nm {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.goals-page .arch-row .nm b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .arch-row .nm > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .arch-row .cnt,
+.goals-page .arch-row .due {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .arch-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.goals-page .arch-row .btn {
+  justify-self: end;
+}
+@media (max-width: 760px) {
+  .goals-page .arch-head {
+    display: none;
+  }
+  .goals-page .arch-list {
+    border-radius: var(--r);
+  }
+  .goals-page .arch-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    padding: 12px;
+  }
+  .goals-page .arch-row .nm {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .goals-page .arch-acts {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .goals-page .arch-row .cnt {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .goals-page .arch-row .due {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+}
+
+/* the delete dialog's two decisions: a file that may be removed, and a promise
+   that the person read the list above */
+.del-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  cursor: pointer;
+}
+.del-check input {
+  margin-top: 3px;
+  accent-color: var(--ink);
+  flex: none;
+}
+.del-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.del-check b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.del-understand {
+  border-color: color-mix(in oklab, var(--danger) 24%, var(--border));
+  background: color-mix(in oklab, var(--danger-soft) 26%, var(--bg));
+}
+.del-understand b {
+  color: var(--danger);
+}
+
+/* the confirm dialog's one optional cost: a brief per task */
+.conf-briefs {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  cursor: pointer;
+}
+.conf-briefs input {
+  margin-top: 3px;
+  accent-color: var(--ink);
+  flex: none;
+}
+.conf-briefs > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.conf-briefs b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* ── the post-create brief run ──────────────────────────────────────────
+   The draft's live log, on the page that appears after it: a turn per task,
+   with the clock, the bar and the last steps of the turn being written. */
+.goals-page .brief-run {
+  margin-bottom: 14px;
+  padding: 12px 16px 13px;
+  animation: brief-in 0.26s ease both;
+}
+@keyframes brief-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.goals-page .brief-run .br-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goals-page .brief-run .br-top b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .brief-run .br-count,
+.goals-page .brief-run .br-pool,
+.goals-page .brief-run .br-clock {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .brief-run .br-pool {
+  color: var(--ink-2);
+}
+.goals-page .brief-run .br-clock {
+  margin-left: auto;
+}
+.goals-page .brief-run .br-bar {
+  height: 3px;
+  margin: 9px 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+.goals-page .brief-run .br-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.45s ease;
+}
+.goals-page .brief-run .br-task {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .brief-run .br-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.goals-page .brief-run .br-log li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .brief-run .br-log b {
+  flex: none;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.goals-page .brief-run .br-log span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .brief-run .br-done {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .goals-page .brief-run {
+    animation: none;
+  }
+  .goals-page .brief-run .br-bar span {
+    transition: none;
+  }
+}
+
+/* ── the plan's paragraph is a field ─────────────────────────────────────
+   It reads as the report's opening sentence and opens into the app's own
+   composer: `/` skills, `@` mentions and Enhance work there, because the
+   paragraph is written by the same person the plan is. */
+.goals-page .dsh-editable {
+  position: relative;
+  margin: 9px 0 0;
+  padding: 2px 6px 2px 0;
+  border-radius: var(--r-xs);
+  cursor: text;
+}
+.goals-page .dsh-editable > p {
+  margin: 0;
+}
+.goals-page .dsh-editable:hover {
+  background: color-mix(in oklab, var(--surface) 55%, transparent);
+}
+.goals-page .dsh-editable:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+.goals-page .dsh-edit {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  padding-left: 12px;
+  background: linear-gradient(to right, transparent, var(--bg) 22%);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.goals-page .dsh-editable:hover .dsh-edit,
+.goals-page .dsh-editable:focus-visible .dsh-edit {
+  opacity: 1;
+}
+/* the summary is the brief's own field: it fills the card's main column, in
+   both states, so the paragraph does not jump width when it opens */
+.goals-page .dbrief-main .dsh-body,
+.goals-page .dsh-editable,
+.goals-page .dsh-editor {
+  max-width: none;
+}
+.goals-page .dsh-editor {
+  margin: 9px 0 0;
+  width: 100%;
+}
+.goals-page .dsh-editor .cm,
+.goals-page .dsh-editor .slash-compose {
+  width: 100%;
+}
+.goals-page .dsh-editor .cm-composer {
+  padding: 8px 10px 6px;
+}
+.goals-page .dsh-editor .slash-input {
+  min-height: 0;
+  padding: 0;
+  font-size: var(--fs-body);
+  line-height: 1.64;
+}
+/* the paragraph is not a prompt: attachments belong to the goal, not to this
+   sentence about the plan */
+.goals-page .dsh-editor .attach-picker {
+  display: none;
+}
+
+/* effort reads under the priority pill: one column for both, so the table has
+   room for the title and the entity */
+.goals-page .task .eff-in {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}

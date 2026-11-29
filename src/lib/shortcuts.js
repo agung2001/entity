@@ -251,6 +251,68 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    id: 'goals',
+    label: 'On the new goal page',
+    items: [
+      {
+        id: 'goal-title',
+        label: 'Focus the title',
+        desc: 'On New goal: put the caret in the title field.',
+        desktop: ['alt', 'shift', '1'],
+        browser: ['alt', 'shift', '1'],
+      },
+      {
+        id: 'goal-entity',
+        label: 'Choose the planner',
+        desc: 'On New goal: open the Planned by picker — whose harness and skills run the draft.',
+        desktop: ['alt', 'shift', '2'],
+        browser: ['alt', 'shift', '2'],
+      },
+      {
+        id: 'goal-scope',
+        label: 'Choose who works on it',
+        desc: 'On New goal: focus the scope cards. Only these writes each pick into the sentence.',
+        desktop: ['alt', 'shift', '3'],
+        browser: ['alt', 'shift', '3'],
+      },
+      {
+        id: 'goal-sentence',
+        label: 'Focus the goal sentence',
+        desc: 'On New goal: put the caret in the sentence composer, where / and @ work.',
+        desktop: ['alt', 'shift', '4'],
+        browser: ['alt', 'shift', '4'],
+      },
+      {
+        id: 'goal-deadline',
+        label: 'Pick the deadline',
+        desc: 'On New goal: focus the date field. No date is ever pre-filled.',
+        desktop: ['alt', 'shift', '5'],
+        browser: ['alt', 'shift', '5'],
+      },
+      {
+        id: 'goal-privacy',
+        label: 'Choose who can see it',
+        desc: 'On New goal: focus the privacy cards; arrows move between them.',
+        desktop: ['alt', 'shift', '6'],
+        browser: ['alt', 'shift', '6'],
+      },
+      {
+        id: 'goal-draft',
+        label: 'Draft the tasks',
+        desc: 'On New goal: draft from the sentence; on step 2 it creates the goal.',
+        desktop: ['mod', 'enter'],
+        browser: ['mod', 'enter'],
+      },
+      {
+        id: 'goal-task',
+        label: 'Add a task',
+        desc: 'On a drafted plan: open the Add a task dialog.',
+        desktop: ['mod', 'shift', 'T'],
+        browser: ['alt', 'shift', 'T'],
+      },
+    ],
+  },
+  {
     id: 'artifact',
     label: 'In an artifact preview',
     items: [

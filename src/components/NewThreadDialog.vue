@@ -6,6 +6,7 @@ import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
+import { carryFirstMessage } from '@/lib/threadDraft'
 import { agentById, createThread, hub } from '@/stores/hub'
 import { harnesses, loadHarnesses, loadModels, pickableHarnesses } from '@/stores/harnesses'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
@@ -20,10 +21,14 @@ import { scanMachine } from '@/stores/workspaces'
 const props = defineProps({
   open: { type: Boolean, default: false },
   defaults: { type: Object, default: () => ({}) },
+  /* A thread started from a goal arrives with its first turn already written:
+     the dialog shows it, the person can edit it, and ChatView sends it once the
+     thread is open. Empty means the ordinary "pick four things" dialog. */
+  message: { type: String, default: '' },
 })
 const emit = defineEmits(['close', 'created'])
 
-const form = reactive({ entity: '', machine: 'local', harness: 'claude', model: '', dir: '' })
+const form = reactive({ entity: '', machine: 'local', harness: 'claude', model: '', dir: '', message: '' })
 const startKey = shortcutLabel('start-thread')
 /* One digit per field: the dialog is four choices and a button, and reaching for
    the mouse to make any of them is the slow part. All four come from the
@@ -165,6 +170,7 @@ function reset() {
   form.harness = chosen?.harness || pickableHarnesses.value[0]?.id || ''
   form.model = chosen?.model || ''
   form.dir = ''
+  form.message = props.message || ''
   dirOpen.value = false
   error.value = ''
   loadHarnesses().catch(() => {})
@@ -338,6 +344,9 @@ async function submit() {
       model: form.model.trim(),
       dir: form.dir.trim(),
     })
+    /* The thread is the chat page's to drive now; it takes the message and
+       sends the first turn with the same composer the reader would use. */
+    if (form.message.trim()) carryFirstMessage(thread.id, form.message)
     emit('created', thread)
     emit('close')
   } catch (problem) {
@@ -540,6 +549,18 @@ async function submit() {
             <code class="mono">@file:</code> paths resolve from here.
           </template>
         </p>
+      </div>
+
+      <div v-if="message || form.message" class="fld nt-first">
+        <span class="lbl">First message <em class="opt">sent when the thread starts</em></span>
+        <textarea
+          v-model="form.message"
+          class="acct-input nt-first-input"
+          rows="4"
+          spellcheck="true"
+          aria-label="First message"
+          :disabled="busy"
+        ></textarea>
       </div>
 
       <p v-if="error" class="acct-error" role="alert">{{ error }}</p>

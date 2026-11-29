@@ -97,13 +97,13 @@ function baseInvocation(harness, instructions, prompt, model = '') {
  * kept for entity runs, which only need the final text and whose logs are
  * already append-only run files.
  */
-function chatInvocation(harness, instructions, prompt, model = '', mcp = null) {
-  const spec = baseChatInvocation(harness, instructions, prompt, model)
+function chatInvocation(harness, instructions, prompt, model = '', mcp = null, options = {}) {
+  const spec = baseChatInvocation(harness, instructions, prompt, model, options)
   spec.argv = withMcp(harness, spec.argv, mcp)
   return spec
 }
 
-function baseChatInvocation(harness, instructions, prompt, model = '') {
+function baseChatInvocation(harness, instructions, prompt, model = '', options = {}) {
   const preface = `${instructions.trim()}\n\n---\n\n${prompt}`
   const chosen = String(model || '').trim()
   switch (harness) {
@@ -121,6 +121,9 @@ function baseChatInvocation(harness, instructions, prompt, model = '') {
     }
     case 'pi': {
       const argv = ['-p', '--append-system-prompt', instructions, '--mode', 'json']
+      /* A brief and a plan are writing turns, not editing turns: with tools on,
+         pi spends the turn reading the repository and never lands the document. */
+      if (options.noTools) argv.push('--no-tools')
       if (chosen) argv.push('--model', chosen)
       return { cmd: 'pi', argv, stdin: prompt, system: true }
     }
