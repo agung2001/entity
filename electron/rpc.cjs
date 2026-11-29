@@ -24,6 +24,7 @@ const mcpServer = require('./mcp-server.cjs')
 const auth = require('./auth-store.cjs')
 const artifacts = require('./artifact-store.cjs')
 const harnesses = require('./harness-store.cjs')
+const harnessInstall = require('./harness-install.cjs')
 const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
@@ -348,6 +349,14 @@ function createRpc({
       }),
     'harness.setPath': (args) => harnesses.setPath(args),
     'harness.setEnabled': (args) => harnesses.setEnabled(args),
+    /* The wizard's step 2: what this machine has, and the one route by which it
+       can install what is missing. The install streams its log through the same
+       `emit` the run stream uses, so the dev server and the window both see it
+       without a second transport. */
+    'harness.probe': () => harnesses.probe(),
+    'harness.readiness': (args) => harnesses.readiness(args?.id),
+    'harness.install': (args) => harnessInstall.run(args, { emit }),
+    'harness.install.cancel': (args) => harnessInstall.cancel(args?.id),
 
     /* how long a turn may run: one machine-wide number, read when a turn starts */
     'turn.status': () => turnTimeout.status(),
