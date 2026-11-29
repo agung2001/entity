@@ -2591,7 +2591,16 @@ function blockFor(segments, notes) {
       continue
     }
     for (const item of mention.items) {
-      rows.push(`- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation.** Every other kind's row is already
+         addressable by its own words — a thread, a file, an issue — and its link
+         rides in the mention card, because a permalink in a prompt is noise. arXiv
+         rows are titles, authors and dates: without the `abs` address an entity can
+         quote a paper it cannot look up, which is the one thing this connector
+         exists to stop. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      rows.push(
+        `- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`,
+      )
     }
   }
 
