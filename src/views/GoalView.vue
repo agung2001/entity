@@ -547,6 +547,7 @@ async function archive() {
                 :editable="editable"
                 :readonly="readOnly"
                 :pinnable="editable"
+                wide
                 show-entity
                 show-effort
                 :show-source="false"

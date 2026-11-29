@@ -16,7 +16,9 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
+import PickMenu from '@/components/PickMenu.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import { PRIORITY_ORDER, daysTo, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
@@ -28,6 +30,12 @@ const router = useRouter()
 
 const workspace = computed(() => String(route.params.workspace || ''))
 const lateOnly = computed(() => String(route.query.late || '') === '1')
+/* Two filters that change what the table shows, both in the address: a keyword
+   search over the row's own words, and one goal. The old comment said a goal
+   picker was a control that changed nothing — with a search beside it, it is the
+   one filter that makes a long backlog readable. */
+const search = ref(String(route.query.q || ''))
+const goalFilter = ref(String(route.query.goal || ''))
 const pageError = ref('')
 
 const all = computed(() => {
@@ -40,9 +48,25 @@ const all = computed(() => {
   )
   return rows
 })
-const filtered = computed(() =>
-  lateOnly.value ? all.value.filter((row) => row.task.date && (daysTo(row.task.date) ?? 0) < 0) : all.value,
-)
+const goalOptions = computed(() => [
+  { id: '', label: 'All goals', meta: `${openGoals().length}` },
+  ...openGoals().map((goal) => ({
+    id: goal.id,
+    label: goal.title,
+    meta: plural((goal.tasks || []).filter((task) => !task.done).length, 'open task'),
+  })),
+])
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return all.value.filter((row) => {
+    if (lateOnly.value && !(row.task.date && (daysTo(row.task.date) ?? 0) < 0)) return false
+    if (goalFilter.value && row.goal.id !== goalFilter.value) return false
+    if (!q) return true
+    return [row.task.title, row.task.entity, row.goal.title, row.task.token?.label].some((value) =>
+      String(value || '').toLowerCase().includes(q),
+    )
+  })
+})
 const groups = computed(() =>
   PRIORITY_ORDER.map((priority) => ({
     priority,
@@ -65,11 +89,32 @@ onMounted(() => {
   if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
 })
 
-function setLate(value) {
+function writeQuery(patch) {
   const query = { ...route.query }
-  if (value) query.late = '1'
-  else delete query.late
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) query[key] = String(value)
+    else delete query[key]
+  }
   router.replace({ name: 'goals-backlog', params: { workspace: workspace.value }, query })
+}
+
+function setLate(value) {
+  writeQuery({ late: value ? '1' : '' })
+}
+
+function setGoal(id) {
+  goalFilter.value = id
+  writeQuery({ goal: id })
+}
+
+function setSearch() {
+  writeQuery({ q: search.value.trim() })
+}
+
+function clearFilters() {
+  search.value = ''
+  goalFilter.value = ''
+  writeQuery({ late: '', q: '', goal: '' })
 }
 
 const goalOf = (row) => goals.items.find((goal) => goal.id === row.goal.id)
@@ -96,7 +141,8 @@ async function remove(row) {
 </script>
 
 <template>
-  <div class="view detail-view">
+  <div class="view detail-view goals-stage">
+    <GoalBackdrop variant="sky" />
     <GoalsSubnav />
     <div class="goals-page">
 
@@ -133,7 +179,19 @@ async function remove(row) {
 
       <template v-else>
         <div class="filters">
-          <span class="tok" data-kind="goal"><span class="l">All goals</span></span>
+          <label class="bt-search">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4L14 14" />
+            </svg>
+            <input
+              v-model="search"
+              type="search"
+              placeholder="Search tasks, entities, goals"
+              aria-label="Search the backlog"
+              @input="setSearch"
+            />
+          </label>
+          <PickMenu head="Goal" :options="goalOptions" :model-value="goalFilter" @update:model-value="setGoal" />
           <button class="tok" type="button" :aria-pressed="lateOnly ? 'true' : 'false'" :data-state="lateOnly ? 'missing' : undefined" @click="setLate(!lateOnly)">
             <span class="l">late</span>
           </button>
@@ -142,14 +200,14 @@ async function remove(row) {
         </div>
 
         <div v-if="!filtered.length" class="blank">
-          <h3>Nothing is late</h3>
-          <p>Every open task is still ahead of its date. Clear the filter to see all {{ all.length }}.</p>
-          <div class="row"><button class="btn" type="button" @click="setLate(false)">Clear the filter</button></div>
+          <h3>Nothing matches</h3>
+          <p>No open task answers to that search and that filter. Clear them to see all {{ all.length }}.</p>
+          <div class="row"><button class="btn" type="button" @click="clearFilters">Clear the filters</button></div>
         </div>
 
         <div v-else class="bt">
           <div class="bt-head">
-            <span></span><span>Priority</span><span>Task</span><span class="h5">Goal</span><span>Source</span><span class="r">Date</span><span></span>
+            <span></span><span>Priority</span><span>Task</span><span class="h5">Goal</span><span>Entity</span><span class="r">Date</span><span></span>
           </div>
           <template v-for="group in groups" :key="group.priority">
             <div class="bt-group">
@@ -162,6 +220,8 @@ async function remove(row) {
                 :key="task.id"
                 :task="task"
                 show-goal
+                show-entity
+                :show-source="false"
                 :goal-title="parent.title"
                 :readonly="Boolean(parent.privacy === 'workspace' && parent.owner && parent.owner !== hub.session?.email)"
                 @tick="tick({ goal: parent, task }, $event)"

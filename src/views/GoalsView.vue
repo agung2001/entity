@@ -14,6 +14,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
 import { barOf, countsOf, day, indexOrder, paceOf } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
@@ -63,7 +64,8 @@ const counts = (row) => `${row.counts.done} of ${row.counts.total}`
 </script>
 
 <template>
-  <div class="view detail-view">
+  <div class="view detail-view goals-stage">
+    <GoalBackdrop variant="sky" />
     <GoalsSubnav />
     <div class="goals-page">
 
@@ -130,7 +132,7 @@ const counts = (row) => `${row.counts.done} of ${row.counts.total}`
           >
             <span class="nm">
               <b :title="row.goal.title"
-                ><span v-if="row.goal.appearance?.icon" class="gicon" aria-hidden="true">{{ row.goal.appearance.icon }}</span
+                ><i v-if="row.goal.appearance?.icon" class="gicon" aria-hidden="true">{{ row.goal.appearance.icon }}</i
                 >{{ row.goal.title }}</b
               >
               <span>{{ row.goal.privacy === 'workspace' ? 'shared with the workspace' : 'private' }} · {{ plural(row.counts.all, 'task') }}</span>

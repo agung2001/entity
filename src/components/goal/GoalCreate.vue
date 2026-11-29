@@ -987,6 +987,7 @@ async function create() {
                 :task="task"
                 editable
                 lockable
+                wide
                 show-entity
                 show-effort
                 :show-source="false"

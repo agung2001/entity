@@ -7,13 +7,26 @@
  * The view and the date are local state, not the address: this is a plan that
  * has not been stored yet, and a half-written draft should not leave a URL.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { day, effortWord, month, priorityWord, shiftDay, shortDay, today } from '@/lib/goals'
 
 const props = defineProps({
   tasks: { type: Array, default: () => [] },
+  /* the same grid across goals: `{ task, goal }` adds the link and the goal's
+     own deadline chip; a plain task list (the goal page) stays unlinked */
+  entries: { type: Array, default: () => [] },
+  dueGoals: { type: Array, default: () => [] },
+  workspace: { type: String, default: '' },
   deadline: { type: String, default: '' },
+  /* the page's month, when the month belongs in the address */
+  month: { type: String, default: '' },
 })
+const emit = defineEmits(['update:month'])
+
+const tasks = computed(() => (props.entries.length ? props.entries.map((entry) => entry.task) : props.tasks))
+const goalByTask = computed(() => new Map(props.entries.map((entry) => [entry.task.id, entry.goal])))
+const goalOf = (task) => goalByTask.value.get(task.id) || null
+const goalLink = (goal) => ({ name: 'goal', params: { workspace: props.workspace, id: goal.id } })
 
 /* one tooltip for the whole grid: a chip is 20 px tall and its title is the
    thing you hover to read, so the hint must not be clipped by a day cell */
@@ -46,8 +59,8 @@ const shiftMonth = (value, delta) => {
   return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`
 }
 
-const dated = computed(() => props.tasks.filter((task) => task.date))
-const undated = computed(() => props.tasks.length - dated.value.length)
+const dated = computed(() => tasks.value.filter((task) => task.date))
+const undated = computed(() => tasks.value.length - dated.value.length)
 const byDate = computed(() => {
   const map = new Map()
   for (const task of dated.value) {
@@ -70,8 +83,17 @@ const busiest = computed(() => {
   return ranked[0]?.[0] || stamp(today())
 })
 
+const validMonth = (value) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value || ''))
 const view = ref('month')
-const at = ref(busiest.value)
+const at = ref(validMonth(props.month) ? String(props.month) : busiest.value)
+watch(
+  () => props.month,
+  (value) => {
+    if (!validMonth(value) || value === at.value) return
+    at.value = String(value)
+  },
+)
+watch(at, (value) => emit('update:month', value))
 /* the week opens on the plan's first date, not on an empty Monday */
 const weekOf = ref(mondayOf([...dated.value].sort((a, b) => a.date.localeCompare(b.date))[0]?.date || today()))
 
@@ -97,7 +119,12 @@ const monthCells = computed(() => {
   const list = Array.from({ length: lead }, () => null)
   for (let date = 1; date <= days; date += 1) {
     const key = `${at.value}-${String(date).padStart(2, '0')}`
-    list.push({ date: key, day: date, tasks: byDate.value.get(key) || [] })
+    list.push({
+      date: key,
+      day: date,
+      tasks: byDate.value.get(key) || [],
+      due: props.dueGoals.filter((goal) => goal.deadline === key),
+    })
   }
   return list
 })
@@ -105,7 +132,12 @@ const monthCells = computed(() => {
 const weekCells = computed(() =>
   Array.from({ length: 7 }, (_, index) => {
     const date = shiftDay(weekOf.value, index)
-    return { date, day: Number(date.slice(8)), tasks: byDate.value.get(date) || [] }
+    return {
+      date,
+      day: Number(date.slice(8)),
+      tasks: byDate.value.get(date) || [],
+      due: props.dueGoals.filter((goal) => goal.deadline === date),
+    }
   }),
 )
 
@@ -154,9 +186,23 @@ const heading = computed(() =>
             :key="task.id"
             class="dcal-chipwrap"
           >
-            <span
+            <router-link
+              v-if="goalOf(task)"
               class="dcal-chip"
               :data-p="task.priority"
+              :data-done="task.done ? '1' : undefined"
+              :to="goalLink(goalOf(task))"
+              tabindex="0"
+              @mouseenter="showTip(task, $event)"
+              @mouseleave="hideTip"
+              @focus="showTip(task, $event)"
+              @blur="hideTip"
+            >{{ task.title }}</router-link>
+            <span
+              v-else
+              class="dcal-chip"
+              :data-p="task.priority"
+              :data-done="task.done ? '1' : undefined"
               tabindex="0"
               @mouseenter="showTip(task, $event)"
               @mouseleave="hideTip"
@@ -164,6 +210,18 @@ const heading = computed(() =>
               @blur="hideTip"
             >{{ task.title }}</span>
           </span>
+          <router-link
+            v-for="goal in (cell.due || []).slice(0, 2)"
+            :key="`due-${goal.id}`"
+            class="dcal-chip dcal-chip-due"
+            :to="goalLink(goal)"
+            :title="`${goal.title} — deadline`"
+          >{{ goal.title }} — due</router-link>
+          <span
+            v-if="(cell.due || []).length > 2"
+            class="dcal-chip dcal-chip-due dcal-chip-more"
+            :title="cell.due.map((goal) => goal.title).join(', ')"
+          >+{{ cell.due.length - 2 }} goals due</span>
           <span v-if="cell.tasks.length > (view === 'week' ? 8 : 3)" class="dcal-more">
             +{{ cell.tasks.length - (view === 'week' ? 8 : 3) }}
           </span>
@@ -175,6 +233,7 @@ const heading = computed(() =>
   <Teleport to="body">
     <div v-if="tip" class="dcal-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">
       <b>{{ tip.task.title }}</b>
+      <span v-if="goalByTask.get(tip.task.id)" class="dcal-tip-goal">{{ goalByTask.get(tip.task.id).title }}</span>
       <span>
         {{ priorityWord(tip.task.priority) }}<template v-if="tip.task.entity"> · {{ tip.task.entity }}</template
         ><template v-if="tip.task.effort"> · {{ effortWord(tip.task.effort) }}</template> ·

@@ -28,6 +28,8 @@ const props = defineProps({
   /** the planner's two extra columns: who the job is for, and how big it is */
   showEntity: { type: Boolean, default: false },
   showEffort: { type: Boolean, default: false },
+  /** the table's own wide grid; a row with the backlog's columns is not wide */
+  wide: { type: Boolean, default: false },
   /** the draft hides the source: every token there is the goal itself */
   showSource: { type: Boolean, default: true },
   /** a conversation needs a stored task, so only the goal page offers one */
@@ -138,7 +140,7 @@ function setPriority(event) {
     :class="{
       'bt-row': showGoal,
       'task-compact': compact,
-      'task-wide': showEntity || showEffort,
+      'task-wide': wide || (!showGoal && (showEntity || showEffort)),
       'task-no-source': !showSource,
       'task-locked': locked,
     }"

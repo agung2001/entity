@@ -998,6 +998,46 @@ thread**:
   hidden behind the panel it opened with. Under it, the drawer overlays and its
   own `x mo-x` is the exit.
 
+## Three sub-pages, one stage, one calendar
+
+The index, the backlog and the calendar were the only goals pages with a blank
+background. They now sit on the create page's stage (`GoalBackdrop`, the `sky`
+variant): the backdrop is behind the page (`z-index: 0`), the subnav and the
+content above it, and nothing on it is focusable.
+
+**The stage fills the scroller, not its content.** An absolutely positioned sky
+inside a view that shrinks to its content ends where the last row does, leaving
+a white strip under a page with one goal. `min-height: 100%` on the stage views
+(and the goal and create pages, which have the same sky) makes the view as tall
+as the scroller at minimum; tall content still grows it.
+
+- **One calendar, not two.** The calendar page mounts `DraftCalendar` instead of
+  its own 42-cell grid: the same month/week toggle, range heading, stepping and
+  chip tooltip the goal page uses. Extra props make it span goals — `entries`
+  (`{ task, goal }`) links a chip to its goal, `dueGoals` adds a `due` chip, and
+  `v-model:month` keeps the month in the address on the calendar page while the
+  goal page keeps it internal.
+- **A phone gets an agenda.** A month cell on a phone is 53 px, so the grid is a
+  spark there; the day-grouped `agenda` under it is the same tasks with room to
+  read and tick them. This is the one thing the old custom page had right.
+- **A deadline is not a task.** `due` chips are capped at two per day with a
+  `+N goals due` line, because sixteen goals sharing a date must not fill a cell.
+
+## A backlog filter has to change the table
+
+The backlog's filter row used to hold a fake `All goals` token and one real
+`late` switch, with a comment saying a goal picker would be a control that
+changes nothing. That was true before there was a search: with one, the goal
+picker is the filter that makes a long backlog readable.
+
+- **Search over the row's own words** — title, entity, goal, source label — and
+  **one goal**, both in the address (`?q=`, `?goal=`), both cleared by the same
+  button. `router.replace`, so a keystroke is not a history entry.
+- **The entity replaces the source column.** A backlog row is read outside its
+  goal, where the entity is who does the job; the token is the planner's
+  reasoning, not a fact the table needs. `TaskRow` gained `wide` so the backlog
+  keeps its own five-column grid instead of inheriting the plan table's eight.
+
 ## A goal has a planner and a scope, and they are not one picker
 
 Step 1 asked one `Entity` control to mean two things: whose harness and skills run

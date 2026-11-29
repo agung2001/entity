@@ -994,6 +994,49 @@ test('the goal page is the report step 2 ended on', () => {
   assert.match(view, /planView === 'calendar'/, 'the list/calendar reading is the same control')
 })
 
+test('the goals sub-pages share the stage and the calendar', () => {
+  const index = fs.readFileSync(path.join(SRC, 'views', 'GoalsView.vue'), 'utf8')
+  const backlog = fs.readFileSync(path.join(SRC, 'views', 'GoalsBacklogView.vue'), 'utf8')
+  const calendarPage = fs.readFileSync(path.join(SRC, 'views', 'GoalsCalendarView.vue'), 'utf8')
+  const calendar = fs.readFileSync(path.join(SRC, 'components', 'goal', 'DraftCalendar.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* one stage behind all three, so a sub-page is not the only blank one */
+  for (const [name, source] of [['index', index], ['backlog', backlog], ['calendar', calendarPage]]) {
+    assert.match(source, /class="view detail-view goals-stage"/, `${name} is on the stage`)
+    assert.match(source, /<GoalBackdrop variant="sky"/, `${name} draws the backdrop`)
+  }
+  assert.match(styles, /\.view\.detail-view\.goals-stage > \.goals-sky/, 'the stage positions the sky')
+  assert.match(styles, /\.goals-stage > \.goals-subnav,[\s\S]{0,80}position: relative/, 'and keeps the page above it')
+  assert.match(
+    styles,
+    /\.view\.detail-view\.goals-stage,[\s\S]{0,120}min-height: 100%/,
+    'a short stage fills the scroller, so the sky has no white strip under it',
+  )
+
+  /* the calendar page is the plan calendar, not a second one */
+  assert.match(calendarPage, /<DraftCalendar/, 'the calendar page mounts the shared calendar')
+  assert.match(calendarPage, /:due-goals="openGoals\(\)"/, 'goal deadlines are due chips')
+  assert.match(calendarPage, /v-model:month="monthModel"/, 'the month stays in the address')
+  assert.match(calendarPage, /class="agenda"/, 'a phone gets the agenda, not 53 px cells')
+  assert.match(calendar, /entries: \{ type: Array/, 'the grid can span goals')
+  assert.match(calendar, /dcal-chip-due/, 'a deadline is its own chip')
+  assert.match(calendar, /emit\('update:month'/, 'the month can be owned by the page')
+})
+
+test('the backlog is searchable and names the entity', () => {
+  const backlog = fs.readFileSync(path.join(SRC, 'views', 'GoalsBacklogView.vue'), 'utf8')
+
+  assert.match(backlog, /class="bt-search"/, 'a keyword field in the filter row')
+  assert.match(backlog, /v-model="search"/, 'bound to the query')
+  assert.match(backlog, /<PickMenu head="Goal"/, 'and a goal picker')
+  assert.match(backlog, /goalFilter\.value && row\.goal\.id !== goalFilter\.value/, 'both filter the rows')
+  assert.match(backlog, /writeQuery\(\{ q: search\.value\.trim\(\) \}\)/, 'the search is in the address')
+  assert.match(backlog, /writeQuery\(\{ goal: id \}\)/, 'and so is the goal')
+  assert.doesNotMatch(backlog, /<span>Source<\/span>/, 'the source column is gone')
+  assert.match(backlog, /show-entity[\s\S]{0,80}:show-source="false"/, 'the entity takes its place')
+})
+
 test('the goal brief reads summary, next, numbers, timeline', () => {
   const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
   const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')

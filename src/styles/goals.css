@@ -2598,7 +2598,7 @@
   /* 74 px is the measured fit for `Critical` (69 px) — the one track in this
      sheet that is fixed, because the head and every row are separate grids and a
      `max-content` track would size per row and break the column alignment. */
-  grid-template-columns: 18px 74px minmax(0, 1fr) 200px 168px 92px 26px;
+  grid-template-columns: 18px 74px minmax(0, 1fr) 190px 150px 100px 26px;
   align-items: center;
   gap: 10px;
   padding: 0 10px 0 8px;
@@ -2689,144 +2689,6 @@
 }
 
 /* ── the calendar ─────────────────────────────────────────────────────── */
-.goals-page .cal-meta {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin: 0 0 10px;
-}
-.goals-page .cal {
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  overflow: hidden;
-  background: var(--bg);
-}
-.goals-page .cal-hd {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-.goals-page .cal-hd span {
-  padding: 6px 8px;
-  border-left: 1px solid var(--border);
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.goals-page .cal-hd span:first-child {
-  border-left: 0;
-}
-.goals-page .cal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.goals-page .cal-cell {
-  min-width: 0;
-  min-height: 96px;
-  padding: 5px 6px 6px;
-  border-top: 1px solid var(--border);
-  border-left: 1px solid var(--border);
-}
-.goals-page .cal-cell:nth-child(7n + 1) {
-  border-left: 0;
-}
-.goals-page .cal-cell[data-out='1'] {
-  background: var(--surface);
-}
-.goals-page .cal-cell[data-out='1'] .d {
-  color: var(--muted);
-  opacity: 0.6;
-}
-.goals-page .cal-cell .d {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--ink-2);
-}
-.goals-page .cal-cell[data-today='1'] .d b {
-  display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--bg);
-}
-.goals-page .cal-cell .d .due {
-  margin-left: auto;
-  font-size: 0.85em;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent-ink);
-}
-.goals-page .cal-chip {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 24px;
-  margin-top: 3px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: var(--r-2xs);
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-size: var(--fs-meta);
-  line-height: 1.35;
-  text-align: left;
-  overflow: hidden;
-  white-space: nowrap;
-  cursor: pointer;
-  text-decoration: none;
-}
-.goals-page .cal-chip .l {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.goals-page .cal-chip:hover {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.goals-page .cal-chip[data-p='critical'] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.goals-page .cal-chip[data-p='major'] {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.goals-page .cal-chip[data-done='1'] {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.goals-page .cal-chip-due {
-  border: 1px dashed var(--border-strong);
-  background: transparent;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-}
-.goals-page .cal-more {
-  display: flex;
-  align-items: center;
-  min-height: 24px;
-  margin-top: 2px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--muted);
-  cursor: pointer;
-}
-.goals-page .cal-more:hover {
-  color: var(--ink);
-}
 .goals-page .agenda {
   display: flex;
   flex-direction: column;
@@ -2903,11 +2765,6 @@
   }
 }
 @media (max-width: 760px) {
-  .goals-page .cal,
-  .goals-page .cal-hd,
-  .goals-page .cal-grid {
-    display: none;
-  }
   .goals-page .agenda {
     display: flex;
   }
@@ -2940,16 +2797,22 @@
     grid-column: 5;
     grid-row: 1;
   }
-  .goals-page .bt-row .src,
-  .goals-page .bt-row .tk {
-    grid-column: 2 / 5;
+  .goals-page .bt-row .gl {
+    grid-column: 2 / 4;
     grid-row: 2;
+  }
+  .goals-page .bt-row .te {
+    grid-column: 4 / 6;
+    grid-row: 2;
+    justify-self: end;
   }
   .goals-page .bt-row .tmenu {
     opacity: 1;
   }
-  /* the goal page's row: title on line 1, token and date on line 2 */
-  .goals-page .task {
+  /* the goal page's row: title on line 1, token and date on line 2. The
+     backlog row has its own five-column template above and must not inherit
+     this one. */
+  .goals-page .task:not(.bt-row) {
     grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
     gap: 6px;
     padding: 9px 8px;
@@ -2997,16 +2860,16 @@
   .goals-page .dpw-cols {
     height: 108px;
   }
-  .goals-page .task .tdate {
+  .goals-page .task:not(.bt-row) .tdate {
     grid-column: 3 / 4;
     text-align: left;
     justify-self: start;
   }
-  .goals-page .task .tmenu-wrap {
+  .goals-page .task:not(.bt-row) .tmenu-wrap {
     grid-column: 4;
     grid-row: 1;
   }
-  .goals-page .task .tmenu {
+  .goals-page .task:not(.bt-row) .tmenu {
     opacity: 1;
   }
   .goals-page .task .crumb {
@@ -3632,6 +3495,30 @@
   }
 }
 
+/* the index, the backlog and the calendar share the stage: a backdrop behind
+   the page, never a backdrop over it. The view fills the scroller even when the
+   content does not, or a short page leaves a white strip under the sky. */
+.view.detail-view.goals-stage,
+.view.detail-view.goals-goal,
+.view.detail-view.goals-new {
+  min-height: 100%;
+}
+.view.detail-view.goals-stage {
+  position: relative;
+}
+.view.detail-view.goals-stage > .goals-sky {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  z-index: 0;
+}
+.view.detail-view.goals-stage > .goals-subnav,
+.view.detail-view.goals-stage > .goals-page {
+  position: relative;
+  z-index: 1;
+}
+
 /* ── a goal's own appearance ─────────────────────────────────────────────
    The same backdrop the new-goal page uses, plus one picture and an emoji. The
    report stays above it: a backdrop that dims the plan is not a backdrop. */
@@ -4155,4 +4042,45 @@
 .dcal-tip .dcal-tip-src {
   color: var(--ink-2);
   overflow-wrap: anywhere;
+}
+
+/* the backlog's own search: a field, not a modal — the table is the answer */
+.goals-page .bt-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: min(340px, 100%);
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted);
+}
+.goals-page .bt-search:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.goals-page .bt-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  outline: none;
+}
+.goals-page .bt-search input::placeholder {
+  color: var(--muted);
+}
+
+/* the shared calendar reads as one card, like the plan it draws */
+.goals-page .calendar-card {
+  padding: 4px 0 0;
+}
+.goals-page .calendar-card .dcal {
+  padding: 6px 12px 12px;
+}
+.goals-page .gicon {
+  font-style: normal;
 }
