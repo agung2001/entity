@@ -1209,6 +1209,14 @@
     display: inline-flex;
     align-items: center;
   }
+  /* A word, not a glyph: `Hide` is 39px wide, so the target gets a floor of its
+     own and its label centred in it. */
+  .hstep .expl-h .linkish {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+  }
 }
 
 /* 620 — the stacking point: the card padding tightens and the h1 steps down. */
