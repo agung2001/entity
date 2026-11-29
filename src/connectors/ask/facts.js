@@ -91,12 +91,24 @@ export function hoursText(seconds) {
 }
 
 /**
+ * The accounts this connector reads with.
+ *
+ * A connector that keeps its own state object has them there; one that only rides
+ * the roster (Gmail, Drive) has them on its row, derived by the store from the
+ * same account file. One accessor, so the rail never asks two questions.
+ */
+export function accountsOf(row, state) {
+  if (Array.isArray(state?.accounts)) return state.accounts
+  return Array.isArray(row?.accounts) ? row.accounts : []
+}
+
+/**
  * What this connector is pointed at, read from its own state object —
  * duck-typed rather than by connector, because every connector names the same
  * fact slightly differently and none of them is the rail's business.
  */
 export function pointedAt(row, state) {
-  const accounts = Array.isArray(state?.accounts) ? state.accounts : []
+  const accounts = accountsOf(row, state)
   const account = accounts.find((entry) => entry.status === 'connected') || accounts[0]
   const space = Array.isArray(state?.spaces)
     ? state.spaces.find((entry) => entry.id === state?.workspaceId)
@@ -142,7 +154,7 @@ export function troubleOf(row, state) {
   /* An account-bearing connector is dead only when **no** account still works: the
      roster's own word is "needs sign-in" as soon as one account lapses, and one
      lapsed mailbox beside a working one is not a connector that cannot read. */
-  const accounts = Array.isArray(row?.accounts) ? row.accounts : []
+  const accounts = accountsOf(row, state)
   const usable = accounts.some((entry) => entry.status === 'connected')
   const dead =
     unconfigured ||

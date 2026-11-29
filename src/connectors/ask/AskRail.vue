@@ -11,6 +11,7 @@ import {
   clockText,
   connectorFacts,
   connectorState,
+  accountsOf,
   countWord,
   dashboardFacts,
   healthTone as toneForHealth,
@@ -416,7 +417,7 @@ function setupAnswer() {
   const row = props.row || {}
   const label = row.label || 'This connector'
   const at = info.value.at
-  const accounts = Array.isArray(state.value?.accounts) ? state.value.accounts : []
+  const accounts = accountsOf(props.row, state.value)
   const connected = accounts.filter((entry) => entry.status === 'connected').length
 
   if (row.kind === 'mcp') {
@@ -585,6 +586,18 @@ function closedAnswer(scope) {
     scope === 'dashboard'
       ? dash.value.shapes.map((shape) => shape.label)
       : CONNECTOR_STARTERS
+  if (!list.length) {
+    return {
+      paras: [
+        [
+          txt('No read is in reach from this page, so there is nothing to ask about yet. The rail can still answer about the connector itself — open it on Overview.'),
+        ],
+      ],
+      read: 'nothing was invented',
+      foot: `0 reads · ${cardsWord(0)}`,
+      footCite: null,
+    }
+  }
   return {
     paras: [
       [
