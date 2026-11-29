@@ -95,3 +95,15 @@ test('a built-in with no index row can still be uninstalled', () => {
   /* the catalog gets it back as an installable card */
   assert.ok(after.available.some((row) => row.id === 'maka'))
 })
+
+/**
+ * The binding sentence is where a credential lives, and it had no arm for a row that
+ * has none: arXiv is `rest` with no consent and no pasted key, so the chain fell
+ * through to "the CLI on this machine" and told that row its credential was a binary
+ * no machine has.
+ */
+test('a rest row with no oauth and no credential binding needs no key', () => {
+  const record = workspaces.create({ label: 'no-credential', skills: [] })
+  const row = connectorStore.list({ workspace: record.id }).available.find((entry) => entry.id === 'arxiv')
+  assert.equal(row.binding, 'an address, no key')
+})

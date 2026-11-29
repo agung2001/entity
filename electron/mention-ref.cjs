@@ -706,6 +706,20 @@ function parseMention(raw) {
     return { kind: 'fitbit', target: '', query: whole, local }
   }
 
+  /* `@arxiv:[<sort>:]<query>` — a closed sort word, then the rest of the line.
+     arXiv's own search syntax puts colons *inside* a query (`au:lecun`, `cat:cs.LG`,
+     `ti:"graph network"`), so a first word before a colon is a sort only when it is
+     one of the three; anything else makes the whole line the query, colons and all.
+     The query ends at the newline for the reason every other free-text head does:
+     `@arxiv:transformers\nsummarise these` is a search and an instruction, not a
+     search for the sentence. */
+  if (head === 'arxiv') {
+    const sorts = new Set(['relevance', 'new', 'updated'])
+    return structured && sorts.has(word.toLowerCase())
+      ? { kind: 'arxiv', sort: word.toLowerCase(), query: tail.split('\n')[0].trim(), local }
+      : { kind: 'arxiv', sort: 'relevance', query: whole.split('\n')[0].trim(), local }
+  }
+
   /* ── the account-bearing four: the account segment LEADS ─────────────────
      These connectors are multi-account by design, so the account is part of the
      address: `@gmail:work:from:stripe` is "the work mailbox, Gmail's from:
@@ -763,6 +777,12 @@ function tokenOf(segment) {
   }
   if (segment.kind === 'fitbit') {
     return `${at}fitbit:${segment.target ? `${segment.target}:` : ''}${segment.query}`
+  }
+  /* `relevance` is the default, so it is the one sort the token does not spell out:
+     `@arxiv:graph network` in, `@arxiv:graph network` out. */
+  if (segment.kind === 'arxiv') {
+    const sort = segment.sort && segment.sort !== 'relevance' ? `${segment.sort}:` : ''
+    return `${at}arxiv:${sort}${segment.query}`
   }
   if (segment.kind === 'clockify') {
     return `${at}clockify:${segment.target}${segment.week ? `:${segment.week}` : ''}`
@@ -2393,6 +2413,32 @@ async function resolveOne(ctx, segment) {
       return
     }
 
+    if (segment.kind === 'arxiv') {
+      /* No account, no token, no state: one search and five rows, dispatched through
+         the registry like every other connector. An empty query is refused **before**
+         the request — `@arxiv:` alone would otherwise spend a search on the whole
+         index, which is a request nobody asked for. */
+      if (!String(segment.query || '').trim()) {
+        throw new Error('@arxiv: needs something to search for — write @arxiv:<query>.')
+      }
+      const resolve = connectorRegistry.resolverFor('arxiv')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('arxiv', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'arxiv', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      /* Zero rows is arXiv's own answer, not a failure — and a different sentence
+         from the throw above, which means the request never landed. It is written to
+         both the digest note and the mention card, because the card is what a person
+         reads. */
+      if (!items.length) {
+        const said =
+          'arXiv answered, and has no preprint matching that query. That is not evidence of absence — nobody posted it there.'
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
+      return
+    }
+
     if (segment.kind === 'clockify') {
       /* A token connector has no account segment: one key for the whole workspace,
          so the resolver is dispatched by the registry like the rest. */
@@ -2551,7 +2597,14 @@ function answerFor(segments, notes = []) {
       continue
     }
     for (const item of items) {
-      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation**, and this is the answer a person reads —
+         not the prompt. The address goes on the row (the chat auto-links a bare URL)
+         because without it the answer names five papers nobody can open, which is
+         the one thing an arXiv read is for. Every other kind keeps its row as text:
+         its link is on the mention card, and a threaded permalink in an answer is
+         noise. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      out.push(`- ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`)
     }
     if (mention.note) out.push(`- note: ${mention.note}`)
   }
@@ -2624,7 +2677,16 @@ function blockFor(segments, notes) {
       continue
     }
     for (const item of mention.items) {
-      rows.push(`- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}`)
+      /* **A paper's link is its citation.** Every other kind's row is already
+         addressable by its own words — a thread, a file, an issue — and its link
+         rides in the mention card, because a permalink in a prompt is noise. arXiv
+         rows are titles, authors and dates: without the `abs` address an entity can
+         quote a paper it cannot look up, which is the one thing this connector
+         exists to stop. */
+      const cite = mention.kind === 'arxiv' && item.url ? ` · ${item.url}` : ''
+      rows.push(
+        `- ${mention.token || mention.raw} → ${item.label}${item.detail ? ` — ${item.detail}` : ''}${cite}`,
+      )
     }
   }
 

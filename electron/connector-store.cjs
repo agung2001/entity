@@ -40,8 +40,9 @@ const SCHEMA = 1
  * Where a connector's credential lives, in the one sentence every surface prints.
  *
  * One rule, used by `add()` and `install()`: an `mcp` row's binding is the pool
- * file, an account-bearing row's is a consent round-trip, and everything else is
- * the binary on this machine. Written down once so the index and the page cannot
+ * file, an account-bearing row's is a consent round-trip, a `rest` row with neither
+ * a consent nor a pasted key needs no credential at all, and a `cli` row's is the
+ * binary on this machine. Written down once so the index and the page cannot
  * disagree — the earlier version wrote the CLI sentence onto every non-mcp row and
  * made the renderer compensate.
  */
@@ -56,7 +57,18 @@ const bindingFor = ({ kind, oauth, credential, url }) =>
           /* A consent screen and a pasted token are two doors to the same fact: the
              credential is one account, on this machine, never in the workspace. */
           ? 'an account on this machine'
-          : 'the CLI on this machine'
+          /* A `rest` row with **neither** — no consent, no pasted key — needs no
+             credential at all: the service answers an address (arXiv's search
+             endpoint). This arm is what keeps the fallback below meaning `cli`; the
+             chain used to end there, so that row was told its credential was a
+             binary no machine has.
+
+             **The words do not grow.** This sentence is a cell in the roster's mono
+             meta line, which is `rest · workspace · <this> · @arxiv:` at 520 px —
+             three lines at 15 px where two fit, if it says one word more. */
+          : kind === 'rest'
+            ? 'an address, no key'
+            : 'the CLI on this machine'
 
 /* The initial a row wears, from its own label — one glyph, never a product logo. */
 const initialOf = (label) => {
@@ -363,6 +375,9 @@ function list({ workspace } = {}) {
       /* The shipped syntax, from the catalog — an installed row offers its mention
          exactly when a resolver exists for it. */
       mention: catalog.mentionOf(id) || entry.mention || '',
+      /* The brand colour the catalog names, if it names one — a service with its own
+         red does not need to be guessed at by a hash of its row id. */
+      hero: shipped?.hero || '',
       summary: catalog.entryOf(id)?.summary || '',
       work: catalog.workOf(id),
       website: catalog.websiteOf(id),
@@ -427,6 +442,9 @@ function list({ workspace } = {}) {
         provider: entry.provider || '',
         launcher: entry.launcher || '',
         server: shippedServer(entry) || null,
+        /* The brand colour the catalog names, if it names one: the page a person
+           reaches *before* installing paints the same hero as the one after. */
+        hero: entry.hero || '',
         binding: bindingFor({
           kind: entry.kind,
           oauth: entry.oauth === true,

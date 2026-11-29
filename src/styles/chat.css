@@ -1369,8 +1369,8 @@
     padding-inline-end: 8px;
   }
 }
-/* coarse pointers get 44×44: the arrow, the paperclip and the two icons are
-   the targets a thumb has to hit, and the picks are targets too. */
+/* coarse pointers get 44×44: the arrow, the paperclip, the two icons and the chip's
+   remove control are the targets a thumb has to hit, and the picks are targets too. */
 @media (pointer: coarse) {
   .cp-dock .slash-actions .attach-btn,
   .cp-dock .slash-actions .go {
@@ -1398,6 +1398,23 @@
   }
   .cp-sep {
     height: 14px;
+  }
+  /* The chip's remove control is a 16 px glyph inside a 22 px chip, so no thumb can
+     hit it — and the chip's own size is what makes the sent list scannable, so it is
+     not the thing to grow. The hit area is an overlay instead: 44×44 around the same
+     16 px button, absolutely placed, so the chip's height, width and `:hover` paint
+     are untouched and only the finger's target changes. */
+  .cp-chip .x {
+    position: relative;
+  }
+  .cp-chip .x::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
   }
 }
 /* Motion is decoration: interaction animates `transform` and `opacity` only,

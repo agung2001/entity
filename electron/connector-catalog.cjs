@@ -241,6 +241,14 @@ const CATALOG = {
   'google-trends': CONNECTORS['google-trends'],
   reddit: CONNECTORS.reddit,
 
+  /* ── a paper index, and the first row with no credential at all ────────────
+     arXiv is `rest` with **neither** an `oauth` grant nor a `credential: 'token'`
+     key: its search endpoint answers any caller, so the row's binding is the words
+     "an address, no key" rather than a file or a binary. It ships a resolver (`@arxiv:[relevance|new|updated:]<query>`), which
+     is why it is installable and offered in the composer, and no dashboard, which is
+     why its page draws the Dashboard tab disabled instead of leaving it out. */
+  arxiv: CONNECTORS.arxiv,
+
   /* ── shipped parsers, not connectors ────────────────────────────────────
      `@artifact:` and `@thread:` name a workspace object, not a service: there is
      nothing to connect, no credential, no scope. They keep their resolvers and
@@ -286,6 +294,9 @@ const RESOLVERS = new Set([
   'orca', 'github', 'youtrack', 'maka',
   'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x', 'threads',
   'clockify', 'habitify', 'fitbit', 'opendesign', 'pexels',
+  /* arXiv is `rest` with no credential at all, and it still resolves a mention:
+     `RESOLVERS` is about the parser, not about where a secret lives. */
+  'arxiv',
   'artifact', 'thread',
 ])
 
