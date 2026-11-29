@@ -110,6 +110,36 @@ const isTokenKey = computed(() => row.value?.credential === 'token')
    roster already holds. */
 const isFeed = computed(() => row.value?.kind === 'rss')
 const feedUrl = computed(() => String(row.value?.url || ''))
+/* A **shipped** `rest` row with no credential at all: no consent to grant, no key to
+   paste, no `verify` command to run. arXiv is the one, and what this page reads for it
+   is the endpoint's **liveness** — there is no secret to store, so the only thing that
+   can be wrong is the service, and only a real query proves it. A custom `rest` row
+   keeps the token card: nothing shipped told the app where its endpoint is. */
+const isEndpoint = computed(
+  () =>
+    row.value?.kind === 'rest' &&
+    Boolean(row.value?.builtIn) &&
+    row.value?.oauth !== true &&
+    row.value?.credential !== 'token',
+)
+/* The address this connector asks, read from its own descriptor (never written a
+   second time here) — the thing the page shows was read. `''` until it answers. */
+const endpointAddress = ref('')
+/* What the endpoint's own read answered, or `null` for "nothing has been asked".
+   Never a green dot nobody earned: a page that says `answering` before a request
+   was made is the lie the Test button exists to prevent. */
+const endpointRead = ref(null)
+const endpointHost = computed(() => {
+  try {
+    return new URL(endpointAddress.value).host
+  } catch {
+    return endpointAddress.value
+  }
+})
+const endpointFoot = computed(() => {
+  if (!endpointRead.value) return 'unprobed'
+  return endpointRead.value.ok ? `answering · ${endpointRead.value.ms} ms` : 'not answering'
+})
 /* The fourth kind has no credential to ask for and no mention to resolve, so every
    card on the generic page would say something untrue about it: a pitch selling an
    install, a sign-in that lives in the CLI, a mention the composer does not offer.
@@ -252,6 +282,9 @@ const credentialWhere = computed(() => {
   if (entry.kind === 'rss') return 'nowhere — a feed URL needs no credential'
   if (entry.oauth) return 'on this machine, as a credential you grant per account; never in the workspace'
   if (entry.credential === 'token') return 'on this machine, as one API key you paste once; never in the workspace'
+  /* A `rest` row with neither: the service answers an address, so there is nothing
+     to hold and nowhere to hold it. */
+  if (isEndpoint.value) return 'nowhere — the service answers an address, and the query carries no credential'
   return 'on this machine'
 })
 
@@ -350,6 +383,15 @@ const dashKind = computed(() => dashboardKind(installedRow.value, connectors.row
    the gate and the body must agree about it: a row that shipped a report but is not
    named there would draw a Dashboard it cannot fill. */
 const dashboardTab = computed(() => Boolean(dashKind.value))
+/* A connector that ships no dashboard keeps its tab **disabled, not hidden**: a tab
+   that disappears reads as a feature that never existed, and the sentence on it is
+   the whole answer. arXiv is the one — papers are read in the turn, not charted. */
+const noDashboard = computed(() =>
+  isEndpoint.value ? 'arXiv has nothing dashboard-shaped — papers are read in the turn, not charted.' : '',
+)
+/* The strip is drawn for a connector with a dashboard *or* with a reason not to have
+   one; every other row still gets no tab at all rather than a disabled one. */
+const stripShown = computed(() => dashboardTab.value || Boolean(noDashboard.value))
 /* The day is part of the address for the same reason the tab is: `?tab=dashboard&day=`
    is a place a person can send somebody. Anything that is not a civil date is not a
    day, so it falls back to the main process's "today" rather than being forwarded. */
@@ -382,6 +424,20 @@ async function readStoredKey() {
   }
 }
 
+/* The endpoint's own address, from the connector's descriptor through the call
+   table — the renderer does not carry a second copy of it, and an address that
+   drifted from the one the mention asks would be worse than none. */
+async function readEndpoint() {
+  if (!isEndpoint.value) return
+  try {
+    endpointAddress.value = String((await call('arxiv.endpoint')) || '')
+  } catch {
+    /* Unreadable reads as "no address yet": the card says so rather than printing
+       an endpoint it could not confirm. */
+    endpointAddress.value = ''
+  }
+}
+
 /* Clockify's key and workspace, the calendar's account list, GitHub's `gh` logins,
    the channel roster, Habitify's consent, Fitbit's roster and Lynk.id's folder: every
    gate this page can meet lives in `connectors/dashboards`, beside the read that
@@ -396,7 +452,7 @@ const lock = computed(() => (gate.value.locked ? gate.value.why : null))
 /* Both tabs are always present in the tablist; a locked Dashboard still takes
    focus, because the reason under the strip is the thing to read and a
    `disabled` attribute would make it unreachable by keyboard. */
-const canOpen = (name) => name === 'overview' || !gate.value.locked
+const canOpen = (name) => name === 'overview' || (!gate.value.locked && !noDashboard.value)
 /* Whether the Dashboard tab's body is in the document at all — asked of the
    dashboard's own module, because *which* connector gates its render is that
    connector's rule, not the router's. */
@@ -411,6 +467,9 @@ const dashboardShown = computed(() =>
 const dashboardPane = computed(() => (dashboardShown.value ? 'cxn-pane-dashboard' : 'cxn-pane-overview'))
 
 function select(name) {
+  /* A tab with no body behind it does not switch either — there is nothing to show
+     and no lock to fix, and the sentence on the tab is the whole answer. */
+  if (name === 'dashboard' && noDashboard.value) return
   if (name === 'dashboard' && gate.value.locked) {
     /* Activating a locked tab does not switch it. A tab waiting for a folder is
        the one case with an action behind it, so it opens the picker where that
@@ -525,6 +584,9 @@ onMounted(async () => {
   normalizeTab()
   await load()
   probeConnectors().catch(() => {})
+  /* A credentialless row's one read is its address; asking for it here is what lets
+     the page print "unprobed · <where>" before anything is spent. */
+  await readEndpoint()
   /* The stored key comes first: it is half of the gate under the strip and the
      whole of the sentence on the card that can replace it. */
   await readStoredKey()
@@ -613,6 +675,21 @@ async function runTest() {
   error.value = ''
   notice.value = ''
   try {
+    /* A `rest` row with no credential has nothing to check but the endpoint itself,
+       so this button spends one **real** query (`max_results=1`) and reports what
+       came back. A ping would go green on a connector whose search is broken.
+
+       `{ ok, detail }` rather than a throw, like `news.probe`: a refusal is a
+       sentence in `.cxn-error`, an answer a sentence in `.cxn-ok`. */
+    if (isEndpoint.value) {
+      const answer = await call('arxiv.test')
+      endpointAddress.value = String(answer?.endpoint || endpointAddress.value)
+      endpointRead.value = { ok: Boolean(answer?.ok), ms: Number(answer?.ms) || 0 }
+      if (!answer?.ok) throw new Error(answer?.detail || 'The endpoint did not answer.')
+      notice.value = answer.detail
+      facts.value = Array.isArray(answer.samples) ? answer.samples : []
+      return
+    }
     /* A paste-once key has its own check, and it is the connector's: `verify()` is
        the only code that knows which call proves this service's key, and the
        generic path would write to a store this row does not use. */
@@ -785,7 +862,9 @@ async function install() {
   notice.value = ''
   try {
     await installConnector(id.value)
-    notice.value = `${row.value?.label || id.value} installed. Its credential is the next step.`
+    notice.value = `${row.value?.label || id.value} installed. ${
+      isEndpoint.value ? 'It needs no credential, so its mention works now.' : 'Its credential is the next step.'
+    }`
   } catch (problem) {
     error.value = String(problem?.message || problem)
   } finally {
@@ -915,7 +994,11 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                   <span v-if="row.mention" class="mcpp-chip-note">{{ row.mention }}</span>
                 </span>
                 <span v-if="builtIn" class="entp-chip">built in</span>
-                <span class="entp-chip">{{ row.kind === 'cli' ? 'local · cli' : 'remote · http' }}</span>
+                <!-- A credentialless row says so where a token row would name its
+                     key and an account row says `oauth`: there is nothing to paste,
+                     nothing to sign in to, and the kind is `rest` either way. -->
+                <span v-if="isEndpoint" class="entp-chip">no credential</span>
+                <span class="entp-chip">{{ row.kind === 'cli' ? 'local · cli' : isEndpoint ? 'rest' : 'remote · http' }}</span>
                 <span class="entp-chip">every entity</span>
                 <a
                   v-if="row.website && notInstalled"
@@ -964,17 +1047,19 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </div>
             <div class="entp-xp-main">
               <div class="entp-xp-head">
-                <span>{{ row.kind === 'cli' ? 'binary' : 'binding' }}</span>
-                <b>{{ row.binary || row.binding || '—' }}</b>
+                <span>{{ isEndpoint ? 'endpoint' : row.kind === 'cli' ? 'binary' : 'binding' }}</span>
+                <b>{{ isEndpoint ? endpointHost || '—' : row.binary || row.binding || '—' }}</b>
               </div>
               <div class="entp-xp-track">
-                <i :style="{ width: seen.length ? '100%' : '0%' }"></i>
+                <i :style="{ width: isEndpoint ? (endpointRead?.ok ? '100%' : '0%') : seen.length ? '100%' : '0%' }"></i>
               </div>
               <div class="entp-xp-foot">
                 <span>{{ row.scope === 'machine' ? 'this machine' : 'this workspace' }}</span>
                 <!-- `answering` is a probe's verdict, and a feed is never probed:
-                     News reads it, which is a different verb and the true one. -->
-                <span>{{ isFeed ? 'read by News' : tone === 'ok' ? 'answering' : 'not answering' }}</span>
+                     News reads it, which is a different verb and the true one. A
+                     credentialless row reads `unprobed` until its Test spends one
+                     query, which is the only honest state before that. -->
+                <span>{{ isFeed ? 'read by News' : isEndpoint ? endpointFoot : tone === 'ok' ? 'answering' : 'not answering' }}</span>
               </div>
             </div>
           </aside>
@@ -992,7 +1077,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
            ancestor it is not nested in. -->
       <div class="cxn-page">
         <nav
-          v-if="dashboardTab"
+          v-if="stripShown"
           class="sk-tabs cxn-tabs"
           role="tablist"
           aria-label="Connector sections"
@@ -1016,12 +1101,12 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             type="button"
             role="tab"
             :aria-selected="tab === 'dashboard'"
-            :tabindex="tab === 'dashboard' || lock ? 0 : -1"
+            :tabindex="tab === 'dashboard' || lock || noDashboard ? 0 : -1"
             :aria-controls="dashboardPane"
-            :aria-disabled="lock ? 'true' : undefined"
+            :aria-disabled="lock || noDashboard ? 'true' : undefined"
             :class="{ 'is-locked': Boolean(lock) }"
             :aria-describedby="lock ? 'cxn-tab-why' : undefined"
-            :title="lock ? lock.title : dashboardHint"
+            :title="noDashboard || (lock ? lock.title : dashboardHint)"
             @click="select('dashboard')"
           >
             <svg
@@ -1102,6 +1187,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 <template v-else-if="row.kind === 'rss'">a feed — one URL, read by News, stored nowhere</template>
                 <template v-else-if="row.oauth">a REST service you add one account at a time</template>
                 <template v-else-if="row.credential === 'token'">a REST service reached with one API key you paste once</template>
+                <template v-else-if="isEndpoint">a REST service that answers an address — no credential at all</template>
                 <template v-else>a REST service</template>
               </dd>
               <dt v-if="row.work?.mention">mention</dt>
@@ -1122,6 +1208,14 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 Installing records this feed's address in the workspace. There is no
                 credential to copy and none is asked for afterwards — a feed URL is the
                 whole connector, and <b>News</b> reads it from the main process.
+              </template>
+              <!-- A credentialless row asks for nothing after Install either, so the
+                   generic "a credential is asked for here afterwards" would leave a
+                   person hunting for a form this page does not have. -->
+              <template v-else-if="isEndpoint">
+                Records the definition in this workspace. <b>No credential is copied</b>
+                and none is asked for afterwards — the service answers an address, and
+                the mention spends one search against it.
               </template>
               <template v-else>
                 Installing records the definition in this workspace. It copies no
@@ -1278,13 +1372,43 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
           </section>
 
           <section v-else-if="!isTailscale && !isOAuth && (!notInstalled || isCli)" class="cxn-card">
-            <h2>{{ isFeed ? 'Feed' : isCli ? 'Sign-in' : isTokenKey ? 'API key' : 'Endpoint and token' }}</h2>
+            <h2>{{ isFeed ? 'Feed' : isEndpoint ? 'Endpoint' : isCli ? 'Sign-in' : isTokenKey ? 'API key' : 'Endpoint and token' }}</h2>
+            <!-- A credentialless `rest` row: no token field, no sign-in, no verify
+                 command — there is no credential, so every control the generic card
+                 draws would be a form that could only write nothing. What is left is
+                 the endpoint itself, the one thing that can be wrong, and one button
+                 that spends a real query to find out. -->
+            <template v-if="isEndpoint">
+              <dl class="cxn-facts">
+                <dt>endpoint</dt>
+                <dd><code class="mono">{{ endpointAddress || '—' }}</code></dd>
+                <dt>credential</dt>
+                <dd>none — {{ row.label }} answers any caller, and the query carries no key</dd>
+                <dt>last read</dt>
+                <dd>{{ endpointRead ? (endpointRead.ok ? `answered in ${endpointRead.ms} ms` : 'did not answer') : 'unprobed — nothing has been asked yet' }}</dd>
+              </dl>
+              <div class="cxn-acts">
+                <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="runTest">
+                  {{ busy === 'test' ? 'Asking…' : 'Test endpoint' }}
+                </button>
+              </div>
+              <p class="cxn-note">
+                Testing is one real search (<code class="mono">max_results=1</code>) against the
+                endpoint above, and the answer says how long it took. A reachability check that
+                answered nothing would be a green dot on a broken connector, so this one spends a
+                query.
+              </p>
+              <p class="cxn-note">
+                Nothing is stored: no key is written, nothing is signed in to, and the mention
+                builds the same address when a turn runs.
+              </p>
+            </template>
             <!-- A feed, in its own words: the address it reads, the ceiling it reads
                  to, and one verb that asks it. No token field (there is no
                  credential), no reveal (nothing to hide) and no base URL (the URL
                  *is* the connector — changing it is a remove and a new add, which is
                  a verb this page deliberately does not offer). -->
-            <template v-if="isFeed">
+            <template v-else-if="isFeed">
               <div class="cxn-fields">
                 <!-- The address is editable on purpose: a shipped feed is a shape, and
                      `?geo=US` / `/r/worldnews/` are the same connector pointed
