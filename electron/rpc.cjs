@@ -353,7 +353,7 @@ function createRpc({
        can install what is missing. The install streams its log through the same
        `emit` the run stream uses, so the dev server and the window both see it
        without a second transport. */
-    'harness.probe': () => harnesses.probe(),
+    'harness.probe': (args) => harnesses.probe(args?.platform),
     'harness.readiness': (args) => harnesses.readiness(args?.id),
     'harness.install': (args) => harnessInstall.run(args, { emit }),
     'harness.install.cancel': (args) => harnessInstall.cancel(args?.id),

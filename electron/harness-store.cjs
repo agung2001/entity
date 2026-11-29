@@ -656,17 +656,23 @@ function requirementsFor(platform, distro) {
   const rpm = RPM.has(distro?.id || '')
   const nodeInstall =
     platform === 'darwin'
-      ? { kind: 'pkg', url: `https://nodejs.org/dist/v${NODE_VERSION}/${node}.pkg` }
+      ? {
+          kind: 'pkg',
+          url: `https://nodejs.org/dist/v${NODE_VERSION}/${node}.pkg`,
+          fallback: 'brew install node@22',
+        }
       : platform === 'win32'
         ? {
             kind: 'winget',
             id: 'OpenJS.NodeJS.LTS',
             url: `https://nodejs.org/dist/v${NODE_VERSION}/${node}-x64.msi`,
+            fallback: 'winget install OpenJS.NodeJS.LTS',
           }
         : deb
           ? {
               kind: 'deb',
               url: `https://deb.nodesource.com/node_22.x/pool/main/n/nodejs/nodejs_${NODE_VERSION}-1nodesource1_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.deb`,
+              fallback: 'sudo apt-get install -y nodejs',
             }
           : {
               /* NodeSource publishes no stable .rpm file path — the repository
@@ -685,7 +691,10 @@ function requirementsFor(platform, distro) {
       ? { kind: 'brew', formula: 'git', command: 'xcode-select --install' }
       : platform === 'win32'
         ? { kind: 'winget', id: GIT_WINDOWS }
-        : { kind: deb ? 'deb' : 'rpm', command: `${deb ? 'apt-get' : 'dnf'} install -y git` }
+        : {
+            kind: deb ? 'deb' : rpm ? 'rpm' : 'manual',
+            command: `sudo ${deb ? 'apt-get' : 'dnf'} install -y git`,
+          }
 
   const nodePath = which('node')
   const gitPath = which('git')
@@ -732,13 +741,19 @@ function readiness(id) {
   }
 }
 
-function probe() {
-  const platform = process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux'
-  const distro = platform === 'linux' ? osRelease() : null
-  const requirements = requirementsFor(platform, distro)
+function probe(platform) {
+  const own = process.platform
+  /* The OS strip is a convenience: the person can ask to see another OS's
+     download, and the rows below change to it. Anything the renderer sends is
+     normalised back to the three names, and an unknown value means "the real
+     one" — the strip can never invent a fourth platform. */
+  const wanted = ['darwin', 'win32', 'linux'].includes(platform) ? platform : own
+  const os = wanted === 'win32' ? 'win32' : wanted === 'darwin' ? 'darwin' : 'linux'
+  const distro = os === 'linux' ? osRelease() : null
+  const requirements = requirementsFor(os, distro)
   const harnesses = META.map((meta) => {
     const state = readiness(meta.id)
-    const route = meta.install?.[platform] || { kind: 'manual' }
+    const route = meta.install?.[os] || { kind: 'manual' }
     return {
       id: meta.id,
       label: meta.label,
@@ -759,9 +774,10 @@ function probe() {
     }
   })
   return {
-    platform,
+    platform: os,
     arch: process.arch,
-    osLabel: platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux',
+    osLabel: os === 'darwin' ? 'macOS' : os === 'win32' ? 'Windows' : 'Linux',
+    detected: own === 'win32' ? 'win32' : own === 'darwin' ? 'darwin' : 'linux',
     distro,
     requirements,
     harnesses,
