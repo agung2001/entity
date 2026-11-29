@@ -137,7 +137,7 @@ const endpointHost = computed(() => {
   }
 })
 const endpointFoot = computed(() => {
-  if (!endpointRead.value) return 'unprobed'
+  if (!endpointRead.value) return 'not read yet'
   return endpointRead.value.ok ? `answering · ${endpointRead.value.ms} ms` : 'not answering'
 })
 /* The fourth kind has no credential to ask for and no mention to resolve, so every
@@ -585,7 +585,7 @@ onMounted(async () => {
   await load()
   probeConnectors().catch(() => {})
   /* A credentialless row's one read is its address; asking for it here is what lets
-     the page print "unprobed · <where>" before anything is spent. */
+     the page print "not read yet · <where>" before anything is spent. */
   await readEndpoint()
   /* The stored key comes first: it is half of the gate under the strip and the
      whole of the sentence on the card that can replace it. */
@@ -1058,7 +1058,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 <span>{{ row.scope === 'machine' ? 'this machine' : 'this workspace' }}</span>
                 <!-- `answering` is a probe's verdict, and a feed is never probed:
                      News reads it, which is a different verb and the true one. A
-                     credentialless row reads `unprobed` until its Test spends one
+                     credentialless row reads `not read yet` until its Test spends one
                      query, which is the only honest state before that. -->
                 <span>{{ isFeed ? 'read by News' : isEndpoint ? endpointFoot : tone === 'ok' ? 'answering' : 'not answering' }}</span>
               </div>
@@ -1391,7 +1391,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 <dt>credential</dt>
                 <dd>none — {{ row.label }} answers any caller, and the query carries no key</dd>
                 <dt>last read</dt>
-                <dd>{{ endpointRead ? (endpointRead.ok ? `answered in ${endpointRead.ms} ms` : 'did not answer') : 'unprobed — nothing has been asked yet' }}</dd>
+                <dd>{{ endpointRead ? (endpointRead.ok ? `answered in ${endpointRead.ms} ms` : 'did not answer') : 'not read yet' }}</dd>
               </dl>
               <div class="cxn-acts">
                 <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="runTest">
