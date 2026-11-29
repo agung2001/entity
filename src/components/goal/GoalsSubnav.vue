@@ -1,6 +1,6 @@
 <script setup>
 /**
- * The Goals sub-nav — three pages of one destination (§2.1).
+ * The Goals sub-nav — four pages of one destination (§2.1).
  *
  * Backlog and Calendar are pages, not tabs, so the rail keeps one cell and this
  * strip is the second tier the shell does not draw for us. `aria-current` sits
@@ -14,7 +14,7 @@
  */
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { goals, openGoalCount } from '@/stores/goals'
+import { archivedGoalCount, goals, openGoalCount } from '@/stores/goals'
 
 const route = useRoute()
 
@@ -34,6 +34,9 @@ const inGoals = computed(() => ['goals', 'goal', 'goal-new'].includes(at.value))
     </router-link>
     <router-link :to="link('goals-calendar')" :aria-current="at === 'goals-calendar' ? 'page' : undefined">
       Calendar
+    </router-link>
+    <router-link :to="link('goals-archive')" :aria-current="at === 'goals-archive' ? 'page' : undefined">
+      Archive<span class="n">{{ goals.loaded ? archivedGoalCount() : '—' }}</span>
     </router-link>
   </nav>
 </template>

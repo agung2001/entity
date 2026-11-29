@@ -24,6 +24,7 @@ const GoalsView = () => import('@/views/GoalsView.vue')
 const GoalView = () => import('@/views/GoalView.vue')
 const GoalCreateView = () => import('@/views/GoalCreateView.vue')
 const GoalsBacklogView = () => import('@/views/GoalsBacklogView.vue')
+const GoalsArchiveView = () => import('@/views/GoalsArchiveView.vue')
 const GoalsCalendarView = () => import('@/views/GoalsCalendarView.vue')
 const MachineDetailView = () => import('@/views/MachineDetailView.vue')
 const AccountView = () => import('@/views/AccountView.vue')
@@ -202,6 +203,14 @@ const router = createRouter({
           name: 'goals-calendar',
           component: GoalsCalendarView,
           meta: { crumb: 'goals', title: 'Calendar · entity', rail: false },
+        },
+        {
+          /* The archive is a page, not a hidden state: an archived goal has to be
+             findable, or "archive" reads as "delete". */
+          path: ':workspace/goals/archive',
+          name: 'goals-archive',
+          component: GoalsArchiveView,
+          meta: { crumb: 'goals', title: 'Archive · entity', rail: false },
         },
         {
           /* The create step is a static segment, so it is declared before the

@@ -698,19 +698,22 @@
   background: var(--surface-2);
   color: var(--ink);
 }
-.goals-page .tmenu-pop {
-  position: absolute;
-  top: 28px;
-  right: 0;
-  z-index: 6;
-  min-width: 150px;
+/* Teleported to <body>, positioned from the button: a row menu inside the plan
+   card was clipped by the card's and the list's `overflow: hidden`, so the last
+   rows' menus could not be clicked. Same rule as `PickMenu`. */
+.tmenu-pop {
+  position: fixed;
+  z-index: 110;
+  min-width: 170px;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
   background: var(--bg);
   box-shadow: 0 8px 24px color-mix(in oklab, var(--ink) 14%, transparent);
 }
-.goals-page .tmenu-pop button {
+.tmenu-pop button {
   display: block;
   width: 100%;
   padding: 7px 9px;
@@ -718,9 +721,14 @@
   border-radius: var(--r-xs);
   background: none;
   color: var(--ink);
+  font-family: var(--font);
   font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
+}
+.tmenu-pop button:hover,
+.tmenu-pop button:focus-visible {
+  background: var(--surface-2);
 }
 .goals-page .tmenu-pop button + button {
   border-top: 1px solid var(--border);
@@ -1366,7 +1374,7 @@
 }
 .goals-page .dhead {
   display: grid;
-  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 70px 96px 26px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 54px;
   align-items: center;
   gap: 8px;
   padding: 5px 12px 5px 10px;
@@ -1389,10 +1397,10 @@
   gap: 8px;
   min-height: 42px;
   padding: 8px 12px 8px 10px;
-  grid-template-columns: 13px max-content minmax(0, 1fr) 150px 66px auto 84px 26px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 150px 84px 54px;
 }
 .goals-page .task.task-wide.task-no-source {
-  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 70px 96px 26px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 54px;
 }
 /* no line clamp on a wide row: the task's own words are the thing being read,
    and a two-line clamp hid the end of a real title. The row grows instead. */
@@ -2366,11 +2374,6 @@
 /* the composer's own rail is the thread's: attach, enhance, send. It is not a
    second footer — `Draft tasks` stays the page's one primary button, and a Send
    here is a send of the sentence, which is the same act. */
-.goals-page .cm-composer .ask-cmdbox {
-  left: -4px;
-  right: -4px;
-  bottom: calc(100% + 4px);
-}
 .goals-page .cm:hover {
   border-color: var(--field-edge);
 }
@@ -3549,9 +3552,13 @@
   position: relative;
   z-index: 1;
 }
+/* The mark sits beside the h1, not inside it, so `em` was 0.82 of the body's
+   14 px — an 11 px emoji next to a 34 px title. It is sized from the title's
+   own step and stays a touch smaller than the capitals. */
 .goals-page .goal-emoji {
-  font-size: 0.82em;
-  vertical-align: 2px;
+  font-size: calc(var(--fs-h1) * 0.9);
+  line-height: 1;
+  vertical-align: -3px;
 }
 .view.detail-view.goals-goal {
   background: color-mix(in oklab, var(--goal-tint, var(--bg)) 9%, var(--bg));
@@ -3615,18 +3622,17 @@
 
 /* the lock is a control, not a hidden menu item: the row shows it */
 .goal-plan .dhead {
-  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 70px 96px 54px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 80px;
 }
-.goal-plan .task.task-wide.task-no-source {
-  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 70px 96px 54px;
-}
+.goal-plan .task.task-wide.task-no-source,
 .goal-plan .task.task-wide {
-  grid-template-columns: 13px max-content minmax(0, 1fr) 150px 66px auto 84px 54px;
+  grid-template-columns: 13px max-content minmax(0, 1fr) 160px 96px 80px;
 }
 .goals-page .tmenu-wrap {
   gap: 2px;
 }
-.goals-page .tlock-btn {
+.goals-page .tlock-btn,
+.goals-page .tbrief-btn {
   display: grid;
   place-items: center;
   width: 26px;
@@ -3638,12 +3644,16 @@
   color: var(--muted);
   cursor: pointer;
 }
-.goals-page .tlock-btn:hover {
+.goals-page .tlock-btn:hover,
+.goals-page .tbrief-btn:hover {
   background: var(--surface-2);
   color: var(--ink);
 }
-.goals-page .tlock-btn[aria-pressed='true'] {
-  background: color-mix(in oklab, var(--accent) 22%, var(--bg));
+.goals-page .tlock-btn[aria-pressed='true'],
+.goals-page .tbrief-btn {
+  color: var(--accent-ink);
+}
+.goals-page .tbrief-btn:hover {
   color: var(--ink);
 }
 
@@ -3937,7 +3947,9 @@
   .gc-backs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .goal-plan .tlock-btn {
+  .goal-plan .tlock-btn,
+  .goal-plan .tbrief-btn,
+  .goals-page .tbrief-btn {
     display: none;
   }
 }
@@ -4000,6 +4012,9 @@
   }
   .goals-page .goal-title-input {
     font-size: var(--fs-h2);
+  }
+  .goals-page .goal-emoji {
+    font-size: calc(var(--fs-h2) * 0.9);
   }
 }
 
@@ -4083,4 +4098,605 @@
 }
 .goals-page .gicon {
   font-style: normal;
+}
+
+/* the goal table's extra menu column is a desktop track: on a phone the row is
+   four columns again, and the lock lives in the menu */
+@media (max-width: 760px) {
+  .goal-plan .dhead {
+    display: none;
+  }
+  .goal-plan .task.task-wide,
+  .goal-plan .task.task-wide.task-no-source {
+    grid-template-columns: 13px max-content minmax(0, 1fr) 26px;
+  }
+  .goal-plan .tlock-btn {
+    display: none;
+  }
+}
+
+/* ── a task's brief ─────────────────────────────────────────────────────
+   The row shows that one exists; the dialog is where it is read, written or
+   linked. The file lives on the artifact shelf, so the dialog is a viewer with
+   three modes, not a second shelf. */
+.goals-page .tbrief {
+  display: inline;
+  margin-right: 5px;
+  color: var(--accent-ink);
+  vertical-align: -1px;
+}
+.goals-page .brief-field .brief-link-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.goals-page .brief-state {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .brief-state[data-on='1'] {
+  color: var(--ink);
+}
+.modal.taskbrief {
+  width: min(760px, 94vw);
+  max-height: min(90vh, 820px);
+}
+/* A brief is an artifact, so the reading takes the surface: the document is
+   the reason the dialog exists, and a 760 px column was showing a 1200 px
+   design through a letterbox. Writing stays narrow — the form is a form. */
+.modal.taskbrief[data-mode='view'] {
+  width: calc(100vw - 40px);
+  height: calc(100dvh - 40px);
+  max-height: none;
+}
+.taskbrief[data-mode='view'] .tasklede {
+  display: none;
+}
+.taskbrief[data-mode='view'] .taskbrief-body {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 16px;
+}
+.taskbrief[data-mode='view'] .brief-file {
+  flex: none;
+}
+.taskbrief[data-mode='view'] .brief-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.taskbrief[data-mode='view'] .brief-preview .artifact-preview {
+  min-height: 0;
+}
+.taskbrief[data-mode='view'] .brief-prose {
+  flex: 1;
+  max-width: 84ch;
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .modal.taskbrief[data-mode='view'] {
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 16px);
+  }
+}
+.taskbrief .brief-n {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskbrief-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 14px 20px 12px;
+}
+.taskbrief .brief-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.taskbrief .brief-wait b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.taskbrief .brief-wait .d {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.brief-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.brief-file .bf-name {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.brief-file .bf-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskbrief .brief-prose {
+  max-width: 72ch;
+  font-size: var(--fs-small);
+  line-height: 1.65;
+  color: var(--ink);
+}
+.taskbrief .brief-preview {
+  min-height: 360px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+/* the artifact viewer's annotate dock belongs to its own page: in a dialog it
+   floats over the footer and hides the verbs */
+.taskbrief .annotate-dock {
+  display: none;
+}
+.taskbrief .brief-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brief-fld-head b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.brief-fld-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-formats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.brief-format {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.brief-format[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.brief-format b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.brief-format span {
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-note {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  color: var(--ink);
+  resize: vertical;
+}
+.brief-note:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.brief-why {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.brief-why b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.brief-empty {
+  padding: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.brief-empty b {
+  display: block;
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .brief-formats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── the archive ─────────────────────────────────────────────────────────
+   The index's row without the progress bar: a title you can open, the count it
+   stopped at, its deadline and the day it was archived. */
+.goals-page .arch-head,
+.goals-page .arch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 110px 200px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+}
+.goals-page .arch-head {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .arch-list {
+  border: 1px solid var(--border);
+  border-radius: 0 0 var(--r) var(--r);
+  background: var(--bg);
+  overflow: hidden;
+}
+.goals-page .arch-list .arch-row:first-child {
+  border-top: 0;
+}
+.goals-page .arch-row {
+  min-height: 56px;
+  border-top: 1px solid var(--border);
+}
+.goals-page .arch-row .nm {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.goals-page .arch-row .nm b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .arch-row .nm > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .arch-row .cnt,
+.goals-page .arch-row .due {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .arch-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.goals-page .arch-row .btn {
+  justify-self: end;
+}
+@media (max-width: 760px) {
+  .goals-page .arch-head {
+    display: none;
+  }
+  .goals-page .arch-list {
+    border-radius: var(--r);
+  }
+  .goals-page .arch-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    padding: 12px;
+  }
+  .goals-page .arch-row .nm {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .goals-page .arch-acts {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .goals-page .arch-row .cnt {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .goals-page .arch-row .due {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+}
+
+/* the delete dialog's two decisions: a file that may be removed, and a promise
+   that the person read the list above */
+.del-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  cursor: pointer;
+}
+.del-check input {
+  margin-top: 3px;
+  accent-color: var(--ink);
+  flex: none;
+}
+.del-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.del-check b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.del-understand {
+  border-color: color-mix(in oklab, var(--danger) 24%, var(--border));
+  background: color-mix(in oklab, var(--danger-soft) 26%, var(--bg));
+}
+.del-understand b {
+  color: var(--danger);
+}
+
+/* the confirm dialog's one optional cost: a brief per task */
+.conf-briefs {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  cursor: pointer;
+}
+.conf-briefs input {
+  margin-top: 3px;
+  accent-color: var(--ink);
+  flex: none;
+}
+.conf-briefs > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.conf-briefs b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* ── the post-create brief run ──────────────────────────────────────────
+   The draft's live log, on the page that appears after it: a turn per task,
+   with the clock, the bar and the last steps of the turn being written. */
+.goals-page .brief-run {
+  margin-bottom: 14px;
+  padding: 12px 16px 13px;
+  animation: brief-in 0.26s ease both;
+}
+@keyframes brief-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.goals-page .brief-run .br-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goals-page .brief-run .br-top b {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .brief-run .br-count,
+.goals-page .brief-run .br-pool,
+.goals-page .brief-run .br-clock {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .brief-run .br-pool {
+  color: var(--ink-2);
+}
+.goals-page .brief-run .br-clock {
+  margin-left: auto;
+}
+.goals-page .brief-run .br-bar {
+  height: 3px;
+  margin: 9px 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+.goals-page .brief-run .br-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.45s ease;
+}
+.goals-page .brief-run .br-task {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .brief-run .br-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.goals-page .brief-run .br-log li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .brief-run .br-log b {
+  flex: none;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.goals-page .brief-run .br-log span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goals-page .brief-run .br-done {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .goals-page .brief-run {
+    animation: none;
+  }
+  .goals-page .brief-run .br-bar span {
+    transition: none;
+  }
+}
+
+/* ── the plan's paragraph is a field ─────────────────────────────────────
+   It reads as the report's opening sentence and opens into the app's own
+   composer: `/` skills, `@` mentions and Enhance work there, because the
+   paragraph is written by the same person the plan is. */
+.goals-page .dsh-editable {
+  position: relative;
+  margin: 9px 0 0;
+  padding: 2px 6px 2px 0;
+  border-radius: var(--r-xs);
+  cursor: text;
+}
+.goals-page .dsh-editable > p {
+  margin: 0;
+}
+.goals-page .dsh-editable:hover {
+  background: color-mix(in oklab, var(--surface) 55%, transparent);
+}
+.goals-page .dsh-editable:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+.goals-page .dsh-edit {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  padding-left: 12px;
+  background: linear-gradient(to right, transparent, var(--bg) 22%);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.goals-page .dsh-editable:hover .dsh-edit,
+.goals-page .dsh-editable:focus-visible .dsh-edit {
+  opacity: 1;
+}
+/* the summary is the brief's own field: it fills the card's main column, in
+   both states, so the paragraph does not jump width when it opens */
+.goals-page .dbrief-main .dsh-body,
+.goals-page .dsh-editable,
+.goals-page .dsh-editor {
+  max-width: none;
+}
+.goals-page .dsh-editor {
+  margin: 9px 0 0;
+  width: 100%;
+}
+.goals-page .dsh-editor .cm,
+.goals-page .dsh-editor .slash-compose {
+  width: 100%;
+}
+.goals-page .dsh-editor .cm-composer {
+  padding: 8px 10px 6px;
+}
+.goals-page .dsh-editor .slash-input {
+  min-height: 0;
+  padding: 0;
+  font-size: var(--fs-body);
+  line-height: 1.64;
+}
+/* the paragraph is not a prompt: attachments belong to the goal, not to this
+   sentence about the plan */
+.goals-page .dsh-editor .attach-picker {
+  display: none;
+}
+
+/* effort reads under the priority pill: one column for both, so the table has
+   room for the title and the entity */
+.goals-page .task .eff-in {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
 }

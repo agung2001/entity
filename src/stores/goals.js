@@ -25,6 +25,15 @@ export const goals = reactive({
 /** A goal stops being open when it is archived, not when it is met (§F5). */
 export const openGoals = () => goals.items.filter((goal) => !goal.archivedAt)
 
+/** The archive page's list: goals that were archived, newest first. */
+export const archivedGoals = () =>
+  goals.items
+    .filter((goal) => goal.archivedAt)
+    .sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)))
+
+/** The archive's count, for the subnav: 0 until a read lands. */
+export const archivedGoalCount = () => (goals.loaded ? archivedGoals().length : 0)
+
 /** The rail's number: 0 until a read lands, never a count of records. */
 export const openGoalCount = () => (goals.loaded ? openGoals().length : 0)
 
@@ -107,6 +116,13 @@ export async function tickTask(id, task, done, workspace = hub.workspace) {
 
 export const archiveGoal = (id, workspace) => write('goals.remove', { id }, workspace)
 
+/** Restoring is clearing the stamp: every task, read and brief is still there. */
+export const restoreGoal = (id, workspace) => write('goals.restore', { id }, workspace)
+
+/** Delete for ever, from the archive. `purgeArtifacts` is the checkbox. */
+export const deleteGoal = (id, purgeArtifacts, workspace) =>
+  write('goals.delete', { id, purgeArtifacts: purgeArtifacts === true }, workspace)
+
 /** The one call that may put a new figure on the page (§F5). */
 export const refreshGoal = (id, workspace) => write('goals.refresh', { id }, workspace)
 
@@ -146,4 +162,20 @@ export async function loadGoalImage(id, workspace = hub.workspace) {
 
 export async function saveGoalImage(id, image, workspace = hub.workspace) {
   return await call('goals.imageSave', { workspace, id, image })
+}
+
+/* ── a task's brief ─────────────────────────────────────────────────────────
+   One turn, saved as a real artifact and linked from the task. The file is the
+   brief; the goal only keeps the reference, so a plan read never carries a
+   document. Linking an existing artifact costs nothing. */
+export async function writeTaskBrief(id, taskId, { format = 'md', note = '', harness = '' } = {}, workspace = hub.workspace) {
+  const answer = await call('goals.brief', { workspace, goalId: id, taskId, format, note, harness })
+  applyGoals(workspace, answer)
+  return answer
+}
+
+export async function linkTaskBrief(id, taskId, artifactId, workspace = hub.workspace) {
+  const answer = await call('goals.briefLink', { workspace, goalId: id, taskId, id: artifactId })
+  applyGoals(workspace, answer)
+  return answer
 }

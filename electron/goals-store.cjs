@@ -36,6 +36,7 @@ const EFFORTS = ['small', 'medium', 'large']
 const PRIVACY = ['private', 'workspace']
 const SCOPES = ['auto', 'only']
 const BACKDROPS = ['none', 'sky', 'stars', 'image']
+const BRIEF_FORMATS = ['md', 'html']
 const TOKEN_KINDS = ['connector', 'file', 'artifact', 'note', 'issue', 'draft']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -96,6 +97,19 @@ function tokenOf(raw) {
   }
 }
 
+/** The task's brief is a reference, never the document: the file lives on the
+    artifact shelf, and the task keeps the id, the format and when it was made. */
+function briefOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = text(raw.id, 500)
+  if (!id) return null
+  return {
+    id,
+    format: BRIEF_FORMATS.includes(String(raw.format)) ? String(raw.format) : 'md',
+    at: String(raw.at || ''),
+  }
+}
+
 /** A stored task, normalised. A row without a title is not a row. */
 function taskOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -117,6 +131,7 @@ function taskOf(raw) {
        planner and kept on the task so the goal page can act on them */
     entity: text(raw.entity, 200),
     effort: EFFORTS.includes(String(raw.effort)) ? String(raw.effort) : '',
+    brief: briefOf(raw.brief),
   }
 }
 
@@ -382,6 +397,9 @@ function create({ workspace, goal } = {}) {
     plannedBy: text(goal?.plannedBy ?? goal?.entity, 200),
     scope: SCOPES.includes(String(goal?.scope)) ? String(goal.scope) : 'auto',
     entities: namesOf(goal?.entities),
+    /* a new goal opens with clothes — the renderer picks a stable mark, stage
+       and hue; a painter can still choose them in Customize afterwards */
+    appearance: appearanceOf(goal?.appearance),
     harness: text(goal?.harness, 80),
     context: contextOf(goal?.context),
     owner: text(goal?.owner, 200),
@@ -448,6 +466,64 @@ function tick({ workspace, id, task, done } = {}) {
   row.done = done === true
   writeGoals(workspace, goals)
   return { goals }
+}
+
+/** Restore: the archive is a place, not a deletion. Clearing the stamp puts the
+    goal back on the index with its tasks, reads and briefs untouched. */
+function restore({ workspace, id } = {}) {
+  const goals = readGoals(workspace)
+  const goal = goals.find((entry) => entry.id === String(id || ''))
+  if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
+  goal.archivedAt = ''
+  writeGoals(workspace, goals)
+  return { goals }
+}
+
+/**
+ * Delete for ever — only from the archive, and never by surprise.
+ *
+ * The record, its tasks, its GOAL.js, its conversation and its background image
+ * go. The briefs are files on a shared shelf, so they are a separate decision
+ * (`briefs` is returned, and `rpc.cjs` removes them only when asked); a brief
+ * that another goal still links is never removed, whatever this goal decides.
+ */
+function deleteGoal({ workspace, id } = {}) {
+  const goals = readGoals(workspace)
+  const at = goals.findIndex((goal) => goal.id === String(id || ''))
+  if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
+  const goal = goals[at]
+  if (!goal.archivedAt) throw refusal('Archive this goal before deleting it.', 'conflict')
+  const briefs = [...new Set(goal.tasks.map((task) => task.brief?.id).filter(Boolean))]
+  const elsewhere = new Set(
+    goals
+      .filter((entry, index) => index !== at)
+      .flatMap((entry) => entry.tasks.map((task) => task.brief?.id))
+      .filter(Boolean),
+  )
+  const unique = briefs.filter((brief) => !elsewhere.has(brief))
+  /* The conversation and the picture are part of the record, not the shelf. A
+     sidecar that cannot be read must not stop a delete the person confirmed. */
+  try {
+    const chats = readAllChats(workspace)
+    if (chats[goal.id]) {
+      delete chats[goal.id]
+      workspaces.writeJson(path.join(workspaces.workspaceDir(workspace), CHAT_FILE), { schema: 1, chats })
+    }
+  } catch {
+    /* the goal row still goes */
+  }
+  try {
+    const images = readImages(workspace)
+    if (images[goal.id]) {
+      delete images[goal.id]
+      workspaces.writeJson(path.join(workspaces.workspaceDir(workspace), IMAGE_FILE), { schema: 1, images })
+    }
+  } catch {
+    /* the goal row still goes */
+  }
+  goals.splice(at, 1)
+  writeGoals(workspace, goals)
+  return { goals, briefs: unique, keptBriefs: briefs.length - unique.length }
 }
 
 /** Archive, not delete: the row leaves the index and the file keeps everything. */
@@ -558,6 +634,8 @@ module.exports = {
   update,
   tick,
   remove,
+  restore,
+  deleteGoal,
   refresh,
   chats,
   saveChats,

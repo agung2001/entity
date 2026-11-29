@@ -22,8 +22,11 @@ const props = defineProps({
   entityOptions: { type: Array, default: () => [] },
   harness: { type: String, default: '' },
   agent: { type: Object, default: () => ({}) },
+  /* a stored goal writes on save, and its task can carry a brief; a draft does
+     neither, so the field and the copy match where the task lives */
+  stored: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'save'])
+const emit = defineEmits(['close', 'save', 'brief'])
 
 const title = ref('')
 const priority = ref('normal')
@@ -204,10 +207,29 @@ function save() {
           <input id="taskedit-date" v-model="date" type="date" />
         </div>
 
+        <div v-if="stored" class="fld-solo brief-field">
+          <span class="fld-head">Brief</span>
+          <div class="brief-link-row">
+            <span class="brief-state" :data-on="task?.brief ? '1' : undefined">
+              {{ task?.brief ? (task.brief.format === 'html' ? 'HTML mockup' : 'Markdown brief') : 'No brief yet' }}
+            </span>
+            <button class="btn" type="button" @click="emit('brief')">
+              {{ task?.brief ? 'Open brief' : 'Write or link a brief' }}
+            </button>
+          </div>
+          <span class="hint">A working document on the artifact shelf, linked to this task — not a plan field.</span>
+        </div>
+
       </div>
 
       <div class="mo-foot">
-        <span class="galfoot-why">{{ canSave ? 'Changes stay in this draft until you create the goal.' : 'A task needs a title.' }}</span>
+        <span class="galfoot-why">{{
+          canSave
+            ? stored
+              ? 'Saved to the goal when you press Save task.'
+              : 'Changes stay in this draft until you create the goal.'
+            : 'A task needs a title.'
+        }}</span>
         <button class="btn" type="button" @click="emit('close')">Cancel</button>
         <button class="btn btn-primary" type="button" :disabled="!canSave" @click="save">
           Save task

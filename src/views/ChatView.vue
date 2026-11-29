@@ -38,6 +38,7 @@ import {
 } from '@/stores/entities'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
 import { loadRemote } from '@/stores/remote'
+import { takeFirstMessage } from '@/lib/threadDraft'
 import {
   activeThread,
   agentById,
@@ -1212,6 +1213,10 @@ onMounted(async () => {
   const wanted = typeof route.query.thread === 'string' ? route.query.thread : ''
   await openInitialThread(wanted)
   consumeDraft()
+  /* A thread started from a goal carries its first turn; the chat page owns
+     sending it, so the turn gets the composer, the live fold and Stop. */
+  const carried = takeFirstMessage(thread.value?.id)
+  if (carried) chatSend(carried)
   /* A remembered thread that was already active never fired the watcher, so
      /chat could stay in the address bar without ?thread. */
   syncThreadUrl()

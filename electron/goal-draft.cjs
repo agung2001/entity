@@ -163,11 +163,27 @@ function stepLabel(event) {
  * how long it has been happening instead of a bare spinner. The final answer is
  * the parser's own trailing text — the same reader the chat uses per harness.
  */
-function runStreaming({ harness, model, instruction, prompt, workspace, draftId, emit, eventKind = 'goal.draft', writing = 'Writing the plan' }) {
+function runStreaming({
+  harness,
+  model,
+  instruction,
+  prompt,
+  workspace,
+  draftId,
+  emit,
+  eventKind = 'goal.draft',
+  writing = 'Writing the plan',
+  /* A brief is a longer document than a plan and can queue behind other turns
+     in the same pool, so it gets its own ceiling instead of the plan's. */
+  timeoutMs = TIMEOUT_MS,
+  /* These one-shots answer in one message. A harness with tools on will read
+     the repository instead of writing the document, and the turn never lands. */
+  noTools = true,
+}) {
   const id = String(harness || '')
   const meta = harnesses.META.find((item) => item.id === id)
   if (!meta) throw new Error('Choose a local harness first.')
-  const spec = chatInvocation(id, instruction, prompt, model)
+  const spec = chatInvocation(id, instruction, prompt, model, null, { noTools })
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-goaldraft-'))
   const started = Date.now()
   const send = (phase, data) => {
@@ -182,7 +198,9 @@ function runStreaming({ harness, model, instruction, prompt, workspace, draftId,
     onStep: (event) => {
       if (event?.action === 'add') {
         const label = stepLabel(event)
-        if (label) send('step', label)
+        /* a brief's step says "brief", a plan's says "plan": the same reader
+           serves both turns */
+        if (label) send('step', label.type === 'text' ? { ...label, tool: writing } : label)
         return
       }
       /* text arrives block by block; keep one "Writing" row and refresh it,
@@ -228,7 +246,7 @@ function runStreaming({ harness, model, instruction, prompt, workspace, draftId,
       } catch {
         /* the close handler reports the failure */
       }
-    }, TIMEOUT_MS)
+    }, timeoutMs)
     if (typeof timer.unref === 'function') timer.unref()
 
     let firstChunk = true
@@ -260,7 +278,7 @@ function runStreaming({ harness, model, instruction, prompt, workspace, draftId,
       if (timedOut) {
         settle(() => {
           send('end', { ok: false, ms })
-          reject(new Error(`The ${meta.label} CLI did not answer within ${Math.round(TIMEOUT_MS / 1000)}s.`))
+          reject(new Error(`The ${meta.label} CLI did not answer within ${Math.round(timeoutMs / 1000)}s.`))
         })
         return
       }
@@ -295,6 +313,8 @@ const INSTRUCTION = [
   'concrete tasks that would make it true by its deadline.',
   '',
   'Rules:',
+  '- Do not use tools, run commands, or read files. Everything you need is below;',
+  '  answer in one message.',
   '- One task is one job a person can finish and tick. Never a heading, a restatement',
   '  of the sentence, or a section of a plan.',
   '- Read the context. If the sentence asks to compare or migrate between projects,',

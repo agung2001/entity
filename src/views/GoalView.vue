@@ -11,7 +11,7 @@
  * the tick as `aria-disabled`, drops `.tmenu` and `+ task` from the DOM, and names
  * the owner in a `.notebar` (§F5r).
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DraftCalendar from '@/components/goal/DraftCalendar.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
@@ -19,19 +19,21 @@ import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalBar from '@/components/goal/GoalBar.vue'
 import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
 import GoalCustomizeDialog from '@/components/goal/GoalCustomizeDialog.vue'
-import GoalNext from '@/components/goal/GoalNext.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
 import NavIcon from '@/components/NavIcon.vue'
+import NewThreadDialog from '@/components/NewThreadDialog.vue'
 import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
+import TaskBriefDialog from '@/components/goal/TaskBriefDialog.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import UiIcon from '@/components/UiIcon.vue'
-import { ago, createThread, hub, setChatDraft } from '@/stores/hub'
+import { ago, hub } from '@/stores/hub'
 import { markFor, moodGlyph } from '@/composables/entityMark'
-import { PRIORITY_ORDER, applyOps, barOf, blankTask, countsOf, day, effortWord, nextSeq, priorityWord } from '@/lib/goals'
+import { onRunEvent } from '@/composables/localBridge'
+import { BRIEF_PARALLEL, applyOps, barOf, blankTask, countsOf, day, effortWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
-import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, saveChats, saveGoalImage, tickTask, updateGoal } from '@/stores/goals'
+import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, restoreGoal, saveChats, saveGoalImage, tickTask, updateGoal, writeTaskBrief } from '@/stores/goals'
 
 const route = useRoute()
 const router = useRouter()
@@ -56,27 +58,32 @@ const imageData = ref('')
 const planView = ref('list')
 const taskOpen = ref(false)
 const editingTask = ref(null)
+const briefTarget = ref(null)
+/* After Create, one brief per task is written here, with the same live log the
+   draft shows: this page is the one that can watch a turn and say how long. */
+const briefRun = ref(null)
+let briefClock = null
+let briefEvents = null
+let briefTimer = null
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
 const goal = computed(() => goals.items.find((entry) => entry.id === String(route.params.id || '')))
 const owner = computed(() => Boolean(goal.value?.owner) && goal.value.owner !== String(hub.session?.email || ''))
 const readOnly = computed(() => goal.value?.privacy === 'workspace' && owner.value)
+const archived = computed(() => Boolean(goal.value?.archivedAt))
 const editable = computed(() => Boolean(goal.value) && !readOnly.value)
 const counts = computed(() => countsOf(goal.value))
 const bar = computed(() => barOf(goal.value))
-/** The plan in reading order: priority first, then the date the row is for. */
-const sortedTasks = computed(() => {
-  const rank = (task) => {
-    const at = PRIORITY_ORDER.indexOf(task.priority)
-    return at < 0 ? PRIORITY_ORDER.length : at
-  }
-  return [...(goal.value?.tasks || [])].sort(
-    (a, b) =>
-      rank(a) - rank(b) ||
-      String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')) ||
-      Number(a.seq || 0) - Number(b.seq || 0),
-  )
-})
+/** The plan in the order it was planned.
+ *
+ * The rows carry `#1…` numbers and the drawer, the chat and the brief all name a
+ * task by its number, so re-sorting the table by urgency made the page print
+ * `#1, #3, #2` — the numbers read as a bug and the plan's order (which the
+ * planner was asked to choose) disappeared. Priority is a column, not the sort.
+ */
+const sortedTasks = computed(() =>
+  [...(goal.value?.tasks || [])].sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0)),
+)
 /** The plan's own entities: who wrote it, and who the rows may go to. */
 const agents = computed(() => hub.agents || [])
 const agent = computed(
@@ -127,9 +134,21 @@ const statCells = computed(() => [
   },
 ])
 
-onMounted(() => {
-  if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
+onMounted(async () => {
+  if (!goals.loaded || goals.workspace !== workspace.value) await loadGoals(workspace.value)
+  /* The create page hands over `?briefs=1`; the flag is removed before the run
+     starts, so a reload does not spend the turns twice. A direct URL waits for
+     the goal list, because the flag is a promise the page has to honour. */
+  if (String(route.query.briefs || '') === '1' && goal.value) {
+    const query = { ...route.query }
+    delete query.briefs
+    router.replace({ name: 'goal', params: { workspace: workspace.value, id: goal.value.id }, query })
+    await nextTick()
+    startBriefRun(goal.value?.tasks)
+  }
 })
+
+onBeforeUnmount(stopBriefRun)
 
 watch(
   () => goal.value?.id,
@@ -220,6 +239,88 @@ function onTitleKey(event) {
   }
 }
 
+function stopBriefRun() {
+  if (briefClock) clearInterval(briefClock)
+  if (briefTimer) clearTimeout(briefTimer)
+  briefClock = null
+  briefTimer = null
+  briefEvents?.()
+  briefEvents = null
+}
+
+/** One turn per task, in order, on the page that just appeared. A failure is
+    counted and skipped: one bad brief must not stop the rest of the plan. */
+async function startBriefRun(tasks) {
+  const pending = (tasks || []).filter((task) => !task.brief)
+  if (!pending.length || !goal.value) return
+  stopBriefRun()
+  const parallel = Math.min(BRIEF_PARALLEL, pending.length)
+  briefRun.value = {
+    total: pending.length,
+    parallel,
+    index: 0,
+    completed: 0,
+    current: '',
+    seconds: 0,
+    steps: [],
+    failed: [],
+    done: false,
+  }
+  /* mutate the ref's proxy, not the raw object: a raw write updates the value
+     but never tells the page, which is how a finished run stayed invisible */
+  const run = briefRun.value
+  const started = Date.now()
+  const seqByDraft = new Map(pending.map((task) => [`brief-${task.id}`, task.seq]))
+  briefClock = setInterval(() => {
+    run.seconds = Math.round((Date.now() - started) / 1000)
+  }, 1000)
+  briefEvents = onRunEvent((event) => {
+    if (!event || event.kind !== 'goal.brief' || event.phase !== 'step' || !event.data) return
+    if (event.data.type === 'status') return
+    const seq = seqByDraft.get(String(event.draftId || ''))
+    const step = {
+      tool: `${seq ? `#${seq} · ` : ''}${String(event.data.tool || '')}`,
+      detail: String(event.data.detail || '').slice(0, 160),
+    }
+    run.steps = [...run.steps.slice(-3), step]
+  })
+  /* A goal can have many tasks; the planner's rows are independent, so the turns
+     run in a small pool instead of a queue. The receipt names the pool size. */
+  const queue = [...pending]
+  const worker = async () => {
+    while (queue.length) {
+      const task = queue.shift()
+      run.index += 1
+      run.current = `${task.seq ? `#${task.seq} ` : ''}${task.title}`
+      try {
+        await writeTaskBrief(
+          goal.value.id,
+          task.id,
+          { format: 'html', harness: harnessFor(task) },
+          workspace.value,
+        )
+      } catch {
+        run.failed.push(task.title)
+      }
+      run.completed += 1
+    }
+  }
+  await Promise.all(Array.from({ length: parallel }, worker))
+  stopBriefRun()
+  run.done = true
+  run.steps = []
+  briefTimer = setTimeout(() => {
+    briefRun.value = null
+  }, run.failed.length ? 12000 : 4500)
+}
+
+const harnessFor = (task) => {
+  const name = String(task?.entity || goal.value?.plannedBy || '')
+  const agents = hub.agents || []
+  const agent = agents.find((entry) => entry.name === name) || agents.find((entry) => entry.name === goal.value?.plannedBy)
+  return String(agent?.harness || goal.value?.harness || '')
+}
+
 async function save(patch) {
   if (!goal.value) return
   busy.value = true
@@ -287,6 +388,19 @@ async function submitTask(text, entityName, attached = []) {
   })
 }
 
+/** The brief dialog is the page's, not the editor's: the brief outlives the
+    field edits, and opening one must not leave a second dialog underneath. */
+function openBrief(task) {
+  if (!task) return
+  briefTarget.value = task
+}
+
+function openBriefFromEdit() {
+  const task = editingTask.value
+  editingTask.value = null
+  openBrief(task)
+}
+
 function openTaskEdit(task) {
   if (!editable.value || !task || task.locked) return
   editingTask.value = task
@@ -311,28 +425,42 @@ async function toggleLock(task) {
  * conversation with the task already written into its composer. The thread is a
  * normal one in the rail: this seeds a draft, it does not start a turn.
  */
-async function chatAbout(task) {
+/* A task's conversation is a session like any other: the dialog asks which
+   entity, harness and model, shows the instruction it will send, and Start
+   creates the thread. The instruction names the goal — `goal:` is the context,
+   so the entity is not reading a task that fell out of a plan. */
+const sessionOpen = ref(false)
+const sessionEntity = ref('')
+const sessionText = ref('')
+
+/* A task's title is data, not a command. The mention grammar reads every bare
+   `@word` as an entity (and refuses the whole message when no such entity
+   exists), so a title like "the @mention and slash pickers" would stop the
+   session before it started. Quoting the token keeps the words and takes the
+   `@` out of mention syntax: `@` after a quotation mark is not a mention. */
+function quoted(text) {
+  return String(text || '').replace(/(^|[\s(\[])(@\S+)/g, '$1‘$2’')
+}
+
+function chatAbout(task) {
   if (!task?.entity || !goal.value) return
-  busy.value = true
   pageError.value = ''
-  try {
-    const thread = await createThread({ entity: task.entity })
-    const lines = [
-      `About “${task.title}” — one task in the goal “${goal.value.title}”.`,
-      '',
-      `${priorityWord(task.priority)}${task.effort ? ` · ${effortWord(task.effort)}` : ''}${
-        task.date ? ` · due ${day(task.date)}` : ''
-      }`,
-      `The goal: ${goal.value.sentence}`,
-      '',
-      'How would you do this, and what do you need from me first?',
-    ]
-    setChatDraft(lines.join('\n'), thread.id)
+  const brief = task.brief?.id ? [`brief: ${task.brief.id}`] : []
+  sessionEntity.value = task.entity
+  sessionText.value = [
+    `goal: ${quoted(goal.value.title)}${goal.value.deadline ? ` — due ${day(goal.value.deadline)}` : ''}`,
+    `task #${numberOf(task)} of ${goal.value.tasks.length}: ${quoted(task.title)}`,
+    ...brief,
+    '',
+    "Let's work on this task together. Start by telling me how you'd approach it.",
+  ].join('\n')
+  sessionOpen.value = true
+}
+
+function onSessionCreated(thread) {
+  sessionOpen.value = false
+  if (thread?.id) {
     router.push({ name: 'chat', params: { workspace: workspace.value }, query: { thread: thread.id } })
-  } catch (problem) {
-    pageError.value = problem?.message || 'The chat could not be started.'
-  } finally {
-    busy.value = false
   }
 }
 
@@ -379,6 +507,19 @@ async function applyProposal(proposal) {
   await save(patch)
 }
 
+async function restore() {
+  if (!goal.value) return
+  busy.value = true
+  pageError.value = ''
+  try {
+    await restoreGoal(goal.value.id, workspace.value)
+  } catch (problem) {
+    pageError.value = problem?.message || 'The goal was not restored.'
+  } finally {
+    busy.value = false
+  }
+}
+
 async function archive() {
   if (!goal.value) return
   busy.value = true
@@ -415,7 +556,7 @@ async function archive() {
             <div class="board-eyebrow">
               Goal<b class="sep" aria-hidden="true">·</b>{{ goal.privacy === 'workspace' ? 'shared with the workspace' : 'private to you' }}<template
                 v-if="goal.plannedBy"
-              ><b class="sep" aria-hidden="true">·</b>planned by {{ goal.plannedBy }}</template><template v-if="scopeLabel"><b class="sep" aria-hidden="true">·</b>{{ scopeLabel }}</template><b class="sep" aria-hidden="true">·</b>{{ counts.done }} of {{ counts.total }} dated tasks
+              ><b class="sep" aria-hidden="true">·</b>planned by {{ goal.plannedBy }}</template><template v-if="scopeLabel"><b class="sep" aria-hidden="true">·</b>{{ scopeLabel }}</template><template v-if="archived"><b class="sep" aria-hidden="true">·</b>archived {{ day(String(goal.archivedAt).slice(0, 10)) }}</template><b class="sep" aria-hidden="true">·</b>{{ counts.done }} of {{ counts.total }} dated tasks
             </div>
             <div class="goal-title-line">
               <span v-if="goal.appearance?.icon" class="goal-emoji" aria-hidden="true">{{ goal.appearance.icon }}</span>
@@ -444,11 +585,14 @@ async function archive() {
             <p class="page-sub">{{ goal.sentence }}</p>
           </div>
           <div class="head-actions">
-            <button v-if="editable" class="btn" type="button" :disabled="busy || refreshing" @click="archive">
+            <button v-if="editable && !archived" class="btn" type="button" :disabled="busy || refreshing" @click="archive">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3" />
               </svg>
               Archive
+            </button>
+            <button v-if="editable && archived" class="btn btn-primary" type="button" :disabled="busy || refreshing" @click="restore">
+              Restore
             </button>
             <button class="btn btn-ink" type="button" :disabled="busy || refreshing" @click="refresh">
               <UiIcon name="refresh" />
@@ -465,6 +609,16 @@ async function archive() {
             </button>
           </div>
         </header>
+
+        <div v-if="archived" class="notebar" role="status">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3" />
+          </svg>
+          <p>
+            <b>Archived {{ day(String(goal.archivedAt).slice(0, 10)) }}.</b> It is on the archive page, not your goals.
+            Restoring puts it back with every task, read and brief it had.
+          </p>
+        </div>
 
         <div v-if="readOnly" class="notebar" role="status">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
@@ -483,6 +637,30 @@ async function archive() {
           <p>{{ refreshingError }} The bar keeps the figure its last read answered with.</p>
         </div>
 
+        <section v-if="briefRun" class="panel brief-run" role="status">
+          <div class="br-top">
+            <span v-if="!briefRun.done" class="model-spin" aria-hidden="true"></span>
+            <b>{{ briefRun.done ? 'Briefs written' : 'Writing briefs' }}</b>
+            <span class="br-count">{{ briefRun.completed }} of {{ briefRun.total }}</span>
+            <span class="br-pool">{{ briefRun.parallel }} at a time</span>
+            <span class="br-clock">{{ briefRun.seconds }}s</span>
+          </div>
+          <div class="br-bar" aria-hidden="true">
+            <span :style="{ width: `${Math.round((briefRun.completed / briefRun.total) * 100)}%` }"></span>
+          </div>
+          <p v-if="!briefRun.done && briefRun.current" class="br-task">{{ briefRun.current }}</p>
+          <ol v-if="briefRun.steps.length && !briefRun.done" class="br-log">
+            <li v-for="(step, at) in briefRun.steps" :key="at">
+              <b>{{ step.tool }}</b>
+              <span>{{ step.detail }}</span>
+            </li>
+          </ol>
+          <p v-if="briefRun.done" class="br-done">
+            {{ briefRun.completed - briefRun.failed.length }} of {{ briefRun.total }} briefs written.
+            <template v-if="briefRun.failed.length"> {{ briefRun.failed.length }} failed — open a row to write it again.</template>
+          </p>
+        </section>
+
         <!-- The same report step 2 ends on: what the plan is, what it is made of,
              the numbers, and then the rows in one table. -->
         <section class="panel draft-brief goal-brief">
@@ -495,7 +673,6 @@ async function archive() {
               </span>
             </div>
             <p class="dsh-body">{{ summaryText }}</p>
-            <GoalNext :goal="goal" bare />
           </div>
 
           <div class="dbrief-side">
@@ -537,7 +714,7 @@ async function archive() {
 
           <div v-else-if="counts.all" class="dtable">
             <div class="dhead" aria-hidden="true">
-              <span></span><span>Priority</span><span>Task</span><span>Entity</span><span>Effort</span><span>Due</span><span></span>
+              <span></span><span>Priority · effort</span><span>Task</span><span>Entity</span><span>Due</span><span></span>
             </div>
             <ul class="tasks">
               <TaskRow
@@ -556,6 +733,7 @@ async function archive() {
                 @tick="tick(task, $event)"
                 @update="patchTask(task, $event)"
                 @edit="openTaskEdit(task)"
+                @brief="openBrief(task)"
                 @lock="toggleLock(task)"
                 @remove="askRemove(task)"
               />
@@ -641,8 +819,26 @@ async function archive() {
         :entity-options="taskEntityOptions"
         :harness="goal?.harness || agent.harness || ''"
         :agent="agent"
+        stored
         @close="editingTask = null"
         @save="saveTask"
+        @brief="openBriefFromEdit"
+      />
+
+      <TaskBriefDialog
+        :open="Boolean(briefTarget)"
+        :workspace="workspace"
+        :goal="goal"
+        :task="briefTarget"
+        @close="briefTarget = null"
+      />
+
+      <NewThreadDialog
+        :open="sessionOpen"
+        :defaults="{ entity: sessionEntity }"
+        :message="sessionText"
+        @close="sessionOpen = false"
+        @created="onSessionCreated"
       />
 
       <GoalChatDrawer

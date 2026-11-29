@@ -293,6 +293,10 @@ export function draftFrom(sentence, deadline, accepted = []) {
     assigned once, when the row enters the plan, and never reused — a renumber
     would make every earlier reference, in a chat or a commit, point at another
     row. `0` means "not numbered yet" (an older draft). */
+/** How many brief turns a post-create run keeps in flight: one goal can have
+    many tasks, and a sequential queue spends the wall-clock for no reason. */
+export const BRIEF_PARALLEL = 3
+
 export const numberOf = (task) => {
   const seq = Number(task?.seq)
   return Number.isInteger(seq) && seq > 0 ? seq : 0

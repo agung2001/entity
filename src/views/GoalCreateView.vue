@@ -23,11 +23,17 @@ const initialTitle = computed(() => String(route.query.title || ''))
 const step = ref(1)
 
 async function save(payload) {
+  /* `briefs` is a decision for the page we land on, not a field of the goal */
+  const { briefs, ...goal } = payload
   const answer = await createGoal(
-    { ...payload, owner: String(hub.session?.email || '') },
+    { ...goal, owner: String(hub.session?.email || '') },
     workspace.value,
   )
-  await router.push({ name: 'goal', params: { workspace: workspace.value, id: answer.goal.id } })
+  await router.push({
+    name: 'goal',
+    params: { workspace: workspace.value, id: answer.goal.id },
+    query: briefs ? { briefs: '1' } : {},
+  })
 }
 
 function cancel() {

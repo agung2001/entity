@@ -7,14 +7,19 @@
  * draws 13×13 and carries an `::after` inset so the *hit area* is 29×29 (47×47 at
  * ≤600); the drawn box never grows (§6.3).
  *
+ * A row is read, not edited in place: the title is the door to the task's own
+ * dialog (`TaskEditDialog`), which is where priority, effort, entity, date and
+ * source live. Editing a cell in a table made the table a form and every control
+ * a second copy of the dialog.
+ *
  * Read-only is `aria-disabled`, never absent: whether a task is done is
  * information, not an action. `.tmenu` is absent from the DOM when it is, because
  * a menu that can do nothing is a control that lies.
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { PRIORITY_ORDER, day, effortWord, numberOf, priorityWord, taskState } from '@/lib/goals'
+import { day, effortWord, numberOf, priorityWord, taskState } from '@/lib/goals'
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -27,6 +32,7 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   /** the planner's two extra columns: who the job is for, and how big it is */
   showEntity: { type: Boolean, default: false },
+  /** effort reads in the priority cell; the table keeps one column for both */
   showEffort: { type: Boolean, default: false },
   /** the table's own wide grid; a row with the backlog's columns is not wide */
   wide: { type: Boolean, default: false },
@@ -39,12 +45,67 @@ const props = defineProps({
   /** on a stored goal, the menu pins the row; the lock survives reloads */
   pinnable: { type: Boolean, default: false },
 })
-const emit = defineEmits(['tick', 'update', 'remove', 'chat', 'edit', 'lock'])
+const emit = defineEmits(['tick', 'update', 'remove', 'chat', 'edit', 'lock', 'brief'])
 
-const editing = ref('')
-const value = ref('')
 const menuOpen = ref(false)
-const fields = { title: ref(null), token: ref(null), date: ref(null) }
+/* The menu is teleported to <body> and positioned from its button: a row menu
+   inside the plan card was clipped by the card's and the list's overflow, so
+   the last rows' menus could not be clicked. Same rule as `PickMenu`: a popover
+   is never a child of the row it belongs to. */
+const menuBtn = ref(null)
+const menuEl = ref(null)
+const menuStyle = ref({})
+
+function placeMenu() {
+  const trigger = menuBtn.value
+  const el = menuEl.value
+  if (!trigger || !el) return
+  const rect = trigger.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const width = 170
+  const left = Math.min(Math.max(8, rect.right - width), vw - width - 8)
+  menuStyle.value = { left: `${left}px`, top: '0px', width: `${width}px`, maxHeight: '320px' }
+  const height = el.offsetHeight
+  const below = vh - rect.bottom - 10
+  const above = rect.top - 10
+  const down = below >= Math.min(height, 220) || below >= above
+  const maxHeight = Math.max(120, Math.min(260, down ? below : above))
+  const shown = Math.min(height, maxHeight)
+  menuStyle.value = {
+    left: `${left}px`,
+    top: `${down ? Math.min(rect.bottom + 6, vh - shown - 8) : Math.max(8, rect.top - shown - 6)}px`,
+    width: `${width}px`,
+    maxHeight: `${maxHeight}px`,
+  }
+}
+
+function toggleMenu() {
+  menuOpen.value = !menuOpen.value
+  if (menuOpen.value) nextTick(placeMenu)
+}
+
+function onViewportChange() {
+  if (menuOpen.value) placeMenu()
+}
+
+function onDocumentClick(event) {
+  if (!menuOpen.value) return
+  if (menuBtn.value?.contains(event.target) || menuEl.value?.contains(event.target)) return
+  menuOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  window.addEventListener('resize', onViewportChange)
+  window.addEventListener('scroll', onViewportChange, true)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  window.removeEventListener('resize', onViewportChange)
+  window.removeEventListener('scroll', onViewportChange, true)
+})
 
 const state = computed(() => {
   const found = taskState(props.task)
@@ -66,7 +127,6 @@ const tickLabel = computed(() => {
   if (props.readonly) return `${props.task.title || 'This task'} — read only`
   return `Mark “${props.task.title || 'this task'}” ${props.task.done ? 'not done' : 'done'}`
 })
-const priorities = PRIORITY_ORDER
 
 useDialogDismiss({
   active: () => menuOpen.value,
@@ -84,53 +144,6 @@ function hit() {
   }
   if (props.readonly || props.task.done === undefined) return
   emit('tick', !props.task.done)
-}
-
-async function start(field) {
-  if (!editable.value) return
-  editing.value = field
-  value.value =
-    field === 'title'
-      ? props.task.title || ''
-      : field === 'token'
-        ? props.task.token?.label || ''
-        : props.task.date || ''
-  await nextTick()
-  const fieldRef = fields[field]
-  fieldRef.value?.focus?.()
-}
-
-function commit() {
-  const next = String(value.value || '')
-  if (editing.value === 'title') {
-    const title = next.trim()
-    if (title && title !== props.task.title) emit('update', { title })
-  } else if (editing.value === 'token') {
-    const label = next.trim()
-    if (label !== (props.task.token?.label || '')) {
-      emit('update', { token: { ...(props.task.token || { kind: 'draft' }), label } })
-    }
-  } else if (editing.value === 'date') {
-    if (next !== (props.task.date || '')) emit('update', { date: next })
-  }
-  editing.value = ''
-}
-
-/** Enter commits, Escape reverts. A field is not a dismissible surface, so this
-    is a key handler and not a stack entry — the popover below does register. */
-function onFieldKey(event) {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    commit()
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    editing.value = ''
-  }
-}
-
-function setPriority(event) {
-  const priority = String(event.target.value || '')
-  if (priority && priority !== props.task.priority) emit('update', { priority })
 }
 </script>
 
@@ -166,10 +179,6 @@ function setPriority(event) {
 
     <template v-if="compact">
       <span class="tx" :data-seq="number || undefined">
-        <svg v-if="locked && pinnable" class="tlock" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-          <path d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
-          <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
-        </svg>
         <b>{{ task.title || 'Untitled task' }}</b>
         <span class="crumb">
           <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
@@ -179,37 +188,19 @@ function setPriority(event) {
     </template>
 
     <template v-else>
-      <span class="pri-wrap" :data-edit="editable ? '1' : undefined">
-        <select
-          v-if="editable"
-          class="pri"
-          :data-p="task.priority"
-          :value="task.priority"
-          :aria-label="`Priority of “${task.title || 'this task'}”`"
-          @change="setPriority"
-        >
-          <option v-for="word in priorities" :key="word" :value="word">{{ priorityWord(word) }}</option>
-        </select>
-        <span v-else class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
+      <span class="pri-wrap">
+        <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
+        <span v-if="showEffort && task.effort" class="eff-in">{{ effortWord(task.effort) }}</span>
       </span>
 
-      <input
-        v-if="editing === 'title'"
-        :ref="fields.title"
-        v-model="value"
-        type="text"
-        class="tx tx-input"
-        :aria-label="`Title of “${task.title || 'this task'}”`"
-        @keydown="onFieldKey"
-        @blur="commit"
-      />
       <button
-        v-else-if="editable"
+        v-if="editable"
         class="tx"
         type="button"
         :title="task.title"
         :data-seq="number || undefined"
-        @click="start('title')"
+        :aria-label="`Edit “${task.title || 'this task'}”`"
+        @click="emit('edit')"
       >
         <svg v-if="locked && pinnable" class="tlock" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
           <path d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
@@ -230,63 +221,16 @@ function setPriority(event) {
         <span class="l">{{ task.entity || '—' }}</span>
       </span>
 
-      <span v-if="showEffort" class="eff" :data-e="task.effort || undefined">{{ effortWord(task.effort) || '—' }}</span>
-
       <span v-if="showGoal" class="gl" :title="goalTitle">{{ goalTitle }}</span>
 
       <span v-if="showSource" class="tk">
-        <input
-          v-if="editing === 'token'"
-          :ref="fields.token"
-          v-model="value"
-          type="text"
-          class="tk-input"
-          :aria-label="`Source of “${task.title || 'this task'}”`"
-          @keydown="onFieldKey"
-          @blur="commit"
-        />
-        <button
-          v-else-if="task.token?.label"
-          class="tok"
-          type="button"
-          :data-kind="task.token.kind"
-          :title="task.token.label"
-          :disabled="!editable"
-          @click="start('token')"
-        ><span class="l">{{ task.token.label }}</span></button>
-        <button
-          v-else-if="editable"
-          class="tok tok-empty"
-          type="button"
-          aria-label="Add a source for this task"
-          @click="start('token')"
-        >+ source</button>
+        <span v-if="task.token?.label" class="tok" :data-kind="task.token.kind" :title="task.token.label">
+          <span class="l">{{ task.token.label }}</span>
+        </span>
       </span>
     </template>
 
-    <input
-      v-if="editing === 'date'"
-      :ref="fields.date"
-      v-model="value"
-      type="date"
-      class="tdate tdate-input"
-      :aria-label="`Date of “${task.title || 'this task'}”`"
-      @keydown="onFieldKey"
-      @change="commit"
-      @blur="commit"
-    />
-    <button
-      v-else-if="editable"
-      class="tdate"
-      type="button"
-      :data-late="due.late ? '1' : undefined"
-      :data-soon="due.soon ? '1' : undefined"
-      :data-none="due.none ? '1' : undefined"
-      :aria-label="`Date of “${task.title || 'this task'}”: ${day(task.date)}`"
-      @click="start('date')"
-    >{{ day(task.date) }}</button>
     <span
-      v-else
       class="tdate"
       :data-late="due.late ? '1' : undefined"
       :data-soon="due.soon ? '1' : undefined"
@@ -294,6 +238,19 @@ function setPriority(event) {
     >{{ day(task.date) }}</span>
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
+      <button
+        v-if="task.brief"
+        class="tbrief-btn"
+        type="button"
+        :title="`Open the brief for “${task.title || 'this task'}”`"
+        aria-label="Open brief"
+        @click="emit('brief')"
+      >
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.6 1.6h4.6l2.2 2.2v6.6H2.6z" />
+          <path d="M7.2 1.6v2.2h2.2M4.2 6h3.6M4.2 8h2.6" />
+        </svg>
+      </button>
       <button
         v-if="pinnable"
         class="tlock-btn"
@@ -310,14 +267,18 @@ function setPriority(event) {
         </svg>
       </button>
       <button
+        ref="menuBtn"
         class="tmenu"
         type="button"
         aria-label="Task actions"
         aria-haspopup="menu"
         :aria-expanded="menuOpen ? 'true' : 'false'"
-        @click="menuOpen = !menuOpen"
+        @click="toggleMenu"
       >⋯</button>
-      <span v-if="menuOpen" class="tmenu-pop" role="menu">
+    </span>
+
+    <Teleport to="body">
+      <span v-if="menuOpen" ref="menuEl" class="tmenu-pop" :style="menuStyle" role="menu">
         <button v-if="!locked" type="button" role="menuitem" @click="menuOpen = false; emit('edit')">
           Edit task
         </button>
@@ -328,6 +289,14 @@ function setPriority(event) {
           @click="menuOpen = false; emit('chat')"
         >
           Chat with {{ task.entity }}
+        </button>
+        <button
+          v-if="!compact && !readonly"
+          type="button"
+          role="menuitem"
+          @click="menuOpen = false; emit('brief')"
+        >
+          {{ task.brief ? 'Open brief' : 'Write a brief' }}
         </button>
         <button
           v-if="pinnable"
@@ -341,6 +310,6 @@ function setPriority(event) {
           Remove task
         </button>
       </span>
-    </span>
+    </Teleport>
   </li>
 </template>

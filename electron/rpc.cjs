@@ -28,6 +28,7 @@ const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
 const goalsStore = require('./goals-store.cjs')
+const goalBrief = require('./goal-brief.cjs')
 const goalChat = require('./goal-chat.cjs')
 const goalDraft = require('./goal-draft.cjs')
 const accountStore = require('./oauth-accounts.cjs')
@@ -77,6 +78,20 @@ const BOARD_TIMEOUT_MS = 20_000
  * names no single file and protects none.
  */
 const ARTIFACT_REF = /artifact:\/\/([^\s)"'`<>]+)/g
+
+const slug = (value, max = 40) =>
+  String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, max) || 'goal'
+
+/** `ui-improvement-3-audit-the-surfaces.md` — a shelf is read as a list. */
+function briefName(goal, task, format) {
+  const n = Number(task?.seq) > 0 ? task.seq : 1
+  const title = slug(task?.title, 28) || 'brief'
+  return `${slug(goal?.title)}-${n}-${title}.${format === 'html' ? 'html' : 'md'}`
+}
 
 function collectRefs(text, found) {
   for (const hit of String(text || '').matchAll(ARTIFACT_REF)) {
@@ -400,6 +415,25 @@ function createRpc({
     'goals.update': (args) => goalsStore.update(args),
     'goals.tick': (args) => goalsStore.tick(args),
     'goals.remove': (args) => goalsStore.remove(args),
+    /* The archive page's one verb: the stamp is cleared, nothing was ever gone. */
+    'goals.restore': (args) => goalsStore.restore(args),
+    /* Delete for ever, from the archive only. The briefs are files on the shelf
+       and are a separate opt-in; a brief another goal still links stays. */
+    'goals.delete': (args) => {
+      const answer = goalsStore.deleteGoal(args)
+      const briefs = Array.isArray(answer.briefs) ? answer.briefs : []
+      const purge = args?.purgeArtifacts === true
+      if (purge) {
+        for (const id of briefs) {
+          try {
+            artifacts.remove({ workspace: args.workspace, id })
+          } catch {
+            /* the goal is gone; a file that refused is left for the shelf to show */
+          }
+        }
+      }
+      return { ...answer, removedBriefs: purge ? briefs.length : 0 }
+    },
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),
@@ -416,6 +450,49 @@ function createRpc({
     'goals.chatSave': (args) => goalsStore.saveChats(args),
     /* The page's clothes: an icon name and a backdrop, plus the one image a
        custom background may need. Read only when the page draws it. */
+    /* A task's brief: one harness turn, saved as a real artifact on the shelf and
+       linked from the task. It is never written automatically — the turn is the
+       click, and a private goal's brief stays on the personal shelf. */
+    'goals.brief': async (args) => {
+      const { workspace, goalId, taskId, format = 'md', note = '', harness, model } = args || {}
+      const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
+      if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
+      const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
+      if (!task) throw new Error('That task is not in this goal. Nothing was written.')
+      const answer = await goalBrief.write({ workspace, harness, model, goal, task, format, note, emit })
+      let artifact = artifacts.saveText({ workspace, name: briefName(goal, task, answer.format), text: answer.text })
+      /* The shelf follows the goal: a private goal's brief must not land in the
+         shared `artifacts/` tree, and a workspace goal's brief is for the team. */
+      if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
+      const brief = { id: artifact.id, format: answer.format, at: new Date().toISOString() }
+      const next = goalsStore.update({
+        workspace,
+        id: goal.id,
+        tasks: goal.tasks.map((entry) => (entry.id === task.id ? { ...entry, brief } : entry)),
+      })
+      return { ...next, artifact, taskId: task.id }
+    },
+    /* Linking one that already exists is free: no turn, just a reference. An
+       empty id unlinks; the file itself is never deleted from here. */
+    'goals.briefLink': (args) => {
+      const { workspace, goalId, taskId, id } = args || {}
+      const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
+      if (!goal) throw new Error('That goal is not in this workspace. Nothing was changed.')
+      const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
+      if (!task) throw new Error('That task is not in this goal. Nothing was changed.')
+      let brief = null
+      if (id) {
+        const meta = artifacts.read({ workspace, id })
+        const ext = String(meta.ext || '').toLowerCase()
+        brief = { id: meta.id, format: ext === '.html' ? 'html' : 'md', at: new Date().toISOString() }
+      }
+      const next = goalsStore.update({
+        workspace,
+        id: goal.id,
+        tasks: goal.tasks.map((entry) => (entry.id === task.id ? { ...entry, brief } : entry)),
+      })
+      return { ...next, taskId: task.id }
+    },
     'goals.image': (args) => goalsStore.image(args),
     'goals.imageSave': (args) => goalsStore.saveImage(args),
     'connector.remove': async (args) => {

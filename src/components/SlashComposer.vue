@@ -93,6 +93,9 @@ const requested = new Set()
 
 const open = computed(() => menu.value.length > 0)
 const menuMode = ref('slash')
+const root = ref(null)
+const menuBox = ref(null)
+const menuStyle = ref({})
 const mentionSources = ref(null)
 let mentionAsked = false
 
@@ -482,6 +485,44 @@ useDialogDismiss({ active: () => Boolean(attachmentOpen.value), close: closeAtta
    fires — the stack listens in capture phase and takes the key first. */
 useDialogDismiss({ active: () => boxOpen.value, close: settle })
 
+watch(
+  [boxOpen, () => menu.value.length, scanning, searching, note],
+  () => {
+    if (boxOpen.value) nextTick(placeMenu)
+  },
+)
+
+/* The `/` and `@` menu is teleported to <body>: inside a dialog whose body
+   scrolls, a menu that opens upward was clipped by the body's top edge. Same
+   rule as `PickMenu` — a popover is never a child of the box it belongs to. */
+function placeMenu() {
+  const trigger = root.value
+  const el = menuBox.value
+  if (!trigger || !el) return
+  const rect = trigger.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const width = Math.min(rect.width, vw - 16)
+  const left = Math.min(Math.max(8, rect.left), vw - width - 8)
+  menuStyle.value = { left: `${left}px`, top: '0px', width: `${width}px`, maxHeight: '320px' }
+  const height = el.offsetHeight
+  const below = vh - rect.bottom - 12
+  const above = rect.top - 12
+  const down = below >= Math.min(height, 220) || below >= above
+  const maxHeight = Math.max(120, Math.min(320, down ? below : above))
+  const shown = Math.min(height, maxHeight)
+  menuStyle.value = {
+    left: `${left}px`,
+    top: `${down ? Math.min(rect.bottom + 6, vh - shown - 8) : Math.max(8, rect.top - shown - 6)}px`,
+    width: `${width}px`,
+    maxHeight: `${maxHeight}px`,
+  }
+}
+
+function onMenuViewportChange() {
+  if (boxOpen.value) placeMenu()
+}
+
 /** Move complete `@file:` / `@mcp:` / `@connector:` tokens below the prompt. */
 function harvestAttachments(final = false) {
   const pattern = final
@@ -663,6 +704,8 @@ function regrow() {
   nextTick(grow)
 }
 onMounted(() => {
+  window.addEventListener('resize', onMenuViewportChange)
+  window.addEventListener('scroll', onMenuViewportChange, true)
   nextTick(grow)
   window.addEventListener('resize', regrow)
 })
@@ -932,13 +975,17 @@ defineExpose({ focus, addFiles, addDrop, restore })
 </script>
 
 <template>
-  <div class="slash-compose">
-    <div
-      class="ask-cmdbox"
-      :data-open="boxOpen ? '1' : '0'"
-      :role="open ? 'listbox' : null"
-      :aria-label="menuMode === 'mention' ? 'Mentions' : 'Skills'"
-    >
+  <div ref="root" class="slash-compose">
+    <Teleport to="body">
+      <div
+        v-if="boxOpen"
+        ref="menuBox"
+        class="ask-cmdbox"
+        data-open="1"
+        :style="menuStyle"
+        :role="open ? 'listbox' : null"
+        :aria-label="menuMode === 'mention' ? 'Mentions' : 'Skills'"
+      >
       <div v-if="scanning || searching" class="ask-cmd-loading" role="status">
         <span class="model-spin" aria-hidden="true"></span>
         {{ searching ? 'Searching…' : 'Scanning skill libraries…' }}
@@ -973,7 +1020,8 @@ defineExpose({ focus, addFiles, addDrop, restore })
       >
         {{ loadingMore ? 'Loading…' : `Show ${PAGE} more` }}
       </button>
-    </div>
+      </div>
+    </Teleport>
 
     <form class="slash-form" @submit.prevent="submit">
       <!-- The failure band is the first line of the message band, above the
@@ -1364,3 +1412,8 @@ defineExpose({ focus, addFiles, addDrop, restore })
   max-width: min(100%, 420px);
 }
 </style>
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onMenuViewportChange)
+  window.removeEventListener('scroll', onMenuViewportChange, true)
+})

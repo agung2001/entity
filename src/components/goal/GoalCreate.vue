@@ -22,11 +22,13 @@ import DraftCalendar from '@/components/goal/DraftCalendar.vue'
 import GoalFields from '@/components/goal/GoalFields.vue'
 import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
 import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
+import SlashComposer from '@/components/SlashComposer.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
-import { EFFORT_WEIGHT, PRIORITY_ORDER, applyOps, blankTask, day, draftFrom, nextSeq, pinLocked, priorityWord, today, withSeqs } from '@/lib/goals'
+import { COLORS } from '@/composables/entityMark'
+import { BRIEF_PARALLEL, EFFORT_WEIGHT, PRIORITY_ORDER, applyOps, blankTask, day, draftFrom, nextSeq, pinLocked, priorityWord, today, withSeqs } from '@/lib/goals'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { clearDraft, readDraft, saveDraft, sweepDrafts } from '@/lib/draftCache'
 import { dialogDepth, useDialogDismiss } from '@/composables/useDialog'
@@ -224,10 +226,36 @@ const removeTarget = ref(null)
 /* The plan's own conversation, per entity, is part of the draft: it is why the
    plan looks the way it does, so it is restored with it. */
 const chats = ref({})
+/* The plan's paragraph is a field, not a verdict: it opens in the app's own
+   composer, so a `/` skill, an `@` mention and Enhance all work on it. */
+const summaryEditing = ref(false)
+const summaryBackup = ref('')
+const summaryComposer = ref(null)
+const summaryAttachments = ref([])
+/* which field the Enhance dialog is rewriting: the sentence or the summary */
+const enhanceTarget = ref('sentence')
+/* after the write, one brief per task: a turn each, so it is a visible choice */
+const briefsAfter = ref(true)
 const chatOpen = ref(false)
 /* the row's own dialog: editing it is a local write, unlike adding or removing */
 const editingTask = ref(null)
 const deadline = ref('')
+/* A stable pick, not a random one: the same sentence gets the same mark on
+   every draft, and the goal page opens with clothes instead of white. */
+const GOAL_ICONS = ['🎯', '🚀', '🧭', '✨', '🔧', '📌', '🌱', '🧠']
+const hashOf = (value) => {
+  let hash = 0
+  for (const char of String(value)) hash = (hash * 31 + char.codePointAt(0)) | 0
+  return Math.abs(hash)
+}
+const defaultAppearance = () => {
+  const hash = hashOf(`${titleOf.value}|${sentence.value}`)
+  return {
+    icon: GOAL_ICONS[hash % GOAL_ICONS.length],
+    backdrop: hash % 3 === 0 ? 'stars' : 'sky',
+    color: COLORS[hash % COLORS.length].hex,
+  }
+}
 const privacy = ref('private')
 const touched = ref({ sentence: false, date: false })
 const tasks = ref([])
@@ -300,8 +328,17 @@ const entitiesUsed = computed(() => new Set(tasks.value.map((task) => task.entit
 const broken = computed(
   () => tasks.value.length > 0 && tasks.value.some((task) => !String(task.title || '').trim()),
 )
-const canCreate = computed(() => tasks.value.length > 0 && !broken.value && !creating.value)
+const canCreate = computed(
+  () =>
+    tasks.value.length > 0 &&
+    !broken.value &&
+    !creating.value &&
+    Boolean(sentence.value.trim()) &&
+    Boolean(deadline.value),
+)
 const createWhy = computed(() => {
+  if (!sentence.value.trim()) return 'Write the sentence first.'
+  if (!deadline.value) return 'Pick a date before creating the goal.'
   if (!tasks.value.length) return 'Draft at least one task.'
   if (broken.value) return 'Every task needs a title before it can be stored.'
   return ''
@@ -394,7 +431,10 @@ useDialogDismiss({
 /** `Create goal` never writes from a button that is not a confirmation: it
     reopens the goal's own fields, with the plan it is about to store. */
 function openAdjust() {
-  if (!canCreate.value) return
+  if (!canCreate.value) {
+    toast(createWhy.value || 'The goal is not ready to be created.')
+    return
+  }
   refused.value = ''
   adjustOpen.value = true
 }
@@ -488,19 +528,60 @@ onBeforeUnmount(() => {
 
 function openEnhance() {
   if (!sentence.value.trim()) return
+  enhanceTarget.value = 'sentence'
   enhanceOpen.value = true
+}
+
+function openSummaryEnhance() {
+  if (!draftSummary.value.trim()) return
+  enhanceTarget.value = 'summary'
+  enhanceOpen.value = true
+}
+
+function startSummary() {
+  summaryBackup.value = draftSummary.value
+  summaryEditing.value = true
+  nextTick(() => summaryComposer.value?.focus?.())
+}
+
+function commitSummary() {
+  if (!summaryEditing.value) return
+  summaryEditing.value = false
+  draftSummary.value = draftSummary.value.trim()
+}
+
+function cancelSummary() {
+  draftSummary.value = summaryBackup.value
+  summaryEditing.value = false
+}
+
+/** A click on the composer's menu must not commit the field: only focus that
+    really left the editor does. */
+function onSummaryBlur(event) {
+  const wrapper = event.currentTarget
+  if (event.relatedTarget instanceof Node && wrapper?.contains?.(event.relatedTarget)) return
+  commitSummary()
+}
+
+function onSummaryKey(event) {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  cancelSummary()
 }
 
 /* A rewrite replaces the sentence, in place, and offers the one step back the
    chat's own enhance offers. */
 function applyEnhancement({ text, index }) {
-  const previous = sentence.value
-  sentence.value = text
+  const summary = enhanceTarget.value === 'summary'
+  const previous = summary ? draftSummary.value : sentence.value
+  if (summary) draftSummary.value = text
+  else sentence.value = text
   enhanceOpen.value = false
-  toast(`Applied variation ${index + 1} · the sentence was replaced`, {
+  toast(`Applied variation ${index + 1} · the ${summary ? 'summary' : 'sentence'} was replaced`, {
     actionLabel: 'Undo',
     onAction: () => {
-      sentence.value = previous
+      if (summary) draftSummary.value = previous
+      else sentence.value = previous
     },
   })
 }
@@ -722,7 +803,7 @@ function startOver() {
   step.value = 1
   title.value = ''
   sentence.value = ''
-  deadline.value = ''
+  deadline.value = addDays(7)
   privacy.value = 'private'
   tasks.value = []
   attachments.value = []
@@ -738,6 +819,9 @@ function cancel() {
 }
 
 restore()
+/* A goal needs a date, and the pills already offer "Today + 1 w" as the one
+   people pick; opening on it means the sentence is the only missing answer. */
+if (!deadline.value) deadline.value = addDays(7)
 watch(
   [
     step,
@@ -777,6 +861,10 @@ async function create() {
       scope: effectiveScope.value.mode,
       entities: effectiveScope.value.entities,
       harness: harness.value,
+      /* the page opens with a mark and a stage, and Create is the last chance to
+         choose them before the goal exists */
+      appearance: defaultAppearance(),
+      briefs: briefsAfter.value,
       context: attachments.value,
       /* a pin made while arranging the plan survives the write: the goal page
          offers the same lock, so dropping it here would break the promise */
@@ -924,10 +1012,45 @@ async function create() {
             <span class="dsh-t">The plan</span>
             <span class="dsh-by">{{ draftSource === 'local' ? 'written locally' : `planned by ${agent.name}` }}</span>
           </div>
-          <p v-if="draftSummary" class="dsh-body">{{ draftSummary }}</p>
-          <p v-else class="dsh-body dsh-empty">
-            The plan came back without a paragraph. The tasks below are the whole of it.
-          </p>
+          <div
+            v-if="!summaryEditing"
+            class="dsh-body dsh-editable"
+            :class="{ 'dsh-empty': !draftSummary }"
+            role="button"
+            tabindex="0"
+            title="Click to edit the plan's paragraph"
+            @click="startSummary"
+            @keydown.enter.prevent="startSummary"
+          >
+            <p v-if="draftSummary">{{ draftSummary }}</p>
+            <p v-else>The plan came back without a paragraph. Click to write one — the tasks below are the whole of it otherwise.</p>
+            <span class="dsh-edit" aria-hidden="true">Edit</span>
+          </div>
+
+          <div
+            v-else
+            class="dsh-body dsh-editor"
+            @focusout="onSummaryBlur"
+            @keydown="onSummaryKey"
+          >
+            <div class="cm cm-composer">
+              <SlashComposer
+                ref="summaryComposer"
+                :agent="agent"
+                :harness="harness"
+                :show-send="false"
+                :draft="draftSummary"
+                :attachments="summaryAttachments"
+                machine="local"
+                base-dir=""
+                placeholder="The plan in a paragraph — / skills · @ mentions"
+                label="Plan summary — / for a skill, @ to mention"
+                @update:draft="draftSummary = $event"
+                @update:attachments="summaryAttachments = $event"
+                @enhance="openSummaryEnhance"
+              />
+            </div>
+          </div>
         </div>
 
         <div class="dbrief-side">
@@ -978,7 +1101,7 @@ async function create() {
 
           <div v-if="tasks.length && planView === 'list'" class="dtable">
             <div class="dhead" aria-hidden="true">
-              <span></span><span>Priority</span><span>Task</span><span>Entity</span><span>Effort</span><span>Due</span><span></span>
+              <span></span><span>Priority · effort</span><span>Task</span><span>Entity</span><span>Due</span><span></span>
             </div>
             <ul class="tasks">
               <TaskRow
@@ -1094,6 +1217,19 @@ async function create() {
           <p v-for="issue in lockedIssues" :key="issue" class="conf-note danger">{{ issue }}</p>
           <p v-if="createWhy" class="ctx-note">{{ createWhy }}</p>
 
+          <label v-if="tasks.length" class="conf-briefs">
+            <input v-model="briefsAfter" type="checkbox" />
+            <span>
+              <b>Write an HTML brief for each of {{ plural(tasks.length, 'task') }}</b>
+              <span>
+                {{ agent.name || 'The planner' }} writes a working document per task after the goal exists —
+                {{ plural(tasks.length, 'turn') }}, up to
+                {{ Math.min(BRIEF_PARALLEL, tasks.length) }} at a time. You can turn this off, or write one
+                later from a row.
+              </span>
+            </span>
+          </label>
+
           <div v-if="refused" class="errbar" role="status">
             <b>Could not create the goal.</b>
             <p>{{ refused }}</p>
@@ -1113,7 +1249,7 @@ async function create() {
 
     <PromptEnhanceDialog
       :open="enhanceOpen"
-      :seed="sentence"
+      :seed="enhanceTarget === 'summary' ? draftSummary : sentence"
       :harness="harness"
       @close="enhanceOpen = false"
       @apply="applyEnhancement"

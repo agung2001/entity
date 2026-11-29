@@ -870,6 +870,187 @@ sync. Editing the goal belongs in the step that owns it.
 - **A confirmation is dismissible like any surface.** `useDialogDismiss`, the
   `scrim-dialog` variant, and the `x mo-x` shell control.
 
+## Delete is reachable only from the archive
+
+Archive is reversible; delete is not. The two live one click apart, so the
+stronger one is fenced twice.
+
+- **Archive first.** `goals.delete` refuses a goal without `archivedAt` — the row
+  must already be out of the index. A permanent delete is never one click from a
+  live goal.
+- **The dialog names what goes**: the record, its tasks (with their ticks,
+  entities, dates and sources), its GOAL.js, its conversation and its background
+  image. "Everything that was only its own."
+- **The shelf files are a separate, visible decision.** Task briefs are
+  documents on a shared shelf, so deleting them is a checkbox, on by default but
+  plainly a choice; unchecked, the goal goes and the files stay.
+- **A shared brief is not this goal's to delete.** Only briefs no other goal
+  links are removed; the dialog counts the ones that stay, because one document
+  can be the working brief of two goals.
+- **A second checkbox gates the danger primary** — "I understand this cannot be
+  undone" — so the button is not armed on open. `Esc` and the scrim close it
+  until the delete is running.
+- **The record's own sidecars go with it**: its conversation and its background
+  image are part of the goal, not the shelf, and are removed without a checkbox.
+
+## Archive is a place, not a disappearance
+
+`goals.remove` stamps `archivedAt`; the record, its tasks, its reads and its
+briefs are untouched. Until now the stamp had one visible effect — the row left
+the index — and no way back, which reads as "delete" without saying so.
+
+- **The sub-nav carries the archive.** A fourth tab next to Backlog and Calendar,
+  with the archived count, so an archived goal is findable from the page that
+  lost it.
+- **The archive page is a list, not a second index.** Title and privacy, the count
+  it stopped at, its deadline, the day it was archived, and `Restore`. Newest
+  archive first. The empty state says plainly that nothing was deleted.
+- **Restore is clearing the stamp.** `goals.restore` sets `archivedAt = ''` and
+  changes nothing else: the goal returns to the index with every task, read and
+  brief, and nothing is duplicated.
+- **An archived goal still opens.** From the archive, the goal page shows the
+  archived date in a bar and swaps `Archive` for `Restore` — the page is the same
+  page, not a read-only shadow of it.
+- **`archivedAt` is a timestamp.** A date formatter handed an ISO stamp prints
+  `—`; the page slices the day first. The same trap caught both the list and the
+  goal bar.
+
+### The plan's paragraph is a field, not a verdict
+
+The planner writes the summary, but it is the person's plan. Step 2 renders it as
+the report's opening sentence; clicking it opens the app's own composer in place —
+`/` skills, `@` mentions and Enhance all work there, because it is the same box
+the sentence and a thread use.
+
+- **Click to edit, blur to commit.** A paragraph that is always a textarea makes
+  the report look like a form; a paragraph that cannot be edited makes the
+  planner's wording final. The editor appears in place, and focus leaving it
+  commits — except a click on the composer's own menu, which `relatedTarget`
+  keeps from counting as "left".
+- **`Esc` reverts, and it is a field's Escape.** Added through one
+  `onSummaryKey` handler, not `@keydown.esc` on the element: the composer's menu
+  listens first and closes itself; a second Escape puts the committed text back.
+- **Enhance rewrites the field it was opened on.** The dialog is one; the target
+  is the sentence or the summary. Undo restores the field that changed, not the
+  other one.
+- **An empty paragraph is still a field.** The planner's "no summary" line is the
+  placeholder, and clicking it opens the same editor — an empty brief is an
+  invitation, not a dead end.
+- **The paragraph fills the card's main column.** It does not keep a 68ch
+  reading measure: at rest and in edit it is the same width, so the sentence
+  does not jump when the editor opens, and the column's empty right side is not
+  a border the text refuses to cross.
+
+## A new goal arrives dressed, dated, and briefed## A new goal arrives dressed, dated, and briefed
+
+Three things used to be left to the person after `Create`, and all three are
+defaults the surface can answer.
+
+- **A week is the default date.** Step 1's pills already offer `Today + 1 w`;
+  opening the page on it means the sentence is the only missing answer, and
+  `Create` is never disabled for a date nobody chose.
+- **A page is dressed before it exists.** `Create` sends an `appearance` picked
+  from the goal's own words — a stable hash chooses one of eight marks, a hue from
+  `COLORS`, and `sky` or `stars`. The same sentence always gets the same clothes;
+  Customize is for changing them, not for finding them.
+- **Briefs are written after the write, unless you say no.** The confirmation
+  names the cost — one turn per task, **up to three at a time** (one goal can
+  have many tasks; a queue spends the wall-clock for nothing) — and a checkbox
+  (on by default) turns it off. The turns run in a small pool, and the panel
+  counts *finished* work, not started work. On the goal page a `brief-run` panel does the work in order: the task it is
+  on, `N of M`, the elapsed clock, the last steps of the turn (the same log the
+  draft shows) and a progress bar. A failed brief is counted and skipped, never a
+  reason to stop the rest. The page arrives with `?briefs=1`, removes the flag
+  before starting (a reload must not spend the turns twice), and waits for the
+  goal list if the URL is opened directly.
+- **The panel is a proxy write, not a raw one.** The first version mutated the
+  plain object after putting it in a `ref`; the clock moved and the rows appeared,
+  but `done` never rendered and the panel vanished instead of saying "2 of 2".
+  `const run = briefRun.value` is the whole fix.
+- **The log names the turn.** A brief's text step says "Writing the brief", a
+  plan's says "Writing the plan" — the same streaming reader serves both.
+
+## A task's brief is an artifact, not a field
+
+A plan row says *what*; a brief says *how*. On step 2 that difference does not
+exist yet — the plan is being arranged, and a paragraph per row would turn a
+decision screen into a document. On a stored goal it does: the person doing the
+task needs the objective, the acceptance checks, the order and the risks, and
+that is a document, not a column.
+
+- **The task keeps a reference; the shelf keeps the file.**
+  `task.brief = { id, format, at }`. The document is a real artifact — found,
+  opened, edited and shared like any other — never a base64 string in
+  `goals.json`, which the index reads for every goal.
+- **The shelf follows the goal.** A private goal's brief is saved on the personal
+  shelf; a workspace goal's is saved and then `share`d. A private document cannot
+  leak by living in the wrong tree.
+- **Two ways to get one, one of them free.** `Write a brief` is one harness turn
+  by the entity that owns the task; `Link an existing artifact` is a reference and
+  spends nothing. Writing is never a side effect of opening the dialog — the
+  primary is the click that pays.
+- **HTML is the brief.** A styled, self-contained page with the sections —
+  *Done when*, *Steps*, *Risks and open questions*, *Context* — and, when the task
+  is visual, the mockup itself inside it. Markdown is still offered as the plain
+  file, but the default and the post-create run are HTML: a brief that reads like
+  a page is read; a `.md` file beside it is not.
+- **Unlink does not delete.** The brief is somebody's afternoon; removing the
+  reference leaves the artifact where it is. Writing a new one allocates a new
+  artifact and relinks, so the old one is the history.
+- **Where it shows.** A document mark on the row, `Open brief` / `Write a brief`
+  in its menu, and a `Brief` field in the task editor — but only on a stored goal
+  (`stored`), because step 2 has no shelf promise to make. The dialog reads the
+  artifact through `artifact.read`, renders Markdown with the prose engine and
+  HTML in the sandboxed preview, and hides the preview's annotate dock: in a
+  dialog that dock floats over the footer's verbs.
+
+## A popover is never a child of the row it belongs to
+
+The task row's `⋯` menu was `position: absolute; top: 28px` inside the plan card.
+The card and the task list both set `overflow: hidden` (for their rounded
+corners), so the menu was clipped by the very surfaces it opened over: on the
+last rows it was cut in half, and `Remove task` — the bottom item — could not be
+clicked. A menu that is drawn but not hittable is worse than no menu.
+
+**The rule.** Every anchored overlay (a row menu, a picker, a filter popover, the
+composer's `/` and `@` menu) is teleported to `<body>` and `position: fixed`,
+with coordinates computed from the trigger. `PickMenu` already worked this way;
+the row menu and the composer menu did not.
+
+The composer menu was the second instance of the same bug, one surface away:
+absolute inside the composer, so in a task dialog whose body scrolls it opened
+upward under the body's top edge — visible in the DOM, half of it unreachable.
+It is teleported now, and its stylesheet `max-height` moved to 320 px so the
+placement can measure the natural height before choosing a side; a clamp applied
+by CSS before the measurement is how a menu ends up 50 px taller than the space
+that was reserved for it.
+
+- **Teleport, do not nest.** `position: fixed` is not enough if the element is
+  still a DOM child of a scrolling or clipped box: the browser clips it before
+  the viewport matters. `Teleport to="body"` makes the overlay a sibling of the
+  page, so no ancestor's `overflow` can reach it.
+- **Measure, clamp, flip.** Read the trigger's rect, choose the side with room
+  (below if it fits, otherwise above), cap `max-height` to the space on that
+  side, and clamp `left` to the viewport with an 8 px gutter.
+- **Re-place on scroll and resize**, in capture phase for scroll — the trigger
+  can move under the overlay, and a menu left at the old coordinates is a menu
+  pointing at the wrong row.
+- **Close on outside click and on Escape.** Escape goes through
+  `useDialogDismiss`, so it closes the menu before the dialog beneath it.
+- **`z-index: 110`** (the picker's number) — above panels and dialogs, below the
+  artifact and command overlays that must cover everything.
+
+**Checklist for any new dropdown.** Teleported · fixed · measured · flipped ·
+clamped · re-placed on scroll/resize · closes on outside click · closes on Esc ·
+focusable items. A `position: absolute` menu inside a card is a bug, even when it
+looks right in the row you happened to test.
+
+**A desktop track needs a phone rule.** The goal table grew a second menu column
+for the lock button (54 px). Written after the media queries, that grid also
+applied at 430 px, where the title had no room and rendered one letter per line.
+Any per-surface grid override belongs either inside the mobile block or below it
+with its own phone override — and it needs a screenshot at 430 before it lands.
+
 ## A composer is portable only if its host pays for the box
 
 `SlashComposer` is the app's composer, but three of its rules were written for
@@ -905,14 +1086,13 @@ layout, and the second layout is where the page got ugly.
 
 - **Same band, same three parts.** The brief card, one table
   (`Priority · Task · Entity · Effort · Due`), and the List / Calendar reading.
-- **The brief reads in this order: summary → next → numbers → timeline.** The
+- **The brief reads in this order: summary → numbers → timeline.** The
   paragraph the planner wrote (`goal.summary`, stored by `Create`) is the
-  summary; an older goal without one gets a computed line instead. The next
-  three rows follow with **no heading and no footnote** — they are the summary
-  continuing, not a second card. The four-number floor (`Done · Open · Late ·
-  Deadline`) follows; `Next` was removed because the rows above already say it.
-  The bar is its own row **under** the numbers, because it is a reading of them,
-  not their header.
+  summary; an older goal without one gets a computed line instead. The four-number
+  floor (`Done · Open · Late · Deadline`) follows; the bar is its own row **under**
+  the numbers, because it is a reading of them, not their header. The next-up
+  list was removed: it duplicated the table's order, and a goal page that ranks
+  its own rows twice says the ranking matters more than the work.
 - **The name is edited where it is read.** The title is a click target; it
   becomes a field in place, `Enter` saves, `Escape` reverts (a field's Escape is
   a revert, not a dismissible surface). `goals.update` accepts `title` and
@@ -965,6 +1145,64 @@ verb that writes a figure) and `Customize` (the accent: the only one that
 changes how the page looks, not what it says). A row of three identical grey
 buttons made the page look unfinished and made the important one impossible to
 find.
+
+### A brief is read at its own size
+
+The brief dialog opens full-bleed (`calc(100vw - 40px)` × `calc(100dvh - 40px)`)
+when it is **showing** a document: the artifact is a real page with its own
+1200 px and 430 px rules, and a 760 px column showed it through a letterbox. The
+header keeps the number and the file line and drops the long explanation in
+view mode; the body stops scrolling so the document's own scroll owns the page.
+**Writing** stays a narrow dialog — a form is still a form.
+
+### A row's conversation is a session
+
+`Chat with {entity}` in a task's menu used to open the plan drawer. It opens the
+**New thread** dialog instead, with the entity pre-picked and the first message
+written:
+
+```
+goal: Entity UX Improvement — due 6 Dec 2026
+task #1 of 3: …
+brief: entity-ux-improvement-1-….html
+```
+
+- **`goal:` is the context.** The entity is being asked about a task that came
+  out of a plan; naming the goal means it does not have to reconstruct one.
+- **The dialog still asks the four choices** (entity, machine, harness, model),
+  and the message is editable. Start creates the thread and hands the message to
+  the chat page, whose composer sends it — one owner for a turn, one live fold,
+  one Stop control. The plan drawer stays available for `Chat` on the goal
+  itself; a row starts work, it does not revise the plan.
+- **A title is data, not mention syntax.** The mention grammar claims every bare
+  `@word` and refuses the turn when no entity has that name, so `the @mention
+  and slash pickers` stopped the message before it started. The message builder
+  quotes `@…` in a title (`‘@mention’`); the words survive, the grammar does not
+  fire.
+
+### The table reads in the plan's order
+
+The rows carry `#1…` numbers and the drawer, the chat and the brief all name a
+task by its number. Sorting the table by priority printed `#1, #3, #2` — the
+numbers read as a bug and the order the planner chose (the order the work
+happens) disappeared. Priority is a column; `seq` is the order.
+
+### The table is a table, and the row is a door
+
+The plan table used to be a form drawn as a table: the title swapped into a text
+field, priority into a `<select>`, the date into a date input, each with its own
+commit rules. Every row was a second copy of `TaskEditDialog`, with fewer fields
+and different behaviour.
+
+- **Clicking a task opens its dialog.** The title is a button that emits `edit`;
+  priority, effort, entity, date and source are read, not edited in place. One
+  editor means one place rules live, and the row's columns stay columns.
+- **Priority and effort share one cell.** The effort reads under the priority
+  pill (`CRITICAL` then `MEDIUM`) and the header says `Priority · effort`; the
+  separate effort column gave a word its own 66 px to say "Medium".
+- **A brief is an action, not a hint.** A document button sits beside the lock
+  and the menu when a task has one; a glyph inside the title was too quiet to
+  find and could not be clicked separately from the title that opened the editor.
 
 ## A plan's conversation belongs to the plan, not the rail
 

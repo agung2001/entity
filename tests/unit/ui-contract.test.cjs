@@ -953,6 +953,99 @@ test('on the draft, a row\'s tick is a lock', () => {
   assert.match(store, /locked: raw\.locked === true/, 'a reload of the draft keeps the lock')
 })
 
+test('the composer menu escapes the dialog it sits in', () => {
+  const composer = fs.readFileSync(path.join(SRC, 'components', 'SlashComposer.vue'), 'utf8')
+  const context = fs.readFileSync(path.join(SRC, 'styles', 'context.css'), 'utf8')
+
+  /* the `/` and `@` menu opened upward into a scrolling dialog body and was cut
+     by its top edge; it is a body-level panel now, like PickMenu */
+  assert.match(composer, /<Teleport to="body">[\s\S]{0,400}class="ask-cmdbox"/, 'the menu is teleported')
+  assert.match(composer, /function placeMenu/, 'it measures the composer')
+  assert.match(composer, /window\.addEventListener\('scroll', onMenuViewportChange, true\)/, 'and follows a scroll')
+  assert.match(context, /\.ask-cmdbox \{[\s\S]{0,260}position: fixed/, 'the menu is fixed, not absolute')
+  assert.doesNotMatch(composer, /class="ask-cmdbox"[\s\S]{0,80}data-open="0"/, 'it is not rendered hidden for a clip to hide it')
+})
+
+test('briefs run in a pool, as HTML, and the receipt says so', () => {
+  const lib = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const brief = fs.readFileSync(path.join(ROOT, 'electron', 'goal-brief.cjs'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskBriefDialog.vue'), 'utf8')
+
+  assert.match(lib, /export const BRIEF_PARALLEL = 3/, 'one pool size, shared')
+  assert.match(create, /up to\s*\n?\s*\{\{ Math\.min\(BRIEF_PARALLEL, tasks\.length\) \}\} at a time/, 'the receipt names it')
+  assert.match(create, /Write an HTML brief for each of/, 'and the format')
+  assert.match(view, /const parallel = Math\.min\(BRIEF_PARALLEL, pending\.length\)/, 'the run uses it')
+  assert.match(view, /await Promise\.all\(Array\.from\(\{ length: parallel \}, worker\)\)/, 'tasks run together, not in a queue')
+  assert.match(view, /\{ format: 'html', harness: harnessFor\(task\) \}/, 'the auto brief is HTML')
+  assert.match(view, /run\.completed \+= 1/, 'progress counts finished, not started')
+  assert.match(view, /br-pool/, 'the panel names the pool')
+  assert.match(brief, /const INSTRUCTION_HTML = \[/, 'the HTML instruction exists')
+  assert.match(brief, /\*\*Done when\*\*/, 'as a document with the sections, not a mockup-only prompt')
+  assert.match(dialog, /const format = ref\('html'\)/, 'manual briefs default to HTML too')
+})
+
+test('a task starts a session with the goal in its first message', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'NewThreadDialog.vue'), 'utf8')
+  const chat = fs.readFileSync(path.join(SRC, 'views', 'ChatView.vue'), 'utf8')
+
+  /* the row's conversation is a session, not a second drawer: entity, harness
+     and model are asked once, and the message carries the goal by name */
+  assert.match(view, /<NewThreadDialog/, 'the goal page mounts the session dialog')
+  assert.match(view, /goal: \$\{quoted\(goal\.value\.title\)\}/, 'the first message names the goal')
+  assert.match(view, /task #\$\{numberOf\(task\)\} of \$\{goal\.value\.tasks\.length\}/, 'and the task by number')
+  assert.match(view, /function quoted\(/, 'a title is data, not mention syntax')
+  assert.match(dialog, /message: \{ type: String, default: '' \}/, 'the dialog accepts a first message')
+  assert.match(dialog, /v-model="form\.message"/, 'and shows it')
+  assert.match(dialog, /carryFirstMessage\(thread\.id, form\.message\)/, 'Start hands it to the chat')
+  assert.match(chat, /takeFirstMessage\(thread\.value\?\.id\)/, 'the chat takes it once')
+  assert.match(chat, /if \(carried\) chatSend\(carried\)/, 'and sends the first turn')
+})
+
+test('the plan keeps the order it was planned in', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+
+  /* a row number is a reference; sorting by priority printed #1, #3, #2 */
+  assert.match(view, /sort\(\(a, b\) => Number\(a\.seq \|\| 0\) - Number\(b\.seq \|\| 0\)\)/, 'the table reads by seq')
+  assert.doesNotMatch(view, /const rank = \(task\)/, 'priority is a column, not the sort')
+})
+
+test('the table is a table: one column for priority and effort', () => {
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const css = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  assert.match(row, /class="eff-in">\{\{ effortWord\(task\.effort\) \}\}<\/span>/, 'effort renders in the priority cell')
+  assert.doesNotMatch(row, /class="eff"/, 'and has no cell of its own')
+  for (const host of [create, view]) {
+    assert.match(host, /<span>Priority · effort<\/span>/, 'the header says what the column is')
+  }
+  assert.match(css, /\.goals-page \.task \.eff-in/, 'styled as a second line, not a second column')
+})
+
+test('a row menu escapes the card it opens over', () => {
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* the plan card and the task list clip for their rounded corners; a menu
+     nested inside them is drawn but not clickable */
+  assert.match(row, /<Teleport to="body">[\s\S]{0,900}class="tmenu-pop"/, 'the menu is teleported to the body')
+  assert.match(row, /function placeMenu/, 'it positions itself from the trigger')
+  assert.match(row, /getBoundingClientRect/, 'with a measured rect, not a guessed offset')
+  assert.match(row, /window\.addEventListener\('scroll', onViewportChange, true\)/, 're-placed on scroll')
+  assert.match(row, /onDocumentClick/, 'and closed by an outside click')
+  assert.match(styles, /^\.tmenu-pop \{[\s\S]{0,120}position: fixed/m, 'the menu is fixed, not absolute')
+  assert.match(
+    styles,
+    /@media \(max-width: 760px\)[\s\S]{0,400}\.goal-plan \.task\.task-wide/,
+    'the goal table returns to four columns on a phone',
+  )
+  assert.doesNotMatch(styles, /\.goals-page \.tmenu-pop \{[\s\S]{0,120}position: absolute/, 'no scoped absolute menu is left')
+})
+
 test('removing a task asks on the row\'s own words', () => {
   const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
   const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
@@ -992,6 +1085,148 @@ test('the goal page is the report step 2 ended on', () => {
   assert.match(view, /TaskEditDialog/, 'the row opens the full editor step 2 offers')
   assert.match(view, /TaskDialog/, 'and + Task is the composer, not a blank row')
   assert.match(view, /planView === 'calendar'/, 'the list/calendar reading is the same control')
+})
+
+test('deleting a goal is archived-only, confirmed, and named', () => {
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalsArchiveView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'DeleteGoalDialog.vue'), 'utf8')
+
+  assert.match(store, /function deleteGoal/, 'one hard delete')
+  assert.match(store, /Archive this goal before deleting it/, 'reachable only from the archive')
+  assert.match(store, /entry\.tasks\.map\(\(task\) => task\.brief\?\.id\)/, 'it counts the goal\'s briefs')
+  assert.match(store, /briefs: unique, keptBriefs/, 'and keeps the ones another goal links')
+  assert.match(store, /if \(chats\[goal\.id\]\) \{[\s\S]{0,60}delete chats\[goal\.id\]/, 'the conversation goes with the record')
+  assert.match(store, /images\[goal\.id\]/, 'and the picture')
+  assert.match(rpc, /'goals\.delete'/, 'the verb')
+  assert.match(rpc, /args\?\.purgeArtifacts === true/, 'the shelf files are an opt-in')
+  assert.match(rpc, /artifacts\.remove\(\{ workspace: args\.workspace, id \}\)/, 'and are real files, not links')
+
+  assert.match(view, /openDelete\(goal\)/, 'the row opens the dialog')
+  assert.match(view, /targetBriefs/, 'the dialog is given only the deletable briefs')
+  assert.match(dialog, /Also delete .* from the artifact shelf/, 'the briefs are a visible decision')
+  assert.match(dialog, /I understand this cannot be undone/, 'and a second one')
+  assert.match(dialog, /:disabled="!canDelete"/, 'the danger button waits for it')
+  assert.match(dialog, /linked by another goal/, 'a shared brief is named as staying')
+  assert.match(dialog, /useDialogDismiss/, 'the dialog closes on Esc')
+})
+
+test('the archive is a place, not a disappearance', () => {
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const router = fs.readFileSync(path.join(SRC, 'router.js'), 'utf8')
+  const subnav = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalsSubnav.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalsArchiveView.vue'), 'utf8')
+  const goal = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const goals = fs.readFileSync(path.join(SRC, 'stores', 'goals.js'), 'utf8')
+
+  assert.match(store, /function restore\(\{ workspace, id \} = \{\}\)/, 'restore clears the stamp')
+  assert.match(store, /goal\.archivedAt = ''/, 'and changes nothing else')
+  assert.match(rpc, /'goals\.restore'/, 'one verb for the archive page')
+  assert.match(router, /name: 'goals-archive'/, 'the archive has an address')
+  assert.match(subnav, /link\('goals-archive'\)/, 'and a tab, with a count')
+  assert.match(subnav, /archivedGoalCount\(\)/, 'the count is the archive')
+  assert.match(goals, /export const archivedGoals/, 'the page reads archived goals only')
+  assert.match(view, /restoreGoal\(goal\.id, workspace\.value\)/, 'the row restores')
+  assert.match(view, /archived \{\{ day\(String\(goal\.archivedAt\)\.slice\(0, 10\)\) \}\}/, 'the archived day is a day, not an ISO stamp')
+  assert.match(view, /Nothing archived/, 'the empty state says nothing was deleted')
+  assert.match(goal, /const archived = computed/, 'the goal page knows it is archived')
+  assert.match(goal, /v-if="editable && archived"[\s\S]{0,160}Restore/, 'and offers restore instead of archive')
+  assert.match(goal, /Archived \{\{ day\(String\(goal\.archivedAt\)\.slice\(0, 10\)\) \}\}/, 'with the same date')
+})
+
+test('the plan paragraph is a field, not a verdict', () => {
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+
+  /* click the paragraph and it opens the app's composer: skills, mentions,
+     Enhance — the same box the sentence and a thread use */
+  assert.match(create, /class="dsh-body dsh-editable"/, 'the paragraph is a control')
+  assert.match(create, /function startSummary/, 'a click opens it')
+  assert.match(create, /class="dsh-body dsh-editor"/, 'in place, not in a dialog')
+  assert.match(create, /<SlashComposer[\s\S]{0,500}summaryComposer/, 'the shared composer, not a textarea')
+  assert.match(create, /@enhance="openSummaryEnhance"/, 'Enhance works on this field')
+  assert.match(create, /enhanceTarget = ref\('sentence'\)/, 'the Enhance dialog knows which field it rewrites')
+  assert.match(create, /draftSummary\.value = text/, 'and writes the summary when that is the target')
+  assert.match(create, /function commitSummary/, 'blur commits')
+  assert.match(create, /function cancelSummary/, 'Escape reverts')
+  assert.match(create, /function onSummaryKey/, 'a field Escape is a revert, not a dialog dismissal')
+  assert.match(create, /function onSummaryBlur[\s\S]{0,140}relatedTarget/, 'clicking the composer menu does not commit it')
+  assert.match(create, /Click to write one/, 'an empty paragraph opens the same editor')
+})
+
+test('the summary fills the card, not a narrower reading measure', () => {
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  assert.match(
+    styles,
+    /\.goals-page \.dbrief-main \.dsh-body,[\s\S]{0,140}max-width: none/,
+    'the paragraph and its editor share the main column',
+  )
+  assert.match(styles, /\.goals-page \.dsh-editor \.cm,[\s\S]{0,80}width: 100%/, 'the composer fills it')
+})
+
+test('a new goal arrives dressed, dated, and with its briefs', () => {
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalCreateView.vue'), 'utf8')
+  const goalPage = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+
+  /* the pills already call it "Today + 1 w"; opening on it is the default */
+  assert.match(create, /if \(!deadline\.value\) deadline\.value = addDays\(7\)/, 'a week is preselected')
+  assert.match(create, /deadline\.value = addDays\(7\)/, 'and Start over keeps it')
+  assert.match(create, /const defaultAppearance = \(\) =>/, 'a mark, a stage and a hue are picked')
+  assert.match(create, /appearance: defaultAppearance\(\)/, 'Create sends them')
+  assert.match(store, /appearance: appearanceOf\(goal\?\.appearance\)/, 'the store keeps them')
+  assert.match(create, /backdrop: hash % 3 === 0 \? 'stars' : 'sky'/, 'a backdrop is selected, not white')
+  assert.match(create, /color: COLORS\[hash % COLORS\.length\]\.hex/, 'and a colour')
+
+  /* briefs after the write are a visible choice, then a run on the page */
+  assert.match(create, /briefsAfter = ref\(true\)/, 'on by default')
+  assert.match(create, /class="conf-briefs"/, 'named in the confirmation')
+  assert.match(create, /briefs: briefsAfter\.value/, 'sent with the create')
+  assert.match(view, /const \{ briefs, \.\.\.goal \} = payload/, 'not stored on the goal')
+  assert.match(view, /query: briefs \? \{ briefs: '1' \} : \{\}/, 'the page is told to run')
+  assert.match(goalPage, /async function startBriefRun/, 'one turn per task, in order')
+  assert.match(goalPage, /const run = briefRun\.value/, 'mutating the proxy, so a finished run is visible')
+  assert.match(goalPage, /event\.kind !== 'goal\.brief'/, 'the log comes from the turn')
+  assert.match(goalPage, /class="panel brief-run"/, 'with the live panel')
+  assert.match(goalPage, /run\.failed\.push/, 'a failed brief does not stop the rest')
+  assert.match(goalPage, /delete query\.briefs/, 'the flag is removed so a reload does not spend twice')
+})
+
+test('a task brief is an artifact, linked not embedded', () => {
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const brief = fs.readFileSync(path.join(ROOT, 'electron', 'goal-brief.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const edit = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskEditDialog.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskBriefDialog.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+
+  /* the task keeps a reference; the document lives on the shelf */
+  assert.match(store, /function briefOf/, 'the brief is a small record, not a body')
+  assert.match(store, /brief: briefOf\(raw\.brief\)/, 'a reload keeps the link')
+  assert.match(brief, /INSTRUCTION_MD/, 'markdown has its own skeleton')
+  assert.match(brief, /INSTRUCTION_HTML/, 'and a mockup is a self-contained document')
+  assert.match(brief, /no scripts, no remote fonts|No scripts, no remote fonts/, 'with no network in the preview')
+  assert.match(rpc, /'goals\.brief'/, 'one verb runs the turn, saves and links')
+  assert.match(rpc, /'goals\.briefLink'/, 'linking an existing artifact spends nothing')
+  assert.match(rpc, /artifacts\.saveText/, 'the document becomes a real artifact')
+  assert.match(rpc, /goal\.privacy === 'workspace'\) artifact = artifacts\.share/, 'the shelf follows the goal privacy')
+  assert.match(rpc, /if \(id\)[\s\S]{0,120}artifacts\.read/, 'an unlink never deletes the file')
+
+  /* the surfaces: an indicator, a menu verb, and a dialog with three modes */
+  assert.match(row, /class="tbrief-btn"/, 'a linked brief has a visible action')
+  assert.match(row, /emit\('brief'\)/, 'and opens from the menu')
+  assert.match(edit, /v-if="stored" class="fld-solo brief-field"/, 'the editor names it only on a stored goal')
+  assert.match(edit, /Changes stay in this draft|Saved to the goal when you press Save task/, 'the copy follows where the task lives')
+  assert.match(dialog, /useDialogDismiss/, 'the dialog closes on Esc')
+  assert.match(dialog, /writeTaskBrief/, 'the page store owns the turn')
+  assert.match(dialog, /artifact\.read/, 'view reads the shelf')
+  assert.match(dialog, /<PickMenu/, 'link reuses the app picker')
+  assert.match(dialog, /ArtifactHtmlPreview/, 'a mockup is the artifact preview')
+  assert.match(dialog, /mode = ref\('write'\)/, 'opening starts at a choice, never at a turn')
+  assert.match(view, /<TaskBriefDialog/, 'the goal page hosts it')
 })
 
 test('the goals sub-pages share the stage and the calendar', () => {
@@ -1047,10 +1282,10 @@ test('the goal brief reads summary, next, numbers, timeline', () => {
   assert.match(store, /summary: text\(raw\.summary, 1_400\)/, 'and the file keeps it')
   assert.match(view, /const summaryText = computed/, 'an older goal still gets a sentence')
 
-  /* summary, then the next three rows, then the numbers, then the timeline —
-     the bar is a reading of the numbers, not their header */
+  /* summary, then the numbers, then the timeline — the bar is a reading of the
+     numbers, not their header; the next-up list was removed from the brief */
   assert.match(view, /dsh-t">Summary</, 'the brief is the summary')
-  assert.match(view, /<GoalNext :goal="goal" bare/, 'what to do next lives in it')
+  assert.doesNotMatch(view, /GoalNext/, 'the next-up list is gone from the page')
   assert.match(view, /class="dsh-stats goal-stats"/, 'the numbers follow')
   assert.match(view, /class="goal-timeline"[\s\S]{0,120}<GoalBar/, 'the timeline is its own row, last')
   assert.doesNotMatch(view, /GoalSources/, 'the sources panel is gone')
@@ -1307,17 +1542,44 @@ test('a task can be edited where it is read, and in full from its menu', () => {
   assert.match(create, /@edit="openTaskEdit\(task\)"/, 'the row menu opens it')
 })
 
-test('a task title swaps into a field in its own cell', () => {
-  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+test('the goal mark is sized by the title, not the body', () => {
   const css = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
 
-  /* the row's words are a button that swaps into a field in the same cell; a
-     `start('title')` with no input behind it is an edit that silently does
-     nothing (that shipped once) */
-  assert.match(row, /v-if="editing === 'title'"/, 'the title has an editing branch')
-  assert.match(row, /class="tx tx-input"/, 'the field keeps the row\'s own type')
-  assert.match(row, /@click="start\('title'\)"/, 'the button opens the field')
-  assert.match(css, /\.goals-page \.task \.tx-input/, 'the field is styled, not a user-agent input')
+  /* the emoji is a sibling of the h1: `0.82em` resolved against 14 px and drew
+     an 11 px mark beside a 34 px title */
+  assert.match(css, /\.goals-page \.goal-emoji \{\n  font-size: calc\(var\(--fs-h1\) \* 0\.9\)/, 'the mark follows the h1 step')
+  assert.doesNotMatch(css, /\.goals-page \.goal-emoji \{\n  font-size: 0\.82em/, 'not the body em')
+})
+
+test('a brief is read at its own size', () => {
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskBriefDialog.vue'), 'utf8')
+  const css = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* the document is the reason the dialog exists; a 760 px column showed a
+     1200 px design through a letterbox */
+  assert.match(dialog, /:data-mode="mode"/, 'the dialog knows which reading it is')
+  assert.match(css, /\.modal\.taskbrief\[data-mode='view'\] \{\n  width: calc\(100vw - 40px\)/, 'view takes the width')
+  assert.match(css, /height: calc\(100dvh - 40px\)/, 'and the height')
+  assert.match(css, /\.taskbrief\[data-mode='view'\] \.taskbrief-body \{[^}]*overflow: hidden/, 'the body stops scrolling, the document scrolls')
+  assert.match(css, /\.taskbrief\[data-mode='view'\] \.brief-preview \.artifact-preview \{\n  min-height: 0/, 'the frame fills the dialog')
+  assert.match(css, /\.taskbrief\[data-mode='view'\] \.tasklede \{\n  display: none/, 'the long lede is not repeated over the page')
+})
+
+test('a task row opens its dialog instead of editing in place', () => {
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const css = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* the table is a table: one dialog owns the fields, and a title is the door */
+  assert.doesNotMatch(row, /v-if="editing === 'title'"/, 'no inline title field')
+  assert.doesNotMatch(row, /class="tx tx-input"/, 'the row has no field of its own')
+  assert.doesNotMatch(row, /<select[\s\S]{0,200}class="pri"/, 'priority is not a select')
+  assert.doesNotMatch(row, /type="date"/, 'the date is not an input in the row')
+  assert.match(row, /@click="emit\('edit'\)"/, 'the title opens the editor')
+  assert.match(create, /@edit="openTaskEdit\(task\)"/, 'step 2 hears it')
+  assert.match(view, /@edit="openTaskEdit\(task\)"/, 'and the goal page')
+  assert.match(css, /\.goals-page \.task \.eff-in/, 'effort reads under the priority, one column')
 })
 
 test('going back from the plan keeps the plan', () => {
