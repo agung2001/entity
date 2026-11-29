@@ -25,7 +25,10 @@ const LABELS = { critical: 'Critical', major: 'Major', normal: 'Normal', minor: 
 const MEANING = {
   critical: {
     label: 'Critical',
-    when: 'Broken today: a person cannot finish the job at all, or the result is wrong and they would not notice.',
+    /* "Critical" is what the outcome cannot happen without — broken today, or the
+       change that closes most of the gap towards the number. Both are the vital
+       few; neither is "the biggest job". */
+    when: 'The outcome does not happen without it: it is broken today, or it is the change that closes most of the gap towards the number.',
     skipped: 'Nothing else matters until it is done.',
   },
   major: {

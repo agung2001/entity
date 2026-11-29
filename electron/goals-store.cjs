@@ -33,6 +33,18 @@ const MAX_CHAT_MESSAGES = 60
 const IMAGE_FILE = 'goals.images.json'
 const MAX_IMAGE = 2_600_000
 const PRIORITIES = ['critical', 'major', 'normal', 'minor']
+/* A metric is a comparison, so its two ends are numbers. `null` is "not numbered
+   yet" — which is honest, and different from 0. */
+const NUM = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (value === null || value === undefined) return null
+  /* "4", " 4 ", "35%", "1,200" — and an em dash is *not* zero: a number that was
+     never given stays null, because 0 is a measurement. */
+  const cleaned = String(value).replace(/[^\d.-]/g, '')
+  if (!cleaned || !/[\d]/.test(cleaned)) return null
+  const n = Number(cleaned)
+  return Number.isFinite(n) ? n : null
+}
 const EFFORTS = ['small', 'medium', 'large']
 const PRIVACY = ['private', 'workspace']
 const SCOPES = ['auto', 'only']
@@ -111,6 +123,71 @@ function briefOf(raw) {
   }
 }
 
+/**
+ * A **signal**: a qualitative indication that the goal is moving, before any
+ * number does. Not a task, not a metric — the thing you would notice ("people
+ * stop asking which of the two buttons asks again"). `notice` is how you would
+ * observe it, in words, because a signal nobody can observe is a hope.
+ */
+function signalsOf(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  const out = []
+  /* three *kept*, not three examined: a duplicate or an empty row in the first
+     three must not cost the fourth its place */
+  for (const raw of value.slice(0, 20)) {
+    if (!raw || typeof raw !== 'object') continue
+    const body = text(raw.text ?? raw.label, 240)
+    if (!body) continue
+    const key = body.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      id: text(raw.id, 80) || crypto.randomUUID(),
+      text: body,
+      notice: text(raw.notice, 300),
+    })
+    if (out.length >= 3) break
+  }
+  return out
+}
+
+/**
+ * A **metric**: the number that proves it, where it comes from, and what good
+ * looks like. `from` is a place a read can reach — a GOAL.js value, a connector,
+ * or "manual, weekly". Nothing here is measured; this is the *definition* of
+ * what will be measured, and `refresh` is still the only door a figure takes.
+ */
+function metricsOf(value) {
+  if (!Array.isArray(value)) return []
+  const seen = new Set()
+  const out = []
+  for (const raw of value.slice(0, 20)) {
+    if (!raw || typeof raw !== 'object') continue
+    const label = text(raw.label ?? raw.text, 120)
+    if (!label) continue
+    const key = label.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      id: text(raw.id, 80) || crypto.randomUUID(),
+      label,
+      from: text(raw.from, 300),
+      /* the comparison: where it stands now, and what the goal makes it. Both are
+         numbers, because “better” is not a metric — the pair is. */
+      baseline: NUM(raw.baseline),
+      target: NUM(raw.target),
+      unit: text(raw.unit, 24),
+      /* the sentence that belongs under the number: what the change means, in
+         words. A delta says "2 fewer"; this says fewer of *what*, and why it
+         matters — which is the half a number cannot carry. */
+      note: text(raw.note, 240),
+    })
+    if (out.length >= 3) break
+  }
+  return out
+}
+
 /** A stored task, normalised. A row without a title is not a row. */
 function taskOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -132,6 +209,16 @@ function taskOf(raw) {
        planner and kept on the task so the goal page can act on them */
     entity: text(raw.entity, 200),
     effort: EFFORTS.includes(String(raw.effort)) ? String(raw.effort) : '',
+    /* the signal this row moves, by id — the gate against cosmetic work. Empty
+       is allowed and is the honest answer for a row that is just tidying. */
+    signal: text(raw.signal, 80),
+    /* Pareto: the share of the metric gap this row closes, 0–100. The plan is
+       asked for a steep curve — a vital few carrying most of it — so an even
+       spread is a finding, not a distribution. */
+    impact: (() => {
+      const n = NUM(raw.impact)
+      return n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
+    })(),
     brief: briefOf(raw.brief),
   }
 }
@@ -286,6 +373,11 @@ function goalOf(raw) {
        plan, the goal brief and every task brief inherit it, so the records keep
        one voice instead of one voice per turn. */
     level: levels.levelOf(raw.level),
+    /* GSM: the goal is qualitative, its progress is read through signals, and
+       the number is a metric with a named source. Stored on the goal because
+       they outlive any one plan. */
+    signals: signalsOf(raw.signals),
+    metrics: metricsOf(raw.metrics),
     harness: text(raw.harness, 80),
     context: contextOf(raw.context),
     /* The identity, not a display name: the read-only rule compares this with the
@@ -406,6 +498,8 @@ function create({ workspace, goal } = {}) {
     scope: SCOPES.includes(String(goal?.scope)) ? String(goal.scope) : 'auto',
     entities: namesOf(goal?.entities),
     level: levels.levelOf(goal?.level),
+    signals: signalsOf(goal?.signals),
+    metrics: metricsOf(goal?.metrics),
     /* a new goal opens with clothes — the renderer picks a stable mark, stage
        and hue; a painter can still choose them in Customize afterwards */
     appearance: appearanceOf(goal?.appearance),
@@ -433,7 +527,7 @@ function create({ workspace, goal } = {}) {
  * one write so a reordered list never half-lands, and a task's id is kept, which
  * is why a tick still finds the row afterwards.
  */
-function update({ workspace, id, title, sentence, summary, tasks, appearance, level, brief } = {}) {
+function update({ workspace, id, title, sentence, summary, tasks, appearance, level, brief, signals, metrics } = {}) {
   const goals = readGoals(workspace)
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
@@ -460,6 +554,16 @@ function update({ workspace, id, title, sentence, summary, tasks, appearance, le
   /* The goal brief's reference. `null` unlinks it; the file itself is never
      deleted from here, because it is somebody's document on the shelf. */
   if (brief !== undefined) goal.brief = briefOf(brief)
+  /* `signals` and `metrics` are replaced whole, like the task list: the plan
+     proposes a set, the person edits a set, and there is never a merge to get
+     half-right. */
+  if (signals !== undefined) goal.signals = signalsOf(signals)
+  if (metrics !== undefined) goal.metrics = metricsOf(metrics)
+  if (signals !== undefined) {
+    /* a row that pointed at a deleted signal is not pointing at a ghost */
+    const live = new Set(goal.signals.map((signal) => signal.id))
+    goal.tasks = goal.tasks.map((task) => (task.signal && !live.has(task.signal) ? { ...task, signal: '' } : task))
+  }
   if (tasks !== undefined) {
     const next = taskList(tasks)
     const kept = new Set(next.map((task) => task.id))

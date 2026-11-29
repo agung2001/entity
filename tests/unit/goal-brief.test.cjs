@@ -155,7 +155,7 @@ test('the goal brief is one page for the whole plan, not a task brief', () => {
   for (const section of ['Where it starts', 'What changes', 'The plan', 'Open decisions', 'Done means']) {
     assert.match(instruction, new RegExp(section), `the goal brief has a “${section}” section`)
   }
-  assert.match(instruction, /do not add a row,\s*\n?\s*drop a row, renumber one, or invent a date/i, 'the rows are the plan')
+  assert.match(instruction, /do not add a row,[\s\S]{0,90}?or invent a\s+date/i, 'the rows are the plan')
   assert.match(instruction, /mockup/i, 'and it says when to draw the screens')
   /* the task brief keeps its own shape: a task is worked, a goal is understood */
   assert.match(brief.INSTRUCTION_HTML, /\*\*Done when\*\*/, 'the task brief still has its checklist')
@@ -198,7 +198,11 @@ test('a priority is the consequence of skipping it, for any kind of goal', () =>
   for (const word of ['button', 'screen', 'code', 'commit', 'endpoint', 'repo', 'deploy']) {
     assert.doesNotMatch(all, new RegExp(`\\b${word}`, 'i'), `“${word}” makes the words software-only`)
   }
-  assert.match(priority.whenOf('critical'), /cannot finish the job/, 'critical is broken today')
+  assert.match(
+    priority.whenOf('critical'),
+    /does not happen without it|broken today/,
+    'critical is what the outcome cannot happen without — broken today, or the change that closes the gap',
+  )
   assert.match(priority.whenOf('major'), /biggest difference/, 'major is the one that moves the outcome')
   assert.match(priority.whenOf('normal'), /consistent/, 'normal is alignment')
   assert.match(priority.whenOf('minor'), /Optional/, 'minor is optional')
@@ -211,6 +215,144 @@ test('a priority is the consequence of skipping it, for any kind of goal', () =>
   const brief = require('../../electron/goal-brief.cjs')
   assert.match(brief.INSTRUCTION_GOAL, /what is lost if it is skipped/i, 'the plan table carries the consequence')
   assert.match(brief.INSTRUCTION_GOAL, /do not re-judge the priority/, 'and the document may not overrule it')
+})
+
+test('a signal is words you would notice; a metric is a number and its source', () => {
+  const { workspace: id } = seeded()
+  const stored = goals.read({ workspace: id }).goals[0]
+  assert.deepEqual(stored.signals, [], 'a goal starts with none named')
+  assert.deepEqual(stored.metrics, [])
+
+  goals.update({
+    workspace: id,
+    id: stored.id,
+    signals: [
+      { text: '  people stop asking which button asks again  ', notice: 'no such question for a week' },
+      { text: 'people stop asking which button asks again' },
+      { text: '' },
+      { text: 'a reviewer passes a screen without a call' },
+      { text: 'over the limit' },
+    ],
+    metrics: [
+      { label: 'Contract test failures', from: 'GOAL.js', target: '0', unit: 'fails' },
+      { label: 'Contract test failures' },
+      { label: '' },
+      { label: 'Questions in the design channel', from: 'manual, weekly', target: '0' },
+    ],
+  })
+  const after = goals.read({ workspace: id }).goals[0]
+  /* three *kept*, not three examined: an empty row and a repeat in the first
+     few must not cost a real signal its place */
+  assert.equal(after.signals.length, 3, 'three at most, one per idea, duplicates dropped')
+  assert.equal(after.signals[2].text, 'over the limit', 'and the cap counts kept rows, not input rows')
+  assert.equal(after.signals[0].text, 'people stop asking which button asks again', 'trimmed')
+  assert.equal(after.signals[0].notice, 'no such question for a week', 'and how you would notice it')
+  assert.ok(after.signals.every((signal) => signal.id), 'each carries an id, because a row points at one')
+  assert.equal(after.metrics.length, 2, 'two numbers, deduplicated by label')
+  assert.equal(after.metrics[0].from, 'GOAL.js', 'the source is part of the definition')
+  /* a comparison, so both ends are numbers — and a number that was never given
+     stays null, because 0 is a measurement */
+  assert.equal(after.metrics[0].target, 0, 'a real zero is kept')
+  assert.equal(after.metrics[0].baseline, null, 'an absent baseline is null, not 0')
+
+  /* the gate: a row names the signal it moves, and a deleted signal takes the
+     claim with it instead of leaving a row pointing at a ghost */
+  const signalId = after.signals[0].id
+  goals.update({ workspace: id, id: stored.id, tasks: after.tasks.map((task, index) => ({ ...task, signal: index === 0 ? signalId : '' })) })
+  assert.equal(goals.read({ workspace: id }).goals[0].tasks[0].signal, signalId, 'a row can claim a signal')
+  goals.update({ workspace: id, id: stored.id, signals: [] })
+  assert.equal(goals.read({ workspace: id }).goals[0].tasks[0].signal, '', 'and loses it when the signal goes')
+})
+
+test('a metric is a definition; only GOAL.js may put a value on it', () => {
+  const runner = require('../../electron/goal-runner.cjs')
+  const read = runner.readOf({
+    done: 1,
+    total: 2,
+    signals: [{ label: 'label clarity', note: 'no question this week' }, {}, 'nonsense'],
+    metrics: [
+      { label: 'Contract fails', value: 0, target: '0', unit: 'fails' },
+      { label: 'NPS', value: 41.5 },
+      { label: 'Unmeasured', value: 'n/a' },
+      { label: '' },
+    ],
+  })
+  assert.equal(read.metrics.length, 3, 'a metric without a label is not a metric')
+  assert.equal(read.metrics[0].value, 0, 'a real zero is kept — it is a measurement')
+  assert.equal(read.metrics[1].value, 41.5, 'a rate may be a fraction')
+  assert.equal(read.metrics[2].value, null, 'an unmeasured metric is null, never 0')
+  assert.equal(read.metrics[2].target, '', 'and says nothing it was not told')
+  assert.deepEqual(read.signals, [{ label: 'label clarity', note: 'no question this week' }], 'a signal is a line of evidence')
+  /* the default read counts the plan and claims no outcome */
+  assert.match(runner.DEFAULT_SCRIPT, /metrics: \[\]/, 'the counting script invents no number')
+})
+
+test('the plan proposes signals, metrics, and which row moves which', () => {
+  const instruction = draft.INSTRUCTION
+  assert.match(instruction, /Signals \/ Metrics|Goals \/\s*\n?\s*Signals/, 'the framework is named in the prompt')
+  assert.match(instruction, /"signals" is 1 to 3 things a person could \*notice\*/, 'a signal is qualitative')
+  assert.match(instruction, /"moves" is the 1-based position/, 'and every row says which one it moves')
+  assert.match(instruction, /never a guess dressed as a measurement/, 'no invented numbers')
+  assert.match(instruction, /"baseline", the number today/, 'a metric is a comparison: today')
+  assert.match(instruction, /"target", the number when the goal is complete/, 'and when it is done')
+  assert.match(instruction, /"impact": the share of the gap/, 'each row states its share of the gap')
+  assert.match(instruction, /roughly 80% of the total impact in the top rows|80%/, 'and the plan is asked for a vital few')
+  assert.match(instruction, /the outcome, not the work/, 'the summary starts with the outcome')
+
+  /* the mapping is mechanical, so a model cannot smuggle a dangling claim */
+  const signals = draft.cleanSignals([{ text: 'a' }, { text: 'b' }])
+  const tasks = draft.cleanTasks(
+    [{ title: 'one', moves: 2 }, { title: 'two' }, { title: 'three', moves: 9 }],
+    { today: '2026-01-01', deadline: '2026-02-01', signals },
+  )
+  assert.deepEqual(tasks.map((task) => task.signal), [signals[1].id, '', ''], 'out-of-range is no claim at all')
+})
+
+test("the brief has a “how we’ll know” section, and refuses to invent a number", () => {
+  const instruction = brief.INSTRUCTION_GOAL
+  assert.match(instruction, /\*\*The impact\*\*/, 'the section is called what it is')
+  assert.match(instruction, /the numbers first, and they lead the section/, 'and the numbers lead it')
+  assert.match(instruction, /what you would notice on the way/i, 'signals are the supporting layer, in words')
+  assert.match(instruction, /each\s+\n?\s*with how you would notice it/i, 'each with how you would notice it')
+  assert.match(instruction, /never invent a\s*\n?\s*number/i, 'a number is not a guess')
+  assert.match(instruction, /never dress a task count up as the\s+\n?\s*goal[’']s measure/i, 'input is not outcome')
+  assert.match(instruction, /\*\*today\*\*[\s\S]{0,120}?\*\*when the goal is complete\*\*/i, 'a metric is printed as a comparison')
+  assert.match(instruction, /Where a row moves\s+\n?\s*a signal, say which/i, 'and the gate reaches the document')
+
+  const block = brief.goalBlock({ title: 'T', sentence: 'S.', signals: [{ text: 'x', notice: 'y' }] }, 'plain')
+  assert.match(block, /Metrics[\s\S]*no number yet/, 'a goal without a metric is asked to say so, first')
+  assert.match(block, /Signals[\s\S]*x — you would notice: y/, 'and the signals follow it')
+
+  /* the explanation belongs to the number, so it travels with it */
+  /* a connector the goal was attached to travels with the brief as a source, and
+     the writer is told its read is a number on the page rather than a sentence */
+  const withConnector = brief.goalBlock(
+    {
+      title: 'T',
+      sentence: 'S.',
+      context: [
+        { kind: 'connector', label: 'GitHub', value: 'github', account: 'acme', detail: 'pull requests', url: 'https://example.test/acme' },
+        { kind: 'file', label: 'not a connector' },
+      ],
+    },
+    'plain',
+  )
+  assert.match(withConnector, /Connectors attached to this goal[\s\S]*GitHub · account acme · pull requests/, 'named with its account')
+  assert.ok(!/not a connector/.test(withConnector), 'and only the connector picks')
+
+  for (const instruction of [brief.INSTRUCTION_MD, brief.INSTRUCTION_HTML, brief.INSTRUCTION_GOAL]) {
+    assert.match(instruction, /A screen that shows a number shows the number/, 'the rule reaches every format')
+    assert.match(instruction, /never a plausible-looking number you were not given/i, 'and forbids an invented figure')
+    assert.match(instruction, /em dash and the sentence naming the read/, 'saying what fills the gap instead')
+  }
+  assert.match(brief.INSTRUCTION_GOAL, /chart goes here/, 'the mockup may not draw a placeholder')
+  assert.match(brief.INSTRUCTION_GOAL, /an invented\s+\n?\s*figure is worse than an em dash/, 'and may not invent one')
+
+  const withNote = brief.goalBlock(
+    { title: 'T', sentence: 'S.', metrics: [{ label: 'Rail', from: 'manual', baseline: 3, target: 1, unit: 'files', note: 'two fewer places' }] },
+    'plain',
+  )
+  assert.match(withNote, /Rail: today 3 files → 1 files[\s\S]*means: two fewer places/)
 })
 
 test('the context tree is dealt fairly, and a cut is named', async () => {

@@ -36,6 +36,15 @@ const MAX_DIGEST = 48_000
 const PRIORITIES = new Set(['critical', 'major', 'normal', 'minor'])
 const EFFORTS = new Set(['small', 'medium', 'large'])
 
+/** A number, or null — "45%", "1,200", and an em dash is not a zero. */
+const numOf = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  const cleaned = String(value ?? '').replace(/[^\d.-]/g, '')
+  if (!cleaned || !/[\d]/.test(cleaned)) return null
+  const n = Number(cleaned)
+  return Number.isFinite(n) ? n : null
+}
+
 const trim = (value, limit) => {
   const text = String(value ?? '').trim()
   return text.length <= limit ? text : text.slice(0, limit)
@@ -419,6 +428,42 @@ const INSTRUCTION = [
   'done?” — the same answer for a screen, a budget, a launch or a meal plan:',
   priorities.promptLine,
   '',
+  'Before the rows, name what would tell us the goal is moving. This is Goals /',
+  'Signals / Metrics, and the goal itself is already the Goals half:',
+  '- "signals" is 1 to 3 things a person could *notice* changing, in words, before',
+  '  any number moves — “people stop asking which of the two buttons asks again”.',
+  '  A signal is not a task and not a number. Each one carries "notice": how you',
+  '  would observe it, in one line.',
+  '- "metrics" is 0 to 2 **comparisons**, each with: "label"; "from" (where the',
+  '  number comes from — a file, a report, a connector, or “manual, weekly”);',
+  '  "baseline", the number today; "target", the number when the goal is complete;',
+  '  "unit"; and "note", one plain sentence saying what that change means (“two',
+  '  fewer places where the width can drift without the others noticing”). The pair',
+  '  is the point: “4 width values → 1” says what finishing this goal is worth,',
+  '  “better spacing” does not, and the note is the sentence a person repeats. Use',
+  '  null when a number is not known yet — never a guess dressed as a measurement —',
+  '  and return an empty list when the context holds no number worth watching.',
+  '- Every row says which signal it moves: "moves" is the 1-based position in',
+  '  "signals", or null. A row that moves no signal is allowed; if most of them are',
+  '  null, the plan is not about the goal, and "summary" has to say so.',
+  '- Every row also states "impact": the share of the gap to the metric it closes,',
+  '  as a number 0–100. Be honest and be steep: about four rows in five are the',
+  '  vital few that carry roughly 80% of the total impact, and at most one in five',
+  '  is consistency or polish. A plan that spreads impact evenly has no vital few,',
+  '  and that is a worse plan than a short one.',
+  '- The priority column has to show the same shape: most rows are Critical or',
+  '  Major — the outcome does not happen without them — and at most one in five is',
+  '  Normal or Minor. "Critical" is not only a defect: an ambitious change that',
+  '  closes most of the gap belongs there too. Everything Critical is no ranking',
+  '  and everything Normal is no 20%; name the two rows that matter most in',
+  '  "summary" either way.',
+  '',
+  'Aim at the vital few, not a flat list. The work that changes the outcome is a',
+  'small share of the work; the rest is upkeep. A row earns its place by closing',
+  'part of the gap to the number, or by fixing something broken — an idea that is',
+  'ambitious and not yet built belongs here exactly as much as a defect does. Do not',
+  'pad the plan with polish to look thorough.',
+  '',
   'Rules:',
   '- Do not use tools, run commands, or read files. Everything you need is below;',
   '  answer in one message.',
@@ -443,12 +488,13 @@ const INSTRUCTION = [
   '  of a connector’s read.',
   '- 3 to 20 rows. If the sentence only supports one job, return one.',
   '- "summary" is 2–4 plain sentences for the person deciding whether to pursue the',
-  '  goal: the first says what this goal actually is, in words a stranger would',
-  '  understand; then what the plan covers; then the one thing most likely to make',
-  '  it miss. No marketing, no restating the rows one by one.',
+  '  goal: the first says what this goal actually is — the outcome, not the work —',
+  '  in words a stranger would understand; then the signal that would move; then the',
+  '  number that proves it, or “no number yet”; then the one thing most likely to',
+  '  make it miss. No marketing, no restating the rows one by one.',
   '',
   'Answer with JSON only, no prose and no code fences:',
-  '{"summary":"…","tasks":[{"title":"…","priority":"Major","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…"}]}',
+  '{"summary":"…","signals":[{"text":"…","notice":"…"}],"metrics":[{"label":"…","from":"…","baseline":4,"target":1,"unit":"…","note":"…"}],"tasks":[{"title":"…","priority":"Critical","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…","moves":1,"impact":45}]}',
 ].join('\n')
 
 const REVISE_INSTRUCTION = [
@@ -468,7 +514,11 @@ const REVISE_INSTRUCTION = [
   '  "entity" exactly one of the provided names, "effort" Small|Medium|Large.',
   '- Keep every row readable on the first read: a change and its place, in everyday',
   '  words, about 20 words. A row you are asked to change is rewritten in that shape.',
-  '- "summary" is 2–4 sentences about the plan as it now stands.',
+  '- Keep "signals" and "metrics" unless the change makes one untrue; return them',
+  '  whole, in the same shape. A row you add states "moves" — the 1-based position',
+  '  of the signal it moves, or null.',
+  '- "summary" is 2–4 sentences about the plan as it now stands: the outcome first,',
+  '  then the signal, then the number or “no number yet”.',
   '',
   'Answer with JSON only, no prose and no code fences:',
   '{"summary":"…","tasks":[{"title":"…","priority":"Major","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…"}]}',
@@ -484,8 +534,46 @@ function scopeLine(entities, scope) {
   return `Work goes to: any entity that fits — ${entities.join(', ')}`
 }
 
+/** The signals a plan proposes: words you would notice, and how you would. */
+function cleanSignals(list) {
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const out = []
+  for (const item of list.slice(0, 20)) {
+    const body = trim(typeof item === 'string' ? item : item?.text, 240)
+    if (!body || seen.has(body.toLowerCase())) continue
+    seen.add(body.toLowerCase())
+    out.push({ id: crypto.randomUUID(), text: body, notice: trim(item?.notice, 300) })
+    if (out.length >= 3) break
+  }
+  return out
+}
+
+/** The numbers a plan proposes, and where each one comes from. */
+function cleanMetrics(list) {
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const out = []
+  for (const item of list.slice(0, 20)) {
+    const label = trim(item?.label, 120)
+    if (!label || seen.has(label.toLowerCase())) continue
+    seen.add(label.toLowerCase())
+    out.push({
+      id: crypto.randomUUID(),
+      label,
+      from: trim(item?.from, 300),
+      baseline: numOf(item?.baseline),
+      target: numOf(item?.target),
+      unit: trim(item?.unit, 24),
+      note: trim(item?.note, 240),
+    })
+    if (out.length >= 3) break
+  }
+  return out
+}
+
 /** The answer, field by field. Anything outside the window is dropped, not clamped. */
-function cleanTasks(list, { today, deadline, entities = [], scope = 'auto' }) {
+function cleanTasks(list, { today, deadline, entities = [], scope = 'auto', signals = [] }) {
   if (!Array.isArray(list)) return []
   const allowed = entities.filter(Boolean)
   /* one allowed entity is a closed set, not a suggestion */
@@ -506,6 +594,12 @@ function cleanTasks(list, { today, deadline, entities = [], scope = 'auto' }) {
     const wanted = String(item?.entity || '').trim().toLowerCase()
     const entity = allowed.find((entry) => String(entry).toLowerCase() === wanted) || fallback
     const effort = String(item?.effort || '').toLowerCase()
+    /* the gate: "moves" is a position in the plan's own signals */
+    const movesAt = Number(item?.moves)
+    const signal = Number.isInteger(movesAt) && movesAt >= 1 ? signals[movesAt - 1]?.id || '' : ''
+    /* Pareto, by the row's own claim: a share of the gap, clamped to 0–100 */
+    const impactAt = numOf(item?.impact)
+    const impact = impactAt === null ? null : Math.max(0, Math.min(100, Math.round(impactAt)))
     tasks.push({
       id: crypto.randomUUID(),
       priority: PRIORITIES.has(priority) ? priority : 'normal',
@@ -515,6 +609,8 @@ function cleanTasks(list, { today, deadline, entities = [], scope = 'auto' }) {
       done: false,
       entity,
       effort: EFFORTS.has(effort) ? effort : '',
+      signal,
+      impact,
     })
     if (tasks.length >= MAX_TASKS) break
   }
@@ -621,13 +717,15 @@ async function draft({
 
   const parsed = lastJson(answer.text)
   const summary = trim(parsed?.summary, 1_400)
-  const tasks = cleanTasks(parsed?.tasks, { today, deadline: due, entities: available, scope })
+  const signals = cleanSignals(parsed?.signals)
+  const metrics = cleanMetrics(parsed?.metrics)
+  const tasks = cleanTasks(parsed?.tasks, { today, deadline: due, entities: available, scope, signals })
   if (!tasks.length) {
     throw new Error(
       `${answer.harness || id} answered with no task list. Nothing was created — retry, or write the tasks yourself.`,
     )
   }
-  return { summary, tasks, harness: answer.harness, model: answer.model }
+  return { summary, signals, metrics, tasks, harness: answer.harness, model: answer.model }
 }
 
 
@@ -731,19 +829,25 @@ async function revise({
 
   const parsed = lastJson(answer.text)
   const summary = trim(parsed?.summary, 1_400)
-  const next = cleanTasks(parsed?.tasks, { today, deadline: due, entities: available, scope })
+  /* a plan edit is about rows: keep the signals and metrics the plan already has
+     unless the answer restates them */
+  const signals = Array.isArray(parsed?.signals) ? cleanSignals(parsed.signals) : []
+  const metrics = Array.isArray(parsed?.metrics) ? cleanMetrics(parsed.metrics) : []
+  const next = cleanTasks(parsed?.tasks, { today, deadline: due, entities: available, scope, signals })
   if (!next.length) {
     throw new Error(
       `${answer.harness || id} answered with no task list. The plan was not changed — retry, or add the task yourself.`,
     )
   }
-  return { summary, tasks: next, harness: answer.harness, model: answer.model }
+  return { summary, signals, metrics, tasks: next, harness: answer.harness, model: answer.model }
 }
 
 module.exports = {
   draft,
   revise,
   planOf,
+  cleanSignals,
+  cleanMetrics,
   runStreaming,
   cleanTasks,
   digest,

@@ -25,6 +25,10 @@ const props = defineProps({
   /* a stored goal writes on save, and its task can carry a brief; a draft does
      neither, so the field and the copy match where the task lives */
   stored: { type: Boolean, default: false },
+  /* the goal's signals — what this row claims to move. Empty on a goal with
+     none, which is why the field hides rather than asking a question nobody can
+     answer yet. */
+  signals: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['close', 'save', 'brief'])
 
@@ -32,6 +36,8 @@ const title = ref('')
 const priority = ref('normal')
 const entity = ref('')
 const effort = ref('')
+const signal = ref('')
+const impact = ref('')
 const date = ref('')
 /* the composer's attachments are the task's context. The first one is its
    source, which is why this dialog has no separate Source field. */
@@ -54,6 +60,8 @@ watch(
     if (!open || !props.task) return
     title.value = String(props.task.title || '')
     priority.value = String(props.task.priority || 'normal')
+    signal.value = String(props.task.signal || '')
+    impact.value = typeof props.task.impact === 'number' ? String(props.task.impact) : ''
     entity.value = String(props.task.entity || '')
     effort.value = String(props.task.effort || '')
     date.value = String(props.task.date || '')
@@ -91,6 +99,8 @@ function save() {
   emit('save', {
     title: next,
     priority: priority.value,
+    signal: signal.value,
+    impact: impact.value === '' ? null : Number(impact.value),
     entity: entity.value,
     effort: effort.value,
     date: date.value,
@@ -189,6 +199,35 @@ function save() {
                 @click="effort = effort === value ? '' : value"
               >{{ label }}</button>
             </div>
+          </div>
+          <div class="fld-solo">
+            <label class="fld-head" for="task-impact">Impact</label>
+            <!-- Pareto, by the row's own claim: how much of the gap to the number
+                 this one closes. The goal page adds them up and says whether the
+                 plan has a vital few. -->
+            <span class="task-impact">
+              <input
+                id="task-impact"
+                v-model="impact"
+                type="number"
+                min="0"
+                max="100"
+                step="5"
+                placeholder="—"
+                aria-label="Share of the gap this row closes, in percent"
+              />
+              <span class="ti-unit">% of the gap</span>
+            </span>
+          </div>
+          <div v-if="signals.length" class="fld-solo">
+            <label class="fld-head" for="task-signal">Moves</label>
+            <!-- The gate, in one control: a row that names the signal it moves is
+                 work; a row that names none is tidying, and the goal page lists
+                 which rows those are. -->
+            <select id="task-signal" v-model="signal" class="task-signal">
+              <option value="">No signal — tidying</option>
+              <option v-for="entry in signals" :key="entry.id" :value="entry.id">{{ entry.text }}</option>
+            </select>
           </div>
           <div class="fld-solo">
             <label class="fld-head">Entity</label>

@@ -68,6 +68,12 @@ const SHARED = [
   '  cut ends with “(+N more in this folder)”. So never write “the only file”, never',
   '  count a kind of file, and never treat the list as complete. Two visible',
   '  stylesheets are two stylesheets you can see.',
+  '- **A screen that shows a number shows the number.** The goal’s own metrics are',
+  '  given to you (today against when the goal is done), and a connector the goal is',
+  '  attached to is a data point too: print its figure when the context carries the',
+  '  read, and draw the chart that figure implies. Not a panel captioned “chart goes',
+  '  here”, and never a plausible-looking number you were not given — where a read',
+  '  was not supplied, an em dash and the sentence naming the read that fills it.',
   '- Every step produces something that exists afterwards. "Audit X" is not a step;',
   '  "the six screens that change, with a before/after for each" is.',
 ]
@@ -91,6 +97,11 @@ const MOCKUP = [
   'of grey boxes is worth less than a plain page that reads like the product. Label',
   'each screen with what it is and which task it belongs to, and keep every screen in',
   'the page itself — no inner frames, no images.',
+  'Where a screen shows a figure — a metric today against its target, a connector’s',
+  'read — draw the number and its chart: a bar pair for a comparison, a line for a',
+  'series, a big number with its label where one figure is the point. A grey box',
+  'captioned “chart goes here” is the one thing a mockup cannot do, and an invented',
+  'figure is worse than an em dash.',
 ]
 
 const INSTRUCTION_MD = [
@@ -138,6 +149,16 @@ const INSTRUCTION_GOAL = [
   'The sections, in this order:',
   '- a header: the goal, its sentence, the deadline, and the span in words;',
   '- **What this is** — the outcome, in 3–5 sentences, for someone opening this cold;',
+  '- **The impact** — the numbers first, and they lead the section, because that is',
+  '  what a person takes in at a glance: a table with one row per metric — **today**',
+  '  (the number, not a sentence), **when the goal is complete**, **the difference in',
+  '  words** (“three places → one: two fewer where the width can drift”), and the',
+  '  source. Under the table, one line saying what the change is worth. Only then,',
+  '  under a small heading, the signals — what you would notice on the way — each',
+  '  with how you would notice it and which rows move it. If there is no number yet,',
+  '  “no number yet” is the *headline* of the section, followed by the decision that',
+  '  would create one: never invent a number, and never dress a task count up as the',
+  '  goal’s measure;',
   '- **Where it starts** — the current state and the problem, in detail. Name the',
   '  real things you were shown (screens, files, documents, numbers) and what is',
   '  wrong or missing about them. This section is the one that makes the document',
@@ -146,10 +167,11 @@ const INSTRUCTION_GOAL = [
   '  afterwards. Keep it to the changes the plan actually makes.',
   '- **The plan** — a table of the tasks as numbered rows (#1, #2 …), with the due',
   '  date, who it is for, and beside each row two short things: what exists when it',
-  '  is finished, and what is lost if it is skipped. Take that second line from the',
-  '  row’s priority, using the meanings you are given — do not invent a consequence',
-  '  and do not re-judge the priority. Use the rows you were given: do not add a row,',
-  '  drop a row, renumber one, or invent a date.',
+  '  is finished, the share of the gap it closes, and what is lost if it is skipped.',
+  '  Take the last line from the row’s priority, using the meanings you are given —',
+  '  do not invent a consequence and do not re-judge the priority. Where a row moves',
+  '  a signal, say which. Use the rows you were given: do not add a row, drop a row,',
+  '  renumber one, or invent a date.',
   '- **Start here** — the first three moves, in order, small enough to do today;',
   '- **Open decisions** — what the person has to decide for this to be unblocked,',
   '  each with the real options and your recommendation;',
@@ -204,7 +226,7 @@ function rowsOf(tasks, limit = 40) {
       const n = Number(task.seq) > 0 ? `#${task.seq}` : '(no number)'
       return [
         `${n} ${trim(task.title, 300)}`,
-        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}`,
+        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}${typeof task.impact === 'number' ? ` · closes ${task.impact}% of the gap` : ''}`,
       ].join('\n')
     })
     .join('\n')
@@ -212,6 +234,28 @@ function rowsOf(tasks, limit = 40) {
 
 /** The goal block both prompts start from. */
 function goalBlock(goal, level) {
+  /* the composer's connector picks: a name, an account, and what it answers with.
+     A page that describes a table the connector already returns is a page
+     pretending to be a mockup, so these travel with the brief. */
+  const connectors = (Array.isArray(goal?.context) ? goal.context : [])
+    .filter((entry) => entry && String(entry.kind).toLowerCase() === 'connector')
+    .map((entry) => {
+      const parts = [trim(entry.label, 200) || trim(entry.value, 200)]
+      if (trim(entry.account, 120)) parts.push(`account ${trim(entry.account, 120)}`)
+      if (trim(entry.detail, 300)) parts.push(trim(entry.detail, 300))
+      if (trim(entry.url, 800)) parts.push(trim(entry.url, 800))
+      return `- ${parts.join(' · ')}`
+    })
+  const signals = (Array.isArray(goal?.signals) ? goal.signals : []).map(
+    (signal) => `- ${trim(signal.text, 240)}${trim(signal.notice, 300) ? ` — you would notice: ${trim(signal.notice, 300)}` : ''}`,
+  )
+  const metrics = (Array.isArray(goal?.metrics) ? goal.metrics : []).map((metric) => {
+    const unit = trim(metric.unit, 24) ? ` ${trim(metric.unit, 24)}` : ''
+    const from = metric.baseline === null || metric.baseline === undefined ? '(not numbered yet)' : `${metric.baseline}${unit}`
+    const to = metric.target === null || metric.target === undefined ? '(no target)' : `${metric.target}${unit}`
+    const note = trim(metric.note, 240) ? ` · means: ${trim(metric.note, 240)}` : ''
+    return `- ${trim(metric.label, 120)}: today ${from} → ${to} by ${trim(goal?.deadline, 10) || 'the deadline'} · from ${trim(metric.from, 300) || '(no source named)'}${note}`
+  })
   return [
     `Reading level: ${levels.labelOf(level)} — ${levels.briefLine(level)}`,
     `Today: ${new Date().toISOString().slice(0, 10)}`,
@@ -220,6 +264,14 @@ function goalBlock(goal, level) {
     `Goal sentence: ${trim(goal?.sentence, 4_000)}`,
     ...(trim(goal?.summary, 1_400) ? [`Plan summary the person accepted: ${trim(goal.summary, 1_400)}`] : []),
     `Work goes to: ${trim((goal?.entities || []).join(', '), 400) || 'any entity that fits'}`,
+    '',
+    'Metrics (the comparison the section leads with — today → when the goal is done):',
+    ...(metrics.length ? metrics : ['- (no number yet — that is a decision, not a gap to fill with an invention)']),
+    'Signals (what a person would notice on the way):',
+    ...(signals.length ? signals : ['- (none named — say so, and say what is missing)']),
+    ...(connectors.length
+      ? ['', 'Connectors attached to this goal — their reads are data, not description:', ...connectors]
+      : []),
   ].join('\n')
 }
 

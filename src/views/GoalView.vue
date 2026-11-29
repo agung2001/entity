@@ -21,6 +21,7 @@ import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalBar from '@/components/goal/GoalBar.vue'
 import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
 import GoalCustomizeDialog from '@/components/goal/GoalCustomizeDialog.vue'
+import GoalKnowDialog from '@/components/goal/GoalKnowDialog.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
 import NavIcon from '@/components/NavIcon.vue'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
@@ -35,7 +36,7 @@ import { markFor, moodGlyph } from '@/composables/entityMark'
 import { dialogDepth } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, countsOf, day, effortWord, levelOf, levelWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
+import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, connectorsOf, countsOf, day, effortWord, levelOf, levelWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
 import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, restoreGoal, saveChats, saveGoalImage, tickTask, updateGoal, writeGoalBrief, writeTaskBrief } from '@/stores/goals'
 
@@ -53,6 +54,11 @@ const chats = ref({})
 const chatOpen = ref(false)
 const customizeOpen = ref(false)
 const customizeError = ref('')
+/* GSM: signals are qualitative and live on the goal; the numbers they feed come
+   from the read, never from this page. */
+const knowOpen = ref(false)
+const knowError = ref('')
+const knowSaving = ref(false)
 const editingTitle = ref(false)
 const titleDraft = ref('')
 const titleInput = ref(null)
@@ -231,6 +237,32 @@ const summaryText = computed(() => {
     counts.value.late === 1 ? 'its date' : 'their date'
   }.${next ? ` The next row is “${next}”.` : ' A Refresh reads the next row from GOAL.js.'}`
 })
+
+/**
+ * The signals this goal names. They are edited in their own dialog and printed
+ * in the goal's brief; the page itself shows the number once, as a chart.
+ */
+const goalSignals = computed(() => (Array.isArray(goal.value?.signals) ? goal.value.signals : []))
+/** The connectors this goal was attached to — the brief's sources, not its subject. */
+const goalConnectors = computed(() => connectorsOf(goal.value))
+function openKnow() {
+  knowError.value = ''
+  knowOpen.value = true
+}
+
+async function saveKnow(patch) {
+  if (!goal.value) return
+  knowSaving.value = true
+  knowError.value = ''
+  try {
+    await updateGoal(goal.value.id, { signals: patch.signals, metrics: patch.metrics }, workspace.value)
+    knowOpen.value = false
+  } catch (problem) {
+    knowError.value = problem?.message || 'The signals were not saved.'
+  } finally {
+    knowSaving.value = false
+  }
+}
 
 function openCustomize() {
   customizeError.value = ''
@@ -997,6 +1029,23 @@ async function archive() {
             start — and draws the screens when the work is visual. Writing it is one turn, and it takes
             longer than the plan did.
           </p>
+
+          <!-- What feeds the brief. The composer's connector picks sit here rather
+               than in the header: they are the document's sources, the foot of the
+               page is where a source belongs, and a goal with none gets no strip. -->
+          <div v-if="goalConnectors.length" class="gb-sources">
+            <span class="gs-head">Read from</span>
+            <ul>
+              <li v-for="connector in goalConnectors" :key="connector.value || connector.label">
+                <b>{{ connector.label || connector.value }}</b>
+                <span v-if="connector.account" class="gs-account">{{ connector.account }}</span>
+                <span v-if="connector.detail" class="gs-detail">{{ connector.detail }}</span>
+                <a v-if="connector.url" class="gs-link" :href="connector.url" target="_blank" rel="noreferrer">
+                  Open {{ connector.value || 'connector' }}
+                </a>
+              </li>
+            </ul>
+          </div>
         </section>
 
         <section class="panel draft-plan goal-plan">
@@ -1133,6 +1182,15 @@ async function archive() {
         @confirm="removeTask"
       />
 
+      <GoalKnowDialog
+        :open="knowOpen && editable"
+        :goal="goal"
+        :saving="knowSaving"
+        :error="knowError"
+        @close="knowOpen = false"
+        @save="saveKnow"
+      />
+
       <GoalCustomizeDialog
         :open="customizeOpen && editable"
         :goal="goal"
@@ -1160,6 +1218,7 @@ async function archive() {
         :entity-options="taskEntityOptions"
         :harness="goal?.harness || agent.harness || ''"
         :agent="agent"
+        :signals="goalSignals"
         stored
         @close="editingTask = null"
         @save="saveTask"

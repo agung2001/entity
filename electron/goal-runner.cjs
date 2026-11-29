@@ -22,7 +22,12 @@ const TIMEOUT_MS = 3_000
 const MAX_SCRIPT = 64 * 1024
 
 const INT = (value) => (Number.isInteger(value) ? value : null)
+/* A metric is the one place a fraction is honest — a rate, a score, an average —
+   so it takes any finite number, and `null` for "not measured". */
+const NUM = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 const SOURCE_STATES = new Set(['ok', 'off', 'error'])
+const MAX_READ_METRICS = 4
+const MAX_READ_SIGNALS = 4
 
 /**
  * The read, field by field, as §8 declares it. Anything that does not match is
@@ -41,6 +46,32 @@ function readOf(raw) {
     next: next ? { title: String(next.title || ''), due: String(next.due || '') } : null,
     deadlineDays: INT(raw.deadlineDays),
     slip: INT(raw.slip),
+    /* GSM: the goal is qualitative, so the read reports what it can *observe*
+       (a signal, in words) and what it can *count* (a metric, with its target).
+       A metric with no value is `null` and prints an em dash — never 0, which is
+       a claim the script did not make. */
+    signals: Array.isArray(raw.signals)
+      ? raw.signals
+          .filter((signal) => signal && typeof signal === 'object')
+          .slice(0, MAX_READ_SIGNALS)
+          .map((signal) => ({
+            label: String(signal.label || '').slice(0, 120),
+            note: String(signal.note || '').slice(0, 240),
+          }))
+          .filter((signal) => signal.label || signal.note)
+      : [],
+    metrics: Array.isArray(raw.metrics)
+      ? raw.metrics
+          .filter((metric) => metric && typeof metric === 'object')
+          .slice(0, MAX_READ_METRICS)
+          .map((metric) => ({
+            label: String(metric.label || '').slice(0, 120),
+            value: NUM(metric.value),
+            target: String(metric.target ?? '').slice(0, 60),
+            unit: String(metric.unit || '').slice(0, 24),
+          }))
+          .filter((metric) => metric.label)
+      : [],
     sources: Array.isArray(raw.sources)
       ? raw.sources
           .filter((source) => source && typeof source === 'object')
@@ -156,6 +187,9 @@ export default (async ({ goal }) => {
   const late = dated.filter((task) => !task.done && day(task.date) < today).length
   const shouldBeDone = dated.filter((task) => day(task.date) <= today).length
   const open = dated.filter((task) => !task.done).sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  /* The default read counts the plan, and says so: these are *input* metrics.
+     A goal's outcome metric is declared on the goal and implemented in this
+     script by hand — the runner will not invent one. */
   return {
     done,
     total: dated.length,
@@ -163,6 +197,8 @@ export default (async ({ goal }) => {
     next: open.length ? { title: open[0].title, due: open[0].date } : null,
     deadlineDays: deadline === null ? null : Math.round((deadline - today) / 86400000),
     slip: done - shouldBeDone,
+    metrics: [],
+    signals: [],
     sources: [],
   }
 })

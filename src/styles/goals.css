@@ -4974,3 +4974,237 @@
     max-height: 420px;
   }
 }
+
+/* the plan step: the same two halves, as the planner proposed them */
+.goals-page .draft-know {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.goals-page .dk-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.goals-page .dk-label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 2px;
+}
+.goals-page .dk-signals,
+.goals-page .dk-metrics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.goals-page .dk-signals li,
+.goals-page .dk-metrics li {
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.goals-page .dk-notice {
+  color: var(--muted);
+}
+.goals-page .dk-moves {
+  margin-left: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .dk-none {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger, var(--ink-2));
+}
+@media (max-width: 760px) {
+  .goals-page .dk-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+/* the edit dialog: definitions, never measurements */
+.goalknow .know-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.goalknow .know-block:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.goalknow .know-head b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.goalknow .know-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.goalknow .know-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: center;
+}
+.goalknow .know-n {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goalknow .know-row input,
+.goalknow .know-metric input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
+.goalknow .know-row input:focus,
+.goalknow .know-metric input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.goalknow .know-row .know-notice {
+  grid-column: 2;
+  font-size: var(--fs-secondary);
+}
+.goalknow .know-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.goalknow .know-metric-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px 72px;
+  gap: 6px;
+}
+.goalknow .know-why {
+  margin: 2px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.goalknow .know-why b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.goalknow .know-count {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* the gate's one control */
+.goals-page .task-signal {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
+.goals-page .task-signal:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* the definitions dialog has more rows than the confirmation's 760px cap allows:
+   three signals with their notice, and two metrics with four fields each */
+.modal.goalknow {
+  max-height: min(90vh, 880px);
+}
+.goalknow .know-metric-row {
+  grid-template-columns: minmax(0, 1fr) 100px 110px;
+}
+@media (max-width: 560px) {
+  .goalknow .know-metric-row {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .goalknow .know-metric-row .know-unit {
+    grid-column: 1 / -1;
+  }
+}
+
+
+/* ── what feeds the brief ────────────────────────────────────────────────
+   The composer's connector picks, at the foot of the document they supplied. A
+   reference, not a read: the name, the account, and the way out to it. */
+.goals-page .gb-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 14px 13px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.goals-page .gs-head {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.goals-page .gb-sources ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goals-page .gb-sources li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  font-size: var(--fs-label);
+}
+.goals-page .gb-sources b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.goals-page .gs-account {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .gs-detail {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.goals-page .gs-link {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}

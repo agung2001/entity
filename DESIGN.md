@@ -1086,6 +1086,79 @@ week later.
   card says the brief below was written at another level and offers the turn; a
   task brief is rewritten by asking for one.
 
+## Goals · Signals · Metrics: the goal is qualitative, its progress is measured
+
+The goal was already the qualitative half — a sentence, deliberately not a number
+— and the page already had a number: the bar. The bar counts **tasks ticked**,
+which is input. A goal can read 100% and have moved nothing, and one did: three
+rows ticked, two of them no-ops. GSM names the two halves that were missing, and
+this is what the feature took from it.
+
+- **A signal is what a person would notice, before any number moves.**
+  `goal.signals = [{ id, text, notice }]`, one to three, in words — *"people stop
+  asking which of the two buttons asks again"* — each with `notice`: how you would
+  observe it. A signal that cannot be observed is a hope, so the field asks for
+  the observation.
+- **A metric is a comparison, not a number.**
+  `goal.metrics = [{ id, label, from, baseline, target, unit }]` — *today 4 width
+  values → 1 when the goal is done, three fewer*. One number is a fact; the pair
+  is the impact, which is what the question "what happens if this finishes?"
+  actually asks. `from` is a place a read can reach — a file, a report, a
+  connector, "manual, weekly". Both ends are numbers or `null`: an em dash is not
+  a zero, and a baseline that was never given is not a measurement.
+- **The goal page prints no figure at all.** Three containers were tried and all
+  were removed: `.goal-impact` (a hero `3 → 1` above the summary), the same card
+  with its header stripped, and `Now → when done` (a chart plus bookkeeping
+  counters). The lesson is not "one of them was ugly" — it is that **a figure on
+  this page is a card, and a card is a page section**: one number does not earn a
+  section, and once it has one the page is a dashboard with a document bolted to
+  it. The numbers live in the **brief**, which a person opens as a document, and
+  in the goal's definitions (`GoalKnowDialog`), which a person edits. `metricCompare`
+  and `pluralUnit` were deleted with the last card rather than left as the only
+  readers of themselves.
+- **What feeds the document sits at the foot of the document.** The composer's
+  connector picks render as `Read from` under the brief frame — name, account, what
+  it answers with, and the way out — never in the header, where the controls for
+  *writing* the brief already live. A goal with no connector gets no strip.
+- **A mockup may not draw a placeholder, and a brief may not invent a figure.**
+  Where a screen shows a metric today against its target, or a connector's read,
+  the page draws the number and the chart it implies. Where the read was not in the
+  context, the document prints an em dash and names the read that fills it: the
+  same rule as the rest of the app (`null` is not `0`), applied to a picture.
+- **The dialog edits definitions; a measurement is `GOAL.js`'s job.** A declared
+  metric the script never returns is not "unread" — it is unimplemented, and the
+  definitions dialog says so. `baseline` is what a person counted, `target` is what
+  the goal promises, and the read is the only thing that may overrule the first.
+- **A row's `impact` is its share of the goal, and the priority column is asked for
+  the same shape** — most rows Critical or Major — which is why `Critical` reads
+  *the outcome does not happen without it*: broken today, **or** the change that
+  closes most of the gap. The 80/20 line that used to add those shares up went with
+  the card that printed it; the shares and the prompt that asks for them stayed,
+  because the brief still writes the plan out row by row.
+- **The read reports both.** `readOf()` gained `signals[]` (label + note: a line
+  of evidence) and `metrics[]` (label, value, target, unit) next to `sources[]`,
+  which was already the provenance ledger. `Refresh` stores the whole object, and
+  a metric therefore goes stale with the bar, on the same clock and by the same
+  rule.
+- **`GOAL.js` still invents nothing.** The default script counts the plan and
+  returns `metrics: []` — because task counts are *input*, and dressing them as
+  the goal's measure is exactly the mistake GSM is about.
+- **The gate: a row names the signal it moves.** `task.signal` is an id, or empty
+  for work that is only tidying. The goal page lists the rows that move each
+  signal, and says out loud which rows move none — that line is what would have
+  caught the plan that "renamed" a button already labelled *Ask this prompt
+  again*. Allowed to be empty; not allowed to be invisible.
+- **Three fields, no dashboard.** The card sits between the summary and the plan,
+  prints what the goal declared and what the last read answered, and offers one
+  verb (`Name them` / `Edit`). There is no metrics page, no chart, and no goal
+  score: the bar stays plan progress.
+
+The planner proposes all three — signals, metrics, and each row's `moves` (a
+1-based position, turned into an id by `cleanTasks`, so a model cannot smuggle a
+dangling claim). The brief gains one section, **How we'll know**, in the order the
+framework names them, and is told in as many words: *never dress a task count up
+as the goal's measure*.
+
 ### A priority is what skipping the row costs
 
 The four words were a scale with no definition, so `Major` meant "felt important"

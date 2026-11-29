@@ -270,6 +270,11 @@ const drafting = ref(false)
 const draftError = ref('')
 const draftSource = ref('')
 const draftSummary = ref('')
+/* GSM: the plan proposes what would tell us the goal moved — a signal in words
+   and a number with a source. They ride with the draft and are stored with the
+   goal; nothing here measures anything. */
+const draftSignals = ref([])
+const draftMetrics = ref([])
 const draftModel = ref('')
 const creating = ref(false)
 const refused = ref('')
@@ -664,6 +669,8 @@ async function draft() {
     const planned = Array.isArray(answer?.tasks) ? answer.tasks : []
     if (!planned.length) throw new Error('The harness answered with no task list.')
     draftSummary.value = String(answer?.summary || '')
+    draftSignals.value = Array.isArray(answer?.signals) ? answer.signals : []
+    draftMetrics.value = Array.isArray(answer?.metrics) ? answer.metrics : []
     draftModel.value = String(answer?.model || '')
     draftSignature.value = signature()
     applyDraft(planned, 'harness')
@@ -684,6 +691,8 @@ function draftLocally() {
   draftSource.value = 'local'
   draftSignature.value = signature()
   draftSummary.value = ''
+  draftSignals.value = []
+  draftMetrics.value = []
   step.value = 2
 }
 
@@ -771,6 +780,8 @@ function snapshot() {
     tasks: tasks.value,
     draftSource: draftSource.value,
     summary: draftSummary.value,
+    signals: draftSignals.value,
+    metrics: draftMetrics.value,
     chats: chats.value,
     /* a local file's bytes are not a draft: they are what the quota cannot hold,
        and the goal keeps the reference anyway */
@@ -809,6 +820,8 @@ function restore() {
   chats.value = value.chats && typeof value.chats === 'object' ? value.chats : {}
   if (value.draftSource === 'local' || value.draftSource === 'harness') draftSource.value = value.draftSource
   draftSummary.value = typeof value.summary === 'string' ? value.summary : ''
+  draftSignals.value = Array.isArray(value.signals) ? value.signals : []
+  draftMetrics.value = Array.isArray(value.metrics) ? value.metrics : []
   attachments.value = Array.isArray(value.attachments) ? value.attachments : []
   restoredAt.value = hit.savedAt
   if (tasks.value.length) draftSignature.value = signature()
@@ -835,6 +848,8 @@ function startOver() {
   attachments.value = []
   draftSource.value = ''
   draftSummary.value = ''
+  draftSignals.value = []
+  draftMetrics.value = []
   draftError.value = ''
   chats.value = {}
 }
@@ -881,6 +896,8 @@ async function create() {
       title: titleOf.value,
       sentence: sentence.value.trim(),
       summary: draftSummary.value,
+      signals: draftSignals.value,
+      metrics: draftMetrics.value,
       deadline: deadline.value,
       privacy: privacy.value,
       plannedBy: plannedBy.value,
@@ -1054,6 +1071,39 @@ async function create() {
             <p v-if="draftSummary">{{ draftSummary }}</p>
             <p v-else>The plan came back without a paragraph. Click to write one — the tasks below are the whole of it otherwise.</p>
             <span class="dsh-edit" aria-hidden="true">Edit</span>
+          </div>
+
+          <!-- GSM's two other halves, as the plan proposed them. Visible before
+               Create so they can be rejected, editable on the goal afterwards. -->
+          <div v-if="draftSource === 'harness'" class="draft-know">
+            <div v-if="draftSignals.length" class="dk-row">
+              <span class="dk-label">Signals</span>
+              <ul class="dk-signals">
+                <li v-for="(signal, index) in draftSignals" :key="index">
+                  {{ signal.text }}
+                  <span v-if="signal.notice" class="dk-notice">— {{ signal.notice }}</span>
+                  <span class="dk-moves">
+                    {{ tasks.filter((task) => task.signal === signal.id).length
+                      ? `· #${tasks.filter((task) => task.signal === signal.id).map((task) => task.seq).join(', #')}`
+                      : '· no row yet' }}
+                  </span>
+                </li>
+              </ul>
+            </div>
+            <div v-if="draftMetrics.length" class="dk-row">
+              <span class="dk-label">Numbers</span>
+              <ul class="dk-metrics">
+                <li v-for="(metric, index) in draftMetrics" :key="index">
+                  <b>{{ metric.label }}</b>
+                  <span v-if="metric.from"> · from {{ metric.from }}</span>
+                  <span v-if="metric.target"> · good is {{ metric.target }} {{ metric.unit }}</span>
+                </li>
+              </ul>
+            </div>
+            <p v-if="draftSource === 'harness' && !draftSignals.length" class="dk-none">
+              The plan named no signal — worth fixing before you start: a goal with no way to notice it moved
+              is a list of tasks.
+            </p>
           </div>
 
           <div
@@ -1236,6 +1286,13 @@ async function create() {
               <dd>{{ effectiveScope.mode === 'only' ? effectiveScope.entities.join(', ') : 'Any entity that fits' }}</dd>
             </div>
             <div><dt>Deadline</dt><dd>{{ day(deadline) }} · {{ days }} days</dd></div>
+            <div>
+              <dt>How we’ll know</dt>
+              <dd>
+                {{ draftSignals.length ? plural(draftSignals.length, 'signal') : 'no signal' }}
+                <template v-if="draftMetrics.length"> · {{ plural(draftMetrics.length, 'number') }}</template>
+              </dd>
+            </div>
             <div><dt>How it reads</dt><dd>{{ levelWord(goalLevel) }}</dd></div>
             <div><dt>Planned by</dt><dd>{{ agent.name || 'the entity' }}</dd></div>
             <div><dt>Who can see it</dt><dd>{{ privacy === 'workspace' ? 'The workspace' : 'Only me' }}</dd></div>

@@ -1019,6 +1019,63 @@ test('briefs run in a pool, as HTML, and the receipt says so', () => {
   assert.match(dialog, /const format = ref\('html'\)/, 'manual briefs default to HTML too')
 })
 
+test('the goal says how we would know it moved, and names the rows that move it', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const know = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalKnowDialog.vue'), 'utf8')
+  const edit = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskEditDialog.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+  const lib = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
+
+  /* The page prints no figure at all. Two attempts at a dedicated number card were
+     removed — the first as `.goal-impact`, the second as `Now → when done` — so the
+     number now lives in the brief (a table it writes) and nowhere else on this
+     page. Metrics stay as definitions: the dialog edits them, the brief prints
+     them, the read answers them. */
+  assert.ok(!/goal-impact|impact-nums|impact-note/.test(view), 'the impact card is gone, all of it')
+  assert.ok(!/GoalProjection|goal-projection|proj-chart/.test(view), 'and so is the projection card')
+  assert.ok(!/paretoOf\(|know-pareto|km-track|know-gap/.test(view), 'and the blocks the first one owned')
+  assert.ok(!/metricCompare\(/.test(view), 'no comparison is computed on the page')
+  assert.ok(!/rowsMoving\(goal, signal\.id\)/.test(view), 'and no signal list is drawn on the page')
+  assert.match(view, /<GoalKnowDialog/, 'definitions are still editable')
+  assert.ok(!/read\?\.metrics/.test(view), 'the page reads no metric at all, so none can be typed here')
+  assert.match(view, /@click="refresh"/, 'measured by Refresh, not by typing')
+  assert.match(view, /<GoalKnowDialog/, 'edited in its own dialog')
+
+  /* the brief's footer names the connectors that fed it — from the composer's
+     picks, never invented, and absent when the goal has none */
+  assert.match(view, /class="gb-sources"/, 'the brief card ends with the sources it read')
+  assert.match(view, /connectorsOf\(goal\.value\)/, 'which come from the goal’s own context')
+  assert.ok(
+    view.indexOf('class="gb-sources"') > view.indexOf('class="gb-frame"'),
+    'at the bottom of the card, under the document',
+  )
+  assert.match(lib, /export function connectorsOf/, 'kind “connector” only, in one place')
+
+  /* the dialog edits definitions only: no value, no target-by-a-number */
+  assert.match(know, /Signals[\s\S]{0,200}Metrics|Signals<\/b>/, 'both halves are asked for')
+  assert.match(know, /Nothing here measures anything/, 'and it says so')
+  /* the two ends of the comparison are numbers — that is the whole point of an
+     impact metric — and nothing here can enter a *reading*; that is Refresh's */
+  assert.equal((know.match(/type="number"/g) || []).length, 2, 'today and when-done, and nothing else')
+  assert.match(know, /<span>Today<\/span>/, 'the comparison starts at today')
+  assert.match(know, /<span>When done<\/span>/, 'and ends when the goal is done')
+  assert.match(know, /Refresh<\/b> prints the live value/, 'a reading comes from the script')
+
+  /* the gate reaches the row editor */
+  assert.match(edit, /v-if="signals\.length"/, 'the row can name a signal')
+  assert.match(edit, /No signal — tidying/, 'and "none" is a word, not a blank')
+  assert.match(edit, /signal: signal\.value/, 'the claim is saved with the row')
+
+  /* the plan step shows what it proposed, before Create */
+  assert.match(create, /class="draft-know"/, 'the plan step carries the proposal')
+  assert.match(create, /signals: draftSignals\.value/, 'and it is sent with the create')
+  assert.match(create, /How we’ll know/, 'the confirmation names it')
+
+  assert.match(lib, /export const rowsMoving/, 'the mapping lives in one place')
+  assert.ok(!/metricCompare|pluralUnit/.test(lib), 'the removed cards’ arithmetic left with them')
+  assert.ok(!/paretoOf|rowsMovingNothing/.test(lib), 'the 80/20 helper left with the card that printed it')
+})
+
 test('a surface that covers the window is mounted on the window', () => {
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'ArtifactDialog.vue'), 'utf8')
   const rail = fs.readFileSync(path.join(SRC, 'styles', 'rail.css'), 'utf8')

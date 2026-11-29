@@ -363,6 +363,39 @@ export const levelHint = (value) =>
    of them is read on the first pass. Exported so the cards can say so. */
 export const LEVEL_FLOOR = 'Every level is written to read easily — the level adds evidence, not jargon.'
 
+/* ── Goals · Signals · Metrics ────────────────────────────────────────────
+   The goal is the qualitative half and it is already the sentence. These are the
+   two halves that were missing: a **signal** is what a person would notice before
+   any number moves, and a **metric** is the number that proves it — defined here,
+   measured only by `Refresh` (see `goal-runner.cjs`), because a figure this page
+   typed itself is a claim it was never told. */
+
+/** Which rows move a signal — the gate against cosmetic work. */
+export const rowsMoving = (goal, signalId) =>
+  [...(goal?.tasks || [])].filter((task) => signalId && task.signal === signalId)
+
+/** Rows that name no signal: allowed, but worth saying out loud. */
+
+const numText = (value) => (value === null || value === undefined ? '—' : String(value))
+
+/**
+ * The connectors a person attached when they wrote the goal. `context` holds the
+ * composer's picks: a reference to a connector (and its account), never the
+ * connector's data — the card names them, and the brief is told their reads are
+ * data points.
+ */
+export function connectorsOf(goal) {
+  const list = Array.isArray(goal?.context) ? goal.context : []
+  const seen = new Set()
+  return list.filter((entry) => {
+    if (!entry || String(entry.kind).toLowerCase() !== 'connector') return false
+    const key = String(entry.value || entry.label || '').toLowerCase()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** A task's number is how a person points at one row in a sentence. It is
     assigned once, when the row enters the plan, and never reused — a renumber
     would make every earlier reference, in a chat or a commit, point at another
