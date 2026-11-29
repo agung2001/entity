@@ -67,6 +67,12 @@ const FOLDERS = [
      person installs the one they want to read. */
   'google-trends',
   'reddit',
+  /* The one row that is a **paper index**: `rest`, no credential, and a mention that
+     spends a real search. Listed with the credentialless ones because that is what it
+     is — a `rest` row with no oauth and no pasted key, whose binding sentence says
+     "no credential" rather than naming a binary. It is not a feed (nothing reads it
+     in News) and it is not an account (there is no id to sign in with). */
+  'arxiv',
 ]
 
 const loaded = new Map()

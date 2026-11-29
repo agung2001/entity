@@ -658,6 +658,20 @@ function parseMention(raw) {
     return { kind: 'fitbit', target: '', query: whole, local }
   }
 
+  /* `@arxiv:[<sort>:]<query>` — a closed sort word, then the rest of the line.
+     arXiv's own search syntax puts colons *inside* a query (`au:lecun`, `cat:cs.LG`,
+     `ti:"graph network"`), so a first word before a colon is a sort only when it is
+     one of the three; anything else makes the whole line the query, colons and all.
+     The query ends at the newline for the reason every other free-text head does:
+     `@arxiv:transformers\nsummarise these` is a search and an instruction, not a
+     search for the sentence. */
+  if (head === 'arxiv') {
+    const sorts = new Set(['relevance', 'new', 'updated'])
+    return structured && sorts.has(word.toLowerCase())
+      ? { kind: 'arxiv', sort: word.toLowerCase(), query: tail.split('\n')[0].trim(), local }
+      : { kind: 'arxiv', sort: 'relevance', query: whole.split('\n')[0].trim(), local }
+  }
+
   /* ── the account-bearing four: the account segment LEADS ─────────────────
      These connectors are multi-account by design, so the account is part of the
      address: `@gmail:work:from:stripe` is "the work mailbox, Gmail's from:
@@ -715,6 +729,12 @@ function tokenOf(segment) {
   }
   if (segment.kind === 'fitbit') {
     return `${at}fitbit:${segment.target ? `${segment.target}:` : ''}${segment.query}`
+  }
+  /* `relevance` is the default, so it is the one sort the token does not spell out:
+     `@arxiv:graph network` in, `@arxiv:graph network` out. */
+  if (segment.kind === 'arxiv') {
+    const sort = segment.sort && segment.sort !== 'relevance' ? `${segment.sort}:` : ''
+    return `${at}arxiv:${sort}${segment.query}`
   }
   if (segment.kind === 'clockify') {
     return `${at}clockify:${segment.target}${segment.week ? `:${segment.week}` : ''}`

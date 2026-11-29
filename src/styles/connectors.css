@@ -272,6 +272,12 @@ a.ct-who:hover .ct-name {
   --mk-ground: #ff4500;
   --mk-ink: #fff;
 }
+/* arXiv's tile is the brand's own red, which is also the page's hero colour — so the
+   row and the page it opens read as one thing. */
+.ct-mk[data-mk='arxiv'] {
+  --mk-ground: #b31b1b;
+  --mk-ink: #fff;
+}
 /* Tailscale and Open Design own no accent colour of their own — both marks are
    black-on-white in their own kits — so their ground is the ink the glyph would
    otherwise be drawn in, and the mark is knocked out of it. */

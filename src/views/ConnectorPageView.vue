@@ -211,7 +211,10 @@ const builtIn = computed(() => Boolean(row.value?.builtIn))
 /* The same banner the MCP page opens with — one recipe, one derived colour, so a
    cli row and an mcp row read as two pages of one product instead of two
    generations of it. */
-const heroColor = computed(() => heroColorFor(row.value?.id || id.value))
+/* The brand colour, when the catalog names one: a service with its own red is not a
+   row id to be hashed. Everything else keeps the derived tint, so two pages of one
+   product still look related. */
+const heroColor = computed(() => row.value?.hero || heroColorFor(row.value?.id || id.value))
 /* What the probe saw, once it has seen anything: `@login` and the scopes for a
    CLI, the projects for Orca. It is real probe output, never a count invented to
    fill the panel — with nothing probed the panel says so. */
