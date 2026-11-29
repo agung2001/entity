@@ -43,25 +43,49 @@ the rooms you add later come from the picker's modal.
 
 ### Step 2 · Pick the agent that answers 🤖
 
-<img src="assets/onboarding/step-2-agent.webp" alt="Step 2 of the wizard: eight agent CLIs — Claude Code, Codex, opencode, Gemini CLI, Ollama, pi, Antigravity and Hermes Agent — each with its command and path, the installed ones marked INSTALLED and the rest NOT INSTALLED, with the count under the list" width="820" />
+<img src="assets/onboarding/step-2-agent.webp" alt="Step 2 of the wizard: The groundwork with Node.js marked required and Git optional, each with its own install action, above The agent — Claude Code marked recommended with the rest of the eight behind it and the count under the list" width="820" />
 
-entity drives a CLI you already have, so this step is a probe, not a choice of model.
-Every CLI the app knows — `claude`, `codex`, `opencode`, `gemini`, `ollama`, `pi`,
-`agy` and `hermes` — is looked up on `PATH` and listed as a real radiogroup, so the
-arrow keys move the selection. Each row shows the `command · path` the machine
-reported, the hint under the list counts what was found (`5 CLIs found`, `1 CLI
-found`, `No CLI found yet`), and the first installed CLI is preselected.
+The step has two sections, in this order.
 
-- Nothing chosen disables the primary, which reads `Choose one to continue`.
-- An absent CLI stays in the list, dimmed and labelled `not installed`, so the option
-  is visible even when it is not usable.
-- While the probe runs the rows are skeleton bars and the primary is disabled.
-- Zero CLIs installed replaces the list with an install panel carrying the `npm i -g`
-  command for each, and the primary becomes `Check again`. `Open my workspace →` under
-  the card still gets you through: the room already exists, and a harness can be wired
-  up afterwards.
+**The groundwork** is what an agent needs underneath it. `Node.js` is required and
+`Git` is optional; both rows can be installed from here, and neither asks for a key.
+While Node.js is missing the section below stays visible but locked — a heading and a
+pill that says why — so the second step is never a surprise.
 
-The wizard detects a CLI. It never installs one and never asks for a key.
+**The agent** is the eight an entity can drive, read from `META` in
+`electron/harness-store.cjs` — `claude`, `codex`, `opencode`, `gemini`, `ollama`, `pi`,
+`agy` and `hermes`. Claude Code is the recommendation, marked `recommended: true` in
+that same entry. It is advice, not machine order: the first CLI the probe happens to
+find never decides which one the card suggests.
+
+entity installs, on the person's behalf, one click per row. The click starts a real
+install in the main process — the npm package, the platform's own package manager, or
+the maker's own download — and its output streams into the row while it runs, with a
+real percentage when the tool prints one and an indeterminate bar when it does not. A
+row that fails says what stopped it and what to do about it, in the row. `Cancel` is
+the only control while an install is live; the footer's primary is absent, not
+disabled.
+
+The screen is OS-aware. It reads `process.platform` (and `/etc/os-release` on Linux)
+and shows the OS it found, with the other names beside it in a strip, so the download a
+row offers can be corrected on a machine that reports the wrong one.
+
+Installed is not set up. A row whose binary is on `PATH` but whose model is unset shows
+`Setup`, which opens the harness maker's own guide in the browser, and
+`I've done it — check again`, which re-probes. entity never asks for a key in the
+wizard, and the three facts on the row — `claude found ✓`, `account ✗`, `model ✗` — say
+which of the three is missing.
+
+- Every row states what it costs and what account it needs before anyone clicks: a
+  size, the sign-in it will want, and one sentence about what the agent is.
+- The choice of a ready agent is a real radiogroup, so the arrow keys move it; the
+  row is the hit target.
+- A row with no binary stays in the list carrying its own install action, so the
+  option is visible before it is usable.
+- The count under the list — `2 of 8 CLIs found` — is the one place the word CLI is
+  kept. Every name is the store's own label, verbatim.
+- `Open my workspace →` under the card still gets you through: the room already
+  exists, and a harness can be wired up afterwards from Account → Harnesses.
 
 ### Step 3 · Say hello 🎉
 
