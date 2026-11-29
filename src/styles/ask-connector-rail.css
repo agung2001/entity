@@ -589,6 +589,8 @@
   width: 26px;
   height: 26px;
   border-radius: var(--r-sm);
+  font-family: var(--font);
+  font-size: var(--fs-meta);
 }
 .ar-dock .go:focus-visible {
   outline: 2px solid var(--field-edge);

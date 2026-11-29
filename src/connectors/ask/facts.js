@@ -135,13 +135,18 @@ export function troubleOf(row, state) {
   const status = String(row?.status || '')
   const probe = String(state?.probeState || state?.state || '')
   const code = Number(state?.readStatus) || 0
-  const detail = String(state?.message || state?.problem || state?.error || row?.statusDetail || '')
+  const said = String(state?.message || state?.problem || state?.error || row?.statusDetail || '')
   /* A state object that answered "no key on this machine" is the same fact as a
      refused token: there is nothing left to read. */
   const unconfigured = state?.loaded === true && state?.configured === false
+  /* An account-bearing connector is dead only when **no** account still works: the
+     roster's own word is "needs sign-in" as soon as one account lapses, and one
+     lapsed mailbox beside a working one is not a connector that cannot read. */
+  const accounts = Array.isArray(row?.accounts) ? row.accounts : []
+  const usable = accounts.some((entry) => entry.status === 'connected')
   const dead =
     unconfigured ||
-    /needs sign-in|missing|refus/i.test(status) ||
+    (/needs sign-in|missing|refus/i.test(status) && !usable) ||
     /refused|missing|unauthor/i.test(probe) ||
     (code >= 400 && code < 500)
   const shaky = /offline|timeout|error|fail/i.test(probe) || Boolean(state?.problem || state?.error)
@@ -149,7 +154,7 @@ export function troubleOf(row, state) {
     dead,
     shaky: shaky && !dead,
     code,
-    detail: dead && unconfigured && !detail ? 'No credential is on this machine for this connector.' : detail,
+    detail: unconfigured ? 'No credential is on this machine for this connector.' : said,
     at: String(state?.checkedAt || state?.readAt || ''),
   }
 }

@@ -53,12 +53,22 @@ const health = computed(() => healthWord(props.row, state.value))
 const healthToneValue = computed(() => toneForHealth(props.row, state.value))
 
 /* ── the dashboard's payload ─────────────────────────────────────────────
-   Read once when the scope opens, and again only when a person asks the rail to
-   look (a focus that checks for a newer read, or `Re-read now`). Never per
-   question: a question is answered from the snapshot below. */
+   Read once when the rail opens on this scope, and again when it is opened
+   again — the look that notices the tab has read since. Never per question: a
+   question is answered from the snapshot below. */
 const payload = ref(null)
 const payloadFailure = ref(null)
 const loading = ref(false)
+
+const turns = ref([])
+const note = ref(null)
+const pending = ref(false)
+let seq = 0
+
+const hhmm = () => new Date().toTimeString().slice(0, 5)
+
+/* The answer a newer read makes stale. */
+const lastAnswer = computed(() => [...turns.value].reverse().find((turn) => turn.who === 'agent'))
 
 const dash = computed(() => dashboardFacts(payload.value))
 const people = computed(() => (Array.isArray(payload.value?.people) ? payload.value.people : []))
@@ -69,6 +79,8 @@ const totalSeconds = computed(() => Number(payload.value?.seconds) || 0)
 async function loadPayload() {
   if (loading.value) return
   loading.value = true
+  const before = String(payload.value?.readAt || '')
+  const answeredAt = String(lastAnswer.value?.at || '')
   try {
     payload.value = await payloadOf(props.row)
     payloadFailure.value = null
@@ -82,7 +94,26 @@ async function loadPayload() {
   } finally {
     loading.value = false
   }
+  /* The tab may have been read again while this rail was closed. The answer does
+     not re-render: the note says which read it belongs to and offers to ask the
+     same question against the newer one. */
+  const after = String(payload.value?.readAt || '')
+  if (before && after && after !== before && answeredAt && answeredAt === before) {
+    note.value = {
+      tone: 'warn',
+      text: `The tab was read again at ${clockText(after)}, after this answer.`,
+      action: 'Re-read now',
+      run: reRead,
+    }
+  }
 }
+
+watch(
+  () => props.scope,
+  () => {
+    note.value = null
+  },
+)
 
 watch(
   [() => ask.open, () => props.scope],
@@ -159,6 +190,13 @@ const count = computed(() => {
    and the window plus the cards the answers can cite on Dashboard. */
 const stats = computed(() => {
   if (props.scope === 'dashboard') {
+    if (dash.value.kind !== 'clockify') {
+      const first = dash.value.counts.find((entry) => entry.n > 0) || dash.value.counts[0]
+      return [
+        { n: first?.n || 0, unit: first?.label || 'items' },
+        { n: dash.value.cards || 0, unit: 'cards' },
+      ]
+    }
     const weeks = Number(dash.value.weeks) || 1
     return [
       { n: weeks, unit: weeks === 1 ? 'week' : 'weeks' },
@@ -176,13 +214,6 @@ const placeholder = computed(() => {
   if (props.scope === 'dashboard') return 'Ask about this week…'
   return 'Ask about this connector…'
 })
-
-const turns = ref([])
-const note = ref(null)
-const pending = ref(false)
-let seq = 0
-
-const hhmm = () => new Date().toTimeString().slice(0, 5)
 
 /* ── citations ───────────────────────────────────────────────────────────
    A citation names a card in the member's words, never a footnote number, and
@@ -393,7 +424,7 @@ function setupAnswer() {
       paras: [
         [
           txt(`${label} has no workspace to choose: it is an MCP server bound in ${row.binding || 'this workspace’s pool'}`),
-          at ? txt(` and pointed at ${at}`) : txt(''),
+          at && at !== row.binding ? txt(` and pointed at ${at}`) : txt(''),
           txt(' '),
           citing('in the chat'),
           txt('. Changing it means editing that entry, not a field on this page.'),
@@ -470,9 +501,7 @@ function setupAnswer() {
     return {
       paras: [
         [
-          txt(`${label} reads inside ${at || 'the workspace this page names'}, with the API key on this machine`),
-          state.value?.hint ? txt(` (${state.value.hint})`) : txt(''),
-          txt(' '),
+          txt(`${label} reads inside ${at || 'the workspace this page names'}, with the API key on this machine `),
           citing(setupCard.value),
           txt('. Nothing else is scoped: the key is the whole setting.'),
         ],
@@ -793,6 +822,7 @@ function compareAnswer() {
       ['Where did the hours go?', 'Who logged the most?', 'Which day was the heaviest?'],
     )
   }
+  const change = signed(totalSeconds.value - previous)
   return answer(
     [
       [
@@ -801,7 +831,7 @@ function compareAnswer() {
         txt(' against '),
         num(hoursText(previous)),
         txt(' the week before — '),
-        num(signed(totalSeconds.value - previous)),
+        change ? num(change) : txt('no change'),
         txt(' '),
         citing('the week in a sentence', 'ck-sum-head'),
         txt('.'),
@@ -905,10 +935,10 @@ function limitsAnswer() {
 
 const DASHBOARD_SHAPES = [
   { id: 'trend', test: /trend|trending|over time|forecast|growth|last month|last quarter|this year|since/i, build: refusalAnswer },
-  { id: 'short', test: /short|under|quiet|low|fewest/i, build: shortAnswer },
-  { id: 'where', test: /where|go|project|client|spend|carried/i, build: whereAnswer },
+  { id: 'short', test: /short|under|quiet|\blow\b|fewest/i, build: shortAnswer },
+  { id: 'where', test: /where|\bgo\b|project|client|spend|carried/i, build: whereAnswer },
   { id: 'day', test: /day|heaviest|busiest|weekend/i, build: dayAnswer },
-  { id: 'most', test: /most|top|logged the/i, build: mostAnswer },
+  { id: 'most', test: /\bmost\b|\btop\b|logged the/i, build: mostAnswer },
   { id: 'against', test: /against|what did .* log|log it/i, build: againstAnswer },
   { id: 'compare', test: /compare|previous|last week|versus|vs/i, build: compareAnswer },
 ]
@@ -931,6 +961,9 @@ function composeDashboard(question) {
 
 function compose(question) {
   if (props.scope === 'dashboard') return composeDashboard(question)
+  /* A note describes one scope's read: a dashboard warning has nothing to say
+     about a connector answer. */
+  note.value = null
   const shape = CONNECTOR_SHAPES.find((entry) => entry.test.test(question))
   return shape ? shape.build() : closedAnswer('connector')
 }
@@ -953,29 +986,6 @@ async function askQuestion(text) {
     ...compose(question),
     at: props.scope === 'dashboard' ? String(payload.value?.readAt || '') : '',
   })
-}
-
-/* ── when the read moves ─────────────────────────────────────────────────
-   The tab can be read again under an answer. The answer does not silently
-   re-render: on the next look the rail compares the read it composed from with
-   the read that exists now, and if they differ it says which one the answer
-   belongs to and offers to ask again. The check is a cached look at the same
-   call — no network read, and none per question. */
-const lastAnswer = computed(() => [...turns.value].reverse().find((turn) => turn.who === 'agent'))
-
-async function checkStale() {
-  if (props.scope !== 'dashboard' || !payload.value || !lastAnswer.value) return
-  const before = String(payload.value?.readAt || '')
-  await loadPayload()
-  const after = String(payload.value?.readAt || '')
-  if (!after || !before || after === before) return
-  if (lastAnswer.value.at === after) return
-  note.value = {
-    tone: 'warn',
-    text: `The tab was read again at ${clockText(after)}, after this answer.`,
-    action: 'Re-read now',
-    run: reRead,
-  }
 }
 
 function reRead() {
@@ -1028,21 +1038,44 @@ const inertNote = computed(() => {
   const label = props.row?.label || 'This connector'
   const at = clockText(payloadFailure.value?.at || info.value.trouble.at)
   const code = failureCode.value
-  const detail = String(
-    payloadFailure.value?.message || info.value.trouble.detail || '',
-  ).replace(/\s+/g, ' ').trim()
+  const said = String(payloadFailure.value?.message || info.value.trouble.detail || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  /* The connector's own sentence often opens by naming the same code this note
+     just named, so that opening is dropped rather than printed twice. */
+  const detail = said
+    .replace(new RegExp(`^${label} answered ${code || '\\d+'}[.:]?\\s*`, 'i'), '')
+    .trim()
   const first = code
     ? `${label} answered ${code}${at ? ` at ${at}` : ''}.`
     : `${label} cannot read${at ? ` — the last attempt was at ${at}` : ''}.`
   return {
     bad: true,
     tone: 'bad',
-    text: `${first} ${detail ? `${detail} ` : ''}The field below is inert until that changes; asking is off, and this note is the reason.`,
+    text: `${first}${detail ? ` ${detail}` : ''} The field below is inert until that changes; asking is off, and this note is the reason.`,
     action: null,
   }
 })
 
-const shownNote = computed(() => inertNote.value || note.value || restNote.value)
+/* A read that failed for a reason that is not a dead credential — a timeout, a
+   budget pause — is a warning, not an inert field: the rail can still answer
+   about setup, and this note says what the last read said. */
+const failureNote = computed(() => {
+  if (!payloadFailure.value) return null
+  const label = props.row?.label || 'This connector'
+  const at = clockText(payloadFailure.value.at)
+  const detail = String(payloadFailure.value.message || '').replace(/\s+/g, ' ').trim()
+  return {
+    tone: 'warn',
+    text: `${label} did not answer${at ? ` at ${at}` : ''}${failureCode.value ? ` (${failureCode.value})` : ''}. ${detail}${detail ? ' ' : ''}Nothing was answered from a read that is not there.`,
+    action: 'Read again',
+    run: () => loadPayload(),
+  }
+})
+
+const shownNote = computed(
+  () => inertNote.value || failureNote.value || note.value || restNote.value,
+)
 
 /* A different connector is a different subject: the answers, the payload and the
    typed question all belong to the row they were asked about. */
@@ -1256,7 +1289,6 @@ watch(
                 :aria-label="`Ask about this ${scopeWord}`"
                 :disabled="unreadable"
                 :aria-describedby="unreadable ? 'ask-why' : undefined"
-                @focus="checkStale"
                 @keydown.enter.exact.prevent="askQuestion(field)"
               ></textarea>
               <div class="slash-actions">
