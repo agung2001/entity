@@ -101,6 +101,16 @@ const CATALOG = {
      (`connectors/tailscale/connector.cjs`) like every other connector's. */
   tailscale: CONNECTORS.tailscale,
 
+  /* ── the browser this machine already has open ───────────────────────────
+     Chrome DevTools is an MCP server Google ships, not one a workspace owns, so
+     there is no `launcher` — nothing in the workspace holds the program. What the
+     entry carries instead is `server`: the server's own `npx` line, which
+     `connector-store.install()` writes into `mcp.json` as-is. It names no home
+     directory, so it syncs and still means the same thing on the second machine.
+     It answers no `@` form — a browser is something a turn drives, not something
+     typed in a composer. */
+  'chrome-devtools': CONNECTORS['chrome-devtools'],
+
   /* ── a shipped server that lives in the workspace ────────────────────────
      Open Design is an MCP server, and unlike Maka it is not something a person
      installs on their own computer: the workspace's own `skills/opendesign/` holds
@@ -179,6 +189,13 @@ const CATALOG = {
      the row's `fields` in `connectors.json`: none of them is a secret, and a report
      computed in the wrong zone is the bug the week math exists to avoid. */
   clockify: CONNECTORS.clockify,
+
+  /* ── the second paste-once key, for a different reason ───────────────────
+     Pexels is a public library rather than a workspace, so its key answers one
+     question and no report: there is no dashboard tab, no account row and no
+     setting to keep beside it. The entry is here because the mention is — the
+     library is only worth attaching if `@pexels:` can hand an agent a picture. */
+  pexels: CONNECTORS.pexels,
 
   /* ── a report made of a Drive folder, with no mention behind it ──────────
      Lynk.id ships no resolver on purpose. It is a **report**, not a lookup: the
@@ -276,7 +293,9 @@ const CATALOG = {
 const RESOLVERS = new Set([
   'orca', 'github', 'youtrack', 'maka',
   'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x', 'threads',
-  'clockify', 'habitify', 'fitbit', 'opendesign',
+  'clockify', 'habitify', 'fitbit', 'opendesign', 'pexels',
+  /* arXiv is `rest` with no credential at all, and it still resolves a mention:
+     `RESOLVERS` is about the parser, not about where a secret lives. */
   'arxiv',
   'artifact', 'thread',
 ])

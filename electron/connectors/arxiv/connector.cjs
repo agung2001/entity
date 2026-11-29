@@ -9,8 +9,8 @@
  *
  * **`rest` with no credential.** arXiv answers an address
  * (`https://export.arxiv.org/api/query`), so there is no key to paste, no consent
- * screen and no `verify` command: `bindingFor` says "no credential" for this row
- * rather than naming a binary that does not exist. That is also why the connector
+ * screen and no `verify` command: `bindingFor` answers "an address, no key" for this
+ * row rather than naming a binary that does not exist. That is also why the connector
  * page reads **liveness** instead of a key card — the only thing that can be wrong
  * here is the service, and only a real query proves it (`arxiv.test` below).
  *
