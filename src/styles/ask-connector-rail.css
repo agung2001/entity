@@ -238,19 +238,19 @@
 .ask-rail .ar-body .msg + .msg {
   border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
 }
-.msg-head {
+.ask-rail .msg-head {
   display: flex;
   align-items: center;
   gap: 7px;
 }
-.msg-head .who {
+.ask-rail .msg-head .who {
   font-family: var(--mono);
   font-size: var(--fs-micro);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.msg-head .when {
+.ask-rail .msg-head .when {
   margin-left: auto;
   font-family: var(--mono);
   font-size: var(--fs-micro);
@@ -273,18 +273,18 @@
 .ask-rail .emk .eye {
   fill: var(--ink);
 }
-.msg-body p {
+.ask-rail .msg-body p {
   max-width: 44ch;
   margin: 0;
 }
-.msg-body p + p {
+.ask-rail .msg-body p + p {
   margin-top: 7px;
 }
-.msg-body b {
+.ask-rail .msg-body b {
   color: var(--ink);
   font-weight: 600;
 }
-.msg-body .num {
+.ask-rail .msg-body .num {
   font-variant-numeric: tabular-nums;
 }
 
@@ -336,7 +336,7 @@
 }
 
 /* ── the read line, the follow-ups, the foot of a turn ────────────────── */
-.msg-read {
+.ask-rail .msg-read {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -352,17 +352,17 @@
   letter-spacing: 0.03em;
   color: var(--muted);
 }
-.msg-read svg {
+.ask-rail .msg-read svg {
   width: 11px;
   height: 11px;
   flex: none;
   opacity: 0.7;
 }
-.msg-read b {
+.ask-rail .msg-read b {
   color: var(--ink-2);
   font-weight: 500;
 }
-.msg-foot {
+.ask-rail .msg-foot {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -370,13 +370,13 @@
   font-size: var(--fs-micro);
   color: var(--muted);
 }
-.msg-foot .link {
+.ask-rail .msg-foot .link {
   padding: 2px 0;
 }
 
 /* the link inside a note and a turn's foot is a control, not an anchor: it
    stays on the page and scrolls the tab behind the rail */
-.link {
+.ask-rail .link {
   border: 0;
   border-bottom: 1px solid var(--border-strong);
   background: none;
@@ -386,15 +386,15 @@
   color: var(--ink);
   cursor: pointer;
 }
-.link:hover {
+.ask-rail .link:hover {
   border-color: var(--ink);
 }
-.link:focus-visible {
+.ask-rail .link:focus-visible {
   outline: 2px solid var(--field-edge);
   outline-offset: 2px;
 }
 
-.follow {
+.ask-rail .follow {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
