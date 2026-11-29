@@ -334,11 +334,7 @@ const greeting = computed(() => {
           num(people.value.length),
           txt(' people, '),
           num(projects.value.length),
-          txt(' projects '),
-          citing('team', 'ck-team-head'),
-          txt(' '),
-          citing('projects', 'ck-proj-head'),
-          txt('. Ask about any of it.'),
+          txt(' projects. Ask about any of it.'),
         ],
       ],
     }
