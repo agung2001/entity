@@ -1,10 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { initials } from '@/stores/hub'
 import IntegrationMark from '@/components/IntegrationMark.vue'
-import { shortcutLabel } from '@/lib/shortcuts'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { ask, closeAsk } from '@/connectors/ask/useAsk'
+import { ask, closeAsk, toggleAsk } from '@/connectors/ask/useAsk'
 import {
   agoText,
   cardsWord,
@@ -1044,12 +1044,53 @@ const inertNote = computed(() => {
 
 const shownNote = computed(() => inertNote.value || note.value || restNote.value)
 
+/* A different connector is a different subject: the answers, the payload and the
+   typed question all belong to the row they were asked about. */
+watch(
+  () => props.row?.id,
+  () => {
+    turns.value = []
+    note.value = null
+    payload.value = null
+    payloadFailure.value = null
+    field.value = ''
+    if (ask.open) closeAsk()
+  },
+)
+
 useDialogDismiss({ active: () => ask.open, close: closeAsk })
-onBeforeUnmount(closeAsk)
+
+/* One window listener for the page's one rail: the `ask-rail` combo toggles it,
+   and `Esc` is the dismiss stack's own. Focus goes to the field on open — the
+   member pressed a key to ask something — and back to the trigger on close. */
+function onKey(event) {
+  if (!matchesShortcut('ask-rail', event)) return
+  event.preventDefault()
+  toggleAsk()
+}
+
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  closeAsk()
+})
+
+watch(
+  () => ask.open,
+  async (open) => {
+    if (open) {
+      await nextTick()
+      fieldEl.value?.focus()
+    } else {
+      document.querySelector('.askbtn')?.focus()
+    }
+  },
+)
 </script>
 
 <template>
-  <aside v-if="ask.open" id="ask-rail" class="ask-rail" aria-labelledby="ask-rail-h">
+  <Transition name="ask-slide">
+    <aside v-if="ask.open" id="ask-rail" class="ask-rail" aria-labelledby="ask-rail-h">
     <div class="ar-head">
       <span class="ar-mk" aria-hidden="true">
         <IntegrationMark v-if="props.row?.builtIn" :name="props.row.builtIn" :size="20" />
@@ -1234,6 +1275,7 @@ onBeforeUnmount(closeAsk)
           </div>
         </div>
       </div>
-    </div>
-  </aside>
+      </div>
+    </aside>
+  </Transition>
 </template>

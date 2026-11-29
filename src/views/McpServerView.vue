@@ -1790,7 +1790,7 @@ watch(name, async () => {
       </div>
     </Teleport>
 
-    <div class="ask-scrim" aria-hidden="true"></div>
+    <div id="ask-scrim" class="ask-scrim" aria-hidden="true"></div>
     <AskRail v-if="row" :row="row" :scope="askScope" />
   </div>
 </template>

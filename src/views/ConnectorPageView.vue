@@ -1611,7 +1611,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
     </template>
 
     <!-- The rail's ground for the overlay branch; it paints nothing above 1024 px. -->
-    <div class="ask-scrim" aria-hidden="true"></div>
+    <div id="ask-scrim" class="ask-scrim" aria-hidden="true"></div>
     <AskRail v-if="row" :row="row" :scope="askScope" />
   </div>
 </template>

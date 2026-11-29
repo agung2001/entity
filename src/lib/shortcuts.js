@@ -330,6 +330,21 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    id: 'connector',
+    label: 'On a connector page',
+    items: [
+      {
+        id: 'ask-rail',
+        label: 'Ask about this connector',
+        desc: 'Open or close the rail that answers about this connector and about the read its dashboard tab is showing. It answers from the read already on screen — nothing is sent to a model.',
+        /* Unclaimed: no other item in this catalog uses J, with or without a
+           modifier, and neither does the shell. */
+        desktop: ['mod', 'J'],
+        browser: ['mod', 'J'],
+      },
+    ],
+  },
+  {
     id: 'artifact',
     label: 'In an artifact preview',
     items: [
