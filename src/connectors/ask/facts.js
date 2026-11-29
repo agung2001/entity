@@ -146,8 +146,18 @@ export function readsOf(state) {
 export function troubleOf(row, state) {
   const status = String(row?.status || '')
   const probe = String(state?.probeState || state?.state || '')
-  const code = Number(state?.readStatus) || 0
-  const said = String(state?.message || state?.problem || state?.error || row?.statusDetail || '')
+  /* Clockify's own workspace read is a read that key makes, so its failure is the
+     first place a stored-but-refused key shows up. It names the code; the store
+     stamps the moment beside it. */
+  const spacesError = String(state?.spacesError || '')
+  const spacesAuth = /401|403|unauthor|api key/i.test(spacesError)
+  const code =
+    Number(state?.readStatus) ||
+    Number((spacesError.match(/\b(4\d{2})\b/) || [])[1]) ||
+    0
+  const said = String(
+    state?.message || state?.problem || state?.error || spacesError || row?.statusDetail || '',
+  )
   /* A state object that answered "no key on this machine" is the same fact as a
      refused token: there is nothing left to read. */
   const unconfigured = state?.loaded === true && state?.configured === false
@@ -160,14 +170,17 @@ export function troubleOf(row, state) {
     unconfigured ||
     (/needs sign-in|missing|refus/i.test(status) && !usable) ||
     /refused|missing|unauthor/i.test(probe) ||
+    spacesAuth ||
     (code >= 400 && code < 500)
-  const shaky = /offline|timeout|error|fail/i.test(probe) || Boolean(state?.problem || state?.error)
+  const shaky =
+    /offline|timeout|error|fail/i.test(probe) ||
+    Boolean(state?.problem || state?.error || (spacesError && !spacesAuth))
   return {
     dead,
     shaky: shaky && !dead,
     code,
     detail: unconfigured ? 'No credential is on this machine for this connector.' : said,
-    at: String(state?.checkedAt || state?.readAt || ''),
+    at: String(state?.spacesAt || state?.checkedAt || state?.readAt || ''),
   }
 }
 
