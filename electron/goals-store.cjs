@@ -27,10 +27,15 @@ const FILE = 'goals.json'
    Keeping them out of `goals.json` is what keeps the hot read a goal list. */
 const CHAT_FILE = 'goals.chats.json'
 const MAX_CHAT_MESSAGES = 60
+/* A custom background is an image, not a field: kept beside the goal so the
+   index read stays a goal list. 2.5 MB is a downscaled 1600 px JPEG. */
+const IMAGE_FILE = 'goals.images.json'
+const MAX_IMAGE = 2_600_000
 const PRIORITIES = ['critical', 'major', 'normal', 'minor']
 const EFFORTS = ['small', 'medium', 'large']
 const PRIVACY = ['private', 'workspace']
 const SCOPES = ['auto', 'only']
+const BACKDROPS = ['none', 'sky', 'stars', 'image']
 const TOKEN_KINDS = ['connector', 'file', 'artifact', 'note', 'issue', 'draft']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -227,6 +232,18 @@ function namesOf(value) {
   return names
 }
 
+/** The page's clothes: an emoji and a backdrop name. The picture itself is not
+    here — a base64 upload in the hot file would ride along on every read. */
+function appearanceOf(raw) {
+  const color = String(raw?.color || '').trim()
+  return {
+    icon: text(raw?.icon, 8),
+    backdrop: BACKDROPS.includes(String(raw?.backdrop)) ? String(raw.backdrop) : 'none',
+    /* the goal's own hue, the way an entity has one; empty means the app accent */
+    color: /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : '',
+  }
+}
+
 function goalOf(raw) {
   if (!raw || typeof raw !== 'object') return null
   const id = text(raw.id, 80)
@@ -236,6 +253,10 @@ function goalOf(raw) {
     id,
     title,
     sentence: text(raw.sentence, 4000),
+    /* The paragraph the planner wrote about the plan. It is the page's summary,
+       so it is kept with the goal instead of dying with the draft. */
+    summary: text(raw.summary, 1_400),
+    appearance: appearanceOf(raw.appearance),
     deadline: day(raw.deadline),
     privacy: PRIVACY.includes(String(raw.privacy)) ? String(raw.privacy) : 'private',
     /* Two different things, and the picker used to conflate them:
@@ -354,7 +375,9 @@ function create({ workspace, goal } = {}) {
     id: crypto.randomUUID(),
     title,
     sentence,
+    summary: text(goal?.summary, 1_400),
     deadline,
+    appearance: appearanceOf(goal?.appearance),
     privacy: PRIVACY.includes(String(goal?.privacy)) ? String(goal.privacy) : 'private',
     plannedBy: text(goal?.plannedBy ?? goal?.entity, 200),
     scope: SCOPES.includes(String(goal?.scope)) ? String(goal.scope) : 'auto',
@@ -381,17 +404,31 @@ function create({ workspace, goal } = {}) {
  * draft. Both are replaced in one write so a reordered list never half-lands, and
  * a task's id is kept, which is why a tick still finds the row afterwards.
  */
-function update({ workspace, id, sentence, tasks } = {}) {
+function update({ workspace, id, title, sentence, tasks, appearance } = {}) {
   const goals = readGoals(workspace)
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
   const goal = { ...goals[at] }
+  if (title !== undefined) {
+    const next = text(title, 500)
+    if (!next) throw refusal('A goal needs a title.', 'invalid')
+    goal.title = next
+  }
   if (sentence !== undefined) {
     const next = text(sentence, 4000)
     if (!next) throw refusal('A goal sentence cannot be empty.', 'invalid')
     goal.sentence = next
   }
-  if (tasks !== undefined) goal.tasks = taskList(tasks)
+  if (appearance !== undefined) goal.appearance = appearanceOf(appearance)
+  if (tasks !== undefined) {
+    const next = taskList(tasks)
+    const kept = new Set(next.map((task) => task.id))
+    /* a lock protects the row from every plan edit that removes it, including a
+       stale renderer that never saw it */
+    const pinned = goal.tasks.find((task) => task.locked && !kept.has(task.id))
+    if (pinned) throw refusal(`“${pinned.title}” is locked, so it cannot be removed.`, 'locked')
+    goal.tasks = next
+  }
   goals[at] = goal
   writeGoals(workspace, goals)
   return { goals }
@@ -465,4 +502,65 @@ function saveChats({ workspace, id, chats: value } = {}) {
   return { chats: all[goalId] || {} }
 }
 
-module.exports = { FILE, CHAT_FILE, read, create, update, tick, remove, refresh, chats, saveChats }
+const imageFileOf = (workspace) => {
+  workspaces.open(workspace)
+  return path.join(workspaces.workspaceDir(workspace), IMAGE_FILE)
+}
+
+function readImages(workspace) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(imageFileOf(workspace), 'utf8'))
+    return raw && typeof raw === 'object' && raw.images && typeof raw.images === 'object' ? raw.images : {}
+  } catch (error) {
+    if (error?.code === 'ENOENT') return {}
+    throw refusal(`The goal backgrounds could not be read (${error.message}).`, 'unreadable')
+  }
+}
+
+/** The one image a goal may have, for the page that draws it. */
+function image({ workspace, id } = {}) {
+  const all = readImages(workspace)
+  const value = all[String(id || '')]
+  return { image: typeof value === 'string' ? value : '' }
+}
+
+/**
+ * Store or clear a goal's background. The bytes are a data URL, validated and
+ * bounded here: a pasted file that is not an image must be refused at the write,
+ * not fail on every render.
+ */
+function saveImage({ workspace, id, image: value } = {}) {
+  const goalId = String(id || '')
+  if (!goalId) throw refusal('A background needs a goal.', 'invalid')
+  const all = readImages(workspace)
+  const data = String(value || '').trim()
+  if (!data) {
+    delete all[goalId]
+  } else {
+    if (!/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data)) {
+      throw refusal('That file is not an image this page can draw.', 'invalid')
+    }
+    if (data.length > MAX_IMAGE) {
+      throw refusal(`That image is larger than ${Math.round(MAX_IMAGE / 1024)} kB after scaling.`, 'invalid')
+    }
+    all[goalId] = data
+  }
+  workspaces.writeJson(imageFileOf(workspace), { schema: 1, images: all })
+  return { image: data }
+}
+
+module.exports = {
+  FILE,
+  CHAT_FILE,
+  IMAGE_FILE,
+  read,
+  create,
+  update,
+  tick,
+  remove,
+  refresh,
+  chats,
+  saveChats,
+  image,
+  saveImage,
+}

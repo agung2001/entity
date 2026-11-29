@@ -770,6 +770,7 @@ async function create() {
     await props.save({
       title: titleOf.value,
       sentence: sentence.value.trim(),
+      summary: draftSummary.value,
       deadline: deadline.value,
       privacy: privacy.value,
       plannedBy: plannedBy.value,
@@ -777,8 +778,9 @@ async function create() {
       entities: effectiveScope.value.entities,
       harness: harness.value,
       context: attachments.value,
-      /* the lock is a draft promise, not a permission on the stored goal */
-      tasks: tasks.value.map(({ locked, ...task }) => ({ ...task, title: String(task.title).trim() })),
+      /* a pin made while arranging the plan survives the write: the goal page
+         offers the same lock, so dropping it here would break the promise */
+      tasks: tasks.value.map((task) => ({ ...task, title: String(task.title).trim() })),
     })
     /* the write landed and the view is leaving: the tab has nothing to restore */
     clearDraft(CACHE_KEY)

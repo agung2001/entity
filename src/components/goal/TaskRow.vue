@@ -34,6 +34,8 @@ const props = defineProps({
   allowChat: { type: Boolean, default: false },
   /** on the draft, the box is a lock: a locked row cannot be edited or removed */
   lockable: { type: Boolean, default: false },
+  /** on a stored goal, the menu pins the row; the lock survives reloads */
+  pinnable: { type: Boolean, default: false },
 })
 const emit = defineEmits(['tick', 'update', 'remove', 'chat', 'edit', 'lock'])
 
@@ -162,6 +164,10 @@ function setPriority(event) {
 
     <template v-if="compact">
       <span class="tx" :data-seq="number || undefined">
+        <svg v-if="locked && pinnable" class="tlock" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
+          <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
+        </svg>
         <b>{{ task.title || 'Untitled task' }}</b>
         <span class="crumb">
           <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
@@ -203,9 +209,19 @@ function setPriority(event) {
         :data-seq="number || undefined"
         @click="start('title')"
       >
+        <svg v-if="locked && pinnable" class="tlock" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
+          <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
+        </svg>
         {{ task.title || 'Untitled task' }}
       </button>
-      <span v-else class="tx" :title="task.title" :data-seq="number || undefined">{{ task.title || 'Untitled task' }}</span>
+      <span v-else class="tx" :title="task.title" :data-seq="number || undefined">
+        <svg v-if="locked && pinnable" class="tlock" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
+          <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
+        </svg>
+        {{ task.title || 'Untitled task' }}
+      </span>
 
       <span v-if="showEntity" class="te" :title="task.entity || 'No entity assigned'">
         <EntityMark v-if="task.entity" mini animate :entity="task.entity" />
@@ -275,7 +291,22 @@ function setPriority(event) {
       :data-none="due.none ? '1' : undefined"
     >{{ day(task.date) }}</span>
 
-    <span v-if="!compact && !readonly && !locked" class="tmenu-wrap">
+    <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
+      <button
+        v-if="pinnable"
+        class="tlock-btn"
+        type="button"
+        :aria-pressed="locked ? 'true' : 'false'"
+        :title="locked ? 'Unlock this task' : 'Lock this task — plan edits leave it alone'"
+        :aria-label="locked ? 'Unlock this task' : 'Lock this task'"
+        @click="emit('lock')"
+      >
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path v-if="locked" d="M3.4 5.3V3.9a2.6 2.6 0 0 1 5.2 0v1.4" />
+          <path v-else d="M3.4 5.3V3.9a2.6 2.6 0 0 1 4.9-1.3" />
+          <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
+        </svg>
+      </button>
       <button
         class="tmenu"
         type="button"
@@ -285,7 +316,7 @@ function setPriority(event) {
         @click="menuOpen = !menuOpen"
       >⋯</button>
       <span v-if="menuOpen" class="tmenu-pop" role="menu">
-        <button type="button" role="menuitem" @click="menuOpen = false; emit('edit')">
+        <button v-if="!locked" type="button" role="menuitem" @click="menuOpen = false; emit('edit')">
           Edit task
         </button>
         <button
@@ -296,7 +327,15 @@ function setPriority(event) {
         >
           Chat with {{ task.entity }}
         </button>
-        <button type="button" role="menuitem" @click="menuOpen = false; emit('remove')">
+        <button
+          v-if="pinnable"
+          type="button"
+          role="menuitem"
+          @click="menuOpen = false; emit('lock')"
+        >
+          {{ locked ? 'Unlock task' : 'Lock task' }}
+        </button>
+        <button v-if="!locked" type="button" role="menuitem" @click="menuOpen = false; emit('remove')">
           Remove task
         </button>
       </span>

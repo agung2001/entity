@@ -896,6 +896,76 @@ nothing enhances a message — so both were visible and dead. Pass
 spinner in the drawer's own wait row instead. A disabled control is honest; a
 live-looking one that swallows the click is not.
 
+### The goal page is the report step 2 ended on
+
+The page you land on after `Create` used to be a different design: four stat
+cards, a bar, a list grouped by priority with a `+ task` per group, and three
+prose panels down the right. It was the same plan as step 2 wearing another
+layout, and the second layout is where the page got ugly.
+
+- **Same band, same three parts.** The brief card, one table
+  (`Priority · Task · Entity · Effort · Due`), and the List / Calendar reading.
+- **The brief reads in this order: summary → next → numbers → timeline.** The
+  paragraph the planner wrote (`goal.summary`, stored by `Create`) is the
+  summary; an older goal without one gets a computed line instead. The next
+  three rows follow with **no heading and no footnote** — they are the summary
+  continuing, not a second card. The four-number floor (`Done · Open · Late ·
+  Deadline`) follows; `Next` was removed because the rows above already say it.
+  The bar is its own row **under** the numbers, because it is a reading of them,
+  not their header.
+- **The name is edited where it is read.** The title is a click target; it
+  becomes a field in place, `Enter` saves, `Escape` reverts (a field's Escape is
+  a revert, not a dismissible surface). `goals.update` accepts `title` and
+  refuses an empty one.
+- **One table, one `+ Task`, one `Chat`.** No per-priority groups and no
+  per-group add button: the groups repeated the column the table already sorts
+  by. `Edit task` opens `TaskEditDialog`, `+ Task` opens `TaskDialog`.
+- **Sources is gone.** The page already says `not read yet · Refresh` twice; a
+  panel that repeated the absence of a read was the third time.
+
+## A page's clothes are not its data
+
+`Customize` changes the goal's icon and backdrop. Both are stored on the goal;
+the picture is not.
+
+- **An icon is a mark, not a label, and its picker is the entity's.** The icon
+  control opens the same searchable emoji drawer (`EMOJI_GROUPS` in
+  `entityMark.js`) the entity mark uses, not a text field with suggestions. It is
+  one emoji (`appearance.icon`), shown before the title and in the goals index.
+- **A colour is a colour, and its wheel is the entity's.** `appearance.color` is
+  a hex from the same `COLORS` palette and the same `mk-wheel`, and the page
+  wears it: a wash on the background, the hue of the `sky`/`stars` stage, and a
+  tint in the picture's overlay. Empty means the app accent, not a second grey.
+- **A backdrop is a name.** `none | sky | stars | image`, validated in the store.
+  `GoalBackdrop` renders `sky` and `stars`; `image` renders no animation at all,
+  and the page draws the picture underneath with a washing overlay so the report
+  stays readable.
+- **The picture is an image, not a field.** It is downscaled in the dialog
+  (1600 px, JPEG 0.82) and stored in `goals.images.json`, read only when the page
+  asks; a base64 upload in `goals.json` would ride along on every index read.
+  Switching to `Sky` keeps the file — only `Remove` deletes it.
+- **A lock is a control, not a menu item.** A stored row shows a padlock button
+  beside its `⋯`; the menu keeps the same verb for a phone, where the button is
+  hidden. `Lock task` / `Unlock task` is the second thing a person reaches for
+  while adjusting a goal that already exists.
+
+### A calendar chip says what it is
+
+The chip is 20 px and most of a task's title is not in it. Both calendars (the
+draft's and the stored goal's) draw the same chip, so the answer is one tooltip
+in `DraftCalendar`, teleported to the body and fixed: a day cell cannot clip it,
+and the month and week views cannot disagree. It carries the title, priority,
+entity, effort, date and the source label, and opens on hover **and** focus.
+A native `title` was the cheap version and it could not be read with a keyboard.
+
+### A page's verbs are coloured by what they do
+
+The goal head reads `Archive` (quiet, with the box), `Refresh` (ink, the one
+verb that writes a figure) and `Customize` (the accent: the only one that
+changes how the page looks, not what it says). A row of three identical grey
+buttons made the page look unfinished and made the important one impossible to
+find.
+
 ## A plan's conversation belongs to the plan, not the rail
 
 Step 2 asks you to operate a plan. Sometimes the next move is easier to say than
@@ -972,9 +1042,15 @@ tokens and time per keystroke. It is not the answer:
 - **On the draft, the row's tick is a lock.** A task cannot be "done" before the
   goal exists, so the box toggles a lock instead: a locked row keeps its edit
   menu hidden, its title unclickable and its remove refused. The lock is stored
-  with the draft (a reload keeps it) and dropped when the goal is created — it
-  protects the plan while it is being arranged, it is not a permission on the
-  stored goal.
+  with the draft (a reload keeps it) and **kept when the goal is created**: the
+  goal page offers the same pin on the row's menu, so the promise made while
+  arranging survives the write.
+- **A pin on a stored row is a real one.** `Lock task` / `Unlock task` lives in
+  the row's menu; a pinned row hides `Edit task` and `Remove task`, keeps its
+  tick (progress is not the plan), and names the lock in the row. The store
+  refuses an `update` that would drop a pinned row, and a chat proposal cannot
+  edit or remove one. A lock that only lives in the component would be a
+  suggestion, not a pin.
 - **A lock is a pin across a re-draft, not just a disabled row.** `Draft again`
   replaces the plan with the planner's new one, except the locked rows: they are
   kept verbatim (id, title, date, entity), named to the planner as untouchable,

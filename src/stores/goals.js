@@ -131,3 +131,19 @@ export async function saveChats(id, chats, workspace = hub.workspace) {
     return chats
   }
 }
+
+/* ── a goal's custom background ─────────────────────────────────────────────
+   The picture rides beside the goal, not in it: the index never needs the bytes,
+   and the page asks for them only when the backdrop is the image. */
+export async function loadGoalImage(id, workspace = hub.workspace) {
+  if (!id) return ''
+  try {
+    return (await call('goals.image', { workspace, id }))?.image || ''
+  } catch {
+    return ''
+  }
+}
+
+export async function saveGoalImage(id, image, workspace = hub.workspace) {
+  return await call('goals.imageSave', { workspace, id, image })
+}

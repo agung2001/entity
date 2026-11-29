@@ -129,7 +129,10 @@ const counts = (row) => `${row.counts.done} of ${row.counts.total}`
             :to="{ name: 'goal', params: { workspace, id: row.goal.id } }"
           >
             <span class="nm">
-              <b :title="row.goal.title">{{ row.goal.title }}</b>
+              <b :title="row.goal.title"
+                ><span v-if="row.goal.appearance?.icon" class="gicon" aria-hidden="true">{{ row.goal.appearance.icon }}</span
+                >{{ row.goal.title }}</b
+              >
               <span>{{ row.goal.privacy === 'workspace' ? 'shared with the workspace' : 'private' }} · {{ plural(row.counts.all, 'task') }}</span>
             </span>
             <span class="cnt">

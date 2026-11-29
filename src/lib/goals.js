@@ -335,11 +335,11 @@ export function applyOps(tasks, ops) {
     const n = Number(op.n)
     if (!Number.isInteger(n) || n <= 0) continue
     if (op.op === 'remove') {
-      next = next.filter((task) => numberOf(task) !== n)
+      next = next.filter((task) => !(numberOf(task) === n && !task.locked))
       continue
     }
     if (op.op === 'edit' && op.task && typeof op.task === 'object') {
-      next = next.map((task) => (numberOf(task) === n ? { ...task, ...op.task } : task))
+      next = next.map((task) => (numberOf(task) === n && !task.locked ? { ...task, ...op.task } : task))
     }
   }
   return withSeqs(next)

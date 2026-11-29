@@ -414,6 +414,10 @@ function createRpc({
     'goals.chat': (args) => goalChat.chat({ ...args, emit }),
     'goals.chats': (args) => goalsStore.chats(args),
     'goals.chatSave': (args) => goalsStore.saveChats(args),
+    /* The page's clothes: an icon name and a backdrop, plus the one image a
+       custom background may need. Read only when the page draws it. */
+    'goals.image': (args) => goalsStore.image(args),
+    'goals.imageSave': (args) => goalsStore.saveImage(args),
     'connector.remove': async (args) => {
       const answer = connectorStore.remove(args)
       /* An uninstalled connector takes its accounts with it. The removal above

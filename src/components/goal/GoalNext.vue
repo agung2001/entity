@@ -7,7 +7,12 @@
 import { computed } from 'vue'
 import { PRIORITY_ORDER, day, daysTo, lateBy, priorityWord } from '@/lib/goals'
 
-const props = defineProps({ goal: { type: Object, required: true } })
+const props = defineProps({
+  goal: { type: Object, required: true },
+  /* the goal page reads this inside its summary card, where a second border
+     would draw a card in a card */
+  bare: { type: Boolean, default: false },
+})
 
 const rows = computed(() => {
   const tasks = (props.goal.tasks || []).filter((task) => !task.done)
@@ -25,8 +30,8 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <div class="panel">
-    <div class="panel-h"><span class="t">What to do next</span><span class="sm">by date, then priority</span></div>
+  <div class="panel" :class="{ 'panel-bare': bare }">
+    <div v-if="!bare" class="panel-h"><span class="t">What to do next</span><span class="sm">by date, then priority</span></div>
     <div class="cxns">
       <div v-if="!rows.length" class="cxn">
         <span class="cxn-mk">✓</span>
@@ -36,14 +41,14 @@ const rows = computed(() => {
         </span>
       </div>
       <div v-for="(task, index) in rows" :key="task.id" class="cxn" :data-state="(daysTo(task.date) ?? 0) < 0 ? 'off' : undefined">
-        <span class="cxn-mk">{{ index + 1 }}</span>
+        <span class="cxn-mk">{{ task.seq || index + 1 }}</span>
         <span class="cxn-b">
           <b :title="task.title">{{ task.title }}</b>
           <span>{{ priorityWord(task.priority) }} · {{ task.date ? day(task.date) : 'no date' }}<template v-if="lateBy(task.date)"> · {{ lateBy(task.date) }}</template></span>
         </span>
       </div>
     </div>
-    <div class="panel-note">
+    <div v-if="!bare" class="panel-note">
       <p class="ctx-note">Ranked by lateness, then priority, then the date. No task appears twice, and a done task never appears.</p>
     </div>
   </div>

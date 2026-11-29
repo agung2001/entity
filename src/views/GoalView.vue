@@ -11,21 +11,27 @@
  * the tick as `aria-disabled`, drops `.tmenu` and `+ task` from the DOM, and names
  * the owner in a `.notebar` (§F5r).
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import DraftCalendar from '@/components/goal/DraftCalendar.vue'
+import DraftShape from '@/components/goal/DraftShape.vue'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalBar from '@/components/goal/GoalBar.vue'
-import GoalNext from '@/components/goal/GoalNext.vue'
-import GoalSources from '@/components/goal/GoalSources.vue'
-import NavIcon from '@/components/NavIcon.vue'
 import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
+import GoalCustomizeDialog from '@/components/goal/GoalCustomizeDialog.vue'
+import GoalNext from '@/components/goal/GoalNext.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
+import NavIcon from '@/components/NavIcon.vue'
 import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
+import TaskDialog from '@/components/goal/TaskDialog.vue'
+import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { ago, createThread, hub, setChatDraft } from '@/stores/hub'
+import { markFor, moodGlyph } from '@/composables/entityMark'
 import { PRIORITY_ORDER, applyOps, barOf, blankTask, countsOf, day, effortWord, nextSeq, priorityWord } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
-import { archiveGoal, goals, loadChats, loadGoals, refreshGoal, saveChats, tickTask, updateGoal } from '@/stores/goals'
+import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, saveChats, saveGoalImage, tickTask, updateGoal } from '@/stores/goals'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,6 +45,17 @@ const removeTarget = ref(null)
    every turn so a reload keeps what was said */
 const chats = ref({})
 const chatOpen = ref(false)
+const customizeOpen = ref(false)
+const customizeError = ref('')
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const titleInput = ref(null)
+/* the stored picture, fetched only when the backdrop is the image */
+const imageData = ref('')
+/* the plan is read the way step 2 reads it: a table or a calendar */
+const planView = ref('list')
+const taskOpen = ref(false)
+const editingTask = ref(null)
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
 const goal = computed(() => goals.items.find((entry) => entry.id === String(route.params.id || '')))
@@ -47,12 +64,38 @@ const readOnly = computed(() => goal.value?.privacy === 'workspace' && owner.val
 const editable = computed(() => Boolean(goal.value) && !readOnly.value)
 const counts = computed(() => countsOf(goal.value))
 const bar = computed(() => barOf(goal.value))
-const groups = computed(() =>
-  PRIORITY_ORDER.map((priority) => ({
-    priority,
-    tasks: (goal.value?.tasks || []).filter((task) => task.priority === priority),
-  })).filter((group) => group.tasks.length),
+/** The plan in reading order: priority first, then the date the row is for. */
+const sortedTasks = computed(() => {
+  const rank = (task) => {
+    const at = PRIORITY_ORDER.indexOf(task.priority)
+    return at < 0 ? PRIORITY_ORDER.length : at
+  }
+  return [...(goal.value?.tasks || [])].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      String(a.date || '9999-99-99').localeCompare(String(b.date || '9999-99-99')) ||
+      Number(a.seq || 0) - Number(b.seq || 0),
+  )
+})
+/** The plan's own entities: who wrote it, and who the rows may go to. */
+const agents = computed(() => hub.agents || [])
+const agent = computed(
+  () => agents.value.find((entry) => (entry.id || entry.name) === goal.value?.plannedBy) || agents.value[0] || {},
 )
+const entityOptions = computed(() =>
+  agents.value.map((entry) => ({
+    id: entry.id || entry.name,
+    label: entry.name,
+    meta: entry.harnessLabel,
+    glyph: moodGlyph(markFor(hub.workspace, entry.id || entry.name, entry.mark).mood),
+  })),
+)
+const taskEntityOptions = computed(() => {
+  const names = goal.value?.scope === 'only' ? goal.value?.entities || [] : []
+  return names.length
+    ? entityOptions.value.filter((option) => names.some((name) => String(name).toLowerCase() === option.label.toLowerCase()))
+    : entityOptions.value
+})
 const ownerName = computed(() => String(goal.value?.owner || '').split('@')[0] || 'Its owner')
 /** A constraint worth printing in the eyebrow; automatic needs no sentence. */
 const scopeLabel = computed(() => {
@@ -60,8 +103,29 @@ const scopeLabel = computed(() => {
   const names = (goal.value.entities || []).join(', ')
   return names ? `only ${names}` : 'nobody assigned'
 })
-const hasEntities = computed(() => (goal.value?.tasks || []).some((task) => task.entity))
-const hasEffort = computed(() => (goal.value?.tasks || []).some((task) => task.effort))
+/** The same five numbers step 2 prints, with the same one-line reading. */
+const statCells = computed(() => [
+  {
+    label: 'Done',
+    value: `${counts.value.done} / ${counts.value.all}`,
+    tip: 'Tasks ticked. A tick is local and moves this at once.',
+  },
+  {
+    label: 'Open',
+    value: counts.value.open,
+    tip: 'Tasks still to do, dated or not.',
+  },
+  {
+    label: 'Late',
+    value: counts.value.late,
+    tip: 'Past their date and still open.',
+  },
+  {
+    label: 'Deadline',
+    value: bar.value.left === null ? '—' : `${Math.abs(bar.value.left)} ${Math.abs(bar.value.left) === 1 ? 'day' : 'days'}`,
+    tip: bar.value.missed ? 'Past the deadline and still open.' : 'Until the goal’s own date. A tick never moves it.',
+  },
+])
 
 onMounted(() => {
   if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
@@ -75,6 +139,86 @@ watch(
   },
   { immediate: true },
 )
+
+const backdrop = computed(() => String(goal.value?.appearance?.backdrop || 'none'))
+
+/** The picture is read with the goal, not only when it is on screen: the
+    Customize dialog offers it back after a season of Sky. */
+watch(
+  () => goal.value?.id,
+  async (id) => {
+    if (!id) return
+    imageData.value = await loadGoalImage(id, workspace.value)
+  },
+  { immediate: true },
+)
+
+/** The paragraph the plan was decided on; older goals have none, so the page
+    says the state in one line instead of inventing a summary. */
+const summaryText = computed(() => {
+  const saved = String(goal.value?.summary || '').trim()
+  if (saved) return saved
+  const next = goal.value?.read?.next?.title
+  return `${counts.value.open} open task${counts.value.open === 1 ? '' : 's'}, ${counts.value.late} past ${
+    counts.value.late === 1 ? 'its date' : 'their date'
+  }.${next ? ` The next row is “${next}”.` : ' A Refresh reads the next row from GOAL.js.'}`
+})
+
+function openCustomize() {
+  customizeError.value = ''
+  customizeOpen.value = true
+}
+
+async function applyAppearance(patch) {
+  if (!goal.value) return
+  busy.value = true
+  customizeError.value = ''
+  pageError.value = ''
+  try {
+    if (patch.image !== undefined) {
+      const answer = await saveGoalImage(goal.value.id, patch.image, workspace.value)
+      imageData.value = String(answer?.image || '')
+    }
+    await updateGoal(goal.value.id, { appearance: patch.appearance }, workspace.value)
+    customizeOpen.value = false
+  } catch (problem) {
+    customizeError.value = problem?.message || 'The appearance was not saved.'
+  } finally {
+    busy.value = false
+  }
+}
+
+/** The name is the one field of the goal you can change without a dialog. */
+function startTitle() {
+  if (!editable.value) return
+  titleDraft.value = String(goal.value?.title || '')
+  editingTitle.value = true
+  nextTick(() => titleInput.value?.select?.())
+}
+
+async function commitTitle() {
+  if (!editingTitle.value) return
+  const next = titleDraft.value.trim()
+  editingTitle.value = false
+  if (!next || next === goal.value?.title) return
+  await save({ title: next })
+}
+
+function cancelTitle() {
+  editingTitle.value = false
+}
+
+/** A field's Escape is a revert, not a dismissible surface — the same split the
+    task row's title field makes. */
+function onTitleKey(event) {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    commitTitle()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelTitle()
+  }
+}
 
 async function save(patch) {
   if (!goal.value) return
@@ -105,14 +249,61 @@ function askRemove(task) {
 /** Confirmed on the task's own words: this write is stored the moment it lands. */
 async function removeTask() {
   const task = removeTarget.value
-  if (!editable.value || !task) return
+  if (!editable.value || !task || task.locked) return
   removeTarget.value = null
   await save({ tasks: (goal.value?.tasks || []).filter((entry) => entry.id !== task.id) })
 }
 
-async function addTask(priority) {
+function openAdd() {
   if (!editable.value) return
-  await save({ tasks: [...(goal.value?.tasks || []), { ...blankTask(priority), seq: nextSeq(goal.value?.tasks) }] })
+  taskOpen.value = true
+}
+
+/** The composer's answer becomes a row: one local write, no planning turn. */
+async function submitTask(text, entityName, attached = []) {
+  taskOpen.value = false
+  if (!editable.value) return
+  const title = String(text || '').trim()
+  if (!title) return
+  const first = Array.isArray(attached) ? attached[0] : null
+  const token = first
+    ? {
+        kind: String(first.kind || 'file'),
+        label: String(first.name || first.value || first.label || ''),
+        value: String(first.value || ''),
+      }
+    : { kind: 'draft', label: '', value: '' }
+  await save({
+    tasks: [
+      ...(goal.value?.tasks || []),
+      {
+        ...blankTask('normal'),
+        seq: nextSeq(goal.value?.tasks),
+        title,
+        entity: String(entityName || '').trim(),
+        token,
+      },
+    ],
+  })
+}
+
+function openTaskEdit(task) {
+  if (!editable.value || !task || task.locked) return
+  editingTask.value = task
+}
+
+async function saveTask(patch) {
+  const task = editingTask.value
+  editingTask.value = null
+  if (!task) return
+  await patchTask(task, patch)
+}
+
+/** A lock is the plan's promise, not its progress: a locked row can be ticked,
+    but not re-worded, re-dated or removed until it is unlocked. */
+async function toggleLock(task) {
+  if (!editable.value || !task) return
+  await patchTask(task, { locked: !task.locked })
 }
 
 /**
@@ -203,9 +394,20 @@ async function archive() {
 </script>
 
 <template>
-  <div class="view detail-view">
+  <div
+    class="view detail-view goals-goal"
+    :class="{ 'has-tint': Boolean(goal?.appearance?.color) }"
+    :style="{ '--goal-tint': goal?.appearance?.color || undefined }"
+  >
+    <GoalBackdrop :variant="backdrop" />
+    <div
+      v-if="backdrop === 'image' && imageData"
+      class="goal-photo"
+      :style="{ backgroundImage: `url(${imageData})` }"
+      aria-hidden="true"
+    />
     <GoalsSubnav />
-    <div class="goals-page" :class="{ 'chat-open': chatOpen && editable }">
+    <div class="goals-page goal-page" :class="{ 'chat-open': chatOpen && editable }">
 
       <div v-if="goal" class="goal-head-wrap">
         <header class="page-head">
@@ -215,20 +417,51 @@ async function archive() {
                 v-if="goal.plannedBy"
               ><b class="sep" aria-hidden="true">·</b>planned by {{ goal.plannedBy }}</template><template v-if="scopeLabel"><b class="sep" aria-hidden="true">·</b>{{ scopeLabel }}</template><b class="sep" aria-hidden="true">·</b>{{ counts.done }} of {{ counts.total }} dated tasks
             </div>
-            <h1>{{ goal.title }}</h1>
+            <div class="goal-title-line">
+              <span v-if="goal.appearance?.icon" class="goal-emoji" aria-hidden="true">{{ goal.appearance.icon }}</span>
+              <h1
+                v-if="!editingTitle"
+                class="goal-title"
+                :class="{ 'is-editable': editable }"
+                :tabindex="editable ? 0 : undefined"
+                :title="editable ? 'Click to rename this goal' : undefined"
+                @click="startTitle"
+                @keydown.enter.prevent="startTitle"
+              >
+                {{ goal.title }}
+              </h1>
+              <input
+                v-else
+                ref="titleInput"
+                v-model="titleDraft"
+                class="goal-title-input"
+                aria-label="Goal name"
+                maxlength="200"
+                @keydown="onTitleKey"
+                @blur="commitTitle"
+              />
+            </div>
             <p class="page-sub">{{ goal.sentence }}</p>
           </div>
           <div class="head-actions">
-            <button v-if="editable" class="btn chat-plan" type="button" :disabled="busy || refreshing" @click="chatOpen = true">
-              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
+            <button v-if="editable" class="btn" type="button" :disabled="busy || refreshing" @click="archive">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3" />
               </svg>
-              Chat
+              Archive
             </button>
-            <button v-if="editable" class="btn" type="button" :disabled="busy || refreshing" @click="archive">Archive</button>
             <button class="btn btn-ink" type="button" :disabled="busy || refreshing" @click="refresh">
               <UiIcon name="refresh" />
               {{ refreshing ? 'Reading…' : 'Refresh' }}
+            </button>
+            <button v-if="editable" class="btn btn-primary" type="button" :disabled="busy" @click="openCustomize">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 1.8a6.2 6.2 0 1 0 0 12.4c1.1 0 1.7-.7 1.7-1.6 0-.6-.3-1-.7-1.4-.3-.3-.5-.6-.5-1 0-.8.7-1.5 1.6-1.5h1.2c1.5 0 2.7-1.2 2.7-2.7A6.2 6.2 0 0 0 8 1.8z" />
+                <circle cx="5.4" cy="6.1" r=".9" fill="currentColor" stroke="none" />
+                <circle cx="8.4" cy="4.6" r=".9" fill="currentColor" stroke="none" />
+                <circle cx="11.2" cy="6.3" r=".9" fill="currentColor" stroke="none" />
+              </svg>
+              Customize
             </button>
           </div>
         </header>
@@ -250,86 +483,107 @@ async function archive() {
           <p>{{ refreshingError }} The bar keeps the figure its last read answered with.</p>
         </div>
 
-        <div class="stats">
-          <div class="stat">
-            <div class="l">Done</div>
-            <p class="v">{{ counts.done }}<small> / {{ counts.total }}</small></p>
-            <p class="n">{{ plural(counts.open, 'open task') }}</p>
-          </div>
-          <div class="stat" :data-tone="counts.late ? 'late' : undefined">
-            <div class="l">Late</div>
-            <p class="v">{{ counts.late }}</p>
-            <p class="n">{{ counts.late ? 'past their date and still open' : 'nothing past its date' }}</p>
-          </div>
-          <div class="stat">
-            <div class="l">Next</div>
-            <p class="v small">{{ goal.read?.next?.title || '—' }}</p>
-            <p class="n">{{ goal.read?.next?.due ? `due ${day(goal.read.next.due)}` : 'not read yet' }}</p>
-          </div>
-          <div class="stat" :data-tone="bar.missed ? 'late' : 'ok'">
-            <div class="l">Deadline</div>
-            <p class="v">{{ bar.left === null ? '—' : Math.abs(bar.left) }}<small> {{ Math.abs(bar.left) === 1 ? 'day' : 'days' }}{{ bar.missed ? ' late' : '' }}</small></p>
-            <p class="n">{{ day(goal.deadline) }}</p>
-          </div>
-        </div>
-
-        <GoalBar :goal="goal" />
-
-        <div class="split">
-          <div>
-            <div v-for="group in groups" :key="group.priority" class="tgroup">
-              <div class="tgh">
-                <span :data-p="group.priority">{{ priorityWord(group.priority) }}</span>
-                <span class="c">{{ group.tasks.length }}</span>
-                <span class="sp"></span>
-                <button v-if="editable" class="add" type="button" :disabled="busy" @click="addTask(group.priority)">+ task</button>
-              </div>
-              <ul class="tasks">
-                <TaskRow
-                  v-for="task in group.tasks"
-                  :key="task.id"
-                  :task="task"
-                  :editable="editable"
-                  :readonly="readOnly"
-                  :show-entity="hasEntities"
-                  :show-effort="hasEffort"
-                  allow-chat
-                  @chat="chatAbout(task)"
-                  @tick="tick(task, $event)"
-                  @update="patchTask(task, $event)"
-                  @remove="askRemove(task)"
-                />
-              </ul>
+        <!-- The same report step 2 ends on: what the plan is, what it is made of,
+             the numbers, and then the rows in one table. -->
+        <section class="panel draft-brief goal-brief">
+          <div class="dbrief-main">
+            <div class="dsh-head">
+              <span class="dsh-t">Summary</span>
+              <span class="dsh-by">
+                <template v-if="goal.readAt">read {{ ago(goal.readAt) }}</template>
+                <template v-else>not read yet</template>
+              </span>
             </div>
-
-            <div v-if="!counts.all" class="blank">
-              <h3>No tasks yet</h3>
-              <p>
-                This goal has a sentence and a date but nothing to tick. Add a task, or archive the goal and
-                start again from a sentence the draft can work from.
-              </p>
-            </div>
-
-            <div class="tasks-foot">
-              {{ plural(counts.all, 'task') }} · <b>{{ counts.late }}</b> late · <b>{{ counts.undated }}</b> with no date ·
-              <template v-if="goal.readAt">read {{ ago(goal.readAt) }} by <b>GOAL.js</b></template>
-              <template v-else>not read yet — <b>Refresh</b> runs GOAL.js</template>
-            </div>
+            <p class="dsh-body">{{ summaryText }}</p>
+            <GoalNext :goal="goal" bare />
           </div>
 
-          <div>
-            <GoalSources :goal="goal" />
-            <GoalNext :goal="goal" />
-            <div class="notebar">
-              <NavIcon name="goal" />
-              <p>
-                <b>{{ bar.percent === null ? '—' : `${bar.percent}%` }} is a count, not a judgement.</b>
-                {{ counts.done }} of {{ counts.total }} closed. A tick moves the count at once; the bar waits for
-                Refresh, because a new figure is the one thing this page may not invent. The stripe is where the
-                pace lands if nothing changes; it is not a promise.
-              </p>
-            </div>
+          <div class="dbrief-side">
+            <DraftShape :tasks="goal.tasks" />
           </div>
+
+          <dl class="dsh-stats goal-stats">
+            <div v-for="cell in statCells" :key="cell.label" tabindex="0">
+              <dt>{{ cell.label }}</dt>
+              <dd>{{ cell.value }}</dd>
+              <span class="stat-tip" role="tooltip">{{ cell.tip }}</span>
+            </div>
+          </dl>
+
+          <div class="goal-timeline">
+            <GoalBar :goal="goal" />
+          </div>
+        </section>
+
+        <section class="panel draft-plan goal-plan">
+          <div class="dph">
+            <h2>The tasks</h2>
+            <span class="c">{{ plural(counts.all, 'task') }}</span>
+            <span class="pview" role="tablist" aria-label="How to read the plan">
+              <button type="button" role="tab" :aria-selected="planView === 'list' ? 'true' : 'false'" @click="planView = 'list'">List</button>
+              <button type="button" role="tab" :aria-selected="planView === 'calendar' ? 'true' : 'false'" @click="planView = 'calendar'">Calendar</button>
+            </span>
+            <span class="sp"></span>
+            <button v-if="editable" class="chat-plan" type="button" :disabled="busy" @click="chatOpen = true">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
+              </svg>
+              Chat
+            </button>
+            <button v-if="editable" class="add" type="button" :disabled="busy" @click="openAdd">+ Task</button>
+          </div>
+
+          <DraftCalendar v-if="planView === 'calendar'" :tasks="goal.tasks" :deadline="goal.deadline" />
+
+          <div v-else-if="counts.all" class="dtable">
+            <div class="dhead" aria-hidden="true">
+              <span></span><span>Priority</span><span>Task</span><span>Entity</span><span>Effort</span><span>Due</span><span></span>
+            </div>
+            <ul class="tasks">
+              <TaskRow
+                v-for="task in sortedTasks"
+                :key="task.id"
+                :task="task"
+                :editable="editable"
+                :readonly="readOnly"
+                :pinnable="editable"
+                show-entity
+                show-effort
+                :show-source="false"
+                allow-chat
+                @chat="chatAbout(task)"
+                @tick="tick(task, $event)"
+                @update="patchTask(task, $event)"
+                @edit="openTaskEdit(task)"
+                @lock="toggleLock(task)"
+                @remove="askRemove(task)"
+              />
+            </ul>
+          </div>
+
+          <div v-if="!counts.all" class="blank">
+            <h3>No tasks yet</h3>
+            <p>
+              This goal has a sentence and a date but nothing to tick. Add a task, or archive the goal and
+              start again from a sentence the draft can work from.
+            </p>
+          </div>
+
+          <div class="tasks-foot">
+            {{ plural(counts.all, 'task') }} · <b>{{ counts.late }}</b> late · <b>{{ counts.undated }}</b> with no date ·
+            <template v-if="goal.readAt">read {{ ago(goal.readAt) }} by <b>GOAL.js</b></template>
+            <template v-else>not read yet — <b>Refresh</b> runs GOAL.js</template>
+          </div>
+        </section>
+
+        <div class="notebar goal-note">
+          <NavIcon name="goal" />
+          <p>
+            <b>{{ bar.percent === null ? '—' : `${bar.percent}%` }} is a count, not a judgement.</b>
+            {{ counts.done }} of {{ counts.total }} closed. A tick moves the count at once; the bar waits for
+            Refresh, because a new figure is the one thing this page may not invent. The stripe is where the
+            pace lands if nothing changes; it is not a promise.
+          </p>
         </div>
       </div>
 
@@ -357,6 +611,37 @@ async function archive() {
         note="This is saved to the goal the moment it lands."
         @close="removeTarget = null"
         @confirm="removeTask"
+      />
+
+      <GoalCustomizeDialog
+        :open="customizeOpen && editable"
+        :goal="goal"
+        :image="imageData"
+        :error="customizeError"
+        @close="customizeOpen = false"
+        @apply="applyAppearance"
+      />
+
+      <TaskDialog
+        :open="taskOpen"
+        :agent="agent"
+        :harness="goal?.harness || agent.harness || ''"
+        :plan-size="counts.all"
+        :deadline="goal?.deadline || ''"
+        :entity="goal?.plannedBy || ''"
+        :entity-options="taskEntityOptions"
+        @close="taskOpen = false"
+        @submit="submitTask"
+      />
+
+      <TaskEditDialog
+        :open="Boolean(editingTask)"
+        :task="editingTask"
+        :entity-options="taskEntityOptions"
+        :harness="goal?.harness || agent.harness || ''"
+        :agent="agent"
+        @close="editingTask = null"
+        @save="saveTask"
       />
 
       <GoalChatDrawer

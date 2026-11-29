@@ -32,7 +32,7 @@ const label = computed(() => {
   <div class="goalbar">
     <div class="top">
       <span class="big">{{ percent }}</span>
-      <span class="of">{{ bar.counts.done }} of {{ bar.counts.total }} tasks · a local tick moves the count, Refresh moves the bar</span>
+      <span class="of">{{ bar.counts.done }} of {{ bar.counts.total }} dated tasks<span class="rule"> · a local tick moves the count, Refresh moves the bar</span></span>
       <span class="pace" :data-late="bar.state === 'missed' || bar.state === 'behind' ? '1' : undefined">{{ paceWord }}</span>
     </div>
     <div class="bar" role="img" :aria-label="label" :data-state="bar.state">

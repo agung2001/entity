@@ -8,12 +8,30 @@
  * has not been stored yet, and a half-written draft should not leave a URL.
  */
 import { computed, ref } from 'vue'
-import { day, month, shiftDay, shortDay, today } from '@/lib/goals'
+import { day, effortWord, month, priorityWord, shiftDay, shortDay, today } from '@/lib/goals'
 
 const props = defineProps({
   tasks: { type: Array, default: () => [] },
   deadline: { type: String, default: '' },
 })
+
+/* one tooltip for the whole grid: a chip is 20 px tall and its title is the
+   thing you hover to read, so the hint must not be clipped by a day cell */
+const tip = ref(null)
+
+function showTip(task, event) {
+  const rect = event.currentTarget.getBoundingClientRect()
+  const half = 150
+  tip.value = {
+    task,
+    x: Math.round(Math.min(Math.max(rect.left + rect.width / 2, half), window.innerWidth - half)),
+    y: Math.round(rect.top - 8),
+  }
+}
+
+const hideTip = () => {
+  tip.value = null
+}
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const stamp = (value) => String(value).slice(0, 7)
@@ -134,10 +152,18 @@ const heading = computed(() =>
           <span
             v-for="task in cell.tasks.slice(0, view === 'week' ? 8 : 3)"
             :key="task.id"
-            class="dcal-chip"
-            :data-p="task.priority"
-            :title="task.title"
-          >{{ task.title }}</span>
+            class="dcal-chipwrap"
+          >
+            <span
+              class="dcal-chip"
+              :data-p="task.priority"
+              tabindex="0"
+              @mouseenter="showTip(task, $event)"
+              @mouseleave="hideTip"
+              @focus="showTip(task, $event)"
+              @blur="hideTip"
+            >{{ task.title }}</span>
+          </span>
           <span v-if="cell.tasks.length > (view === 'week' ? 8 : 3)" class="dcal-more">
             +{{ cell.tasks.length - (view === 'week' ? 8 : 3) }}
           </span>
@@ -145,4 +171,16 @@ const heading = computed(() =>
       </div>
     </div>
   </div>
+
+  <Teleport to="body">
+    <div v-if="tip" class="dcal-tip" role="tooltip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">
+      <b>{{ tip.task.title }}</b>
+      <span>
+        {{ priorityWord(tip.task.priority) }}<template v-if="tip.task.entity"> · {{ tip.task.entity }}</template
+        ><template v-if="tip.task.effort"> · {{ effortWord(tip.task.effort) }}</template> ·
+        {{ tip.task.date ? day(tip.task.date) : 'no date' }}
+      </span>
+      <span v-if="tip.task.token?.label" class="dcal-tip-src">{{ tip.task.token.label }}</span>
+    </div>
+  </Teleport>
 </template>

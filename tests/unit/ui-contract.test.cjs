@@ -945,11 +945,11 @@ test('on the draft, a row\'s tick is a lock', () => {
   assert.match(row, /lockable: \{ type: Boolean, default: false \}/, 'only the draft asks for a lock')
   assert.match(row, /emit\('lock', !locked\.value\)/, 'the box toggles the lock')
   assert.match(row, /props\.editable && !props\.readonly && !locked\.value/, 'a locked row is not editable')
-  assert.match(row, /!compact && !readonly && !locked/, 'a locked row has no menu')
+  assert.match(row, /!compact && !readonly && \(!locked \|\| pinnable\)/, 'a draft lock hides the menu; a stored pin keeps it, to unlock')
   assert.match(create, /lockable/, 'the draft turns the box into a lock')
   assert.match(create, /if \(task\?\.locked\) return/, 'a locked row does not even ask')
   assert.match(create, /if \(!task \|\| task\.locked\) return/, 'and a locked row cannot be removed')
-  assert.match(create, /\(\{ locked, \.\.\.task \}\)/, 'the lock does not become a permission on the stored goal')
+  assert.doesNotMatch(create, /\(\{ locked, \.\.\.task \}\)/, 'a pin made on the draft survives the write')
   assert.match(store, /locked: raw\.locked === true/, 'a reload of the draft keeps the lock')
 })
 
@@ -973,6 +973,135 @@ test('removing a task asks on the row\'s own words', () => {
   assert.match(dialog, /btn-danger/, 'the write is the one that loses a row')
   assert.match(dialog, /emit\('confirm'\)/, 'the dialog asks; it does not write')
   assert.doesNotMatch(dialog, /call\(/, 'a question does not reach the call table')
+})
+
+test('the goal page is the report step 2 ended on', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+
+  /* one band, a brief, a floor of numbers, one table — the page you land on is
+     the plan you decided, not a second design of it */
+  assert.match(view, /class="panel draft-brief goal-brief"/, 'the brief is step 2\'s brief')
+  assert.match(view, /class="dsh-stats goal-stats"/, 'the numbers are the plan\'s floor')
+  assert.match(view, /class="panel draft-plan goal-plan"/, 'one plan card')
+  assert.match(view, /class="dhead"/, 'the table names its columns')
+  assert.match(view, /v-for="task in sortedTasks"/, 'one list in reading order')
+  assert.doesNotMatch(view, /tgroup|v-for="group in groups"/, 'no priority sections with a second add button')
+  assert.equal((view.match(/class="add"/g) || []).length, 1, 'one + Task, in the plan header')
+  assert.match(view, /DraftShape/, 'the shape is the same shape')
+  assert.match(view, /DraftCalendar/, 'and the plan reads by month or week')
+  assert.match(view, /TaskEditDialog/, 'the row opens the full editor step 2 offers')
+  assert.match(view, /TaskDialog/, 'and + Task is the composer, not a blank row')
+  assert.match(view, /planView === 'calendar'/, 'the list/calendar reading is the same control')
+})
+
+test('the goal brief reads summary, next, numbers, timeline', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
+
+  /* the paragraph the plan was decided on survives the write */
+  assert.match(create, /summary: draftSummary\.value/, 'Create stores the plan\'s paragraph')
+  assert.match(store, /summary: text\(raw\.summary, 1_400\)/, 'and the file keeps it')
+  assert.match(view, /const summaryText = computed/, 'an older goal still gets a sentence')
+
+  /* summary, then the next three rows, then the numbers, then the timeline —
+     the bar is a reading of the numbers, not their header */
+  assert.match(view, /dsh-t">Summary</, 'the brief is the summary')
+  assert.match(view, /<GoalNext :goal="goal" bare/, 'what to do next lives in it')
+  assert.match(view, /class="dsh-stats goal-stats"/, 'the numbers follow')
+  assert.match(view, /class="goal-timeline"[\s\S]{0,120}<GoalBar/, 'the timeline is its own row, last')
+  assert.doesNotMatch(view, /GoalSources/, 'the sources panel is gone')
+  assert.match(store, /function appearanceOf/, 'appearance is validated at the write')
+
+  /* the goal page is not a second design of step 2 */
+  assert.match(view, /DraftShape/, 'the shape is shared')
+  assert.match(view, /TaskEditDialog|TaskDialog/, 'the editors are shared')
+})
+
+test('the goal name is edited where it is read', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+
+  assert.match(view, /function startTitle/, 'a click starts the edit')
+  assert.match(view, /class="goal-title-input"/, 'the title becomes a field in place')
+  assert.match(view, /function onTitleKey/, 'one handler for the field')
+  assert.match(view, /if \(event\.key === 'Enter'\)[\s\S]{0,80}commitTitle/, 'Enter saves')
+  assert.match(view, /event\.key === 'Escape'[\s\S]{0,80}cancelTitle/, 'Escape puts it back')
+  assert.match(store, /if \(title !== undefined\)/, 'the store accepts a rename')
+  assert.match(store, /A goal needs a title/, 'and refuses an empty one')
+})
+
+test('the brief is four numbers and the next rows, nothing else', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const next = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalNext.vue'), 'utf8')
+
+  assert.match(view, /class="dsh-stats goal-stats"/, 'the goal page sizes its own strip')
+  assert.doesNotMatch(view, /label: 'Next'/, 'the Next cell is gone')
+  assert.equal((view.match(/label: '(Done|Open|Late|Deadline)'/g) || []).length, 4, 'four numbers')
+  assert.match(next, /<div v-if="!bare" class="panel-h">/, 'inside the brief the list has no heading')
+  assert.match(next, /<div v-if="!bare" class="panel-note">/, 'and no ranking footnote')
+})
+
+test('a calendar chip says what it is', () => {
+  const calendar = fs.readFileSync(path.join(SRC, 'components', 'goal', 'DraftCalendar.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  assert.match(calendar, /function showTip/, 'one tooltip for the grid')
+  assert.match(calendar, /class="dcal-tip"/, 'the chip carries its own reading')
+  assert.match(calendar, /priorityWord\(tip\.task\.priority\)/, "with the row's facts")
+  assert.match(calendar, /effortWord\(tip\.task\.effort\)/, 'effort included')
+  assert.match(calendar, /tabindex="0"[\s\S]{0,200}showTip/, 'focus opens it too')
+  assert.match(styles, /\.dcal-tip \{[\s\S]*position: fixed/, 'fixed, so a day cell cannot clip it')
+})
+
+test('a goal can wear its own appearance', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCustomizeDialog.vue'), 'utf8')
+  const backdrop = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalBackdrop.vue'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+  const index = fs.readFileSync(path.join(SRC, 'views', 'GoalsView.vue'), 'utf8')
+
+  assert.match(view, /Customize/, 'the head offers it')
+  assert.match(view, /class="btn btn-primary"[\s\S]{0,400}Customize/, 'Customize is the coloured verb')
+  assert.match(view, /@click="archive"/, 'Archive stays a verb of its own')
+  assert.match(dialog, /useDialogDismiss/, 'it closes on Esc')
+  assert.match(dialog, /EMOJI_GROUPS/, 'the entity page\'s emoji library')
+  assert.match(dialog, /class="gc-drawer"/, 'opened as a drawer, not a row of guesses')
+  assert.match(dialog, /mk-wheel/, 'and the same colour wheel the mark picker uses')
+  assert.match(dialog, /const BACKDROPS/, 'a backdrop picker')
+  assert.match(dialog, /canvas\.toDataURL\('image\/jpeg', 0\.82\)/, 'an upload is downscaled')
+  assert.match(dialog, /1600/, 'to a bounded edge')
+  assert.match(dialog, /emit\('apply', \{ appearance: next, image \}\)/, 'the page owns the write')
+  assert.match(dialog, /cleared\.value = true/, 'switching away does not delete the picture')
+  assert.match(view, /async function applyAppearance/, 'the page saves it')
+  assert.match(view, /saveGoalImage/, 'and the image with it')
+  assert.match(store, /const IMAGE_FILE = 'goals\.images\.json'/, 'the picture is not in the goals file')
+  assert.match(store, /MAX_IMAGE/, 'and it is bounded')
+  assert.match(rpc, /'goals\.image'/, 'read on demand')
+  assert.match(rpc, /'goals\.imageSave'/, 'written once')
+  assert.match(backdrop, /variant/, 'the same backdrop, chosen')
+  assert.match(backdrop, /goals-stars/, 'with a second animated option')
+  assert.match(index, /appearance\?\.icon/, 'the icon is the mark the index shows')
+})
+
+test('a stored goal can pin a row', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskRow.vue'), 'utf8')
+  const lib = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'goals-store.cjs'), 'utf8')
+
+  assert.match(row, /pinnable: \{ type: Boolean, default: false \}/, 'a pin is its own prop, not the draft lock')
+  assert.match(row, /emit\('lock'\)/, 'the menu toggles it')
+  assert.match(row, /\{\{ locked \? 'Unlock task' : 'Lock task' \}\}/, 'the word says which way it goes')
+  assert.match(row, /v-if="!locked" type="button" role="menuitem"[^>]*emit\('edit'\)/, 'a pinned row is not edited')
+  assert.match(row, /v-if="!locked" type="button" role="menuitem"[^>]*emit\('remove'\)/, 'and not removed')
+  assert.match(view, /:pinnable="editable"/, 'only an editable goal offers the pin')
+  assert.match(row, /class="tlock-btn"/, 'the lock is a visible control, not only a menu item')
+  assert.match(row, /aria-pressed="locked \? 'true' : 'false'"/, 'and it says whether it is on')
+  assert.match(view, /async function toggleLock/, 'the page writes it')
+  assert.match(lib, /numberOf\(task\) === n && !task\.locked/, 'a proposal cannot edit a pin')
+  assert.match(store, /is locked, so it cannot be removed/, 'and the store refuses to drop one')
 })
 
 test('a task has a number a sentence can point at', () => {
