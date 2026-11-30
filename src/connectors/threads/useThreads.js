@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { paintedStale } from '@/connectors/parts/stalePaint'
 import { loadAccounts } from '@/stores/connectors'
 
 /**
@@ -34,6 +35,8 @@ export const threads = reactive({
   daily: [],
   window: { since: '', until: '' },
   readAt: '',
+  /* Served from the ten-minute memory, past it: painted first, re-read at once. */
+  stale: false,
   reading: false,
   /* the sentence to print instead of numbers, or '' */
   problem: '',
@@ -82,6 +85,7 @@ export async function readReport({ account = threads.account, days = 30, force =
     return
   }
   threads.reading = true
+  let again = false
   try {
     const answer = await call('threads.dashboard', { account, days, force })
     threads.account = String(answer?.account || account)
@@ -105,6 +109,7 @@ export async function readReport({ account = threads.account, days = 30, force =
     }
     threads.readAt = String(answer?.readAt || '')
     threads.problem = ''
+    again = paintedStale(threads, answer, { force })
   } catch (problem) {
     threads.readAt = ''
     threads.posts = []
@@ -113,4 +118,5 @@ export async function readReport({ account = threads.account, days = 30, force =
   } finally {
     threads.reading = false
   }
+  if (again) readReport({ account: threads.account, days, force: true }).catch(() => {})
 }

@@ -40,6 +40,7 @@ const path = require('node:path')
 const harnesses = require('../../harness-store.cjs')
 const { githubBinary } = require('./path.cjs')
 const config = require('./config.cjs')
+const { createStore } = require('../_read-cache.cjs')
 
 const WINDOW_DAYS = 90
 /* One visit, one read: a number that changed twice in a day is not the number a
@@ -51,7 +52,7 @@ const ROOT = process.env.ENTITY_HOME
   ? path.resolve(process.env.ENTITY_HOME)
   : path.join(os.homedir(), '.entity')
 const CACHE_FILE = path.join(ROOT, 'github-dashboard.json')
-const CACHE_SCHEMA = 2
+const CACHE_SCHEMA = 3
 const STATUS_TIMEOUT_MS = 8_000
 /* The whole document is one request and answered in ~3 s on a real connection;
    the ceiling is for the connection that never answers. */
@@ -122,44 +123,18 @@ const DOCUMENT = `query Dashboard(
 }`
 
 /* ── the day-long cache, on disk ───────────────────────────────────
-   The last answer lives in one JSON file rather than in this process: a restart
-   should not spend seven requests to rediscover numbers it already printed, and
-   the renderer can live with the file being the only copy. `at` is when the read
-   finished, `key` is the logins and the window it was read for, and `value` is the
-   payload verbatim — `readAt` inside it is what the page stamps.
-
-   A cache nobody can write is a cache that misses: every failure here is a miss,
-   never a read that fails. */
-function readCache() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-    if (raw?.schema !== CACHE_SCHEMA || !Number.isFinite(raw?.at) || !raw?.value) return null
-    return raw
-  } catch {
-    return null
-  }
-}
-
-function writeCache(key, value) {
-  const body = `${JSON.stringify({ schema: CACHE_SCHEMA, key, at: Date.now(), value }, null, 2)}\n`
-  try {
-    fs.mkdirSync(ROOT, { recursive: true })
-    const staged = `${CACHE_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(staged, body, 'utf8')
-    fs.renameSync(staged, CACHE_FILE)
-  } catch {
-    /* read-only home, a full disk: the next visit reads GitHub again. */
-  }
-}
+   The store every dashboard in this app shares (`connectors/_read-cache.cjs`) lives in
+   one JSON file rather than in this process: a restart should not spend seven requests
+   to rediscover numbers it already printed. One answer per login set, each served
+   whole — its own `window` and `readAt` travel with it — and an expired one painted
+   with `stale: true` rather than withheld. */
+const cache = createStore({ file: CACHE_FILE, schema: CACHE_SCHEMA, ttlMs: CACHE_MS })
 
 /** Signing in, signing out or switching the active login changes whose token
     answers, so the stored answer belongs to nobody. */
 function forgetCache() {
-  try {
-    fs.rmSync(CACHE_FILE, { force: true })
-  } catch {
-    /* already gone */
-  }
+  cache.forget()
+  forgetRoster()
 }
 
 /* ── running the CLI ─────────────────────────────────────────────── */
@@ -246,7 +221,29 @@ function setPath({ binary: wanted } = {}) {
  * so the gate is the contents of `hosts`, never the exit code, and an empty
  * `hosts` is the answer "signed in nowhere" rather than an error.
  */
-async function logins() {
+/* ── who is signed in ──────────────────────────────────────────────
+   `gh auth status` is a process, and a process is ~0.9 s. The dashboard asks for the
+   roster before it can even name its cache key, so a *cache hit* used to cost that
+   probe on every visit — the slowest hit of any tab in this app. It is held for
+   `ROSTER_MS`, which is short enough that a sign-in shows up while a person is
+   looking, and `force` (Refresh) never uses the held copy. The accounts card asks
+   with `fresh: true`, because listing logins **is** its job. */
+const ROSTER_MS = 60_000
+let rosterHeld = null
+
+async function logins({ fresh = false } = {}) {
+  if (!fresh && rosterHeld && Date.now() - rosterHeld.at < ROSTER_MS) return rosterHeld.value
+  const value = await probeLogins()
+  rosterHeld = { at: Date.now(), value }
+  return value
+}
+
+/** Drop the held roster — a binary was re-pointed or the active login switched. */
+function forgetRoster() {
+  rosterHeld = null
+}
+
+async function probeLogins() {
   const bin = binary()
   if (!bin.found) {
     return { binary: bin, host: HOST, logins: [], checkedAt: new Date().toISOString() }
@@ -608,7 +605,7 @@ function windowOf() {
  * or out (or the day rolling over) invalidates it without anyone remembering to.
  */
 async function dashboard({ force = false } = {}) {
-  const roster = await logins()
+  const roster = await logins({ fresh: force })
   const since = windowOf()
   const readable = roster.logins.filter(
     (entry) => !entry.refused && entry.login && LOGIN_RE.test(entry.login),
@@ -641,16 +638,17 @@ async function dashboard({ force = false } = {}) {
   }
 
   /* The active login is part of the key: switching it changes which counts are
-     readable, so a cached answer from the other one is not the same answer. */
-  const key = `${readable
+     readable, so a cached answer from the other one is not the same answer. **The
+     window is not in the key** — it moves every day, which made tomorrow's visit a
+     guaranteed read; `matches` serves a read for another window as `stale` instead. */
+  const key = readable
     .map((entry) => `${entry.login}${entry.active ? '!' : ''}`)
-    .join(',')}|${since.since}`
-  if (!force) {
-    const hit = readCache()
-    if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
-      return { ...hit.value, cached: true, reads: 0 }
-    }
-  }
+    .join(',')
+  const answered = cache.answer(key, {
+    force,
+    matches: (value) => String(value?.window?.since || '') === since.since,
+  })
+  if (answered) return { ...answered, reads: 0 }
 
   const budget = await budgetOf(roster.binary)
   const answers = await Promise.all(
@@ -710,7 +708,7 @@ async function dashboard({ force = false } = {}) {
      shows — but they are never presented as fresh: `readAt` travels with them.
      Nor are they worth storing: a rate-limited read would only re-serve the same
      refusal for a day. */
-  if (!limited) writeCache(key, value)
+  if (!limited) cache.store(key, value)
   return value
 }
 

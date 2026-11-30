@@ -21,6 +21,11 @@ const oauthAccounts = require('../oauth-accounts.cjs')
    hands back one that expires mid-call. */
 const TOKEN_TTL_MS = 50 * 60_000
 const tokenCache = new Map()
+/* One refresh per grant **at a time**. Two readers asking for the same account while
+   its token is stale both miss the cache and both refresh; the loser of that race gets
+   a token Google has already moved on from and the whole read answers `401 needs a
+   sign-in` for an account nobody touched. Everyone waits on the same promise instead. */
+const tokenInFlight = new Map()
 
 /**
  * A live access token for one account, reusing the last one until it is stale.
@@ -35,17 +40,29 @@ async function accessToken(connector, localpart, channel = '') {
   const key = `${connector}:${localpart}${channel ? `#${channel}` : ''}`
   const hit = tokenCache.get(key)
   if (hit && Date.now() - hit.at < TOKEN_TTL_MS) return hit.token
-  const answer = await oauthAccounts.accessTokenFor(connector, localpart, undefined, channel)
-  /* `accessTokenFor` answers `{ accessToken, scopes }`; every caller here wants the
-     string, so the unwrapping happens once, here. Doing it at each call site is how
-     `Bearer [object Object]` reached Google. */
-  const token = String(answer?.accessToken || answer || '')
-  if (!token) throw new Error(`@${connector}: no access token for ${localpart}.`)
-  tokenCache.set(key, { token, at: Date.now() })
-  /* A dead grant must not stay cached: the next mention should retry, because the
-     person may have signed in again in between. */
-  if (tokenCache.size > 64) tokenCache.delete(tokenCache.keys().next().value)
-  return token
+  /* A refresh already running for this grant is *the* refresh: a second one is a second
+     token for one consent, and a 401 storm that looks like a dead account. */
+  const pending = tokenInFlight.get(key)
+  if (pending) return pending
+  const run = (async () => {
+    const answer = await oauthAccounts.accessTokenFor(connector, localpart, undefined, channel)
+    /* `accessTokenFor` answers `{ accessToken, scopes }`; every caller here wants the
+       string, so the unwrapping happens once, here. Doing it at each call site is how
+       `Bearer [object Object]` reached Google. */
+    const token = String(answer?.accessToken || answer || '')
+    if (!token) throw new Error(`@${connector}: no access token for ${localpart}.`)
+    tokenCache.set(key, { token, at: Date.now() })
+    /* A dead grant must not stay cached: the next mention should retry, because the
+       person may have signed in again in between. */
+    if (tokenCache.size > 64) tokenCache.delete(tokenCache.keys().next().value)
+    return token
+  })()
+  tokenInFlight.set(key, run)
+  try {
+    return await run
+  } finally {
+    tokenInFlight.delete(key)
+  }
 }
 
 /** Drop a cached token — called when a refresh is rejected so the next attempt

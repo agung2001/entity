@@ -47,7 +47,6 @@
  * purpose *after* the exact pass; the honest failure is an unreadable sheet, never a
  * guessed column.
  */
-const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const oauthAccounts = require('../../oauth-accounts.cjs')
@@ -55,6 +54,7 @@ const { accessToken, get } = require('../_shared.cjs')
 const landing = require('./landing.cjs')
 const local = require('./local.cjs')
 const xlsx = require('./xlsx.cjs')
+const { createStore } = require('../_read-cache.cjs')
 
 const CONNECTOR = 'lynk'
 const FOLDER_MIME = 'application/vnd.google-apps.folder'
@@ -68,7 +68,7 @@ const CACHE_MS = 6 * 60 * 60_000
    row shape (`day`, `total`, `status`, …) — and the report is derived from them. An
    answer written by schema 2 carries short `{p,d,a,b}` rows and no reading list, so
    it is re-read rather than served as a report with no customers block. */
-const CACHE_SCHEMA = 3
+const CACHE_SCHEMA = 4
 const ROOT = process.env.ENTITY_HOME
   ? path.resolve(process.env.ENTITY_HOME)
   : path.join(os.homedir(), '.entity')
@@ -532,30 +532,12 @@ function readSheet(file, suffix, folderId) {
   }
 }
 
-/* ── the cache ────────────────────────────────────────────────────────── */
+/* ── the cache ──────────────────────────────────────────────────────────
+   The store every dashboard in this app shares (`connectors/_read-cache.cjs`): one
+   answer per folder, suffix and marketplace URL, served whole and painted with
+   `stale: true` past its six hours instead of holding the tab on a folder read. */
 
-function readCache() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-    if (raw?.schema !== CACHE_SCHEMA || !Number.isFinite(raw?.at) || !raw?.value) return null
-    if (!Array.isArray(raw.value.readings)) return null
-    return raw
-  } catch {
-    return null
-  }
-}
-
-function writeCache(key, value) {
-  const body = `${JSON.stringify({ schema: CACHE_SCHEMA, key, at: Date.now(), value }, null, 2)}\n`
-  try {
-    fs.mkdirSync(ROOT, { recursive: true })
-    const staged = `${CACHE_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(staged, body, 'utf8')
-    fs.renameSync(staged, CACHE_FILE)
-  } catch {
-    /* read-only home: the next visit reads the folder again. */
-  }
-}
+const cache = createStore({ file: CACHE_FILE, schema: CACHE_SCHEMA, ttlMs: CACHE_MS })
 
 /**
  * Forget the stored answer **and the copied workbooks**.
@@ -566,11 +548,7 @@ function writeCache(key, value) {
  * bytes again (`local.ensure({ force: true })`).
  */
 function forgetCache() {
-  try {
-    fs.rmSync(CACHE_FILE, { force: true })
-  } catch {
-    /* already gone */
-  }
+  cache.forget()
   local.forget()
 }
 
@@ -1105,11 +1083,20 @@ async function dashboard({
      links every row carries, so pointing at another document is a different answer
      even when the spreadsheets are identical. */
   const key = `${workspace}|${id}|${folderId}|${suffix}|${marketplaceUrl}`
-  const hit = force ? null : readCache()
-  if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
+  const held = cache.answer(key, { force })
+  if (held) {
     /* A stored answer is the same arithmetic over the same rows — and no request, not
-       even for the landing links, which travel with the readings. */
-    return { ...aggregate(hit.value), cached: true, reads: 0, readAt: new Date(hit.at).toISOString() }
+       even for the landing links, which travel with the readings. `stale` is the
+       difference between "painted from the file" and "painted from the file and due a
+       fresh read", and the page re-reads once on it. */
+    return {
+      ...aggregate(held),
+      cached: true,
+      stale: held.stale === true,
+      cacheTtlMs: CACHE_MS,
+      reads: 0,
+      readAt: String(held.readAt || ''),
+    }
   }
 
   const started = Date.now()
@@ -1160,20 +1147,23 @@ async function dashboard({
   const links = landing.linkMap(
     readings.map((reading) => ({ id: reading.id, name: reading.name })),
     await landing.readMarketplace({ url: marketplaceUrl }),
-    hit?.value?.links,
+    held?.links,
     hosts,
   )
   const value = {
     readings,
     files: files.map((file) => ({ id: file.id, name: file.name })),
     links,
+    /* When these rows were read, carried by the answer itself so a served copy can
+       stamp its own read rather than the file's write. */
+    readAt: new Date().toISOString(),
     failed: copied.failed.length,
     ms: Date.now() - started,
     folderId,
     suffix,
     marketplaceUrl,
   }
-  writeCache(key, value)
+  cache.store(key, value)
   return {
     ...aggregate(value),
     cached: false,

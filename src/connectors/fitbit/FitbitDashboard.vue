@@ -225,11 +225,13 @@ const limitText = computed(() => (fitbit.limited ? clock(fitbit.limited.resetAt)
    answer the main process sent, never typed into the copy — a finished day and the
    day still running do not cache for the same length of time, and the constant that
    decides is on the main process. */
-/* The shared envelope in `parts/readClock.js`. `stale` is Fitbit's own word for
-   "this answer is from an earlier read", which is the same fact as `cached`. */
+/* The shared envelope in `parts/readClock.js`. `cached` is "this answer came from the
+   file"; `stale` is the narrower fact that the file's copy is due a fresh read, which
+   the page answers by re-reading once in the background. The two were one field, and
+   the smaller word was doing the larger job. */
 const ttlText = computed(() => ttlWords(fitbit.cacheTtlMs))
 const cacheNote = computed(() =>
-  cacheNoteOf({ cached: fitbit.stale, ttlMs: fitbit.cacheTtlMs }),
+  cacheNoteOf({ cached: fitbit.cached || fitbit.stale, ttlMs: fitbit.cacheTtlMs }),
 )
 const budget = computed(() => fitbit.budget || null)
 const budgetText = computed(() => {

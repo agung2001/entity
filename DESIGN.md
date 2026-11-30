@@ -2445,27 +2445,49 @@ build` prints the chunk list — the entry chunk should not grow without a reaso
 A dashboard is a handful of requests against somebody else's rate limit, and its
 numbers move over days, not seconds. So the default for **any** dashboard in this
 app is: **one read a day, stored on disk, refreshed only when someone asks.**
-`electron/connectors/github/dashboard.cjs` is the reference implementation.
+`electron/connectors/_read-cache.cjs` is the implementation, and **every** dashboard
+uses it — eight copies of the same store was how the same three faults got into most
+of them.
 
 - **The cache is a file, not a variable.** `<ENTITY_HOME>/github-dashboard.json`
-  (falling back to `~/.entity/`) holds `{ schema, key, at, value }`: the payload
-  verbatim, the clock of the read, and the key it was read for. A restart must not
-  spend the budget again, and `ENTITY_HOME` is honoured so a test or a demo never
-  writes a developer's real home.
+  (falling back to `~/.entity/`) holds the payload verbatim, the clock of the read,
+  and the key it was read for. A restart must not spend the budget again, and
+  `ENTITY_HOME` is honoured so a test or a demo never writes a developer's real
+  home. **The file holds a set of answers, keyed, not one answer**: a single slot is
+  a slot that thrashes the moment two callers ask differently (see below).
 - **The TTL is a day, and it is one constant.** A shorter one buys nothing: a
   number that changed twice in fifteen minutes was never the number somebody asked
   about, and what a dashboard costs is requests, not milliseconds.
 - **Only two things read again: the explicit verb and the expiry.** Opening the
   tab, leaving and coming back, reloading the window — all serve the stored
   answer. The Refresh button sends `force: true` and is the only way to read
-  sooner than a day.
-- **The key makes stale answers impossible to serve by accident.** It is the
-  readable logins plus the window start, so signing in, signing out, switching the
-  active login, or the day rolling over misses the cache instead of drawing
-  somebody else's numbers.
+  sooner than a day. The expiry does not withhold the answer, it *dates* it: it is
+  painted and then re-read (see below).
+- **The key names the caller's question, never the calendar.** The readable logins,
+  the channel and the window *span* — so signing in, signing out or switching the
+  active login misses the cache instead of drawing somebody else's numbers. **A key
+  that contains a moving value is a cache that never hits**: `window.start` moves
+  every day, so a key built on it guaranteed one full read a day, which is exactly
+  the visit a person makes. The payload carries its own `window` and `readAt` and
+  the page prints *those*, so an older answer cannot wear today's heading.
+- **The key also names the caller, and callers differ.** The dashboard pane asks
+  with an empty channel before its roster lands (`…|first|…`) and Refresh asks with
+  the channel id; a one-slot file answers one of them and turns the other into a
+  full read — paid for once, and it looked like "the cache does nothing". Store
+  `CACHE_SLOTS` answers and prune the coldest.
 - **A failed or rate-limited read is never cached.** Storing a refusal would
   re-serve it for a day. The tab keeps the last good numbers, stamps them with
-  their `readAt`, and says what happened in its own banner.
+  their `readAt`, and says what happened in its own banner. **A refusal is not an
+  empty answer**: the metrics query *is* the answer, so a payload whose totals were
+  refused is neither stored nor painted over good numbers — it keeps the last good
+  payload and appends the calls that just failed, and a stored payload with no
+  totals (saved by a build that did not know the difference) reads as a miss. Paid
+  for once: a burst of concurrent token refreshes made Google answer `401` for a
+  grant nobody touched, three refused reads were stored, and the dashboard opened
+  instantly and empty.
+- **One token refresh per grant at a time.** Two readers asking for the same stale
+  token both refresh, and the loser gets a token Google has already moved past —
+  which is a `401` storm that looks like a dead account. They share one promise.
 - **The page prints the rule it follows.** The main process sends `cacheTtlMs` with
   every payload; the header stamp reads `read 3 h ago · cached until 18 Sep 09:40`
   and the card foot says `served from the 1-day cache` or `cached for 1 day`.
@@ -2474,6 +2496,40 @@ app is: **one read a day, stored on disk, refreshed only when someone asks.**
 - **A cache the app cannot write is a miss, never an error.** Reads and writes are
   wrapped; a read-only home means the next visit asks the service again instead of
   failing the page.
+
+### A stored answer is painted before the service is asked
+
+`electron/connectors/_read-cache.cjs` is the one implementation, and
+`electron/connectors/youtube-studio/dashboard.cjs` is the example to copy (its
+refusal rule is the part that is its own).
+
+- **A cached read is instant, or it is not a cache.** Serving the file in ~2 ms and
+  a cold read in ~2.6 s are the two states; there is no third one where the page
+  waits on the network for an answer it already has on disk.
+- **An expired answer is served, marked `stale: true`.** The renderer adopts it,
+  paints, and fires exactly one `force` read in the background; that read's answer is
+  never stale, so this cannot loop. The stamp says `read 2 d ago · refreshing…` — a
+  stale number that says it is stale is a fact, a blank pane is not.
+- **`stale` is a flag, not a reason to hide.** It is set by expiry *or* by the
+  stored payload's window having moved, because the two happen on the same clock.
+- **A stale paint never blanks the page.** A background read that fails lands in
+  `error`, which the pane prints only where there is no payload to draw; the numbers
+  on screen keep their own `readAt`.
+- **The numbers on screen belong to the chip that was pressed.** The payload names its
+  own channel and window, so a channel chip or a window chip that moves makes what is
+  painted somebody else's — it is dropped before the read starts, and the pane shows
+  the same skeleton the first visit shows. Painting the previous channel's chart under
+  this channel's name is the one way a dashboard can lie with no sentence saying so.
+  An answer that arrives for a pick the person already left is discarded and the read
+  re-issued, because the newer read was refused while that one was in flight.
+- **A reading goes with the report it read.** Audience, Content Gap, Trendjacking and
+  the playlist verdict are paragraphs about one channel's month; a new answer makes
+  them somebody else's, so they are cleared with the numbers and the pane on screen
+  fills again from the new report.
+- **Independent reads ride together.** The ranked videos' metadata, the catalogue,
+  the unreplied comments and the playlists inside the ranking were four `await`s in
+  a row — most of a cold read. One `Promise.all`, and the same page is half the
+  wait. `pool` inside each keeps the provider's own concurrency ceiling.
 
 ### A read-only dashboard still spends somebody's budget
 

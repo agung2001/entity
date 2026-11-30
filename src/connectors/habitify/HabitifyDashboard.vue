@@ -224,9 +224,15 @@ const table = computed(() => rows.value.map((row) => ({ ...row, ...statusOf(row)
 const ttlText = computed(() => ttlWords(habitify.cacheTtlMs))
 const cacheUntil = computed(() => cachedUntil(habitify.readAt, habitify.cacheTtlMs))
 const cacheNote = computed(() => cacheNoteOf({ cached: habitify.cached, ttlMs: habitify.cacheTtlMs }))
-const stamp = computed(() =>
-  readStamp({ readAt: habitify.readAt, loading: habitify.loading, ttlMs: habitify.cacheTtlMs }),
-)
+const stamp = computed(() => {
+  /* Past its day the stored answer is painted first and re-read at once — saying so is
+     the difference between yesterday's count and today's. */
+  if (habitify.stale && habitify.readAt) {
+    const read = readStamp({ readAt: habitify.readAt })
+    return `${read} · ${habitify.reading ? 'refreshing…' : 'stale'}`
+  }
+  return readStamp({ readAt: habitify.readAt, loading: habitify.loading, ttlMs: habitify.cacheTtlMs })
+})
 const heading = computed(() => (habitify.day ? dayText(habitify.day) : 'Today'))
 /* Whether the day on screen is the one still running. "Before midnight" only tells the
    truth about today; any other day's open habits were left open and stay that way. */

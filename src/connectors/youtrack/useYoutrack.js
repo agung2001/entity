@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { paintedStale } from '@/connectors/parts/stalePaint'
 import { hub } from '@/stores/hub'
 
 /**
@@ -79,6 +80,8 @@ export const youtrack = reactive({
   queries: { unresolved: '', resolved: '' },
   calls: 0,
   cached: false,
+  /* Served from the five-minute memory, past it: painted first, re-read at once. */
+  stale: false,
   cacheTtlMs: 0,
   loading: false,
   reading: false,
@@ -141,6 +144,7 @@ export async function readDashboard({ force = false } = {}) {
   if (youtrack.reading) return
   youtrack.reading = true
   if (!youtrack.readAt) youtrack.loading = true
+  let again = false
   try {
     const answer = await call('youtrack.dashboard', { workspace: hub.workspace, force })
     /* A read can carry a state of its own (`refused` on a token that died between
@@ -175,10 +179,14 @@ export async function readDashboard({ force = false } = {}) {
     youtrack.sprintState = answer?.sprintState && typeof answer.sprintState === 'object' ? answer.sprintState : null
     if (answer?.message) youtrack.message = String(answer.message)
     youtrack.error = ''
+    /* Only a real read is worth repeating: a refused one sets `stale` too, and
+       asking again would re-run the read that just failed. */
+    again = answer?.state === 'ok' && paintedStale(youtrack, answer, { force })
   } catch (problem) {
     youtrack.error = String(problem?.message || problem)
   } finally {
     youtrack.reading = false
     youtrack.loading = false
   }
+  if (again) readDashboard({ force: true }).catch(() => {})
 }

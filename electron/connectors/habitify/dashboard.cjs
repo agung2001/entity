@@ -40,6 +40,7 @@ const os = require('node:os')
 const path = require('node:path')
 const habitify = require('./mention.cjs')
 const oauthAccounts = require('../../oauth-accounts.cjs')
+const { createStore } = require('../_read-cache.cjs')
 
 const CONNECTOR = 'habitify'
 /* One visit, one read: a habit's week does not change twice in a day. */
@@ -50,7 +51,7 @@ const ROOT = process.env.ENTITY_HOME
   ? path.resolve(process.env.ENTITY_HOME)
   : path.join(os.homedir(), '.entity')
 const CACHE_FILE = path.join(ROOT, 'habitify-dashboard.json')
-const CACHE_SCHEMA = 2
+const CACHE_SCHEMA = 3
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 /* The page stops waiting before the client does. `rpc` gives up at 20 s and says so;
    a tab that has been spinning for ten is already the complaint, so the read is cut
@@ -96,27 +97,11 @@ function zone() {
 
    A cache nobody can write is a cache that misses: every failure here is a miss,
    never a read that fails. */
-function readCache() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-    if (raw?.schema !== CACHE_SCHEMA || !Number.isFinite(raw?.at) || !raw?.value) return null
-    return raw
-  } catch {
-    return null
-  }
-}
-
-function writeCache(key, value) {
-  const body = `${JSON.stringify({ schema: CACHE_SCHEMA, key, at: Date.now(), value }, null, 2)}\n`
-  try {
-    fs.mkdirSync(ROOT, { recursive: true })
-    const staged = `${CACHE_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(staged, body, 'utf8')
-    fs.renameSync(staged, CACHE_FILE)
-  } catch {
-    /* read-only home, a full disk: the next visit reads Habitify again. */
-  }
-}
+/* The store every dashboard in this app shares (`connectors/_read-cache.cjs`): one
+   answer per account and day, painted with `stale: true` when it is past its day
+   instead of holding the tab on a four-second read. The day is in the key on purpose —
+   a day is a day — so nothing else has to move. */
+const cache = createStore({ file: CACHE_FILE, schema: CACHE_SCHEMA, ttlMs: CACHE_MS })
 
 /* ── who is signed in ────────────────────────────────────────────────── */
 
@@ -525,18 +510,12 @@ async function dashboard({ day = '', force = false } = {}) {
   }
 
   const key = `${account.localpart}|${wanted}`
-  if (!force) {
-    const hit = readCache()
-    if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
-      /* A file written before `next` and the week grid existed is still a valid week.
-         The habits are the one answer that cannot be filled in from it — recomputing
-         them here would print a week of `read: false` cells for habits the file never
-         named — so a pre-grid file is a miss and is read again. */
-      if (hit.value.totals) {
-        return { ...hit.value, next: hit.value.next || null, cached: true, reads: 0 }
-      }
-    }
-  }
+  /* A file written before `next` and the week grid existed is still a valid week.
+     The habits are the one answer that cannot be filled in from it — recomputing them
+     would print a week of `read: false` cells for habits the file never named — so a
+     payload without totals is a miss, not an answer. */
+  const held = cache.answer(key, { force, usable: (value) => Boolean(value?.totals) })
+  if (held) return { ...held, next: held.next || null, reads: 0 }
 
   let token = ''
   try {
@@ -576,7 +555,7 @@ async function dashboard({ day = '', force = false } = {}) {
   /* A partially-read week is still worth storing: the days that answered are real,
      and the page says which ones did not. A read with nothing in it is not stored —
      it would only serve the same failure for a day. */
-  if (week1.days.some((entry) => entry.state === 'ok')) writeCache(key, value)
+  if (week1.days.some((entry) => entry.state === 'ok')) cache.store(key, value)
   return value
 }
 

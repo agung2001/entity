@@ -50,6 +50,8 @@ export const lynk = reactive({
   readFolderId: '',
   triedFolderId: '',
   cached: false,
+  /* Past its six hours the stored answer is painted first and re-read at once. */
+  stale: false,
   reads: 0,
   cacheTtlMs: 0,
   readMs: 0,
@@ -229,6 +231,9 @@ function adopt(answer) {
   lynk.window = answer?.window || FALLBACK
   lynk.readAt = String(answer?.readAt || '')
   lynk.cached = answer?.cached === true
+  /* Served from the file, past its six hours: painted first, re-read once in the
+     background. The folder read is the most expensive one this app makes. */
+  lynk.stale = answer?.stale === true
   lynk.reads = Number(answer?.reads || 0)
   lynk.cacheTtlMs = Number(answer?.cacheTtlMs || 0)
   lynk.readMs = Number(answer?.readMs || 0)
@@ -335,8 +340,10 @@ export async function readDashboard({ days = 0, force = false } = {}) {
   if (!lynk.readAt) lynk.loading = true
   lynk.triedFolderId = lynk.folderId
   startProgress()
+  let again = false
   try {
     adopt(await call('connector.lynkDashboard', { workspace: hub.workspace, id: 'lynk', force }))
+    again = lynk.stale && !force
     lynk.error = ''
     lynk.refused = false
     lynk.throttled = false
@@ -353,6 +360,7 @@ export async function readDashboard({ days = 0, force = false } = {}) {
     lynk.loaded = true
     stopProgress()
   }
+  if (again) readDashboard({ force: true }).catch(() => {})
 }
 
 /** Point the report at a folder: the settings write, then the cache is stale. */

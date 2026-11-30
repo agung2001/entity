@@ -425,6 +425,8 @@ const notFound = computed(() =>
   /not ?found|404|does not exist|no longer|PERMISSION_DENIED.*drive/i.test(String(lynk.error || '')),
 )
 const skel = computed(() => lynk.loading || (!lynk.readAt && lynk.reading))
+/* A read in flight over a stored answer — whether the person pressed Refresh or the
+   answer came back `stale` and the page re-read it once by itself. */
 const refreshing = computed(() => lynk.reading && Boolean(lynk.readAt))
 
 /* A sheet the read could not use is neither revenue nor a zero: it is named. */

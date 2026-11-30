@@ -96,7 +96,15 @@ const ttlText = computed(() => ttlWords(googleCalendar.cacheTtlMs))
 const cacheNote = computed(() =>
   cacheNoteOf({ cached: googleCalendar.cached, ttlMs: googleCalendar.cacheTtlMs, style: 'bare' }),
 )
-const stamp = computed(() => readStamp({ readAt: googleCalendar.readAt, loading: googleCalendar.loading }))
+const stamp = computed(() => {
+  /* Past the ten minutes the stored answer is painted first and re-read at once —
+     saying so is the difference between a stale hour and a wrong one. */
+  if (googleCalendar.stale && googleCalendar.readAt) {
+    const read = readStamp({ readAt: googleCalendar.readAt })
+    return `${read} · ${googleCalendar.reading ? 'refreshing…' : 'stale'}`
+  }
+  return readStamp({ readAt: googleCalendar.readAt, loading: googleCalendar.loading })
+})
 
 /* ── the six numbers ──────────────────────────────────────────────
    A tile whose read could not answer prints `—` with the scope that would fix it,

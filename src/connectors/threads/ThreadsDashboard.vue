@@ -113,9 +113,13 @@ const growthOption = computed(() => {
   }
 })
 
-const stamp = computed(() =>
-  threads.reading ? 'Reading…' : threads.readAt ? `read ${ago(threads.readAt)}` : 'not read yet',
-)
+const stamp = computed(() => {
+  if (threads.reading) return 'Reading…'
+  if (!threads.readAt) return 'not read yet'
+  /* Past its ten minutes the stored window is painted first and re-read at once. */
+  const read = `read ${ago(threads.readAt)}`
+  return threads.stale ? `${read} · refreshing…` : read
+})
 
 onMounted(async () => {
   await readState()

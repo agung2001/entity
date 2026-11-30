@@ -30,6 +30,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 /* The connector ids are the catalog's, not a second list: a connector added there
    gets a still here without this file being edited. */
 const { INSTALLABLE } = createRequire(import.meta.url)('../electron/connector-catalog.cjs')
+/* The decay card's own engine, so the invented uploads below are judged by the same
+   arithmetic the page uses rather than by a second copy of it here. */
+const { decayOf } = createRequire(import.meta.url)('../electron/connectors/youtube-studio/decay.cjs')
 const args = process.argv.slice(2)
 const argOf = (name, fallback = '') => {
   const at = args.indexOf(name)
@@ -78,6 +81,238 @@ const SERVING = {
   pid: 4242,
 }
 
+/* YouTube Studio's page reads a channel's numbers from Google with the grant this
+   machine holds, and the titles, view counts and commenters of a real upload list
+   are none of a document's business. So this still answers the page's own two calls
+   with an invented channel belonging to the demo profile's own `press@northwind.example`
+   — and the decay block is computed by the page's **own engine** from the invented
+   uploads below, so the card in the picture is the card that arithmetic really
+   produces rather than a table drawn by hand.
+
+   `// ponytail:` a fixed month, computed once at load, not a rolling read: a still is a
+   picture of a page, and a date that moved between two runs would make the picture
+   hard to diff. */
+const YT_END = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+/* Whole days back from the report's own window end, so an age and a publish date can
+   never disagree about which day the window closed. */
+const ytBack = (days) =>
+  new Date(Date.parse(`${YT_END}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10)
+const ytIso = (days) => `${ytBack(days)}T09:00:00.000Z`
+
+/* A month of weekdays with one launch spike: the shape the chart exists to show, with
+   a bump for the rolling average to smooth and a quiet week either side of it. */
+const YT_DAILY = [
+  9640, 11250, 12180, 10940, 13620, 15240, 8940,
+  10120, 11860, 12440, 10980, 41200, 18760, 14220,
+  11380, 10640, 12480, 13110, 11420, 8630, 7920,
+  9870, 11460, 12010, 10540, 13980, 14870, 9410,
+]
+const YT_WINDOW_VIEWS = YT_DAILY.reduce((sum, value) => sum + value, 0)
+
+/* Every count a tile reads, derived from the window's own views so the six tiles and
+   the chart cannot print two different totals. Both windows go through this, which is
+   why the deltas are believable instead of all zero. */
+const ytTotals = (views) => {
+  const gained = Math.round(views * 0.0016)
+  const lost = Math.round(views * 0.0004)
+  return {
+    views,
+    minutes: Math.round(views * 2.4),
+    avgViewSeconds: 142,
+    avgViewPercent: 38,
+    gained,
+    lost,
+    net: gained - lost,
+    likes: Math.round(views * 0.041),
+    comments: Math.round(views * 0.0018),
+    revenue: Number((views * 0.0071).toFixed(2)),
+    adRevenue: Number((views * 0.0062).toFixed(2)),
+  }
+}
+
+const YT_CHANNEL = {
+  id: 'UCNwStud10pr3550aa1b',
+  title: 'Northwind Studio',
+  handle: '@northwindstudio',
+  url: 'https://studio.youtube.com/channel/UCNwStud10pr3550aa1b',
+  subscribers: 184_000,
+  videos: 87,
+  views: 26_400_000,
+  uploads: 'UUNwStud10pr3550aa1b',
+}
+
+const YT_ROSTER = {
+  accounts: [
+    {
+      localpart: 'press',
+      email: 'press@northwind.example',
+      status: 'connected',
+      scopes: ['youtube.readonly', 'yt-analytics.readonly', 'youtube.force-ssl'],
+      missing: [],
+      hasToken: true,
+      channels: [YT_CHANNEL],
+      error: null,
+    },
+  ],
+  readAt: new Date().toISOString(),
+}
+
+/* The uploads the window ranked, ten of them, one a Short and one unlisted so the
+   table's tag and the "waiting on you" strip both have something to say. */
+const YT_VIDEOS = [
+  { id: 'nwShelf0001', title: 'The shelf that paid for itself', views: 21480, durationSeconds: 812, published: ytBack(18), privacy: 'public', lifetimeViews: 246_000 },
+  { id: 'nwPress0002', title: 'Behind the press: a week in the studio', views: 14260, durationSeconds: 1044, published: ytBack(25), privacy: 'public', lifetimeViews: 188_400 },
+  { id: 'nwZine00003', title: 'We reprinted our first zine', views: 11940, durationSeconds: 967, published: ytBack(33), privacy: 'public', lifetimeViews: 152_800 },
+  { id: 'nwPrice0004', title: 'Pricing a run of 300', views: 9320, durationSeconds: 640, published: ytBack(41), privacy: 'public', lifetimeViews: 118_600 },
+  { id: 'nwProof0005', title: 'A press, a plan, and a bad first print', views: 7860, durationSeconds: 1180, published: ytBack(52), privacy: 'public', lifetimeViews: 96_400 },
+  { id: 'nwPaper0006', title: 'Paper weights, explained in 54 seconds', views: 6410, durationSeconds: 54, published: ytBack(9), privacy: 'public', lifetimeViews: 74_200 },
+  { id: 'nwMail00007', title: 'Ask us anything: spring mailbag', views: 5220, durationSeconds: 1420, published: ytBack(63), privacy: 'public', lifetimeViews: 68_900 },
+  { id: 'nwSmall0008', title: 'Our smallest print run yet', views: 4180, durationSeconds: 512, published: ytBack(74), privacy: 'unlisted', lifetimeViews: 52_400 },
+  { id: 'nwRush00009', title: 'Why we stopped rushing the proofs', views: 3640, durationSeconds: 733, published: ytBack(96), privacy: 'public', lifetimeViews: 48_100 },
+  { id: 'nwTour00010', title: 'Studio tour, take nine', views: 3110, durationSeconds: 886, published: ytBack(121), privacy: 'public', lifetimeViews: 44_600 },
+].map((video) => ({
+  ...video,
+  likes: Math.round(video.views * 0.045),
+  comments: Math.round(video.views * 0.0022),
+  minutes: Math.round(video.views * 2.2),
+}))
+
+const YT_PLAYLISTS = [
+  { id: 'PLnwStartPrint0', title: 'Start a print studio', videoCount: 12, totalViews: 84_200, minutes: 201_600, lifetimeViews: 612_400, medianViews: 41_800, growth: 1.4, shorts: 3, longform: 9, counted: 12, totalDurationSeconds: 9_260, averageDurationSeconds: 772, oldestPublishedAt: ytBack(690), newestPublishedAt: ytBack(18), newestPublished: ytBack(640) },
+  { id: 'PLnwShelfEcon01', title: 'Shelf economics', videoCount: 8, totalViews: 61_400, minutes: 147_400, lifetimeViews: 388_100, medianViews: 44_200, growth: 0.8, shorts: 1, longform: 7, counted: 8, totalDurationSeconds: 6_180, averageDurationSeconds: 773, oldestPublishedAt: ytBack(540), newestPublishedAt: ytBack(33), newestPublished: ytBack(520) },
+  { id: 'PLnwPressCare02', title: 'Press care and feeding', videoCount: 6, totalViews: 38_900, minutes: 93_400, lifetimeViews: 214_600, medianViews: 33_100, growth: null, shorts: 0, longform: 6, counted: 6, totalDurationSeconds: 5_040, averageDurationSeconds: 840, oldestPublishedAt: ytBack(610), newestPublishedAt: ytBack(52), newestPublished: ytBack(600) },
+  { id: 'PLnwPaperTest03', title: 'Paper tests', videoCount: 5, totalViews: 24_600, minutes: 59_000, lifetimeViews: 96_800, medianViews: 18_400, growth: 2.1, shorts: 2, longform: 3, counted: 5, totalDurationSeconds: 2_760, averageDurationSeconds: 552, oldestPublishedAt: ytBack(380), newestPublishedAt: ytBack(9), newestPublished: ytBack(370) },
+  { id: 'PLnwTours00004', title: 'Studio tours', videoCount: 4, totalViews: 17_300, minutes: 41_500, lifetimeViews: 74_200, medianViews: 17_100, growth: 0.6, shorts: 1, longform: 3, counted: 4, totalDurationSeconds: 3_480, averageDurationSeconds: 870, oldestPublishedAt: ytBack(300), newestPublishedAt: ytBack(121), newestPublished: ytBack(290) },
+].map((row) => ({ ...row, channelId: YT_CHANNEL.id }))
+
+const YT_TRAFFIC = [
+  { name: 'YouTube search', share: 38.4 },
+  { name: 'Suggested videos', share: 24.1 },
+  { name: 'Subscriber feed', share: 13.8 },
+  { name: 'Direct or unknown', share: 9.2 },
+  { name: 'Playlists', share: 6.4 },
+  { name: 'External links', share: 5 },
+  { name: 'Other YouTube pages', share: 3.1 },
+].map((row) => ({ ...row, views: Math.round((YT_WINDOW_VIEWS * row.share) / 100) }))
+
+/* Three of the six waiting threads, named the way `commentThreads.list` names them. */
+const YT_COMMENTS = [
+  { id: 'UgxNw1', author: 'Avery', text: 'Did the second run sell through as fast as the first?', likes: 14, videoId: 'nwShelf0001', videoTitle: 'The shelf that paid for itself', publishedAt: ytIso(12), waitingDays: 12 },
+  { id: 'UgxNw2', author: 'Blake', text: 'What paper weight is the zine cover? Asking for a reprint.', likes: 6, videoId: 'nwZine00003', videoTitle: 'We reprinted our first zine', publishedAt: ytIso(4), waitingDays: 4 },
+  { id: 'UgxNw3', author: 'Casey', text: 'Is the studio open for visits in June?', likes: 2, videoId: 'nwTour00010', videoTitle: 'Studio tour, take nine', publishedAt: ytIso(2), waitingDays: 2 },
+]
+
+/* The catalogue *behind* the ranked table: the old uploads that still earn a little,
+   which is the whole subject of the decay card. Their window views sit below the tenth
+   ranked video on purpose, so the two tables do not contradict each other. */
+const YT_DECAY = decayOf({
+  videos: [
+    { id: 'nwOldPr00001', title: 'Our first print run', ageDays: 540, lifetimeViews: 92_400, windowViews: 0, privacy: 'public' },
+    { id: 'nwOldSh00002', title: 'The shelf nobody bought', ageDays: 240, lifetimeViews: 18_600, windowViews: 0, privacy: 'public' },
+    { id: 'nwOldPr00003', title: 'How we chose our first press', ageDays: 610, lifetimeViews: 412_000, windowViews: 260, privacy: 'public' },
+    { id: 'nwOldPa00004', title: 'Paper tests: eleven stocks', ageDays: 380, lifetimeViews: 268_400, windowViews: 1_240 },
+    { id: 'nwOldGu00005', title: 'We bought the wrong guillotine', ageDays: 95, lifetimeViews: 42_000, windowViews: 640, privacy: 'public' },
+    { id: 'nwOldLo00006', title: 'Pricing, the long version', ageDays: 690, lifetimeViews: 490_000, windowViews: 2_880 },
+    { id: 'nwOldWe00007', title: 'A week of proofs', ageDays: 300, lifetimeViews: 168_000, windowViews: 2_410 },
+    { id: 'nwOldIn00008', title: 'Ink, and the smell of it', ageDays: 210, lifetimeViews: 96_000, windowViews: 2_060 },
+    { id: 'nwOldTo00009', title: 'Studio tour, take one', ageDays: 92, lifetimeViews: 2_300, windowViews: 1_180 },
+    { id: 'nwOldBa00010', title: "Our landlord's basement", ageDays: 150, lifetimeViews: 6_400, windowViews: 1_540 },
+    { id: 'nwYoun000011', title: 'Shelf economics, part two', ageDays: 45, lifetimeViews: 9_600, windowViews: 2_180 },
+  ].map((video) => ({ ...video, published: ytBack(video.ageDays), privacy: 'public' })),
+  windowDays: 28,
+  windowEnd: YT_END,
+})
+
+/* Invented readings, so the three model panes have a shape in the still: the panel is
+   what this image exists to show, and an empty state teaches nothing about it. Every
+   sentence here is written by hand, not by a model, and says so in the panel's footer. */
+const ytReading = (kind, reading, sources = { videos: 10, comments: 3, trends: 0 }) => ({
+  at: Date.now() - 5 * 60_000,
+  kind,
+  agent: 'campaign-writer',
+  model: 'demo',
+  reading,
+  sources: { windowStart: ytBack(27), windowEnd: YT_END, ...sources },
+})
+
+const YT_READINGS = {
+  audience: ytReading('audience', {
+    summary:
+      'Mostly small studios and one-person print shops who found the channel through search while pricing their first run. They stay for the numbers, not the tours: the pricing videos are watched to the end and the studio tours are clicked away from.',
+    segments: [
+      { name: 'First-run buyers', why: 'They arrive from search on a pricing question and leave once the number is on screen.' },
+      { name: 'Returning printers', why: 'They watch the paper tests twice and comment with follow-up questions about stock.' },
+      { name: 'Shelf-curious retailers', why: 'They come from the shelf video and ask what sold, which is a question the channel never answers.' },
+    ],
+    wants: ['what a run actually costs', 'which paper lasts', 'whether the shelf sold out'],
+    makeNext: [
+      { title: 'What a 300-run costs, line by line', angle: 'The pricing video is the most-watched upload; this answers the question its comments keep asking.', videoId: 'nwPrice0004' },
+      { title: 'The shelf, six months later', angle: 'Every comment on the shelf video asks what sold. Answer it on camera.', videoId: 'nwShelf0001' },
+    ],
+  }),
+  gap: ytReading('gap', {
+    ideas: [
+      { topic: 'The cost breakdown nobody filmed', why: 'Pricing is the highest-viewed upload and its comments ask for the receipt.', firstStep: 'Film one run and read the invoice on camera.', videoId: 'nwPrice0004', videoTitle: 'Pricing a run of 300' },
+      { topic: 'Paper, after a year on the shelf', why: 'The paper tests are watched twice by returning printers, and nothing covers ageing.', firstStep: 'Pull the year-old samples and shoot them side by side.', videoId: 'nwPaper0006', videoTitle: 'Paper weights, explained in 54 seconds' },
+    ],
+  }),
+  trendjacking: ytReading('trendjacking', {
+    ideas: [
+      { topic: 'Small-run printing against the price story', why: 'A national price story is the week the pricing video is already being searched.', firstStep: 'Cut a two-minute answer to the headline using the 300-run numbers.', trend: 'Harga kertas naik lagi', source: 'news · national' },
+    ],
+  }, { videos: 10, comments: 3, trends: 7 }),
+  playlists: ytReading('playlists', {
+    verdict:
+      'Two playlists earn far more per video than the channel average while holding almost nothing: PRODUK at 80× the median on four videos, and the writing playlist at 52× on one. The shelf economics playlist is the opposite — eight videos and a median that matches the channel. The first fix is a fifth video in PRODUK, not a new playlist.',
+    reviews: [
+      { id: 'stale-playlist:PLnwShelfEcon01', why: 'Earning 80× the channel median while nothing has been added since May.', firstStep: 'Add the six-month-later shelf video to this playlist when it is cut.' },
+      { id: 'thin-playlist:PLnwPaperTest03', why: 'One video carrying 52× the median is a promise the playlist does not keep.', firstStep: 'Move the two paper-test videos already published into it.' },
+    ],
+  }, { videos: 10, comments: 0, trends: 0 }),
+}
+
+const YT_DASHBOARD = {
+  account: 'press',
+  readAt: YT_ROSTER.readAt,
+  cached: false,
+  cacheTtlMs: 86_400_000,
+  channel: { ...YT_CHANNEL, bound: false },
+  window: {
+    days: 28,
+    start: ytBack(27),
+    end: YT_END,
+    prevStart: ytBack(55),
+    prevEnd: ytBack(28),
+  },
+  scopes: { analytics: true, revenue: true, comments: true },
+  totals: ytTotals(YT_WINDOW_VIEWS),
+  previous: ytTotals(Math.round(YT_WINDOW_VIEWS * 0.84)),
+  series: YT_DAILY.map((views, index) => ({ day: ytBack(27 - index), views })),
+  videos: YT_VIDEOS,
+  videoCount: 50,
+  decay: YT_DECAY,
+  channelVideos: YT_CHANNEL.videos,
+  lifetime: false,
+  playlists: YT_PLAYLISTS,
+  traffic: YT_TRAFFIC,
+  comments: YT_COMMENTS,
+  unreplied: 6,
+  calls: [
+    ['reports.query · totals', 412],
+    ['reports.query · previous window', 388],
+    ['reports.query · daily series', 336],
+    ['reports.query · videos', 344],
+    ['reports.query · traffic sources', 302],
+    ['reports.query · playlists', 298],
+    ['reports.query · revenue', 316],
+    ['reports.query · revenue, previous window', 304],
+    ['videos.list', 214],
+    ['commentThreads.list', 268],
+  ].map(([call, ms]) => ({ call, ok: true, ms })),
+  /* One `channels.list` in the connector helper, plus the two `.list` calls above. */
+  quotaUnits: 3,
+}
+
 /* The stills worth taking on the seeded profile: a route per name, so a typo is
    answered with the list instead of a picture of a 404. */
 const ROUTES = {
@@ -97,6 +332,11 @@ const ROUTES = {
 
 /* One still per connector page — `docs/connectors/<id>.md` each embeds its own. */
 for (const id of INSTALLABLE) ROUTES[`connector-${id}`] = (workspace) => `/${workspace}/connectors/${id}`
+/* Except the one whose subject is its second tab: the decay card lives on the
+   Dashboard, and the bare address is the Overview pane — a still of the wrong tab is
+   the same failure as a still of a locked one. */
+ROUTES['connector-youtube-studio'] = (workspace) =>
+  `/${workspace}/connectors/youtube-studio?tab=dashboard`
 
 if (SHOT && !ROUTES[SHOT]) {
   console.error(`[demo] no route for --screenshot ${SHOT}. Seeded: ${Object.keys(ROUTES).join(', ')}`)
@@ -229,6 +469,7 @@ async function takeStill() {
       ])
     }
     if (SHOT === 'connector-tailscale') await stubTailscale(page)
+    if (SHOT === 'connector-youtube-studio') await stubYoutubeStudio(page)
     await page.goto(`${base}${ROUTES[SHOT](DEMO.workspace)}`, { waitUntil: 'networkidle' })
     await wait(page, 1200)
     if (FITS_PAGE) {
@@ -262,6 +503,33 @@ async function stubTailscale(page) {
     const fn = String(route.request().postDataJSON()?.fn || '')
     if (!fn.startsWith('tailscale.')) return route.continue()
     const data = fn === 'tailscale.serve' ? SERVING : TAILNET
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, data }),
+    })
+  })
+}
+
+/** Answer the YouTube Studio page's own two calls with the invented channel above,
+ *  and let every other call through to the server.
+ *
+ *  The same interception the tailnet still uses, and for the same reason: the page
+ *  under the picture is the real page, and only the reads that would leave this
+ *  machine are replaced. Both answers are named explicitly — a third call falls
+ *  through to the server rather than being handed a dashboard it did not ask for. */
+async function stubYoutubeStudio(page) {
+  const answers = { 'youtube.roster': YT_ROSTER, 'youtube.dashboard': YT_DASHBOARD }
+  await page.route('**/__entity/call', (route) => {
+    const body = route.request().postDataJSON() || {}
+    const fn = String(body.fn || '')
+    /* A reading is asked for by kind, so it is answered by kind: `youtube.reading` with
+       `audience` is that panel, not a dashboard. */
+    const data =
+      fn === 'youtube.reading' || fn === 'youtube.analyse'
+        ? YT_READINGS[String(body.args?.kind || '')] || null
+        : answers[fn]
+    if (!data) return route.continue()
     return route.fulfill({
       status: 200,
       contentType: 'application/json',

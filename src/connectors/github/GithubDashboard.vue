@@ -96,9 +96,15 @@ const windowMonths = computed(() => {
 const ttlText = computed(() => ttlWords(github.cacheTtlMs))
 const cacheUntil = computed(() => cachedUntil(github.readAt, github.cacheTtlMs))
 const cacheNote = computed(() => cacheNoteOf({ cached: github.cached, ttlMs: github.cacheTtlMs }))
-const stamp = computed(() =>
-  readStamp({ readAt: github.readAt, loading: github.loading, ttlMs: github.cacheTtlMs }),
-)
+const stamp = computed(() => {
+  /* A stored answer past its day is painted first and re-read at once — saying so is
+     the difference between a stale number and a wrong one. */
+  if (github.stale && github.readAt) {
+    const read = readStamp({ readAt: github.readAt, ttlMs: 0 })
+    return `${read} · ${github.reading ? 'refreshing…' : 'stale'}`
+  }
+  return readStamp({ readAt: github.readAt, loading: github.loading, ttlMs: github.cacheTtlMs })
+})
 
 /* ── the six counts ────────────────────────────────────────────────
    A count is `null` when the login that owns it lacks the scope to see all of
