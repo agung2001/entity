@@ -2078,6 +2078,13 @@ table.dsh-tbl {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* The second series: the 7-day mean, drawn thinner and in the muted ink so the daily
+   line stays the one being read. No new colour — a third hue here would read as a
+   third measurement. */
+.yt-chart .line.mean {
+  stroke: var(--muted);
+  stroke-width: 1.25;
+}
 /* A hole, not a highlight: the band under the peak is already the hero colour, so
    a solid dot would disappear into the thing it is marking. */
 .yt-chart .dot {

@@ -662,7 +662,19 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
        exactly what the card exists to show. ponytail: this is an average pace over the
        window, not a slope — upgrade: one `video`+`day` series per row, a much bigger
        payload, only if a channel asks to tell a week-one spike from a slow bleed. */
-    decay = decayOf({ videos: joined, windowDays: window.days, windowEnd: window.end })
+    decay = decayOf({
+      /* The table's `views` is this function's `windowViews`: one name for the window's
+         count here, because the lifetime count is the other half of the ratio. */
+      videos: joined.map((video) => ({
+        id: video.id,
+        title: video.title,
+        published: video.published,
+        lifetimeViews: video.lifetimeViews,
+        windowViews: video.views,
+      })),
+      windowDays: window.days,
+      windowEnd: window.end,
+    })
   } else {
     const fallback = await fallbackVideos(channelToken, picked, calls)
     videos = fallback.videos

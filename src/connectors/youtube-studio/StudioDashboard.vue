@@ -245,6 +245,18 @@ const kpis = computed(() => {
       : null
   const avg = N(t?.avgViewSeconds) > 0 ? mmss(t.avgViewSeconds) : null
   const subscribers = num(channel.value?.subscribers)
+  /* Both of these already arrived — the percentage on the same Analytics row as the
+     watch time, the subscriber total on the `channels.list` the chip row made — and both
+     only ever lived in a `title` tooltip. A number that needs a hover is a number nobody
+     quotes, so they take the note line their neighbours already use. */
+  const watched = Number.isFinite(N(t?.avgViewPercent))
+    ? `${Math.round(N(t.avgViewPercent))}% watched`
+    : null
+  const subscriberNote = subscribers ? `${subscribers} subscribers` : null
+  const gainedLost =
+    Number.isFinite(N(t?.gained)) && Number.isFinite(N(t?.lost))
+      ? `${num(t.gained)} gained · ${num(t.lost)} lost`
+      : null
   /* Lifetime views, so the window's number has a denominator the channel already
      knows. `channels.list` hands it over; when it did not, the tile says only what
      it measured. */
@@ -275,7 +287,7 @@ const kpis = computed(() => {
       k: 'Watch time',
       value: hours(t?.minutes) ?? '—',
       delta: watchDelta,
-      note: avg ? `avg ${avg} per view` : watchDelta ? `vs prev ${span} d` : null,
+      note: [watched, avg ? `avg ${avg} per view` : null].filter(Boolean).join(' · ') || (watchDelta ? `vs prev ${span} d` : null),
       unread: noAnalytics ? 'no analytics scope' : null,
       title: noAnalytics
         ? 'estimatedMinutesWatched — needs analytics'
@@ -286,10 +298,7 @@ const kpis = computed(() => {
       k: 'Net subscribers',
       value: signed(t?.net) ?? '—',
       delta: change(t?.net, p?.net),
-      note:
-        Number.isFinite(N(t?.gained)) && Number.isFinite(N(t?.lost))
-          ? `${num(t.gained)} gained · ${num(t.lost)} lost`
-          : null,
+      note: [subscriberNote, gainedLost].filter(Boolean).join(' · ') || null,
       unread: noAnalytics ? 'no analytics scope' : null,
       title: noAnalytics
         ? 'subscribersGained − subscribersLost — needs analytics'
@@ -364,6 +373,8 @@ const waiting = computed(() => {
 const W = 640
 const BASE = 116
 const TOP = 8
+/* A week of days is the shortest run with a shape rather than a day's noise. */
+const AVG_DAYS = 7
 const chart = computed(() => {
   const rows = payload.value?.series
   if (!Array.isArray(rows) || !rows.length) return null
@@ -379,9 +390,30 @@ const chart = computed(() => {
   /* The area closes down to the strip below the baseline, so a flat line still
      fills its band instead of drawing a hairline nobody can see. */
   const area = `M0,120 ${line.replace(/^M/, 'L')} L${W},120 Z`
+  /* The 7-day mean of the same series, computed here because it is arithmetic on
+     numbers already on screen: no second query, no second field in the payload. A window
+     shorter than a week has no mean to draw, so none is drawn — a mean of four days is
+     not a 7-day average, and faking one would be a line the data never had. */
+  const means =
+    views.length >= AVG_DAYS && peak > 0
+      ? views.map((_, index) => {
+          const run = views.slice(Math.max(0, index - (AVG_DAYS - 1)), index + 1)
+          return run.reduce((sum, value) => sum + value, 0) / run.length
+        })
+      : null
+  const avg = means
+    ? means
+        .map((value, index) => {
+          const x = Number((index * step).toFixed(1))
+          const y = peak > 0 ? Number((BASE - (value / peak) * (BASE - TOP)).toFixed(1)) : BASE
+          return `${index ? 'L' : 'M'}${x},${y}`
+        })
+        .join(' ')
+    : null
   const index = views.indexOf(peak)
   return {
     line,
+    avg,
     area,
     peak,
     peakDay: rows[index]?.day || '',
@@ -408,11 +440,16 @@ const dailyStats = computed(() => {
 })
 const chartLabel = computed(() => {
   const w = windowInfo.value
-  if (!w?.start) return 'Views per day.'
+  if (!w?.start) return `Views per day, with the ${AVG_DAYS}-day moving average.`
   const span = `${dayText(w.start)} to ${dayText(w.end, true)}`
   if (!chart.value) return `Views per day, ${span}. This grant cannot read Analytics.`
   if (chart.value.empty) return `Views per day, ${span}. No views recorded in this window.`
-  return `Views per day, ${span}. Highest day ${num(chart.value.peak)} views on ${dayText(chart.value.peakDay)}.`
+  /* Both series are named, and the one that is missing says why: a reader who hears only
+     "views per day" from a screen reader has half the chart. */
+  const second = chart.value.avg
+    ? `The quieter second line is the ${AVG_DAYS}-day moving average.`
+    : `No average is drawn: the window is shorter than ${AVG_DAYS} days.`
+  return `Views per day and their ${AVG_DAYS}-day moving average, ${span}. Highest day ${num(chart.value.peak)} views on ${dayText(chart.value.peakDay)}. ${second}`
 })
 /* No series is not an empty series: one is a scope to grant, the other is a quiet
    month, and the two sentences are not interchangeable. */
@@ -829,6 +866,9 @@ onMounted(async () => {
             <line class="grid" x1="0" y1="116" x2="640" y2="116" />
             <path class="area" :d="chart.area" />
             <path class="line" :d="chart.line" />
+            <!-- Over the daily line, in the muted ink and thinner: the average is the trend
+                 under the noise, not a second measurement to read against the first. -->
+            <path v-if="chart.avg" class="line mean" :d="chart.avg" />
             <circle v-if="chart.dot" class="dot" :cx="chart.dot.x" :cy="chart.dot.y" r="2.6" />
           </svg>
           <div v-else-if="studio.loading" class="dsh-skel" style="width: 100%; height: 120px"></div>
