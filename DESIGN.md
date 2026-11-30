@@ -1042,6 +1042,25 @@ turn can write.
 - **A task's brief is the expansion of one row.** Same shelf, same reference, same
   draft-then-link rules; it exists for the person doing that task, not for the
   person deciding whether to pursue the goal.
+- **Both documents are designed, not typed.** Most people read by looking, so a
+  brief is a page with a palette, a mark on every heading and one gesture of
+  motion — never a column of grey paragraphs. The rule lives in `DESIGN` in
+  `goal-brief.cjs` and is prepended to both instructions, so it cannot be true of
+  the goal brief and forgotten by the task brief:
+  - **Colour from a `:root` of named tokens** — ink, muted, hairline, paper, tint,
+    one accent and its quiet pair — and every colour on the page comes from them.
+    A second palette is two pages wearing one name.
+  - **An inline `<svg>` on every section heading**, hand-written, `currentColor`,
+    `aria-hidden`. A fact that repeats (the deadline, the metric, the owner)
+    repeats as the same glyph. Not emoji, not an icon font, not a URL.
+  - **Motion in CSS only**, because the preview runs no scripts: cards rise once
+    on a staggered `animation-delay`, a bar grows from zero, the one live number
+    pulses twice. Two or three gestures that point at what the section says.
+  - **A page that is whole under `prefers-reduced-motion: reduce`.** One `@media`
+    block turns every animation off; nothing may depend on movement to be read.
+  - **Cards and tables, not paragraphs.** One idea per card, the number large and
+    its label small. A section that is a heading plus two paragraphs has been
+    typed, not designed.
 - **The plan asks for an artefact, not an audit.** `INSTRUCTION` in
   `goal-draft.cjs` requires every task to produce a named thing that exists
   afterwards, and names the verbs that fail it (`audit`, `review`, `explore`,
@@ -1192,8 +1211,9 @@ a five-button footer, and a four-line paragraph explaining that a brief is an
 artifact. Nothing was wrong and nothing was pleasant to look at.
 
 - **One line of context per answer, the control on the same line.** `How it reads`
-  → three segments, `Format` → two segments, then the note. A choice worth two
-  words does not get a panel; the turn is the only expensive thing in the dialog.
+  → three segments, then the note. There is no `Format` row: a brief is a page.
+  A choice worth two words does not get a panel; the turn is the only expensive
+  thing in the dialog.
 - **The head says what is being written**: the task title, then one mono line —
   goal · due · `one turn with <entity>`. Not a paragraph about the store.
 - **A linked document is a bar, not a footer full of verbs.** The file name,
@@ -1210,7 +1230,20 @@ artifact. Nothing was wrong and nothing was pleasant to look at.
   over many plans is not the place that owns one.
 - **The bar exists only while something is ticked**, and it says what it will
   spend: `N selected · with a mockup · Write N briefs`. It runs in the same pool as
-  the post-create run and the same `brief-run` panel counts it.
+  the post-create run.
+- **The bar is also the receipt, because it is where the button was.** A batch of
+  eight rows is eight full documents: minutes, not seconds. The bar is
+  `sticky bottom` under the table, so it is the one surface on screen when the
+  click happens — and the `brief-run` panel is above the plan card, thousands of
+  pixels away. So the ticks stay for the whole run (the timer that ends the
+  receipt is what clears them, never the click), the controls step aside, and the
+  bar says `Writing 3 of 8 · #4 … · 42s` with a filling track, then
+  `8 of 8 briefs written` — or `2 briefs failed — open a row to write it again`,
+  because a failure that is only a shorter list is a failure nobody sees.
+- **One run, one receipt.** The panel renders only when no box is ticked
+  (`v-if="briefRun && !selectedCount"`), which is the post-create path: it ticks
+  nothing, so the panel above the rows is where it reports. Two live receipts for
+  one run is the same count in two places, which this file has paid for before.
 - **A batch rewrites exactly what was ticked.** The post-create run skips rows that
   already have a brief (a reload must not spend a turn twice); a selection writes
   the rows the person chose even if one already has a document, because writing
@@ -1251,11 +1284,18 @@ that is a document, not a column.
   by the entity that owns the task; `Link an existing artifact` is a reference and
   spends nothing. Writing is never a side effect of opening the dialog — the
   primary is the click that pays.
-- **HTML is the brief.** A styled, self-contained page with the sections —
-  *Done when*, *Steps*, *Risks and open questions*, *Context* — and, when the task
-  is visual, the mockup itself inside it. Markdown is still offered as the plain
-  file, but the default and the post-create run are HTML: a brief that reads like
-  a page is read; a `.md` file beside it is not.
+- **HTML is the brief — there is no other format.** A styled, self-contained page
+  with the sections — *Done when*, *Steps*, *Risks and open questions*, *Context* —
+  and, when the task is visual, the mockup itself inside it. Markdown was offered
+  beside it for a year and produced a file the shelf can only show as source, so
+  the choice is gone rather than defaulted: `goal-brief.cjs` writes one format,
+  `briefName` names every file `.html`, the dialog has no format control, and
+  `goals.briefLink` refuses a file that is not a page. **The record has one value,
+  not two with one of them retired:** `briefOf` writes `format: 'html'` and there
+  is no `md` in the schema to fall back to. What a link *wears* is the file's own
+  answer — the goal page paints `ArtifactHtmlPreview` when `artifact.read` says
+  `ext: '.html'` — so an old `.md` reference opens as the text it is without the
+  record ever claiming a second format.
 - **Unlink does not delete.** The brief is somebody's afternoon; removing the
   reference leaves the artifact where it is. Writing a new one allocates a new
   artifact and relinks, so the old one is the history.
@@ -1697,6 +1737,9 @@ tokens and time per keystroke. It is not the answer:
 | Two glyphs on one row say the same thing | The station's tile already draws a machine; a server icon beside the name is the second one | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A field's bottom border touches the table's top border | Two hairlines a pixel apart read as one thick rule: the field wants a gap *below*, even when it wants none above | `tests/e2e/full/24-machines-fleet.spec.js` |
 | The card under a turn shows the previous version of a file that turn revised | The read cache is keyed by the id and validated by `modifiedAt:size`; dropping an entry moves `artifacts.revision`, and every surface that painted an artifact re-asks when it moves | `npm test` (`artifact-read-cache`), `tests/e2e/full/05-artifacts.spec.js` (*a file a later turn rewrites in place*) |
+| A brief is a `.md` file, so the one surface that reads it shows source instead of a page | A brief is HTML, and it is the only format: the writer, the filename, the dialog and the link verb all refuse the second one | `npm test` (`goal-brief`, `ui-contract`) |
+| A button starts a minutes-long batch, clears its own selection and reports somewhere off screen — so the click looks like nothing happened | The bar that spent the turn keeps the ticks and carries the receipt (`Writing 3 of 8`, the row, the clock, a filling track, then `8 of 8 briefs written`); the panel stands down while it does | `npm test` (`ui-contract`: *a batch reports itself in the bar*) |
+| A generated document is a column of grey paragraphs, so the person it is for skims one line and closes it | The page is designed like a handover — `:root` palette, an icon per heading, one CSS gesture — and the design rule is part of the prompt for both documents | `npm test` (`ui-contract`: *a brief is a designed page*) |
 | A file another process wrote is missing from the thread for a moment | The shelf snapshot is time-based in both processes: the watcher's `onChange` drops it (`chat.forgetWorkspaceCaches`) instead of waiting out the clock | `npm test` (`chat-artifacts`: *a revision from another process*) |
 | A dashboard re-reads on every visit, or its `cached 15 min` label outlives the constant | One read a day into `<ENTITY_HOME>/github-dashboard.json`, refreshed only by the explicit verb or the expiry, and the label reads `cacheTtlMs` from the payload instead of typing the number | `electron/connectors/github/dashboard.cjs`, `connectors/github/GithubDashboard.vue` (see *A dashboard caches for a day, in a file*) |
 | A right-aligned column has a left-aligned header | Align the desk's label to the cell's own `justify-content`, or it reads as a different column | `tests/e2e/full/24-machines-fleet.spec.js` |

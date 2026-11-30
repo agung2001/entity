@@ -96,6 +96,27 @@ test('the level is a field of the goal, and a rewrite keeps it', () => {
   goals.update({ workspace: id, id: stored.id, brief: briefRef })
   assert.deepEqual(goals.read({ workspace: id }).goals[0].brief, briefRef, 'the document is a reference, not prose')
 
+test('a brief has one format, and the file decides how it is painted', () => {
+  const { workspace: id, goal } = seeded()
+  /* One format, not one format plus a retiree: nothing may write `md`, so nothing
+     may read it back either. An old record holding it is normalised, and what the
+     page *wears* comes from the file's extension, which the shelf reports. */
+  const stored = goals.read({ workspace: id }).goals[0]
+  goals.update({ workspace: id, id: stored.id, brief: { id: 'old/brief.md', format: 'md', at: 'then' } })
+  assert.equal(goals.read({ workspace: id }).goals[0].brief.format, 'html', 'the record cannot claim a second format')
+
+  const row = goal.tasks[0]
+  goals.briefTask({ workspace: id, id: goal.id, task: row.id, brief: { id: 'x.md', format: 'md', at: 'then' } })
+  assert.equal(goals.read({ workspace: id }).goals[0].tasks[0].brief.format, 'html', 'on a row too')
+
+  const store = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'electron', 'goals-store.cjs'), 'utf8')
+  assert.ok(!/'md'/.test(store), 'there is no markdown value left in the schema')
+  assert.ok(!/BRIEF_FORMATS/.test(store), 'and no list to name a second one')
+
+  const view = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'src', 'views', 'GoalView.vue'), 'utf8')
+  assert.match(view, /v-if="goalBriefArtifact\.ext === '\.html'"/, 'the page is painted from the file, not from the record')
+})
+
   goals.update({ workspace: id, id: stored.id, brief: null })
   assert.equal(goals.read({ workspace: id }).goals[0].brief, null, 'null unlinks it without deleting the file')
 })
@@ -340,8 +361,8 @@ test("the brief has a “how we’ll know” section, and refuses to invent a nu
   assert.match(withConnector, /Connectors attached to this goal[\s\S]*GitHub · account acme · pull requests/, 'named with its account')
   assert.ok(!/not a connector/.test(withConnector), 'and only the connector picks')
 
-  for (const instruction of [brief.INSTRUCTION_MD, brief.INSTRUCTION_HTML, brief.INSTRUCTION_GOAL]) {
-    assert.match(instruction, /A screen that shows a number shows the number/, 'the rule reaches every format')
+  for (const instruction of [brief.INSTRUCTION_HTML, brief.INSTRUCTION_GOAL]) {
+    assert.match(instruction, /A screen that shows a number shows the number/, 'the rule reaches every document')
     assert.match(instruction, /never a plausible-looking number you were not given/i, 'and forbids an invented figure')
     assert.match(instruction, /em dash and the sentence naming the read/, 'saying what fills the gap instead')
   }
@@ -395,13 +416,13 @@ test('a digest of nothing is empty, not a crash', async () => {
   assert.equal(await draft.digest('plan the week', []), '', 'no mentions and no attachments is no context')
 })
 
-test('the document is cleaned into a real file, whichever format', () => {
-  const fenced = brief.clean('```html\n<h1>Hi</h1>\n```', 'html')
+test('the document is cleaned into a real page', () => {
+  const fenced = brief.clean('```html\n<h1>Hi</h1>\n```')
   assert.match(fenced, /^<!doctype html>/, 'a bare fragment gets a document shell')
   assert.doesNotMatch(fenced, /```/, 'and the fence a model added anyway is gone')
   assert.match(fenced, /<h1>Hi<\/h1>/)
 
-  const whole = brief.clean('<!doctype html><html><body>x</body></html>', 'html')
+  const whole = brief.clean('<!doctype html><html><body>x</body></html>')
   assert.equal((whole.match(/<!doctype html>/gi) || []).length, 1, 'a complete document is not wrapped twice')
 
   /* the failure this replaced: the model prefaced the page with a sentence and
@@ -409,7 +430,6 @@ test('the document is cleaned into a real file, whichever format', () => {
      the apology above the document */
   const prefaced = brief.clean(
     'This is a complete, self-contained HTML document for the goal.\n```html\n<!doctype html>\n<html><body><h1>Real</h1></body></html>\n```',
-    'html',
   )
   assert.doesNotMatch(prefaced, /This is a complete/, 'the preamble is not part of the document')
   assert.doesNotMatch(prefaced, /```/, 'and neither is the fence')
@@ -417,10 +437,35 @@ test('the document is cleaned into a real file, whichever format', () => {
   assert.equal((prefaced.match(/<\/html>/gi) || []).length, 1, 'and one closing tag')
   assert.match(prefaced, /<h1>Real<\/h1>/, 'the page itself survives')
 
-  const trailing = brief.clean('<!doctype html><html><body>x</body></html>\n\nHope this helps!', 'html')
+  const trailing = brief.clean('<!doctype html><html><body>x</body></html>\n\nHope this helps!')
   assert.doesNotMatch(trailing, /Hope this helps/, 'a note after the document is dropped too')
 
-  const md = brief.clean('```md\n# Title\n```', 'md')
-  assert.equal(md, '# Title', 'markdown is left as markdown')
-  assert.equal(brief.clean('   ', 'md'), '', 'an empty answer is empty, so the caller refuses it')
+  assert.equal(brief.clean('   '), '', 'an empty answer is empty, so the caller refuses it')
+})
+
+test('a brief is an HTML page, and the format is not a choice', () => {
+  /* Markdown was offered beside HTML for a year and nobody opened the file: the
+     shelf can only show a `.md` as source, and a brief is read by looking. So the
+     writer has one format, the dialog has no control for it, and a link to a
+     non-HTML file is refused instead of recorded as a second kind. */
+  assert.equal(brief.INSTRUCTION_MD, undefined, 'there is no markdown instruction to pick')
+  assert.match(brief.INSTRUCTION_HTML, /complete, self-contained HTML brief/, 'the task brief is a page')
+  assert.match(brief.INSTRUCTION_GOAL, /complete, self-contained HTML page/, 'and so is the goal brief')
+
+  /* the design rule travels with both, and it is the rule a designer hands over */
+  for (const instruction of [brief.INSTRUCTION_HTML, brief.INSTRUCTION_GOAL]) {
+    assert.match(instruction, /Design it like a designer hands over a screen/, 'the page is designed, not typed')
+    assert.match(instruction, /Colour\.\*\* Open the `<style>` with a `:root` of named tokens/, 'a palette, named once')
+    assert.match(instruction, /An icon on every section heading/, 'a mark on every heading')
+    assert.match(instruction, /hand-written inline `<svg>`/, 'drawn, not borrowed')
+    assert.match(instruction, /Motion, in CSS only/, 'movement, because the frame runs no scripts')
+    assert.match(instruction, /@keyframes/, 'with a named gesture')
+    assert.match(instruction, /prefers-reduced-motion/, 'and a page that is whole without it')
+    assert.match(instruction, /Structure, not paragraphs/, 'cards, not a wall of text')
+    assert.match(instruction, /No scripts, no remote fonts/, 'inside the sandbox it is rendered in')
+  }
+
+  /* a mockup is the same product, so it wears the same palette and marks */
+  assert.match(brief.INSTRUCTION_GOAL, /A screen wears the page[’']s own palette/, 'the screens keep the page’s colour')
+  assert.match(brief.INSTRUCTION_GOAL, /chart goes here/, 'and still may not draw a placeholder')
 })

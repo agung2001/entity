@@ -49,7 +49,6 @@ const EFFORTS = ['small', 'medium', 'large']
 const PRIVACY = ['private', 'workspace']
 const SCOPES = ['auto', 'only']
 const BACKDROPS = ['none', 'sky', 'stars', 'image']
-const BRIEF_FORMATS = ['md', 'html']
 const TOKEN_KINDS = ['connector', 'file', 'artifact', 'note', 'issue', 'draft']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
@@ -111,14 +110,21 @@ function tokenOf(raw) {
 }
 
 /** The task's brief is a reference, never the document: the file lives on the
-    artifact shelf, and the task keeps the id, the format and when it was made. */
+    artifact shelf, and the task keeps the id, the format and when it was made.
+
+    There is **one format**, because a brief is a page — the writer produces
+    HTML, `briefName` names the file `.html`, and `goals.briefLink` refuses
+    anything else. So the field carries a constant rather than a choice, and a
+    record written before that rule is not left holding a second value it can no
+    longer produce: what a link wears is decided by the file, which every surface
+    that opens it reads for itself. */
 function briefOf(raw) {
   if (!raw || typeof raw !== 'object') return null
   const id = text(raw.id, 500)
   if (!id) return null
   return {
     id,
-    format: BRIEF_FORMATS.includes(String(raw.format)) ? String(raw.format) : 'md',
+    format: 'html',
     at: String(raw.at || ''),
   }
 }

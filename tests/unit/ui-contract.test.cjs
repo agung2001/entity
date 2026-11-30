@@ -1011,12 +1011,35 @@ test('briefs run in a pool, as HTML, and the receipt says so', () => {
   assert.match(create, /A brief for each of \{\{ plural\(tasks\.length, 'task'\) \}\}/, 'and the per-task row, which is the expensive one')
   assert.match(view, /const parallel = Math\.min\(BRIEF_PARALLEL, pending\.length\)/, 'the run uses it')
   assert.match(view, /await Promise\.all\(Array\.from\(\{ length: parallel \}, worker\)\)/, 'tasks run together, not in a queue')
-  assert.match(view, /\{ format: 'html', harness: harnessFor\(task\), mockup \}/, 'the brief is HTML, and carries the mockup choice')
+  assert.match(view, /\{ harness: harnessFor\(task\), mockup \}/, 'the run carries the harness and the mockup choice, and no format')
   assert.match(view, /run\.completed \+= 1/, 'progress counts finished, not started')
   assert.match(view, /br-pool/, 'the panel names the pool')
   assert.match(brief, /const INSTRUCTION_HTML = \[/, 'the HTML instruction exists')
   assert.match(brief, /\*\*Done when\*\*/, 'as a document with the sections, not a mockup-only prompt')
-  assert.match(dialog, /const format = ref\('html'\)/, 'manual briefs default to HTML too')
+  /* One format. A Markdown brief was offered here and produced a file the shelf
+     could only show as source, so the choice is gone rather than defaulted. */
+  assert.ok(!/INSTRUCTION_MD/.test(brief), 'there is no markdown instruction left')
+  assert.ok(!/ref\('md'\)/.test(dialog), 'and no markdown format state in the dialog')
+  assert.ok(!/aria-label="Brief format"/.test(dialog) && !/>Markdown</.test(dialog), 'and no Markdown control')
+  assert.match(dialog, /const mode = ref\('write'\)/, 'writing still starts at a choice, never at a turn')
+})
+
+test('a brief is a designed page: palette, marks and motion, in CSS', () => {
+  const brief = fs.readFileSync(path.join(ROOT, 'electron', 'goal-brief.cjs'), 'utf8')
+  const rpc = fs.readFileSync(path.join(ROOT, 'electron', 'rpc.cjs'), 'utf8')
+
+  /* The person a brief is for reads by looking. The design rule is part of the
+     prompt, not a preference — and it is the same rule for both documents. */
+  assert.match(brief, /const DESIGN = \[/, 'the design rule is one block both instructions share')
+  assert.match(brief, /Design it like a designer hands over a screen/, 'named for what it is')
+  assert.match(brief, /An icon on every section heading/, 'a mark on every heading')
+  assert.match(brief, /Motion, in CSS only/, 'movement without a script')
+  assert.match(brief, /prefers-reduced-motion/, 'and a page that stands still on request')
+
+  /* The filename cannot come back as `.md`: the writer names every brief a page. */
+  assert.match(rpc, /function briefName\(goal, task\)/, 'the name is built from the goal and the row')
+  assert.doesNotMatch(rpc, /\.\$\{format === 'html' \? 'html' : 'md'\}/, 'and has one extension')
+  assert.match(rpc, /A brief is an HTML page, and that file is not one/, 'a link to a non-page is refused')
 })
 
 test('the goal says how we would know it moved, and names the rows that move it', () => {
@@ -1140,6 +1163,35 @@ test("a goal has one brief, and a task's brief is its expansion", () => {
     /tasks: goal\.tasks\.map\(\(entry\) => \(entry\.id === task\.id \? \{ \.\.\.entry, brief \} : entry\)\)/,
     'and the stale whole-list write is gone',
   )
+
+test('a batch reports itself in the bar, where the button was pressed', () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const css = fs.readFileSync(path.join(STYLES, 'goals.css'), 'utf8')
+
+  /* The bar is `sticky bottom` under the rows; the `brief-run` panel sits above the
+     plan card. A batch of eight turns runs for minutes, so it used to start, clear
+     the ticks and report somewhere thousands of pixels above the cursor — the
+     click looked like nothing at all. */
+  assert.match(view, /class="bulkbar" :data-run="briefRun \? '1' : undefined"/, 'the bar knows it is running')
+  assert.match(view, /Writing \$\{briefRun\.completed\} of \$\{briefRun\.total\}/, 'and says what it is on')
+  assert.match(view, /class="bulk-now"/, 'naming the row being written')
+  assert.match(view, /class="bulk-prog"/, 'with a bar that fills')
+  assert.match(view, /v-else-if="briefRun\.failed\.length"/, 'and a failure is stated, not swallowed')
+  assert.match(view, /v-if="briefRun && !selectedCount" class="panel brief-run"/, 'one run, one receipt: the panel stands down while the bar carries it')
+
+  /* The ticks end with the receipt, not at the click. */
+  const write = view.slice(view.indexOf('async function writeSelectedBriefs'))
+  const body = write.slice(0, write.indexOf('\n}'))
+  assert.doesNotMatch(body, /clearSelection\(\)/, 'the batch does not clear its own box before it starts')
+  const run = view.slice(view.indexOf('async function startBriefRun'))
+  const timer = run.slice(run.indexOf('briefTimer = setTimeout'), run.indexOf('}', run.indexOf('briefTimer = setTimeout') + 200))
+  assert.match(timer, /briefRun\.value = null[\s\S]{0,60}clearSelection\(\)/, 'the timer ends both together')
+
+  /* And the bar's own colour change is not the only signal on a quiet machine. */
+  assert.match(css, /\.goals-page \.bulkbar\[data-run='1'\]/, 'a running bar is tinted')
+  assert.match(css, /\.goals-page \.bulkbar \.bulk-prog span/, 'and its fill is drawn')
+  assert.match(css, /prefers-reduced-motion[\s\S]{0,120}bulk-prog/, 'which holds still on request')
+})
 })
 
 test('a task starts a session with the goal in its first message', () => {
@@ -1375,7 +1427,7 @@ test('a task brief is an artifact, linked not embedded', () => {
   /* the task keeps a reference; the document lives on the shelf */
   assert.match(store, /function briefOf/, 'the brief is a small record, not a body')
   assert.match(store, /brief: briefOf\(raw\.brief\)/, 'a reload keeps the link')
-  assert.match(brief, /INSTRUCTION_MD/, 'markdown has its own skeleton')
+  assert.ok(!/INSTRUCTION_MD/.test(brief), 'markdown is not a format a brief can be')
   assert.match(brief, /INSTRUCTION_HTML/, 'and a mockup is a self-contained document')
   assert.match(brief, /no scripts, no remote fonts|No scripts, no remote fonts/, 'with no network in the preview')
   assert.match(rpc, /'goals\.brief'/, 'one verb runs the turn, saves and links')

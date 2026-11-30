@@ -24,10 +24,12 @@
  * every row of the plan. A model writing blind can only restate the task title,
  * which is exactly the "explains what to be audited" failure this replaced.
  *
- * The format is explicit (`md` or `html`), never guessed: a wrong guess is a spent
- * turn and a shelf full of half-pages. HTML is the default — a styled page with
- * inline CSS, because the shelf preview renders it in a sandbox and cannot fetch
- * anything.
+ * **The format is not a choice: a brief is an HTML page.** Markdown was offered
+ * beside it and nobody read the file — a `.md` brief is a document the shelf can
+ * only show as source, and most people take a page in at a glance. So the writer
+ * produces one format, and the design rule below is part of the contract rather
+ * than a preference: colour, icons and CSS-only motion are what make a page
+ * readable to someone who reads by looking.
  */
 const { runStreaming, trim } = require('./goal-draft.cjs')
 const levels = require('./goal-level.cjs')
@@ -84,10 +86,46 @@ const PAGE = [
   '- It has to read as a real document, not a wall of text: a header, a short',
   '  summary, then the sections below. Use headings, a real table where the plan is',
   '  a table, and lists where the order matters.',
-  '- Typography and spacing matter: a calm page, readable at 1200 px and at 430 px.',
-  '  Use a system font stack, generous line-height, and no colour that depends on',
-  '  the app theme.',
+  '- Readable at 1200 px and at 430 px, in a system font stack. No colour that',
+  '  depends on the app theme.',
   '- Print-friendly: the page is also read as a file.',
+]
+
+/**
+ * The design rule — the difference between a document and a dump.
+ *
+ * The person this is for reads by looking: a page of grey paragraphs is skimmed
+ * for one line and closed. A designer's handover is the model — a palette, a mark
+ * on every heading, a page that moves once when it opens — and none of it is
+ * decoration: colour groups, an icon finds a section, motion points at the one
+ * number that changed. It is CSS only, because the preview runs no scripts, and
+ * it is the same rule for both documents and for the screens drawn inside them.
+ */
+const DESIGN = [
+  'Design it like a designer hands over a screen — the page is looked at before it',
+  'is read. A wall of grey text has not been designed, it has been typed:',
+  '- **Colour.** Open the `<style>` with a `:root` of named tokens — ink, a muted',
+  '  grey, a hairline, paper, a tint, one accent and the accent’s quiet pair — and',
+  '  take every colour on the page from them. No second palette, no browser',
+  '  defaults, no colour that means nothing.',
+  '- **An icon on every section heading.** A hand-written inline `<svg>` (16–20 px,',
+  '  `stroke="currentColor"`, `stroke-width="1.6"`, `aria-hidden="true"`) beside',
+  '  the words. Not emoji, not an icon font, not a remote URL. A fact that repeats',
+  '  — the deadline, the metric, the owner — repeats as the same glyph.',
+  '- **Motion, in CSS only.** The frame runs no scripts, so movement is',
+  '  `@keyframes`: cards rise once on load on a staggered `animation-delay`, a bar',
+  '  grows from zero, a line draws itself, the one live number pulses twice. Two or',
+  '  three gestures that point at what the section says — never a page where',
+  '  everything drifts.',
+  '- **Complete by itself under `prefers-reduced-motion: reduce`.** One `@media`',
+  '  block switches every animation off; the page is whole and readable with no',
+  '  motion at all.',
+  '- **Structure, not paragraphs.** Real cards on a real grid, a real table, one',
+  '  idea per card, the number large and its label small. A section that is a',
+  '  heading plus two paragraphs is the shape to redesign.',
+  '- **It still has to read.** 16 px minimum, 1.6 line-height, a measure under 78',
+  '  characters, and contrast that survives a phone in daylight. Decoration never',
+  '  sits between a sentence and its eye.',
 ]
 
 const MOCKUP = [
@@ -97,25 +135,17 @@ const MOCKUP = [
   'of grey boxes is worth less than a plain page that reads like the product. Label',
   'each screen with what it is and which task it belongs to, and keep every screen in',
   'the page itself — no inner frames, no images.',
+  'A screen wears the page’s own palette and its icons, because it is the same',
+  'product: the accent means the same thing inside the mockup as outside it, and the',
+  'chrome (a top bar, a rail, a row of tabs) is drawn, not described. Motion inside a',
+  'screen is the same CSS-only gesture — the new value pulses, the list it replaces',
+  'fades out — and it is off under `prefers-reduced-motion`.',
   'Where a screen shows a figure — a metric today against its target, a connector’s',
   'read — draw the number and its chart: a bar pair for a comparison, a line for a',
   'series, a big number with its label where one figure is the point. A grey box',
   'captioned “chart goes here” is the one thing a mockup cannot do, and an invented',
   'figure is worse than an em dash.',
 ]
-
-const INSTRUCTION_MD = [
-  ...SHARED,
-  '',
-  'Write Markdown. Start with `# <task title>`, then these sections in order:',
-  '## Objective  (2–3 sentences: what becomes true)',
-  '## Done when  (3–5 checkbox items, each something a person can check)',
-  '## Steps  (an ordered list, one action per item)',
-  '## Risks and open questions  (the things that would make it late)',
-  '## Context  (the goal sentence, the due date, and anything the task names)',
-  '',
-  'Answer with the document only. No preamble, no code fences, no closing note.',
-].join('\n')
 
 const INSTRUCTION_HTML = [
   ...SHARED,
@@ -124,6 +154,9 @@ const INSTRUCTION_HTML = [
   'the task works from. Start with `<!doctype html>`.',
   '',
   ...PAGE,
+  '',
+  ...DESIGN,
+  '',
   '',
   'The sections, in this order:',
   '- a header naming the task and its number, the goal, and the deadline;',
@@ -145,6 +178,9 @@ const INSTRUCTION_GOAL = [
   'Write ONE complete, self-contained HTML page. Start with `<!doctype html>`.',
   '',
   ...PAGE,
+  '',
+  ...DESIGN,
+  '',
   '',
   'The sections, in this order:',
   '- a header: the goal, its sentence, the deadline, and the span in words;',
@@ -194,18 +230,16 @@ const INSTRUCTION_GOAL = [
  * above the document it apologised for. So: cut to the first document tag and to
  * the last closing tag, then strip whatever fence is left.
  */
-function clean(text, format) {
+function clean(text) {
   let body = String(text || '').trim()
   if (!body) return ''
-  if (format === 'html') {
-    const start = body.search(/<!doctype\s+html|<html[\s>]/i)
-    if (start > 0) body = body.slice(start)
-    const close = body.toLowerCase().lastIndexOf('</html>')
-    if (close >= 0) body = body.slice(0, close + '</html>'.length)
-  }
+  const start = body.search(/<!doctype\s+html|<html[\s>]/i)
+  if (start > 0) body = body.slice(start)
+  const close = body.toLowerCase().lastIndexOf('</html>')
+  if (close >= 0) body = body.slice(0, close + '</html>'.length)
   body = body.replace(/^```[a-z]*\s*/i, '').replace(/```\s*$/, '').trim()
   if (!body) return ''
-  if (format === 'html' && !/^<!doctype html/i.test(body) && !/^<html[\s>]/i.test(body)) {
+  if (!/^<!doctype html/i.test(body) && !/^<html[\s>]/i.test(body)) {
     body = [
       '<!doctype html>',
       '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -285,7 +319,6 @@ async function write({
   model,
   goal,
   task,
-  format = 'md',
   note = '',
   mockup = false,
   context = '',
@@ -294,10 +327,8 @@ async function write({
 } = {}) {
   const id = String(harness || '').trim()
   if (!id) throw new Error('That task has no entity harness to write with. Nothing was written.')
-  const kind = format === 'html' ? 'html' : 'md'
   const taskNumber = Number(task?.seq) > 0 ? `#${task.seq}` : 'this task'
-  const instruction =
-    kind === 'html' ? (mockup ? [INSTRUCTION_HTML, '', ...MOCKUP].join('\n') : INSTRUCTION_HTML) : INSTRUCTION_MD
+  const instruction = mockup ? [INSTRUCTION_HTML, '', ...MOCKUP].join('\n') : INSTRUCTION_HTML
   const prompt = [
     goalBlock(goal, level),
     '',
@@ -331,8 +362,8 @@ async function write({
     nothing: 'Nothing was linked.',
   })
 
-  const text = clean(answer.text, kind)
-  return { text, format: kind, harness: answer.harness, model: answer.model }
+  const text = clean(answer.text)
+  return { text, format: 'html', harness: answer.harness, model: answer.model }
 }
 
 /**
@@ -383,7 +414,7 @@ async function writeGoal({
     nothing: 'The goal was not linked to anything new.',
   })
 
-  const text = clean(answer.text, 'html')
+  const text = clean(answer.text)
   return { text, format: 'html', harness: answer.harness, model: answer.model }
 }
 
@@ -419,7 +450,7 @@ module.exports = {
   clean,
   rowsOf,
   goalBlock,
-  INSTRUCTION_MD,
+  DESIGN,
   INSTRUCTION_HTML,
   INSTRUCTION_GOAL,
   MAX_CHARS,

@@ -21,6 +21,10 @@
  * The document is not a field on the task: the shelf owns the file, the task
  * keeps `{ id, format, at }`, and privacy follows the goal (a private goal's
  * brief is saved on the personal shelf, a workspace goal's is shared).
+ *
+ * There is no format to choose. A brief is an HTML page: a Markdown option sat
+ * here beside it and produced a `.md` file the shelf could only show as source,
+ * which is the one thing a document for a person doing a task must not be.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
@@ -40,7 +44,6 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 
 const mode = ref('write')
-const format = ref('html')
 /* The goal's reading level, shown here because this is where a document is
    asked for. It is still the goal's field: changing it here changes what the
    plan and every later brief are written at, and the segmented control says so. */
@@ -101,8 +104,6 @@ watch(
     seconds.value = 0
     step.value = ''
     linkId.value = ''
-    /* HTML is the brief now: a styled page beats a Markdown file nobody reads */
-    format.value = String(props.task?.brief?.format || 'html')
     level.value = levelOf(props.goal?.level)
     /* the dialog only ever writes or links; reading is the artifact dialog */
     mode.value = 'write'
@@ -154,7 +155,7 @@ async function generate() {
     await writeTaskBrief(
       props.goal.id,
       props.task.id,
-      { format: format.value, note: note.value.trim(), harness: harness.value },
+      { note: note.value.trim(), harness: harness.value },
       props.workspace,
     )
     showArtifact(linkedId())
@@ -255,7 +256,7 @@ async function unlink() {
           <p>{{ error }}</p>
         </div>
 
-        <!-- write: the format is a choice, the turn is the click -->
+        <!-- write: the level is the only choice, the turn is the click -->
         <template v-if="mode === 'write'">
           <div v-if="writing" class="brief-wait" role="status">
             <span class="model-spin" aria-hidden="true"></span>
@@ -281,17 +282,6 @@ async function unlink() {
               </div>
             </div>
             <p class="brief-hint">{{ levelLine }}</p>
-
-            <div class="brief-row">
-              <div class="brief-label">
-                <b>Format</b>
-                <span>A page, or a plain file you will edit elsewhere.</span>
-              </div>
-              <div class="brief-seg" role="radiogroup" aria-label="Brief format">
-                <button type="button" role="radio" :aria-checked="format === 'html' ? 'true' : 'false'" @click="format = 'html'">HTML</button>
-                <button type="button" role="radio" :aria-checked="format === 'md' ? 'true' : 'false'" @click="format = 'md'">Markdown</button>
-              </div>
-            </div>
 
             <label class="brief-label brief-note-label" for="taskbrief-note">
               <b>Anything to say first?</b>

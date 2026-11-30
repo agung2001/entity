@@ -251,7 +251,7 @@ function save() {
           <span class="fld-head">Brief</span>
           <div class="brief-link-row">
             <span class="brief-state" :data-on="task?.brief ? '1' : undefined">
-              {{ task?.brief ? (task.brief.format === 'html' ? 'HTML mockup' : 'Markdown brief') : 'No brief yet' }}
+              {{ task?.brief ? 'The brief' : 'No brief yet' }}
             </span>
             <button class="btn" type="button" @click="emit('brief')">
               {{ task?.brief ? 'Open brief' : 'Write or link a brief' }}

@@ -4942,6 +4942,51 @@
   cursor: pointer;
 }
 
+/* ── the bar is also the receipt ──────────────────────────────────────────
+   A batch runs for minutes, and the bar under the rows is where the person is
+   looking when they press it: the ticks stay, the controls step aside, and the
+   run reports itself here instead of in a panel above the plan card. */
+.goals-page .bulkbar[data-run='1'] {
+  background: color-mix(in oklab, var(--accent-soft) 42%, var(--surface));
+}
+.goals-page .bulkbar .bulk-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.goals-page .bulkbar .bulk-fail {
+  font-size: var(--fs-micro);
+  color: var(--danger, #a8562b);
+}
+.goals-page .bulkbar .br-clock {
+  margin-left: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.goals-page .bulkbar .bulk-prog {
+  flex: 0 0 96px;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
+  overflow: hidden;
+}
+.goals-page .bulkbar .bulk-prog span {
+  display: block;
+  height: 100%;
+  background: var(--accent-ink, var(--ink));
+  transition: width 0.45s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .goals-page .bulkbar .bulk-prog span {
+    transition: none;
+  }
+}
+
 @media (max-width: 760px) {
   /* the phone keeps the batch box: selecting rows is how a brief gets written
      without opening each one on a small screen */

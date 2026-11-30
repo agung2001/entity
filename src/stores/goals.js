@@ -167,14 +167,18 @@ export async function saveGoalImage(id, image, workspace = hub.workspace) {
 /* ── a task's brief ─────────────────────────────────────────────────────────
    One turn, saved as a real artifact and linked from the task. The file is the
    brief; the goal only keeps the reference, so a plan read never carries a
-   document. Linking an existing artifact costs nothing. */
+   document. Linking an existing artifact costs nothing.
+
+   There is no format argument: a brief is an HTML page. A Markdown brief was the
+   other half of this call and nobody read it — the shelf can only show a `.md`
+   as source. */
 export async function writeTaskBrief(
   id,
   taskId,
-  { format = 'md', note = '', harness = '', mockup = false } = {},
+  { note = '', harness = '', mockup = false } = {},
   workspace = hub.workspace,
 ) {
-  const answer = await call('goals.brief', { workspace, goalId: id, taskId, format, note, harness, mockup: mockup === true })
+  const answer = await call('goals.brief', { workspace, goalId: id, taskId, note, harness, mockup: mockup === true })
   applyGoals(workspace, answer)
   return answer
 }

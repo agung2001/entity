@@ -383,7 +383,7 @@ async function startBriefRun(tasks, { rewrite = false, mockup = false } = {}) {
         await writeTaskBrief(
           goal.value.id,
           task.id,
-          { format: 'html', harness: harnessFor(task), mockup },
+          { harness: harnessFor(task), mockup },
           workspace.value,
         )
       } catch {
@@ -396,8 +396,14 @@ async function startBriefRun(tasks, { rewrite = false, mockup = false } = {}) {
   stopBriefRun()
   run.done = true
   run.steps = []
+  /* The receipt and the ticks end together. A batch keeps its rows ticked for the
+     whole run, because the bar they were ticked in is the only place the progress
+     is visible — the `brief-run` panel sits above the plan card, off screen from
+     the table. Clearing the box at the click (which is what it used to do) took
+     the receipt away with it, and the run looked like nothing at all. */
   briefTimer = setTimeout(() => {
     briefRun.value = null
+    clearSelection()
   }, run.failed.length ? 12000 : 4500)
 }
 
@@ -424,11 +430,13 @@ function clearSelection() {
 
 /** The batch: exactly the rows that were ticked, in the same pool as a
     post-create run, each with the mockup section when it is on. A ticked row is
-    rewritten even if it already has a brief — the old file stays on the shelf. */
+    rewritten even if it already has a brief — the old file stays on the shelf.
+
+    The ticks stay where they are: the bar is the run's receipt, and the timer
+    that ends the receipt is what clears them. */
 async function writeSelectedBriefs() {
   if (!editable.value || !selectedCount.value) return
   const tasks = [...selection.value]
-  clearSelection()
   await startBriefRun(tasks, { rewrite: true, mockup: bulkMockup.value })
 }
 
@@ -884,7 +892,10 @@ async function archive() {
           <p>{{ refreshingError }} The bar keeps the figure its last read answered with.</p>
         </div>
 
-        <section v-if="briefRun" class="panel brief-run" role="status">
+        <!-- The same receipt, for a run with no box to live in: the post-create
+             batch ticks nothing, so this is where it reports. A selection run uses
+             the bar under the rows instead — one run, one receipt. -->
+        <section v-if="briefRun && !selectedCount" class="panel brief-run" role="status">
           <div class="br-top">
             <span v-if="!briefRun.done" class="model-spin" aria-hidden="true"></span>
             <b>{{ briefRun.done ? 'Briefs written' : 'Writing briefs' }}</b>
@@ -1015,8 +1026,11 @@ async function archive() {
           </div>
 
           <div v-else-if="goalBriefArtifact" class="gb-frame">
+            <!-- What a link wears is the file's answer, not the record's: the
+                 extension is read from the shelf, so an old `.md` reference still
+                 opens as the plain text it is and never as a half-rendered page. -->
             <ArtifactHtmlPreview
-              v-if="goal.brief?.format === 'html'"
+              v-if="goalBriefArtifact.ext === '.html'"
               :html="goalBriefArtifact.text"
               :id="goal.brief.id"
               :name="goalBriefArtifact.name || 'The goal brief'"
@@ -1111,22 +1125,42 @@ async function archive() {
               />
             </ul>
 
-            <!-- The batch: a tick is a row to write for, and the bar only exists
-                 while something is ticked. -->
-            <div v-if="selectedCount" class="bulkbar" role="status">
-              <b>{{ selectedCount }} selected</b>
-              <label class="bulk-mock">
-                <input v-model="bulkMockup" type="checkbox" />
-                with a mockup
-              </label>
-              <span class="sp"></span>
-              <button class="btn btn-sm" type="button" @click="clearSelection">Clear</button>
-              <button
-                class="btn btn-sm btn-primary"
-                type="button"
-                :disabled="Boolean(briefRun && !briefRun.done)"
-                @click="writeSelectedBriefs"
-              >{{ selectedCount === 1 ? 'Write the brief' : `Write ${selectedCount} briefs` }}</button>
+        <!-- The batch: a tick is a row to write for, and the bar only exists
+             while something is ticked. It is `sticky bottom`, so it is the one
+             surface under the cursor while the rows scroll — which makes it the
+             place a sliding run has to report itself. -->
+            <div v-if="selectedCount" class="bulkbar" :data-run="briefRun ? '1' : undefined" role="status">
+              <template v-if="briefRun">
+                <span v-if="!briefRun.done" class="model-spin" aria-hidden="true"></span>
+                <b>
+                  {{ briefRun.done
+                    ? `${briefRun.completed - briefRun.failed.length} of ${briefRun.total} briefs written`
+                    : `Writing ${briefRun.completed} of ${briefRun.total}` }}
+                </b>
+                <span v-if="!briefRun.done" class="bulk-now">{{ briefRun.current || 'picking the first row' }}</span>
+                <span v-else-if="briefRun.failed.length" class="bulk-fail">
+                  {{ plural(briefRun.failed.length, 'brief') }} failed — open a row to write it again
+                </span>
+                <span class="br-clock">{{ briefRun.seconds }}s</span>
+                <span class="sp"></span>
+                <span class="bulk-prog" aria-hidden="true">
+                  <span :style="{ width: `${Math.round((briefRun.completed / briefRun.total) * 100)}%` }"></span>
+                </span>
+              </template>
+              <template v-else>
+                <b>{{ selectedCount }} selected</b>
+                <label class="bulk-mock">
+                  <input v-model="bulkMockup" type="checkbox" />
+                  with a mockup
+                </label>
+                <span class="sp"></span>
+                <button class="btn btn-sm" type="button" @click="clearSelection">Clear</button>
+                <button
+                  class="btn btn-sm btn-primary"
+                  type="button"
+                  @click="writeSelectedBriefs"
+                >{{ selectedCount === 1 ? 'Write the brief' : `Write ${selectedCount} briefs` }}</button>
+              </template>
             </div>
           </div>
 

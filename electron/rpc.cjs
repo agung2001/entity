@@ -88,11 +88,12 @@ const slug = (value, max = 40) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, max) || 'goal'
 
-/** `ui-improvement-3-audit-the-surfaces.md` — a shelf is read as a list. */
-function briefName(goal, task, format) {
+/** `ui-improvement-3-audit-the-surfaces.html` — a shelf is read as a list, and a
+    brief is a page: markdown was offered beside it and nobody opened the file. */
+function briefName(goal, task) {
   const n = Number(task?.seq) > 0 ? task.seq : 1
   const title = slug(task?.title, 28) || 'brief'
-  return `${slug(goal?.title)}-${n}-${title}.${format === 'html' ? 'html' : 'md'}`
+  return `${slug(goal?.title)}-${n}-${title}.html`
 }
 
 /** The goal's own document: no task number, because it is the whole plan. */
@@ -502,7 +503,7 @@ function createRpc({
        linked from the task. It is never written automatically — the turn is the
        click, and a private goal's brief stays on the personal shelf. */
     'goals.brief': async (args) => {
-      const { workspace, goalId, taskId, format = 'md', note = '', harness, model, mockup = false } = args || {}
+      const { workspace, goalId, taskId, note = '', harness, model, mockup = false } = args || {}
       const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
       if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
       const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
@@ -513,7 +514,6 @@ function createRpc({
         model,
         goal,
         task,
-        format,
         note,
         /* the goal's own reading level, not the caller's: one plan, one voice */
         level: goal.level,
@@ -521,11 +521,13 @@ function createRpc({
         context: await goalContextFor(goal, 30_000),
         emit,
       })
-      let artifact = artifacts.saveText({ workspace, name: briefName(goal, task, answer.format), text: answer.text })
+      let artifact = artifacts.saveText({ workspace, name: briefName(goal, task), text: answer.text })
       /* The shelf follows the goal: a private goal's brief must not land in the
          shared `artifacts/` tree, and a workspace goal's brief is for the team. */
       if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
-      const brief = { id: artifact.id, format: answer.format, at: new Date().toISOString() }
+      /* one format, written here rather than copied from an answer that can only
+         ever say the same thing */
+      const brief = { id: artifact.id, format: 'html', at: new Date().toISOString() }
       /* One row, one field — not the whole task list from the copy read before
          the turn. Three briefs run at once, and each of them started from a goal
          that had no links yet; writing the list back whole meant the last turn
@@ -560,7 +562,7 @@ function createRpc({
       const next = goalsStore.update({
         workspace,
         id: goal.id,
-        brief: { id: artifact.id, format: answer.format, at: new Date().toISOString() },
+        brief: { id: artifact.id, format: 'html', at: new Date().toISOString() },
       })
       return { ...next, artifact }
     },
@@ -576,7 +578,13 @@ function createRpc({
       if (id) {
         const meta = artifacts.read({ workspace, id })
         const ext = String(meta.ext || '').toLowerCase()
-        brief = { id: meta.id, format: ext === '.html' ? 'html' : 'md', at: new Date().toISOString() }
+        /* A brief is a page. A `.md` on the shelf is a document the preview can
+           only show as source, so a link to one is refused before it is written
+           rather than recorded as a second format. */
+        if (ext !== '.html') {
+          throw new Error('A brief is an HTML page, and that file is not one. Nothing was linked.')
+        }
+        brief = { id: meta.id, format: 'html', at: new Date().toISOString() }
       }
       const next = goalsStore.briefTask({ workspace, id: goal.id, task: task.id, brief })
       return { ...next, taskId: task.id }
