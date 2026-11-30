@@ -6,12 +6,14 @@ import CodeEditor from '@/components/CodeEditor.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { call } from '@/composables/localBridge'
 import { useDialogDismiss } from '@/composables/useDialog'
+import { signatureOf } from '@/lib/artifact-read-cache'
 import { copyText } from '@/lib/clipboard'
 import { shareHref } from '@/lib/share-url'
 import { shortcutLabel, matchesShortcut, isDesktopApp } from '@/lib/shortcuts'
 import { hub, toast } from '@/stores/hub'
 import {
   artifacts,
+  artifactSignature,
   downloadArtifact,
   loadArtifacts,
   readArtifact,
@@ -595,6 +597,26 @@ async function remove() {
 }
 
 watch(id, boot)
+
+/**
+ * A file can be rewritten while its page is open — a turn in another window, a
+ * retry, the sync engine, the person's own editor. The store says so twice: the
+ * revision moves when an entry is dropped, and the shelf row carries the version
+ * of the file. Both are watched, but the page only re-reads when the version it
+ * painted is not the shelf's — a change to a *different* artifact must not reset
+ * this one's zoom or throw away a draft, and a draft with unsaved words always
+ * wins over a revision that arrived underneath it.
+ */
+watch(
+  () => `${artifacts.revision}@${artifactSignature(id.value)}`,
+  () => {
+    if (!previewData.value) return
+    if (loading.value || saving.value || dirty.value) return
+    const signature = artifactSignature(id.value)
+    if (!signature || signature === signatureOf(previewData.value)) return
+    loadPreview()
+  },
+)
 
 /**
  * The glass bar is out of the flow, so the scroll owes it its real height. The

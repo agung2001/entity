@@ -29,7 +29,7 @@ import { playSfx } from '@/lib/sfx'
 import { clearFollowups, ensureFollowups, followupsFor } from '@/lib/followups'
 import { deletionTarget } from '@/lib/delete-intent'
 import { shareHref } from '@/lib/share-url'
-import { loadArtifacts } from '@/stores/artifacts'
+import { refreshArtifacts } from '@/stores/artifacts'
 import {
   approveCloneRequest,
   dismissCloneRequest,
@@ -1184,8 +1184,10 @@ function onLiveEvent(event) {
       }
     }
     playReaction(hub.workspace, event.entity || hub.chat.threads[id]?.entity || thread.value?.entity)
-    /* an entity may have written a document or screenshot during the turn */
-    loadArtifacts().catch(() => {})
+    /* an entity may have written a document or screenshot during the turn —
+       the bytes may be a file the thread already showed, so the read cache goes
+       with the list */
+    refreshArtifacts().catch(() => {})
     /* and a pinned run may have parked a cross-workspace copy or an
        instruction rewrite for approval */
     loadPendingClone()

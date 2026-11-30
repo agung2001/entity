@@ -46,4 +46,46 @@ test.describe('artifacts', () => {
     /* and it was never published by accident */
     expect(listArtifacts(profile).filter((id) => id.startsWith('chat-'))).toEqual([])
   })
+
+  /**
+   * The bug this pins, seen in a real thread: a harness revises a file **in
+   * place** — same id, same place on the shelf — and the card under the new
+   * answer kept showing the screenshot from the turn before, and the page it
+   * opened kept showing it too. A read cache keyed on the id cannot tell a
+   * revision from a repeat; it has to know the file's version.
+   */
+  test('a file a later turn rewrites in place is read again, not served from cache', async ({ page }) => {
+    const profile = readProfile()
+    const bytes = (text) => Buffer.from(text).toString('base64')
+    const shotSrc = (card) => card.locator('.msg-attach-img img').first().getAttribute('src')
+
+    await openChat(page, profile)
+    await newThread(page, { entity: 'chief-of-staff' })
+
+    await sendMessage(page, 'E2E-REVISE-START draw the shot')
+    await waitForAnswer(page, 'Drawn')
+    const cards = page.locator('.msg-artifacts--turn').filter({ hasText: 'e2e-revise.png' })
+    await expect(cards).toHaveCount(1)
+    await expect
+      .poll(async () => String((await shotSrc(cards.first())) || ''))
+      .toContain(bytes('E2E-REVISION-ONE-BYTES'))
+
+    /* the same file, rewritten: a new turn, the same artifact id */
+    await sendMessage(page, 'E2E-REVISE-TWO make it blue')
+    await waitForAnswer(page, 'Revisited')
+    await expect(cards).toHaveCount(2)
+    await expect
+      .poll(async () => String((await shotSrc(cards.last())) || ''))
+      .toContain(bytes('E2E-REVISION-TWO-BYTES'))
+    await expect
+      .poll(async () => String((await shotSrc(cards.last())) || ''))
+      .not.toContain(bytes('E2E-REVISION-ONE-BYTES'))
+
+    /* and the page the new card opens is the file on disk, not the memory */
+    await cards.last().locator('.msg-attach-copy').click()
+    await expect(page.locator('.media-img')).toHaveAttribute(
+      'src',
+      new RegExp(bytes('E2E-REVISION-TWO-BYTES')),
+    )
+  })
 })

@@ -3,6 +3,7 @@ const { execFile } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createRpc } = require('./rpc.cjs')
+const chats = require('./chat-store.cjs')
 const connectorRegistry = require('./connectors/registry.cjs')
 const { watchWorkspaces } = require('./workspace-watch.cjs')
 const registry = require('./child-registry.cjs')
@@ -622,8 +623,18 @@ app.whenReady().then(() => {
 
   /* An agent that rewrites its own instructions writes a file this process did
      not write. Without this watch the window would keep rendering the previous
-     instructions until the user navigated away and back. */
-  watcher = watchWorkspaces({ root: workspaces.WORKSPACES_DIR, emit: broadcast })
+     instructions until the user navigated away and back — and the artifact shelf
+     a thread attaches from would keep the version from before the write, which
+     is a screenshot under the wrong answer. */
+  watcher = watchWorkspaces({
+    root: workspaces.WORKSPACES_DIR,
+    emit: broadcast,
+    onChange: ({ workspace, paths }) => {
+      if (paths.some((file) => file.startsWith('artifacts/'))) {
+        chats.forgetWorkspaceCaches(workspace)
+      }
+    },
+  })
   updates.start({ log: (line) => console.log(`[entity] ${line}`) })
 
   ipcMain.handle('app:info', () => ({

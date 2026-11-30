@@ -6,6 +6,7 @@ import { matchesQuery } from '@/composables/search'
 import { dialogDepth } from '@/composables/useDialog'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { groupWorks, typeOf } from '@/lib/artifact-works'
+import { signatureOf } from '@/lib/artifact-read-cache'
 import { hub, toast } from '@/stores/hub'
 import { artifacts, loadArtifacts, readArtifact, revealArtifact, uploadArtifact } from '@/stores/artifacts'
 
@@ -155,34 +156,48 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
    Loading is an `<img>` with a data URL — the same path the artifact detail page
    takes — so a shot that cannot be read falls back to the type tile instead of a
    background that is silently `none`. */
+/* A cover is remembered with the version of the file it came from. A work whose
+   shot a later turn revised keeps its id and its card, and the old pixels under
+   the new name are exactly what a person would not notice — so the version is
+   part of the key and a re-read is automatic. The version is the row's own, so
+   no card looks another row up. */
+const coverKey = (id, version) => `${id}|${version || ''}`
+const coverKeyOf = (work) =>
+  work?.cover ? coverKey(work.cover.id, signatureOf(work.cover)) : ''
+
 function shotState(work) {
   if (!work.cover) return 'none'
-  const id = work.cover.id
-  if (covers.has(id)) return 'img'
-  if (coverGone.has(id)) return 'none'
+  const key = coverKeyOf(work)
+  if (covers.has(key)) return 'img'
+  if (coverGone.has(key)) return 'none'
   return 'wait'
 }
 
 function shotSrc(work) {
-  return (work.cover && covers.get(work.cover.id)) || ''
+  return (work.cover && covers.get(coverKeyOf(work))) || ''
 }
 
-async function requestCover(id) {
-  if (!id || covers.has(id) || coverGone.has(id) || coverPending.has(id)) return
-  coverPending.add(id)
+async function requestCover(id, version) {
+  const key = coverKey(id, version)
+  if (!id || covers.has(key) || coverGone.has(key) || coverPending.has(key)) return
+  coverPending.add(key)
   while (reads >= MAX_READS) await new Promise((resolve) => setTimeout(resolve, 60))
   reads += 1
   try {
     const result = await readArtifact(id)
-    if (result?.dataUrl) covers.set(id, result.dataUrl)
-    else coverGone.add(id)
+    /* The version the read actually landed on, not the one the row asked for:
+       a row read before a later write must not file the new bytes under the old
+       key. */
+    const landed = coverKey(id, signatureOf(result) || version)
+    if (result?.dataUrl) covers.set(landed, result.dataUrl)
+    else coverGone.add(landed)
   } catch {
     /* A shot that will not read is a card with its type tile — never a broken
        frame, and never a toast for something the person did not ask for. */
-    coverGone.add(id)
+    coverGone.add(key)
   } finally {
     reads -= 1
-    coverPending.delete(id)
+    coverPending.delete(key)
   }
 }
 
@@ -193,7 +208,7 @@ function attachObserver() {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         observer.unobserve(entry.target)
-        requestCover(entry.target.dataset.cover)
+        requestCover(entry.target.dataset.cover, entry.target.dataset.coverVersion)
       }
     },
     { rootMargin: '300px' },
@@ -202,11 +217,14 @@ function attachObserver() {
 
 function bindShot(element, work) {
   if (!element || !work.cover) return
-  if (covers.has(work.cover.id) || coverGone.has(work.cover.id)) return
+  const version = signatureOf(work.cover)
+  const key = coverKey(work.cover.id, version)
+  if (covers.has(key) || coverGone.has(key)) return
   element.dataset.cover = work.cover.id
+  element.dataset.coverVersion = version
   if (observer) observer.observe(element)
   /* No observer in this build: read the one cover rather than nothing. */
-  else requestCover(work.cover.id)
+  else requestCover(work.cover.id, version)
 }
 
 /* Built during setup, not in `onMounted`: a child's ref callback runs before the

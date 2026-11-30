@@ -1759,6 +1759,22 @@ function forgetShelf(workspace) {
   shelfCache.delete(workspace)
 }
 
+/**
+ * A file this process did not write.
+ *
+ * `writeThread` clears the shelf for its own writes, but a second window, the
+ * sync engine or a script can revise a file while the shelf snapshot (2 s) and
+ * the retention index (5 s) are still live — a thread then attaches the version
+ * from before. Both are derived caches, so dropping them costs one read and
+ * nothing else; a read that lands a moment later is the current shelf.
+ */
+function forgetWorkspaceCaches(workspace) {
+  const id = String(workspace || '')
+  if (!id) return
+  artifactIndexCache.delete(id)
+  forgetShelf(id)
+}
+
 function attachArtifactsByTurn(thread) {
   let shelf = []
   let stamped = {}
@@ -3010,6 +3026,8 @@ module.exports = {
   pin,
   archive,
   threadsWithArtifacts,
+  /** An artifact this process did not write: drop what the shelf said about it. */
+  forgetWorkspaceCaches,
   tags,
   remove,
   eraseAll,

@@ -1,9 +1,8 @@
 <script setup>
 import { computed, onMounted, reactive, watch } from 'vue'
-import { downloadArtifact, readArtifact } from '@/stores/artifacts'
-import { openArtifactPreview } from '@/stores/hub'
-import { hub } from '@/stores/hub'
 import { loadProse, proseReady, renderProse } from '@/lib/prose'
+import { artifacts, downloadArtifact, readArtifact } from '@/stores/artifacts'
+import { openArtifactPreview } from '@/stores/hub'
 
 /**
  * Assistant text with lightweight media support.
@@ -17,7 +16,6 @@ const props = defineProps({
   text: { type: String, default: '' },
 })
 
-const cache = new Map()
 const resolved = reactive({})
 
 /* The ready flag is read here so the plain-text stand-in is replaced the
@@ -108,20 +106,23 @@ function artifactRefs() {
 }
 
 async function resolve() {
+  /* The generation the store's reads belong to. A harness that revises a
+     screenshot in place keeps the id, so bytes painted before the revision would
+     otherwise sit under the new answer for ever; when the store drops that
+     version the counter moves and this reply asks again. Unchanged files are a
+     cache hit, so the re-ask costs nothing. */
+  const at = artifacts.revision
   for (const id of artifactRefs()) {
-    if (resolved[id]) continue
-    const key = `${hub.workspace}:${id}`
-    if (cache.has(key)) {
-      resolved[id] = cache.get(key)
-      continue
-    }
-    resolved[id] = { loading: true }
+    const known = resolved[id]
+    if (known && known.revision === at && !known.loading) continue
+    resolved[id] = { ...(known || {}), revision: at, loading: true }
     try {
       const data = await readArtifact(id)
-      cache.set(key, { loading: false, ...data })
-      resolved[id] = cache.get(key)
+      if (resolved[id]?.revision !== at) continue
+      resolved[id] = { ...data, revision: at, loading: false }
     } catch (error) {
-      resolved[id] = { loading: false, error: error?.message || 'Artifact not found.' }
+      if (resolved[id]?.revision !== at) continue
+      resolved[id] = { revision: at, loading: false, error: error?.message || 'Artifact not found.' }
     }
   }
 }
@@ -163,6 +164,8 @@ onMounted(() => {
   resolve()
 })
 watch(() => props.text, resolve)
+/* the same file revised by a later turn, or by the sync engine */
+watch(() => artifacts.revision, resolve)
 </script>
 
 <template>

@@ -1696,6 +1696,8 @@ tokens and time per keystroke. It is not the answer:
 | A bound `grid-template-columns` wins over the mobile container query | Apply the template only in the band that uses it (`null` below 460) | `tests/e2e/full/24-machines-fleet.spec.js` |
 | Two glyphs on one row say the same thing | The station's tile already draws a machine; a server icon beside the name is the second one | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A field's bottom border touches the table's top border | Two hairlines a pixel apart read as one thick rule: the field wants a gap *below*, even when it wants none above | `tests/e2e/full/24-machines-fleet.spec.js` |
+| The card under a turn shows the previous version of a file that turn revised | The read cache is keyed by the id and validated by `modifiedAt:size`; dropping an entry moves `artifacts.revision`, and every surface that painted an artifact re-asks when it moves | `npm test` (`artifact-read-cache`), `tests/e2e/full/05-artifacts.spec.js` (*a file a later turn rewrites in place*) |
+| A file another process wrote is missing from the thread for a moment | The shelf snapshot is time-based in both processes: the watcher's `onChange` drops it (`chat.forgetWorkspaceCaches`) instead of waiting out the clock | `npm test` (`chat-artifacts`: *a revision from another process*) |
 | A dashboard re-reads on every visit, or its `cached 15 min` label outlives the constant | One read a day into `<ENTITY_HOME>/github-dashboard.json`, refreshed only by the explicit verb or the expiry, and the label reads `cacheTtlMs` from the payload instead of typing the number | `electron/connectors/github/dashboard.cjs`, `connectors/github/GithubDashboard.vue` (see *A dashboard caches for a day, in a file*) |
 | A right-aligned column has a left-aligned header | Align the desk's label to the cell's own `justify-content`, or it reads as a different column | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A field's glyph reads as glued to the first letter | `.wsl-search` is a 32px box around a 20px input; give the input `height: 100%` and the field the app's other field's gap (9px) | `tests/e2e/full/24-machines-fleet.spec.js` |
@@ -2306,6 +2308,39 @@ the chat header recipe rather than a floating rounded card.
 - Other text artifacts keep a plain scrollable preview; PDFs keep the iframe;
   binaries keep Download. Editing is not offered where it would corrupt the
   file.
+
+### The bytes are a version, never just an id
+
+An artifact's id survives a revision. A harness told to "make the button blue"
+rewrites `design/page/index.html` **in place** — same id, same place on the
+shelf — and the turn's card, the inline image in the answer and the artifact page
+all still point at it. A read cache keyed by the id answers with the file from the
+turn before, so the card looks correct and shows yesterday's design, and asking
+for a change keeps referring to the old file. Paid for once.
+
+- **The cache is keyed by the id and validated by the version.**
+  `src/lib/artifact-read-cache.js` stamps every entry with the file's own
+  `modifiedAt:size` — the signature both the shelf listing and a read already
+  carry — so a rewrite is a miss by construction rather than by remembering to
+  clear something. `npm test` (`artifact-read-cache`) holds the rule.
+- **One counter says "the bytes you painted are not current".** Dropping an entry
+  moves `artifacts.revision`, and nothing else does; a card, an inline image and
+  the artifact page remember the generation they painted at and ask again when it
+  moves. Each paints the previous picture while the new one loads, so a revision
+  never blanks a cell. Nothing polls, and a turn that saved nothing bumps
+  nothing, so the read-once memory survives it.
+- **A finished turn is `refreshArtifacts()`.** It re-reads the shelf, compares
+  every row with what the cache holds and drops only the entries that moved —
+  the metadata the cards paint and the bytes are the same claim, so they move
+  together. `loadArtifacts()` alone was the old habit, and it left the pictures
+  behind.
+- **A writer outside this window is a `workspace-changed` event.** The watcher
+  names the `artifacts/` paths that changed; the renderer drops exactly those ids
+  and re-reads the shelf, and the main process drops its own 2 s shelf snapshot
+  (`chat.forgetWorkspaceCaches`) so the next thread read attaches the version on
+  disk instead of the one before.
+- **An unsaved draft wins.** The artifact page does not reload under a person's
+  half-written sentence; their words outrank a revision that arrived underneath.
 
 ## A turn's files are one grid, and the tile is the file
 

@@ -51,7 +51,7 @@ function relevant(rest) {
   return RELEVANT.some((pattern) => pattern.test(rest))
 }
 
-function watchWorkspaces({ root, emit = () => {}, debounceMs = 250 } = {}) {
+function watchWorkspaces({ root, emit = () => {}, onChange = () => {}, debounceMs = 250 } = {}) {
   let watcher = null
   let timer = null
   const pending = new Map()
@@ -61,7 +61,16 @@ function watchWorkspaces({ root, emit = () => {}, debounceMs = 250 } = {}) {
     const batch = [...pending.entries()]
     pending.clear()
     for (const [workspace, paths] of batch) {
-      emit({ kind: 'workspace-changed', workspace, paths: [...paths].sort() })
+      const sorted = [...paths].sort()
+      /* The main process keeps derived caches of this same tree (the artifact
+         shelf a thread attaches from). A writer outside this process is the one
+         case it cannot notice itself, so the event is the notice. */
+      try {
+        onChange({ workspace, paths: sorted })
+      } catch {
+        /* a listener is not allowed to starve the window of the event */
+      }
+      emit({ kind: 'workspace-changed', workspace, paths: sorted })
     }
   }
 

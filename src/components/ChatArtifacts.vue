@@ -1,6 +1,6 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { downloadArtifact, openArtifact, readArtifact } from '@/stores/artifacts'
+import { artifacts, downloadArtifact, openArtifact, readArtifact } from '@/stores/artifacts'
 import { hub, openArtifactPreview, toast } from '@/stores/hub'
 
 /**
@@ -63,17 +63,29 @@ function itemById(id) {
 }
 
 async function load(item) {
-  if (!item || item.kind !== 'image' || state[item.id]) return
-  state[item.id] = { loading: true, dataUrl: '', error: '' }
+  if (!item || item.kind !== 'image') return
+  /* The generation the paint belongs to. When the store drops a version — a turn
+     revised the file, the sync engine wrote it, something was saved — the
+     counter moves and this cell asks again instead of keeping yesterday's shot.
+     The previous image stays up while the new one loads. */
+  const at = artifacts.revision
+  const known = state[item.id]
+  if (known && known.revision === at && !known.loading) return
+  state[item.id] = { revision: at, loading: true, dataUrl: known?.dataUrl || '', error: '' }
   try {
     const data = await readArtifact(item.id)
+    /* a newer generation won while this read was in flight */
+    if (state[item.id]?.revision !== at) return
     state[item.id] = {
+      revision: at,
       loading: false,
       dataUrl: data?.dataUrl || '',
       error: data?.dataUrl ? '' : 'That file has no preview.',
     }
   } catch (error) {
+    if (state[item.id]?.revision !== at) return
     state[item.id] = {
+      revision: at,
       loading: false,
       dataUrl: '',
       error: error?.message || 'The artifact could not be opened.',
@@ -133,7 +145,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.items.map((item) => item.id).join('|'),
+  () => [props.items.map((item) => item.id).join('|'), artifacts.revision].join('@'),
   async () => {
     await nextTick()
     observe()

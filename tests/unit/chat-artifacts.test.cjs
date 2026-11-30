@@ -705,3 +705,47 @@ test('the origin index is a dot file, so neither the shelf nor the wire carries 
   /* a thread id means nothing on a clone, so the manifest never ships it */
   assert.equal(manifest.safeRel('artifacts/.origin.json'), null)
 })
+
+/* ── the shelf snapshot is a cache, and another writer invalidates it ──
+ *
+ * Attribution runs on every read and needs the whole shelf, so it is held for a
+ * couple of seconds. Every *in-process* writer clears it (`writeThread`,
+ * `eraseAll`). A second window, the sync engine or a script writes the same tree
+ * without going through either, and the old picture then attached the version
+ * from before the write — a card under the wrong answer. The watcher event is
+ * the notice, and `forgetWorkspaceCaches` is what it calls.
+ */
+test('a revision from another process is on the shelf at the next read', () => {
+  const record = workspaceWithShelf()
+  const thread = {
+    messages: [
+      { who: 'me', text: 'Take a shot of the board.', at: at(100) },
+      {
+        who: 'agent',
+        text: 'Saved — artifact://design/board/board.png',
+        at: at(400),
+        execution: { harness: 'pi', endedAt: at(400), status: 'ok' },
+      },
+    ],
+  }
+  writeThread(record, { id: 't_external', ...thread })
+  /* the shelf is read here, so the snapshot is live and empty */
+  const before = chats.read({ workspace: record.id, id: 't_external' })
+  assert.deepEqual(before.messages[1].artifacts || [], [])
+
+  /* another process writes the deliverable and says so, without this store's
+     write path — a second window, a script, the sync engine */
+  writeShelfFile(record, 'design/board/board.png', 300)
+
+  /* the same read, still inside the snapshot's life: the old picture, which is
+     exactly the bug. It is not a guess about clocks — the file is not seen. */
+  const cached = chats.read({ workspace: record.id, id: 't_external' })
+  assert.deepEqual(cached.messages[1].artifacts || [], [])
+
+  chats.forgetWorkspaceCaches(record.id)
+  const fresh = chats.read({ workspace: record.id, id: 't_external' })
+  assert.deepEqual(
+    (fresh.messages[1].artifacts || []).map((entry) => entry.id),
+    ['design/board/board.png'],
+  )
+})

@@ -9,6 +9,7 @@
 #   E2E-SLOW        emit one thinking step, then wait to be stopped
 #   E2E-SELF-EDIT   read this entity with the real CLI, then rewrite it
 #   E2E-ARTIFACT    write a file onto the workspace artifact shelf
+#   E2E-REVISE      write the same file again, in place, with different bytes
 #   E2E-DESIGN      write two designs; the answer links one of them
 #   E2E-ATTACH      answer; the prompt log proves the attachment block arrived
 #   E2E-401         fail like an unauthenticated harness
@@ -150,6 +151,26 @@ E2E-CANARY-EDIT-APPLIED
     printf 'png bytes for another design\n' > "$ART/design/theirs/board.png"
     printf 'png bytes for another design\n' > "$ART/design/theirs/shots.png"
     emit "Design drawn — artifact://design/mine/index.png"
+    exit 0
+    ;;
+  *E2E-REVISE*)
+    # One id, two versions: a later turn rewrites the file a previous turn
+    # saved. A read cache keyed on the id alone serves the first turn's bytes
+    # under the second turn's answer, which is the bug this marker pins.
+    if [ -z "${ENTITY_HOME:-}" ] || [ -z "${ENTITY_WORKSPACE:-}" ]; then
+      printf 'E2E revise: missing ENTITY_HOME or ENTITY_WORKSPACE\n' >&2
+      exit 7
+    fi
+    ART="$ENTITY_HOME/workspaces/$ENTITY_WORKSPACE/artifacts"
+    mkdir -p "$ART"
+    case "$LAST" in
+      *E2E-REVISE-TWO*) printf 'E2E-REVISION-TWO-BYTES' > "$ART/e2e-revise.png" ;;
+      *) printf 'E2E-REVISION-ONE-BYTES' > "$ART/e2e-revise.png" ;;
+    esac
+    case "$LAST" in
+      *E2E-REVISE-TWO*) emit "Revisited — artifact://e2e-revise.png" ;;
+      *) emit "Drawn — artifact://e2e-revise.png" ;;
+    esac
     exit 0
     ;;
   *E2E-ARTIFACT*)
