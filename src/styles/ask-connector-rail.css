@@ -1,0 +1,500 @@
+/* ── Ask on a connector page ─────────────────────────────────────────────
+   One trigger in the nav bar and one rail beside the page. The rail is a
+   column above 1024 px and a sheet below it, and at 620 px it is the page —
+   three widths, one surface, all of it declared in this file so the connector
+   page keeps owning no rail CSS of its own.
+
+   The state carrier is the page's own root, not the app shell: `data-ask` on
+   `.detail-view` is what the page reads to give up its width, what the scrim
+   reads to appear, and what the trigger reads to invert. The rail is its
+   sibling, so it is mounted once and survives a tab switch. */
+
+.view.detail-view {
+  /* the rail's width, declared where the page can yield it */
+  --ask-w: 342px;
+}
+
+/* ── the trigger ────────────────────────────────────────────────────────
+   30 px, the back button's own height, because a nav bar is a row of
+   one-height things. Every kind of control here declares its own edge, paint,
+   type and focus ring: a `<button>` with only size rules is the user agent's
+   button, which is what made the first cut read as a different application. */
+.askbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  letter-spacing: -0.006em;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+/* An icon with a `viewBox` and no size has no intrinsic size: it fills the box
+   it lands in. Every SVG in this rail is measured in CSS for that reason. */
+.askbtn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.askbtn .lb {
+  line-height: 1;
+}
+.askbtn kbd {
+  margin-left: 1px;
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.askbtn:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.askbtn:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+/* Open is the filled state — the one control in the bar that is currently
+   doing something says so in ink. On ink the keycap stops being a keycap and
+   becomes the last word of the label, so it drops its border. */
+.askbtn[aria-expanded='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.askbtn[aria-expanded='true'] kbd {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bg);
+}
+
+/* ── the split ──────────────────────────────────────────────────────────
+   Above 1024 px the rail is a column and the page gives up its width. It is
+   pinned to one screen — `top: 56px` is the shell's top bar, and the height is
+   the viewport minus it — so the field at its foot cannot scroll out of view
+   however long the page is. `position: fixed` does that without depending on
+   the page's height, which is what `bottom: 0` would. */
+.ask-rail {
+  position: fixed;
+  top: 56px;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: var(--ask-w);
+  /* `dvh` so a collapsing URL bar moves the rail with the window, the same
+     reason the shell's `.app` uses it; the `vh` above is the fallback. */
+  height: calc(100vh - 56px);
+  height: calc(100dvh - 56px);
+  min-height: 0;
+  background: var(--rail-bg);
+  border-left: 1px solid var(--border);
+}
+/* The rail is allowed to be the page's sibling, not one of its blocks: the
+   reading measure `.detail-view > :not(.entp-bar)…` would otherwise give it a
+   1180 px width, a centred margin and no height of its own. */
+#ask-rail {
+  width: var(--ask-w);
+  margin: 0;
+  padding: 0;
+}
+.ask-scrim {
+  display: none;
+}
+
+/* ── the rail's anatomy ─────────────────────────────────────────────────
+   55 px head, a scrolling body, a fixed foot. The head and the foot never move:
+   the field stays where the thumb left it, and the scope line describes the rail
+   rather than scrolling away from it. */
+.ar-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 55px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.ar-mk {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-2);
+}
+.ar-mk svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+.ar-initial {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.ar-title {
+  flex: 1;
+  min-width: 0;
+}
+.ar-title h2 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  color: var(--ink);
+}
+/* The scope line is the only text allowed to truncate: a narrowed scope is still
+   true, a hidden one is not. `title` carries the whole string. */
+.ar-scope {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-x {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ar-x svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+.ar-x:hover {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.ar-x:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 1px;
+}
+
+.ar-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 12px 8px;
+}
+/* Where the spare height goes: above the turns, never between them and the
+   field. Auto margins collapse to 0 the moment the turns outgrow the body, so a
+   long answer still scrolls from its first line. A rail with one turn — the rail
+   at rest — is exempt, or the greeting would be stranded at the bottom. */
+.ar-body > .msg:first-of-type:not(:only-of-type) {
+  margin-top: auto;
+}
+
+/* ── the turn, in the thread's grammar, at the rail's measure ─────────── */
+.ask-rail .ar-body .msg {
+  display: grid;
+  gap: 5px;
+  max-width: none;
+  padding: 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  white-space: normal;
+  font-size: var(--fs-small);
+  line-height: 1.62;
+  color: var(--ink-2);
+}
+.ask-rail .ar-body .msg[data-who='me'] {
+  background: none;
+  color: var(--ink);
+}
+.ask-rail .ar-body .msg + .msg {
+  border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+}
+.ask-rail .msg-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ask-rail .msg-head .who {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ask-rail .msg-head .when {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.ask-rail .emk {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.ask-rail .emk svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ask-rail .emk .bd {
+  fill: var(--mk);
+}
+.ask-rail .emk .eye {
+  fill: var(--ink);
+}
+.ask-rail .msg-body p {
+  max-width: 44ch;
+  margin: 0;
+  /* a generated answer may keep a single line break; it is the model's prose,
+     not markup, so it is shown as written */
+  white-space: pre-wrap;
+}
+.ask-rail .msg-body p + p {
+  margin-top: 7px;
+}
+.ask-rail .msg-body b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ask-rail .msg-body .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── the health line ──────────────────────────────────────────────────── */
+.ar-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+.ar-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ar-fact i {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.ar-fact[data-tone='warn'] i {
+  background: var(--accent);
+}
+.ar-fact[data-tone='bad'] i {
+  background: var(--danger);
+}
+.ar-fact[data-tone='bad'] {
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--border));
+  color: var(--danger);
+}
+
+/* The reading skeleton. `--skel` is tuned for large fills (1.60:1 on `--surface`)
+   and is invisible under a 9 px line, so a prose skeleton mixes its own colour.
+   11 px bars are a real line box. */
+.ar-wait {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+}
+.ar-wait .skel {
+  height: 11px;
+  border-radius: var(--r-2xs);
+  background: color-mix(in oklab, var(--muted) 52%, var(--rail-bg));
+}
+.ar-wait .skel:nth-child(2) {
+  width: 82%;
+}
+.ar-wait .skel:nth-child(3) {
+  width: 64%;
+}
+
+/* ── the foot ─────────────────────────────────────────────────────────── */
+/* Layout is `RailFoot`'s, shared with the goal drawer; the rail only supplies
+   its own paint. A state that needs acting on is a box above the field. */
+.ar-foot {
+  flex: none;
+  background: var(--rail-bg);
+}
+.ar-foot > * {
+  min-width: 0;
+}
+/* The two facts the rail must never hide: what it is reading, and whether that
+   read is still true. */
+.ar-note {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.ar-note > span {
+  min-width: 0;
+}
+.ar-note svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.ar-note b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ar-note.bad {
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--border));
+  background: var(--danger-soft);
+}
+.ar-note.bad svg {
+  color: var(--danger);
+}
+.ar-note[data-tone='warn'] {
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
+}
+
+/* ── motion ─────────────────────────────────────────────────────────────
+   160 ms, transform and opacity only: the rail slides in from the edge it
+   belongs to and the dimmer fades under the top bar. Nothing else moves. */
+.ask-slide-enter-active,
+.ask-slide-leave-active {
+  transition: transform 160ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.ask-slide-enter-from,
+.ask-slide-leave-to {
+  transform: translateX(16px);
+  opacity: 0;
+}
+
+/* ── the three widths ───────────────────────────────────────────────────
+   ≥1024 px: a column, and the page pays for it. <1024: a sheet over a dimmed
+   page, because an inline 342 px rail at 768 leaves 380 px of table. ≤620: the
+   rail is the page. */
+@media (min-width: 1024px) {
+  .view.detail-view[data-ask='1'] {
+    padding-right: var(--ask-w);
+  }
+}
+
+@media (max-width: 1023px) {
+  #ask-rail {
+    width: min(var(--ask-w), 92%);
+    z-index: 71;
+    box-shadow: -24px 0 60px rgba(10, 10, 10, 0.16);
+    border-left-color: var(--border-strong);
+  }
+  /* The bar keeps its 56 px and the dimmer starts under it: a sheet that slides
+     over the back button hides the only way out of the page. */
+  #ask-scrim {
+    display: block;
+    position: fixed;
+    inset: 56px 0 0;
+    z-index: 70;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    background: rgba(10, 10, 10, 0.24);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+  .view.detail-view[data-ask='1'] > #ask-scrim {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 620px) {
+  /* The rail is the whole surface: there is no column beside it to keep. */
+  .view.detail-view[data-ask='1'] > :not(#ask-rail):not(#ask-scrim) {
+    visibility: hidden;
+  }
+  #ask-rail {
+    width: 100%;
+    box-shadow: none;
+    border-left-color: transparent;
+  }
+  #ask-scrim {
+    background: var(--bg);
+  }
+  /* a thumb, not a pointer: the trigger grows and its keyboard hint goes */
+  .askbtn {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .askbtn kbd {
+    display: none;
+  }
+  .ar-head {
+    padding: 0 8px 0 10px;
+  }
+  .ar-body {
+    padding: 2px 10px 6px;
+  }
+  .ar-x {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-slide-enter-active,
+  .ask-slide-leave-active,
+  #ask-scrim,
+  .askbtn {
+    transition: none;
+  }
+
+}

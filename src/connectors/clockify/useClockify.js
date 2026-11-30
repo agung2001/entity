@@ -26,6 +26,9 @@ export const clockify = reactive({
   spaces: [],
   spacesLoaded: false,
   spacesError: '',
+  /* When the last workspace read failed. The error names the code; this names
+     the moment, so a rail that explains a 401 can say when it happened. */
+  spacesAt: '',
   picking: false,
 })
 
@@ -37,6 +40,7 @@ export function resetClockify() {
   clockify.spaces = []
   clockify.spacesLoaded = false
   clockify.spacesError = ''
+  clockify.spacesAt = ''
   clockify.picking = false
 }
 
@@ -76,9 +80,11 @@ export async function readSpaces() {
     const list = await call('connector.workspaces', { workspace: hub.workspace })
     clockify.spaces = Array.isArray(list) ? list : []
     clockify.spacesError = ''
+    clockify.spacesAt = ''
   } catch (problem) {
     clockify.spaces = []
     clockify.spacesError = String(problem?.message || problem)
+    clockify.spacesAt = new Date().toISOString()
   } finally {
     clockify.spacesLoaded = true
   }

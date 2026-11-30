@@ -3397,13 +3397,6 @@
   height: 11px;
   flex: none;
 }
-.goalchat .gc-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--border);
-}
 /* The `/` and `@` menu is absolutely positioned against the composer. In a card
    the `.cm` wrapper is the positioned box; in this drawer there is no wrapper,
    so without this the menu anchors to the fixed panel and opens off-screen. */
@@ -3418,11 +3411,6 @@
   background: var(--danger-soft);
   font-size: var(--fs-secondary);
   color: var(--danger);
-}
-.gc-note {
-  margin: 0;
-  font-size: var(--fs-micro);
-  color: var(--muted);
 }
 /* The drawer pushes the page on a wide screen, so the head's verbs stay
    reachable — a panel that hides the button it was opened from is a trap. Under
