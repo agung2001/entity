@@ -142,6 +142,69 @@ function catalogEntries() {
   return entries
 }
 
+/**
+ * A read built from the connector's own dashboard call.
+ *
+ * Twelve connectors already know how to read themselves for the page, and that read is
+ * named in `dashboard.call`. Deriving the routing read from it means a connector with a
+ * dashboard needs **one line of vocabulary and no new code** to be reachable by a
+ * sentence — and it also means a model can never be looking at a different number than
+ * the page shows, because there is one read.
+ *
+ * The payload is bounded on its way out (`connector-digest.cjs`), never summarised here:
+ * a total computed in two places is a total that disagrees with itself.
+ */
+function dashboardRead(entry) {
+  const name = entry.dashboard?.call
+  if (!name) return null
+  let handler = null
+  return async ({ workspace } = {}) => {
+    if (!handler) handler = calls()[name]
+    if (typeof handler !== 'function') return { rows: [], note: `this connector has no read at ${name}` }
+    const payload = await handler({ workspace })
+    return require('../connector-digest.cjs').rowsOf(payload)
+  }
+}
+
+/**
+ * The connectors that answer to a person's words, in `FOLDERS` order.
+ *
+ * This is the vocabulary side of the same descriptor that already owns the head, the
+ * catalog entry and the calls: a connector that declares `routing` can be reached by a
+ * sentence, and one that does not is reachable only by its mention. Nothing is invented
+ * here — `words` is the connector's own list, `defers` names the connector it yields to
+ * when both match, and the read is either declared or derived from its dashboard.
+ */
+function routing() {
+  const cards = []
+  for (const entry of ENTRIES) {
+    const block = entry.routing
+    if (!block) continue
+    const words = Array.isArray(block.words) ? block.words : []
+    if (!words.length) continue
+    const read = typeof block.read === 'function' ? block.read : dashboardRead(entry)
+    if (!read) continue
+    cards.push({
+      id: entry.id,
+      label: entry.entry?.label || entry.id,
+      words,
+      defers: Array.isArray(block.defers) ? block.defers : [],
+      /* The sentences a person would type, for the connector's own page. Kept beside
+         the words so the documentation cannot describe a vocabulary the matcher no
+         longer has. */
+      samples: Array.isArray(block.samples) ? block.samples.filter(Boolean) : [],
+      why: block.why || '',
+      read,
+    })
+  }
+  return cards
+}
+
+/** One routing card by row id, or null — the read a matched word gets. */
+function routingById(id) {
+  return routing().find((card) => card.id === String(id || '')) || null
+}
+
 /** The call table's connector half: every call name, as the handler `rpc.cjs` spreads
  *  in. Declared once per connector, in that connector's own folder. */
 function calls() {
@@ -230,6 +293,8 @@ module.exports = {
   idOfKind,
   mentionModule,
   resolverFor,
+  routing,
+  routingById,
   shutdownAll,
   verifyFor,
 }

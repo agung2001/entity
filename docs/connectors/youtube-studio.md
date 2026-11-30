@@ -77,5 +77,20 @@ it. A channel sits on that same public row as a **binding** — an id, a name, a
 and whether a grant signed in as it; the token behind a grant is in the vault, keyed with
 the channel, and never reaches a page.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “what do you know about my channel”
+- “how is the SHELF channel doing”
+- “which uploads are decaying”
+
+It answers to `youtube`, `channel`, `kanal`, `video`, `views`, `penonton`, `subscriber`, `decay`, `turun`, `mati`, `performance` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [YouTube](youtube.md) — the catalogue, as opposed to the channel's own numbers
 → [Connectors](../connectors.md) — the roster, the tiers and the consent round-trip

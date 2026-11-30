@@ -12,6 +12,47 @@
  * a page may print, while `verify` on this descriptor is the function a pasted key has
  * to pass.
  */
+
+/**
+ * The channel a sentence names, with the account that may read it.
+ *
+ * "my channel SHELF" and "my channel" are different reads, and answering for whichever
+ * channel happens to be first is right about the wrong channel — the worst kind of
+ * wrong, because nothing looks broken. A channel title in the sentence picks the
+ * *account* that signs in as it, which is the scope the resolver already understands
+ * (`@youtube-studio:<account>:`); the title itself cannot be passed, because a title has
+ * spaces and the mention grammar reads the first word before a colon as the channel.
+ *
+ * Titles are matched whole first (so "Avery Studio" is not read as "Avery Studio
+ * (SHELF)"), then longest-first as a substring. Takes no API call: the roster is the
+ * dashboard's own cached read.
+ */
+async function channelIn(sentence) {
+  const text = String(sentence || '').toLowerCase().trim()
+  if (!text) return null
+  let accounts = []
+  try {
+    accounts = (await require('./dashboard.cjs').roster()).accounts || []
+  } catch {
+    /* a roster that cannot be read names no channel; the read falls back to the
+       connector's own default rather than guessing */
+    return null
+  }
+  const rows = []
+  for (const account of accounts) {
+    for (const channel of account.channels || []) {
+      if (channel?.title) rows.push({ title: String(channel.title), localpart: account.localpart })
+    }
+  }
+  const exact = rows.find((row) => row.title.toLowerCase() === text)
+  if (exact) return exact
+  return (
+    rows
+      .filter((row) => text.includes(row.title.toLowerCase()))
+      .sort((left, right) => right.title.length - left.title.length)[0] || null
+  )
+}
+
 module.exports = {
   id: 'youtube-studio',
   resolver: 'youtube-studio',
@@ -21,6 +62,63 @@ module.exports = {
 
   /* which tab this connector draws, and what its lock is made of */
   dashboard: { call: 'youtube.dashboard', mode: 'oauth', kind: 'studio' },
+
+  /*
+   * The words a person uses instead of the head, and the read those words get.
+   *
+   * This is the product's only vocabulary: a thread or a plan asks the router, the
+   * router reads these lists, so a word added or removed here reaches every surface at
+   * once and nothing has to be kept in two places. `channel` and `video` are also what
+   * `@youtube:` searches; Studio answers them because it is the one that has the
+   * numbers, and the search head stays reachable by its mention.
+   *
+   * `read` answers in the shape every routing card shares — `{ rows, note, readAt,
+   * stale }` — and a failure is a sentence, never an empty list: "no channel is signed
+   * in" and "0 views" must not look alike to a model.
+   */
+  routing: {
+    words: [
+      'youtube',
+      'channel',
+      'kanal',
+      'video',
+      'views',
+      'penonton',
+      'subscriber',
+      'decay',
+      'turun',
+      'mati',
+      'performance',
+    ],
+    why: 'the sentence asks about the channel',
+    samples: [
+      "what do you know about my channel",
+      "how is the SHELF channel doing",
+      "which uploads are decaying",
+    ],
+    read: async ({ sentence = '' } = {}) => {
+      const mod = require('./mention.cjs')
+      /* "my channel SHELF" is a different read from "my channel": the roster knows
+         the channels this machine may read, so a title in the sentence picks the one
+         the summary is about. Without this the connector answers for whichever
+         channel happens to be first, and the answer is right about the wrong
+         channel — the worst kind of wrong. */
+      const named = await channelIn(sentence)
+      try {
+        const rows = await mod.resolveYoutubeStudio(
+          {},
+          { kind: 'youtube-studio', account: named?.localpart || 'all', query: 'summary' },
+          /* a summary is the tiles plus a video list; more rows is noise in a prompt */
+          { limit: Math.min(12, mod.YT_STUDIO_ROWS || 12) },
+        )
+        const list = Array.isArray(rows) ? rows : []
+        return list.length ? { rows: list, note: '' } : { rows: [], note: 'no channel is signed in' }
+      } catch (error) {
+        /* the connector's own sentence (a missing grant, a refused token) is the note */
+        return { rows: [], note: String(error?.message || error) }
+      }
+    },
+  },
 
   /* Read-only Google calls, no write scope used, and the analytics/revenue/comment
      grants are separate — a refusal is a `null` field with the missing scope named,

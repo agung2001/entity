@@ -35,6 +35,34 @@ module.exports = {
     'orca.setPath': (args) => require('./dashboard.cjs').setPath(args),
   },
 
+  /* The projects on this machine. No dashboard tab, so the read is the mention module's
+     own `repos()` — bounded on the way out. `project` is deliberately not a word: a goal
+     says "this project" about things that are not repositories. */
+  routing: {
+    words: ['orca', 'repo', 'worktree', 'repository', 'codebase'],
+    why: 'the sentence asks about the repositories on this machine',
+    samples: [
+      "what repos do I have here",
+      "show me the codebases on this machine",
+      "which worktrees are open",
+    ],
+    read: async () => {
+      try {
+        /* `repos()` is async and refuses when the switch is off — reading it without
+           awaiting produced an empty note and a floating rejection, which is how a
+           connector ends up "answering" nothing in a test and crashing a turn in the app. */
+        const found = await require('./mention.cjs').repos()
+        const list = Array.isArray(found) ? found : Object.values(found || {})
+        if (!list.length) {
+          return { rows: [], note: 'no Orca project is registered on this machine', readAt: '', stale: false }
+        }
+        return require('../../connector-digest.cjs').rowsOf(list)
+      } catch (error) {
+        return { rows: [], note: String(error?.message || error), readAt: '', stale: false }
+      }
+    },
+  },
+
   entry: {
     label: 'Orca',
     kind: 'cli',

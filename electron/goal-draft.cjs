@@ -19,6 +19,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const { createParser } = require('./chat-transcript.cjs')
+const goalSources = require('./sentence-sources.cjs')
 const harnesses = require('./harness-store.cjs')
 const mention = require('./mention-ref.cjs')
 const { lastJson } = require('./oneshot.cjs')
@@ -669,6 +670,22 @@ async function draft({
       detail: `${named.length} ${named.length === 1 ? 'project' : 'projects'} · ${Math.round(contextBlock.length / 1024)} kB`,
     })
   }
+  /* The words decide the sources: "check the trend" is a read this app already
+     knows how to make, so the planner is handed its rows instead of being asked
+     to guess a figure it never saw. */
+  const asked = goalSources.intents(text)
+  if (asked.length) {
+    send('step', { type: 'status', tool: 'Reading the sources', detail: asked.map((one) => one.label).join(', ') })
+  }
+  const reads = await goalSources.read({ workspace, sentence: text })
+  if (reads.sources.length) {
+    const got = reads.sources.filter((one) => one.rows)
+    send('step', {
+      type: 'status',
+      tool: 'Sources read',
+      detail: `${got.length}/${reads.sources.length} · ${got.reduce((total, one) => total + one.rows, 0)} rows`,
+    })
+  }
   const available = (Array.isArray(entities) ? entities : [])
     .map((entry) => trim(entry, 200))
     .filter(Boolean)
@@ -688,6 +705,7 @@ async function draft({
     '',
     'The context the goal names:',
     contextBlock || '(none provided)',
+    ...(reads.text ? ['', 'The reads the goal asks for:', reads.text] : []),
     ...(pins.length
       ? [
           '',
@@ -725,7 +743,17 @@ async function draft({
       `${answer.harness || id} answered with no task list. Nothing was created — retry, or write the tasks yourself.`,
     )
   }
-  return { summary, signals, metrics, tasks, harness: answer.harness, model: answer.model }
+  return {
+    summary,
+    signals,
+    metrics,
+    tasks,
+    harness: answer.harness,
+    model: answer.model,
+    /* What the plan was written against, without the rows themselves: the page
+       says which sources answered, and a plan that read nothing says that too. */
+    sources: reads.sources.map(({ data, ...rest }) => rest),
+  }
 }
 
 
@@ -783,6 +811,10 @@ async function revise({
   send('start', { harness: id })
   send('step', { type: 'status', tool: 'Reading the plan', detail: `${planOf(tasks).length} tasks on it` })
   const contextBlock = await digest(text, context)
+  /* A revision keeps the reads the plan was written against: "make it two pieces
+     about decay" is a question about the same channel, and re-asking the model to
+     recall those rows is how a revision drops a source. */
+  const reads = await goalSources.read({ workspace, sentence: text })
   const available = (Array.isArray(entities) ? entities : [])
     .map((entry) => trim(entry, 200))
     .filter(Boolean)
@@ -801,8 +833,9 @@ async function revise({
     '',
     'The context the goal names:',
     contextBlock || '(none provided)',
+    ...(reads.text ? ['', 'The reads the goal asks for:', reads.text] : []),
     '',
-    'The plan as it stands:',
+    'The plan as it stands:',,
     '```json',
     JSON.stringify({ tasks: planOf(tasks) }, null, 1),
     '```',
@@ -839,7 +872,15 @@ async function revise({
       `${answer.harness || id} answered with no task list. The plan was not changed — retry, or add the task yourself.`,
     )
   }
-  return { summary, signals, metrics, tasks: next, harness: answer.harness, model: answer.model }
+  return {
+    summary,
+    signals,
+    metrics,
+    tasks: next,
+    harness: answer.harness,
+    model: answer.model,
+    sources: reads.sources.map(({ data, ...rest }) => rest),
+  }
 }
 
 module.exports = {

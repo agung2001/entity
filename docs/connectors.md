@@ -176,10 +176,58 @@ YouTrack-first agent turned it into a search of the board instead. Put a sentenc
 (`@gmail:all:invoice march` then `summarise what is due`) and the turn runs as usual, with
 the rows already in hand.
 
+## Asking instead of typing
+
+A mention is exact, and it is also syntax to remember: `@youtube-studio:avery:summary 28` is
+not what a person says. So every connector that can answer a *sentence* carries its own
+vocabulary — `routing` in `electron/connectors/<id>/connector.cjs` — and one router
+(`electron/connector-router.cjs`) matches a message against those lists before the turn is
+built. The rows are read by the connector itself and handed to the harness exactly as a
+mention's would be, with the same rule attached: use these numbers, name the source, and a
+source that could not be read is `unknown` — never estimated.
+
+Nothing in the chat path holds a second vocabulary. A word a connector does not claim is not
+answered by it; teaching the app a new word is one line in that connector's folder.
+
+| connector | answers to | samples it documents |
+| --- | --- | --- |
+| **Orca** | `orca`, `repo`, `worktree`, `repository`, `codebase` | “what repos do I have here”<br>“show me the codebases on this machine” |
+| **Google Calendar** | `calendar`, `kalender`, `schedule`, `jadwal`, `meeting`, `rapat`, `agenda`, `event` | “what's on my calendar tomorrow”<br>“jadwal rapat minggu ini” |
+| **YouTube Studio** | `youtube`, `channel`, `kanal`, `video`, `views`, `penonton`, `subscriber`, `decay`, `turun`, `mati`, `performance` | “what do you know about my channel”<br>“how is the SHELF channel doing” |
+| **Clockify** | `clockify`, `timesheet`, `hours`, `jam`, `tracked`, `billable` | “how many hours did we track this week”<br>“jam kerja minggu ini” |
+| **Habitify** | `habitify`, `habit`, `kebiasaan`, `streak`, `routine`, `rutinitas` | “how are my habits today”<br>“streak gue masih jalan” |
+| **Fitbit** | `fitbit`, `steps`, `langkah`, `sleep`, `tidur`, `workout`, `olahraga`, `calories`, `heart rate` | “how did I sleep last night”<br>“berapa langkah hari ini” |
+| **Tailscale** | `tailscale`, `vpn`, `tailnet`, `mesin`, `tunnel` | “which machines are on the vpn”<br>“mesin mana yang online” |
+| **GitHub CLI** | `github`, `pull request`, `commit`, `merged`, `merge`, `prs` | “what merged this week”<br>“open pull requests on entity” |
+| **YouTrack** | `youtrack`, `issue`, `ticket`, `tiket`, `sprint`, `backlog`, `bug`, `isu` | “what's blocked in the sprint”<br>“tiket yang masih open” |
+| **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet` | “what sold this week”<br>“omzet bulan ini” |
+| **Google Trends** | `trend`, `trending`, `trendjacking`, `tren`, `viral`, `ramai` | “what's trending right now”<br>“cek tren hari ini” |
+
+**Three rules hold this together.**
+
+- **A claim, not a guess.** An unmatched sentence reads nothing — a pricing page does not open
+  the YouTube connector. Titles are matched whole first, so "Avery Studio" is not read as
+  "Avery Studio (SHELF)".
+- **A shared word needs a winner.** `channel`, `video` and `views` belong to more than one
+  connector, so a card may list `defers: ['youtube-studio']` and yields when both match. A unit
+  test fails the build if two cards claim a word and neither defers.
+- **A documented sample has to work.** Every sample in the table above is run through the router
+  by `tests/unit/connector-router.test.cjs`; a sentence the matcher drops fails the build, because
+  a page that documents an example nobody can use is worse than an empty page.
+
+Two things this deliberately does **not** do. It does not route MCP servers — their tools are
+already in the harness's own list, and a second router for them would be a second answer. And it
+does not give a turn a way out: a chat turn with no base directory of its own works in an empty
+scratch one, and the instructions say that a read which is missing is named, not hunted for on
+disk. A receipt on every turn (`execution.connectors`, `execution.explored`) says which
+connectors answered and whether anything outside the turn's directory was touched.
+
 ## One page per connector
 
-Each connector has its detail page in full — what it reaches, where its credential lives,
-and the mention it answers:
+A connector with a page of its own is listed here — what it reaches, where its credential
+lives, and the mention it answers. The four rows below the last line have no page yet; they are
+documented by their row in the roster and by *Asking instead of typing* above, which is the only
+form they answer to.
 
 | connector | connector | connector |
 | --- | --- | --- |
@@ -190,6 +238,9 @@ and the mention it answers:
 | [Threads](connectors/threads.md) · `@threads:` | [Pexels](connectors/pexels.md) · `@pexels:` | |
 | [Tailscale](connectors/tailscale.md) · no `@` form, one server gated | | |
 | [Chrome DevTools](connectors/chrome-devtools.md) · no `@` form, the browser you already have open | | |
+
+No page yet: **Google Calendar**, **Google Trends**, **Fitbit** and **Lynk.id** — each answers to
+words (see *Asking instead of typing*); their tabs are drawn from `connectors/<id>/dashboard.cjs`.
 
 ## What it deliberately does not do
 

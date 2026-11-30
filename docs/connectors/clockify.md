@@ -38,5 +38,20 @@ second vault, for the one credential kind that never refreshes. A page learns
 `{ configured, hint }` and the hint is the last four characters. The workspace id and
 timezone live in `connectors.json` as workspace state, because they are not secrets.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “how many hours did we track this week”
+- “jam kerja minggu ini”
+- “who tracked the most hours”
+
+It answers to `clockify`, `timesheet`, `hours`, `jam`, `tracked`, `billable` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [Connectors](../connectors.md) — the roster, the tiers and the two vaults
 → [Security](../security.md) — the trust boundary, and where a credential may sit

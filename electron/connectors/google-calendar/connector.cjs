@@ -32,6 +32,19 @@ module.exports = {
 
   mentionModule: () => require('./mention.cjs'),
 
+  /* What a person says instead of `@gcal:all:<search>`: the words reach the week's
+     own read, so "what's on my calendar" needs no syntax. `read` is derived from the
+     dashboard call above — one read, so the answer and the page cannot disagree. */
+  routing: {
+    words: ['calendar', 'kalender', 'schedule', 'jadwal', 'meeting', 'rapat', 'agenda', 'event'],
+    why: 'the sentence asks about the calendar',
+    samples: [
+      "what's on my calendar tomorrow",
+      "jadwal rapat minggu ini",
+      "how busy is my calendar next week",
+    ],
+  },
+
   entry: {
       label: 'Google Calendar',
       kind: 'rest',

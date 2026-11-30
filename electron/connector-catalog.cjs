@@ -58,7 +58,8 @@ const SCHEMA = 1
  * the order written below, and the roster and the composer both read those lists as
  * they come.
  */
-const CONNECTORS = require('./connectors/registry.cjs').catalogEntries()
+const registry = require('./connectors/registry.cjs')
+const CONNECTORS = registry.catalogEntries()
 
 const CATALOG = {
   /* Orca is a connector folder like the rest (`connectors/orca/`): the descriptor
@@ -373,19 +374,27 @@ function mentionKinds() {
 
 /** The documentation block, rendered as it is on the connector's page. An entry
  *  with no `work` block is context-only: it ships no mention, and `null` is how
- *  the page knows to draw its resolver-less card instead of a syntax. */
+ *  the page knows to draw its resolver-less card instead of a syntax.
+ *
+ *  A connector that answers to words gets a `routing` block **derived from its own
+ *  descriptor**, so the page documents the vocabulary the matcher actually has. Four
+ *  of them (Trends, Tailscale, YouTrack, Lynk) ship no mention at all — without this,
+ *  their only way in would be undocumented. */
 function workOf(id) {
   const entry = entryOf(id)
-  if (!entry?.work) return null
+  const card = registry.routingById(id)
+  if (!entry?.work && !card) return null
+  const work = entry?.work || {}
   return {
-    ...entry.work,
-    how: entry.work.how || [],
-    samples: entry.work.samples || [],
-    label: entry.label,
-    kind: entry.kind,
-    verified: Boolean(entry.verify),
-    documented: entry.kind === 'mcp' ? entry.work.page || 'mcp.json' : '',
-    website: entry.website || '',
+    ...work,
+    how: work.how || [],
+    samples: work.samples || [],
+    ...(card ? { routing: { words: card.words, samples: card.samples, why: card.why } } : {}),
+    label: entry?.label || id,
+    kind: entry?.kind || '',
+    verified: Boolean(entry?.verify),
+    documented: entry?.kind === 'mcp' ? work.page || 'mcp.json' : '',
+    website: entry?.website || '',
   }
 }
 

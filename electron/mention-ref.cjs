@@ -3102,7 +3102,23 @@ async function rewrite(
   const spawn = planned ? null : spawnPrefix(source)
   const parsed = parse(source, { literalAt })
   let segments = planned ? plannedSegments(planned) : parsed.segments
-  if (!segments.length) return { text: source, mentions: [] }
+  if (!segments.length) {
+    /* **No `@` at all.** This used to be the end of the road: the message went to the
+       harness exactly as typed, with no connector in front of it. So "what do you know
+       about my channel" reached a model that had a shell and no data — and it went and
+       found some, in another application's directory. A message with no mention still
+       names its sources in words, and the connectors own those words. */
+    let words = ''
+    let found = { sources: [] }
+    try {
+      found = await require('./sentence-sources.cjs').read({ workspace: record?.id, sentence: source })
+      words = found.text
+    } catch {
+      /* an unresolved sentence is a turn without the data, not a failed turn */
+      words = ''
+    }
+    return { text: words ? `${words}\n\n${source}` : source, mentions: [], reads: words, readSources: found.sources }
+  }
   if (spawn?.kind === 'repeat' && spawn.count > MAX_SPAWN_RUNS) {
     throw new Error(
       `spawn ${spawn.count} is more than ${MAX_SPAWN_RUNS} runs. Nothing was sent — lower the number.`,
@@ -3425,9 +3441,44 @@ async function rewrite(
      writing that answer here is what keeps a harness out of it — see
      `answerFor`. An empty answer falls back to the ordinary turn. */
   const answer = askedOnlyReads(source, segments) ? answerFor(segments, ctx.notes) : ''
+  /* The words a person writes instead of a mention.
+
+     "What do you know about my channel" is a read of the YouTube Studio connector, and
+     a REST connector is not a tool the harness has: without this, the turn has no data
+     and a model with a shell will go and find some — that is how a chat answered a
+     YouTube question by reading a repository on disk. The words live in the connectors
+     (`connector-router.cjs`), so this asks the router rather than keeping a list.
+
+     Skipped when the message already named a connector (one read, not two) and when it
+     delegated runs (the parent's job is to read their answers, not to fetch more). */
+  const namedRead = segments.some(
+    (segment) => segment.mention?.kind && segment.mention.kind !== 'entity',
+  )
+  let prose = ''
+  let proseSources = []
+  if (!namedRead && !runs.length) {
+    try {
+      const answer = await require('./sentence-sources.cjs').read({
+        workspace: record?.id,
+        sentence: source,
+      })
+      prose = answer.text
+      proseSources = answer.sources
+    } catch {
+      /* a sentence that cannot be resolved is a turn without the data, not a failed turn */
+      prose = ''
+    }
+  }
+  const above = [block, prose].filter(Boolean).join('\n\n')
   return {
-    text: block ? `${block}\n\n${prompt}` : prompt,
+    text: above ? `${above}\n\n${prompt}` : prompt,
     mentions: resolved,
+    /* The read the *words* asked for, on its own: a chat turn builds its prompt from
+       the transcript (`promptFor`) rather than from this `text`, so the caller needs
+       the block separately or the read never reaches the harness. `text` keeps it
+       inline for the entity runs, which do use this string. */
+    reads: prose,
+    readSources: proseSources,
     ...(answer ? { readsOnly: true, answer } : {}),
   }
 }

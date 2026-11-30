@@ -31,6 +31,18 @@ module.exports = {
 
   mentionModule: () => require('./mention.cjs'),
 
+  /* "how did I sleep" is a read. Derived from the dashboard call (today's read), so a
+     plan quoting steps or sleep is quoting the same read the tab shows. */
+  routing: {
+    words: ['fitbit', 'steps', 'langkah', 'sleep', 'tidur', 'workout', 'olahraga', 'calories', 'heart rate'],
+    why: 'the sentence asks about activity or sleep',
+    samples: [
+      "how did I sleep last night",
+      "berapa langkah hari ini",
+      "steps this week",
+    ],
+  },
+
   entry: {
       label: 'Fitbit',
       kind: 'rest',

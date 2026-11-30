@@ -32,5 +32,20 @@ In Orca's own store on this machine. Sign-in happens in Orca, never on this page
 which is why the row has no token box and only a **Test connection** that runs
 `orca --version` and then `orca repo list --json`.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “what repos do I have here”
+- “show me the codebases on this machine”
+- “which worktrees are open”
+
+It answers to `orca`, `repo`, `worktree`, `repository`, `codebase` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [Connectors](../connectors.md) — the roster, the three kinds, the tiers and the
 consent round-trip

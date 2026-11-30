@@ -31,5 +31,20 @@ it runs anything.
 In `gh`'s own store, on this machine. A signed-out `gh` is not a failure the page can fix
 — it says so and points at `gh auth login`.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “what merged this week”
+- “open pull requests on entity”
+- “commit activity this month”
+
+It answers to `github`, `pull request`, `commit`, `merged`, `merge`, `prs` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [Connectors](../connectors.md) — the roster, the three kinds, the tiers and the
 consent round-trip

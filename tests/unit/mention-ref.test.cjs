@@ -426,7 +426,27 @@ test('“spawn 3 tasks in the backlog” is prose, not a fan-out', async () => {
   })
   assert.equal(runs, 0)
   assert.deepEqual(out.mentions, [])
-  assert.equal(out.text, 'spawn 3 tasks in the backlog')
+  /* The message is still the prompt — but "backlog" is YouTrack's own word, so the
+     connector's read sits above it rather than the message reaching a harness with no
+     data and a shell. A block is never instead of the words a person typed. */
+  assert.ok(out.text.endsWith('spawn 3 tasks in the backlog'))
+  assert.match(out.text, /^- YouTrack/m)
+
+test('a message with no mention still hands its connector read to the turn', async () => {
+  const record = workspace()
+  const out = await mention.rewrite(record, 'how many hours did we track this week', { deps: deps({}) })
+  /* A chat turn builds its prompt from the transcript, not from `text`, so the read
+     has to come back on its own or it is resolved and thrown away. */
+  assert.match(out.reads, /^- Clockify/m)
+  assert.ok(out.text.startsWith(out.reads))
+})
+
+test('a message with no connector words carries no block at all', async () => {
+  const record = workspace()
+  const out = await mention.rewrite(record, 'write me a poem about the sea', { deps: deps({}) })
+  assert.equal(out.reads, '')
+  assert.equal(out.text, 'write me a poem about the sea')
+})
 })
 
 test('a comma after the name is not part of the job', async () => {

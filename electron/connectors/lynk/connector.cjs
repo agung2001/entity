@@ -41,6 +41,17 @@ module.exports = {
   account: false,
   dashboard: { call: 'connector.lynkDashboard', mode: 'oauth', kind: 'lynk' },
 
+  /* Sales, without `@lynk:` — the dashboard's own read, bounded. */
+  routing: {
+    words: ['lynk', 'sales', 'sold', 'penjualan', 'terjual', 'order', 'pesanan', 'revenue', 'omzet'],
+    why: 'the sentence asks about sales or orders',
+    samples: [
+      "what sold this week",
+      "omzet bulan ini",
+      "which product sold best",
+    ],
+  },
+
   entry: {
       label: 'Lynk.id',
       kind: 'rest',

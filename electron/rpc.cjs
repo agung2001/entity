@@ -32,6 +32,7 @@ const goalsStore = require('./goals-store.cjs')
 const goalBrief = require('./goal-brief.cjs')
 const goalChat = require('./goal-chat.cjs')
 const connectorAsk = require('./connector-ask.cjs')
+const goalSources = require('./sentence-sources.cjs')
 const goalDraft = require('./goal-draft.cjs')
 const accountStore = require('./oauth-accounts.cjs')
 const oauthSecrets = require('./oauth-secrets.cjs')
@@ -106,14 +107,34 @@ function goalBriefName(goal) {
  * planner read: the `@orca:` project's tree and docs, plus the composer's
  * attachments. A brief written without it can only restate the task title, which
  * is why the first version read like a description of an audit.
+ *
+ * The reads the goal's own words ask for ride along, for the same reason the
+ * planner gets them: a document is where a figure is finally quoted, so a brief
+ * written without the channel's rows would either invent one or call "unknown"
+ * data the plan was built on.
  */
-async function goalContextFor(goal, limit = 40_000) {
+async function goalContextFor(goal, limit = 40_000, workspace = '') {
+  let digest = ''
   try {
-    return String(await goalDraft.digest(goal?.sentence, goal?.context)).slice(0, limit)
+    digest = String(await goalDraft.digest(goal?.sentence, goal?.context))
   } catch {
     /* a digest that failed is a document written thin, not a spent turn lost */
-    return ''
+    digest = ''
   }
+  let reads = { text: '' }
+  try {
+    reads = await goalSources.read({ workspace, sentence: goal?.sentence, limit: 20_000 })
+  } catch {
+    /* a source that threw read nothing; the brief says nothing about it */
+    reads = { text: '' }
+  }
+  const combined = [
+    digest,
+    reads.text ? `The reads the goal asks for:\n${reads.text}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  return combined.slice(0, limit)
 }
 
 function collectRefs(text, found) {
@@ -518,7 +539,7 @@ function createRpc({
         /* the goal's own reading level, not the caller's: one plan, one voice */
         level: goal.level,
         mockup: mockup === true,
-        context: await goalContextFor(goal, 30_000),
+        context: await goalContextFor(goal, 30_000, workspace),
         emit,
       })
       let artifact = artifacts.saveText({ workspace, name: briefName(goal, task), text: answer.text })
@@ -554,7 +575,7 @@ function createRpc({
         goal,
         note,
         level: goal.level,
-        context: await goalContextFor(goal),
+        context: await goalContextFor(goal, 40_000, workspace),
         emit,
       })
       let artifact = artifacts.saveText({ workspace, name: goalBriefName(goal), text: answer.text })

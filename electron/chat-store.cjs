@@ -13,6 +13,7 @@
  * the harness, so the next turn has the same context the window shows.
  */
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
@@ -2003,6 +2004,80 @@ async function runRemoteHarness(entity, thread, prompt, { onStart, onStep, menti
   }
 }
 
+/**
+ * The directory a turn works in.
+ *
+ * A thread with no base of its own used to resolve to the entity's directory, which on
+ * this machine is the person's home. That is how a chat turn that could not reach a
+ * connector went looking for the numbers itself — through `~/Documents`, another
+ * application's cache and its token file. A connector-based app's chat turn needs no
+ * directory at all: it gets an empty scratch one, so "explore" has nothing to find.
+ *
+ * A base directory the person set is theirs and is kept as it is.
+ */
+function turnDir(thread) {
+  if (thread.dir) return thread.dir
+  const record = workspaces.open(thread.workspace)
+  const dir = path.join(record.path, '.work', String(thread.id || 'chat'))
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/** What this turn may look at, said in the instructions rather than in the prompt. */
+function scopeLine(thread, dir) {
+  if (thread.dir) return ''
+  return [
+    '## This turn’s directory',
+    '',
+    `You are working in \`${dir}\`, an empty scratch directory.`,
+    'Read files only inside it, and only when the message names a path or the work needs',
+    'an attachment the person sent. This application’s data comes from connectors, which',
+    'are read before the turn and handed to you: never go looking on disk — a home',
+    'directory, another application’s cache, a project — for a number a connector would',
+    'answer. If a read is missing, say which one is missing and stop there.',
+  ].join('\n')
+}
+
+/**
+ * Absolute paths a turn touched outside its own directory.
+ *
+ * A heuristic on purpose: it reads the arguments the harness was *given*, so it sees
+ * `ls ~/…` and `cat /Users/…` but nothing that happens inside a shell it cannot parse.
+ * It is not a guard — it is the receipt that lets the timeline say a figure came from a
+ * file and not from a connector, which is a question nobody should have to answer by
+ * reading a transcript.
+ */
+function pathsOutside(steps, dir) {
+  const inside = path.resolve(dir || '/')
+  const home = os.homedir()
+  const found = new Set()
+  for (const step of Array.isArray(steps) ? steps : []) {
+    const input = step?.input ?? step?.args ?? ''
+    const text = typeof input === 'string' ? input : JSON.stringify(input || '')
+    for (const hit of String(text || '').matchAll(/(~|\/Users\/[^\s"'`;|)]+|\/home\/[^\s"'`;|)]+|\/root\/[^\s"'`;|)]+)/g)) {
+      const raw = hit[0]
+      const absolute = raw.startsWith('~') ? path.join(home, raw.slice(1)) : raw
+      const resolved = path.resolve(absolute)
+      if (resolved === inside || resolved.startsWith(`${inside}${path.sep}`)) continue
+      found.add(raw)
+      if (found.size >= 5) return [...found]
+    }
+  }
+  return [...found]
+}
+
+/** What the turn was handed from connectors — the timeline's other half of the receipt. */
+function connectorReceipt(mentioned) {
+  return (Array.isArray(mentioned?.readSources) ? mentioned.readSources : []).map((source) => ({
+    id: source.id,
+    label: source.label,
+    rows: source.rows || 0,
+    ...(source.readAt ? { readAt: source.readAt } : {}),
+    ...(source.stale ? { stale: true } : {}),
+    ...(source.note ? { note: source.note } : {}),
+  }))
+}
+
 function runHarness(
   entity,
   thread,
@@ -2015,7 +2090,7 @@ function runHarness(
   return new Promise((resolve) => {
     let dir
     try {
-      dir = thread.dir || entities.resolveDir(entity)
+      dir = turnDir(thread)
       if (thread.dir && !fs.existsSync(dir)) {
         throw new Error(`The base directory for this thread no longer exists: ${dir}`)
       }
@@ -2058,7 +2133,7 @@ function runHarness(
       const instructions = platform.compose({
         record,
         entity,
-        extra: artifacts.brief(thread.workspace),
+        extra: [artifacts.brief(thread.workspace), scopeLine(thread, dir)].filter(Boolean).join('\n\n'),
         /* The turn is stopped by `deadlineTimer` below. Telling the harness how
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */
@@ -2852,7 +2927,13 @@ async function send({
       ...thread.messages.filter((entry) => entry.error),
       ...(failedRow ? [failedRow] : []),
     ].flatMap((entry) => (Array.isArray(entry.artifacts) ? entry.artifacts : []))
-    const prompt = `${promptFor(thread.messages)}${savedFiles(record, alreadySaved)}`
+    /* The connector read the message's own words asked for. A chat turn's prompt is
+       rebuilt from the transcript (`promptFor`), not from the rewritten mention text,
+       so without this line the read is resolved and then thrown away — which is how a
+       question about a channel reached a harness with no channel in front of it and a
+       shell, and the shell went and found another application's cache files. */
+    const readBlock = String(mentioned?.reads || '').trim()
+    const prompt = `${readBlock ? `${readBlock}\n\n` : ''}${promptFor(thread.messages)}${savedFiles(record, alreadySaved)}`
     const turnStartedMs = Date.now()
     const run = await runHarness(entity, thread, prompt, {
       onStart: (execution) => emitTurn('start', { execution }),
@@ -2883,10 +2964,17 @@ async function send({
     /* The answer carries the same record the question does — the cards read it
        from here — so it gets the same digest rather than a second full copy of
        every child run's tool output. */
+    /* The receipt: what a connector handed this turn, and every absolute path outside
+       the turn's own directory that it touched. Both are the timeline's answer to "where
+       did that number come from", so nobody has to read a transcript to find out. */
+    const readReceipt = connectorReceipt(mentioned)
+    const outside = pathsOutside(run.steps, thread.machine === 'local' ? turnDir(thread) : thread.dir || '')
     const execution = {
       ...run.execution,
       id: messageId,
       harness: thread.harness,
+      ...(readReceipt.length ? { connectors: readReceipt } : {}),
+      ...(outside.length ? { explored: outside } : {}),
       ...(Array.isArray(run.execution?.mentions)
         ? { mentions: transcriptMentions(run.execution.mentions) }
         : {}),

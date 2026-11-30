@@ -37,6 +37,18 @@ module.exports = {
 
   mentionModule: () => require('./mention.cjs'),
 
+  /* "how many hours this week" without writing `@clockify:`. The read is the week the
+     dashboard shows, so the number in a plan is the number on the page. */
+  routing: {
+    words: ['clockify', 'timesheet', 'hours', 'jam', 'tracked', 'billable'],
+    why: 'the sentence asks about tracked hours',
+    samples: [
+      "how many hours did we track this week",
+      "jam kerja minggu ini",
+      "who tracked the most hours",
+    ],
+  },
+
   entry: {
       label: 'Clockify',
       kind: 'rest',

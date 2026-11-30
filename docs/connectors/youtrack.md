@@ -32,5 +32,20 @@ In this workspace's `mcp.json`, `0600`, as a header on the server's definition. 
 definition that syncs from another machine arrives **parked** with the secret replaced by
 `***`, so the shape travels and the token does not.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “what's blocked in the sprint”
+- “tiket yang masih open”
+- “bugs assigned to me”
+
+It answers to `youtrack`, `issue`, `ticket`, `tiket`, `sprint`, `backlog`, `bug`, `isu` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [MCP servers](../mcp.md) — the `mcp` kind in full
 → [Connectors](../connectors.md) — the roster, the three kinds and the tiers

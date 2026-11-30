@@ -26,6 +26,18 @@ module.exports = {
     'youtrack.dashboard': (args) => require('./dashboard.cjs').dashboard(args),
   },
 
+  /* The board, by its own words — the read is the dashboard's, so "what's blocked" in a
+     thread is the same answer the YouTrack tab draws. */
+  routing: {
+    words: ['youtrack', 'issue', 'ticket', 'tiket', 'sprint', 'backlog', 'bug', 'isu'],
+    why: 'the sentence asks about the issue board',
+    samples: [
+      "what's blocked in the sprint",
+      "tiket yang masih open",
+      "bugs assigned to me",
+    ],
+  },
+
   entry: {
       label: 'YouTrack',
       kind: 'mcp',

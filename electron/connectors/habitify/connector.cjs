@@ -31,6 +31,18 @@ module.exports = {
 
   mentionModule: () => require('./mention.cjs'),
 
+  /* "how are my habits" is a read, not a mention. Derived from the dashboard call:
+     today's day, the same rows the tab draws. */
+  routing: {
+    words: ['habitify', 'habit', 'kebiasaan', 'streak', 'routine', 'rutinitas'],
+    why: 'the sentence asks about habits',
+    samples: [
+      "how are my habits today",
+      "streak gue masih jalan",
+      "which habit am I slipping on",
+    ],
+  },
+
   entry: {
       label: 'Habitify',
       kind: 'rest',

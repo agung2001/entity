@@ -34,6 +34,19 @@ module.exports = {
     'github.setPath': (args) => require('./dashboard.cjs').setPath(args),
   },
 
+  /* "what merged this week" is a read. `review` is deliberately absent: "review the
+     pricing page" is not a GitHub question, and a word that opens the wrong connector is
+     worse than a word nobody wrote. */
+  routing: {
+    words: ['github', 'pull request', 'commit', 'merged', 'merge', 'prs'],
+    why: 'the sentence asks about repositories or pull requests',
+    samples: [
+      "what merged this week",
+      "open pull requests on entity",
+      "commit activity this month",
+    ],
+  },
+
   entry: {
       label: 'GitHub CLI',
       kind: 'cli',

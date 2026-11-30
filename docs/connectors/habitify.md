@@ -36,4 +36,19 @@ skipping or logging is never wired, so a turn cannot change what your week looks
 beside it, `0600`, for the access token — refreshed here and never shown to a page. The
 account is named on the card by its localpart; no address appears in these rows.
 
+## Ask instead
+
+You do not have to remember the syntax above. Say it in words and Entity matches
+this connector before the turn starts, then hands the read to the model:
+
+- “how are my habits today”
+- “streak gue masih jalan”
+- “which habit am I slipping on”
+
+It answers to `habitify`, `habit`, `kebiasaan`, `streak`, `routine`, `rutinitas` — kept in this connector's descriptor, not in the chat.
+A word this row does not claim is not answered here; adding one is a line in the same
+file. Every sentence above is run against the router by
+`tests/unit/connector-router.test.cjs`, so a documented example that stops working
+fails the build.
+
 → [Connectors](../connectors.md) — the roster, the tiers and the consent round-trip

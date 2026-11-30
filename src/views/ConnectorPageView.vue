@@ -1363,6 +1363,35 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </p>
           </section>
 
+          <!-- The other way in: words instead of syntax. Derived from the connector's own
+               `routing` block (`connector-catalog.workOf`), so this card cannot describe a
+               vocabulary the matcher no longer has — and the connectors that ship no mention
+               at all (Trends, Tailscale, YouTrack, Lynk) are documented only here. -->
+          <section v-if="work?.routing" class="cxn-card cxn-work">
+            <h2>Ask without syntax</h2>
+            <p class="cxn-work-lead">
+              Say it in words. Entity matches this connector from its own vocabulary before the
+              turn starts and hands the result to the model, so no mention is needed — and the
+              syntax above stays available when you want to be exact.
+            </p>
+            <dl class="cxn-facts">
+              <dt>answers to</dt>
+              <dd class="cxn-work-wrap">{{ work.routing.words.join(', ') }}</dd>
+              <dt>reads</dt>
+              <dd class="cxn-work-wrap">{{ work.routing.why }}</dd>
+            </dl>
+            <ul v-if="work.routing.samples?.length" class="cxn-samples">
+              <li v-for="sample in work.routing.samples" :key="sample">
+                <span class="cxn-sample-then">“{{ sample }}”</span>
+              </li>
+            </ul>
+            <p class="cxn-note">
+              One list, in this connector's own definition — not a second vocabulary kept in
+              the chat. A word this row does not claim is not answered here; add it to the row
+              to teach the app.
+            </p>
+          </section>
+
           <!-- A `cli` row's probe runs the binary the pitch is about, so it stays
                reachable before installing — "do I even have this?" is the question
                the page is answering. A `rest` row's box would be a token form with

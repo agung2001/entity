@@ -50,6 +50,23 @@ module.exports = {
     'tailscale.open': () => require('./dashboard.cjs').open(),
   },
 
+  /* This connector draws no dashboard tab, so the read is the status call it already
+     answers, bounded. `node` is deliberately not a word: "node" is a runtime far more
+     often than it is a machine on the tailnet. */
+  routing: {
+    words: ['tailscale', 'vpn', 'tailnet', 'mesin', 'tunnel'],
+    why: 'the sentence asks about the machines on the tailnet',
+    samples: [
+      "which machines are on the vpn",
+      "mesin mana yang online",
+      "is the tailnet up",
+    ],
+    read: async () => {
+      const payload = await require('../registry.cjs').calls()['tailscale.status']()
+      return require('../../connector-digest.cjs').rowsOf(payload)
+    },
+  },
+
   entry: {
     label: 'Tailscale',
     kind: 'cli',
