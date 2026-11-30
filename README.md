@@ -353,6 +353,15 @@ Full command list, ports, test packs and release builds:
 | [README media](docs/assets/README.md) | how the demos and the animated mark are recorded, encoded and checked |
 | [`DESIGN.md`](DESIGN.md) | the interface contract every UI change is held to |
 
+## License
+
+Entity is licensed under the GNU Affero General Public License, version 3 only
+(`AGPL-3.0-only`). The full text is in [LICENSE](LICENSE); the license itself lives at
+<https://www.gnu.org/licenses/agpl-3.0.html>.
+
+The AGPL is copyleft: if you run a modified version as a network service, you have to
+offer that service's users the corresponding source.
+
 <p align="center">
   <sub>
     Built with Vue 3, Vite and Electron.
