@@ -14,6 +14,7 @@
  * answered is a refusal with a sentence rather than an empty table.
  */
 const { accessToken } = require('../_shared.cjs')
+const { createStore } = require('../_read-cache.cjs')
 const {
   text,
   numberOf,
@@ -31,9 +32,12 @@ const {
    post each time — and `force` is the Refresh button and the only thing that skips
    it. Keyed per account: two accounts share nothing but the arithmetic. */
 const CACHE_MS = 10 * 60_000
-const cache = new Map()
 /* One key per account and window; a handful of accounts is the whole of it. */
 const CACHE_KEYS = 8
+/* The store every dashboard in this app shares (`connectors/_read-cache.cjs`), over
+   this process's memory: past its ten minutes an answer is **painted** with
+   `stale: true` and re-read in the background instead of holding the tab. */
+const cache = createStore({ ttlMs: CACHE_MS, slots: CACHE_KEYS })
 /* A month of posts is a list, not an archive: past fifty the insight calls become the
    hourly budget rather than the report. */
 const POSTS = 50
@@ -66,8 +70,8 @@ async function read({ account, days = 30, force = false } = {}) {
      They were both called `window` for one edit, and the module would not parse. */
   const span = Math.max(1, numberOf(days) || 30)
   const key = `${localpart}|${span}`
-  const hit = cache.get(key)
-  if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.value
+  const held = cache.answer(key, { force })
+  if (held) return held
 
   const token = await accessToken('threads', localpart)
   const since = windowSince(span)
@@ -111,8 +115,7 @@ async function read({ account, days = 30, force = false } = {}) {
     readAt: new Date().toISOString(),
     window,
   }
-  if (cache.size >= CACHE_KEYS) cache.clear()
-  cache.set(key, { at: Date.now(), value })
+  cache.store(key, value)
   return value
 }
 

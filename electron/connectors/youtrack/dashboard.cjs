@@ -45,6 +45,7 @@
  */
 const path = require('node:path')
 const workspaces = require('../../workspace-store.cjs')
+const { createStore } = require('../_read-cache.cjs')
 
 /* One workspace, one entry: the notion of a server called `youtrack` lives in
    `mcp.json`, and the tab's lock reads the same fact. */
@@ -82,8 +83,11 @@ const SPRINT_TIMEOUT_MS = 8_000
 const SPRINT_FIELDS =
   'idReadable,summary,resolved,customFields(name,value(name)),links(linkType(name),issues(idReadable,resolved))'
 
-/** `answer` per workspace, in this process only. */
-const cache = new Map()
+/** `answer` per workspace, in this process only — a board is today's, not a month's.
+ *  The shared store (`connectors/_read-cache.cjs`) brings the rule that matters here:
+ *  an answer past its five minutes is **painted** with `stale: true` and re-read in the
+ *  background, instead of holding the tab on a nine-second read. */
+const cache = createStore({ ttlMs: CACHE_MS })
 
 const DAY_MS = 86_400_000
 
@@ -785,10 +789,8 @@ async function dashboard({ workspace, force } = {}) {
   }
 
   const key = String(workspace)
-  const held = cache.get(key)
-  if (!force && held && Date.now() - held.at < CACHE_MS) {
-    return { ...held.answer, cached: true, readAt: held.answer.readAt, cacheTtlMs: CACHE_MS }
-  }
+  const held = cache.answer(key, { force })
+  if (held) return held
 
   /* The sprint is a plain REST read beside the MCP session, not inside it: it is
      independent of the tool pool and of the two issue reads, so it runs alongside
@@ -809,8 +811,8 @@ async function dashboard({ workspace, force } = {}) {
 
   /* A failed read is not cached: the next open should try again rather than serve
      a refusal that a replaced token already fixed. */
-  if (answer.state === 'ok') cache.set(key, { at: Date.now(), answer: full })
-  else cache.delete(key)
+  if (answer.state === 'ok') cache.store(key, full)
+  else cache.drop(key)
 
   return full
 }

@@ -26,6 +26,7 @@ const {
   week,
   workspaceList,
 } = require('./api.cjs')
+const { createStore } = require('../_read-cache.cjs')
 
 /* ── the dashboard's two reads ────────────────────────────────────────────
    Read-only, main-process only, and no token crosses either verb: the key is
@@ -34,10 +35,13 @@ const {
    forward again should not spend eight calls — and `force` is the Refresh button
    and the only thing that skips it. */
 const CACHE_MS = 10 * 60_000
-const cache = new Map()
 /* A week plus its predecessor is the only shape either read produces, so a tiny
    ceiling is enough; it exists so a long session cannot grow the map forever. */
 const CACHE_KEYS = 8
+/* The store every dashboard in this app shares (`connectors/_read-cache.cjs`), over
+   this process's memory: an answer past its ten minutes is **painted** with
+   `stale: true` and re-read in the background, instead of holding the tab on it. */
+const cache = createStore({ ttlMs: CACHE_MS, slots: CACHE_KEYS })
 
 
 /**
@@ -138,8 +142,8 @@ async function dashboard(record, { week: wanted, force = false } = {}) {
   /* The member map is part of the key: adding a login changes the roster, and a
      cached week that predates it would show one fewer row than the map has. */
   const cacheKey = [settings.workspaceId, weekKey, settings.timezone, Object.keys(settings.members).sort().join(',')].join('|')
-  const hit = cache.get(cacheKey)
-  if (!force && hit && Date.now() - hit.at < CACHE_MS) return { ...hit.value, cached: true }
+  const held = cache.answer(cacheKey, { force })
+  if (held) return held
 
   const [now, before] = await Promise.all([
     week(token, settings, weekKey),
@@ -195,8 +199,7 @@ async function dashboard(record, { week: wanted, force = false } = {}) {
     cacheTtlMs: CACHE_MS,
     calls,
   }
-  if (cache.size >= CACHE_KEYS) cache.clear()
-  cache.set(cacheKey, { at: Date.now(), value })
+  cache.store(cacheKey, value)
   return value
 }
 

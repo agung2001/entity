@@ -174,6 +174,9 @@ const stamp = computed(() => {
   if (loading.value) return 'reading…'
   if (!data.value.readAt) return 'not read yet'
   const read = `read ${ago(data.value.readAt)}`
+  /* Past the five minutes the stored answer is painted and re-read at once — a board
+     that says it is five minutes old is a fact; a blank tab is not. */
+  if (data.value.stale) return `${read} · ${youtrack.reading ? 'refreshing…' : 'stale'}`
   if (!data.value.cached) return ttlText.value ? `${read} · cached for ${ttlText.value}` : read
   return cacheUntil.value ? `${read} · cached until ${cacheUntil.value}` : `${read} · from cache`
 })

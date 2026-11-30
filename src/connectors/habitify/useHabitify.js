@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { paintedStale } from '@/connectors/parts/stalePaint'
 
 /**
  * The Habitify connector's read layer, in the renderer.
@@ -48,6 +49,8 @@ export const habitify = reactive({
   limited: null,
   reads: 0,
   cached: false,
+  /* Served from the file, past its day: painted first, re-read at once. */
+  stale: false,
   /* How long a stored answer stays good, as the main process reports it. The page
      prints this instead of hardcoding "a day" — a copy that drifted from the
      constant was the bug that made the GitHub cache look shorter than it is. */
@@ -79,6 +82,8 @@ export async function readAccounts() {
   try {
     adopt(await call('habitify.accounts'))
     habitify.error = ''
+    /* A rate-limited payload names its own reset time: asking again is the same wait. */
+    again = paintedStale(habitify, answer, { force, blocked: Boolean(answer?.limited) })
   } catch (problem) {
     habitify.accounts = []
     habitify.error = String(problem?.message || problem)
@@ -100,6 +105,7 @@ export async function readDashboard({ day = '', force = false } = {}) {
   if (habitify.reading) return
   habitify.reading = true
   if (!habitify.readAt) habitify.loading = true
+  let again = false
   try {
     const answer = await call('habitify.dashboard', { day, force })
     adopt(answer)
@@ -125,6 +131,7 @@ export async function readDashboard({ day = '', force = false } = {}) {
     habitify.reading = false
     habitify.loading = false
   }
+  if (again) readDashboard({ day: habitify.day, force: true }).catch(() => {})
 }
 
 /** Forget what is cached in this renderer — a sign-in happened elsewhere and the

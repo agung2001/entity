@@ -21,14 +21,18 @@ fs.writeFileSync(
   path.join(HOME, 'lynk-dashboard.json'),
   JSON.stringify({
     /* The store's own schema: a hand-written answer has to be one the reader accepts,
-       and bumping this number is what retires an answer written before a change. */
-    schema: 3,
-    /* `workspace|id|folder|suffix|marketplaceUrl` — the marketplace is part of the
-       key because it decides what landing link every row carries. Empty is the
-       default: this fixture's store has configured no marketplace document. */
-    key: `ws|lynk|${FOLDER}|${SUFFIX}|`,
-    at: Date.now(),
-    value: {
+       and bumping this number is what retires an answer written before a change. The
+       shape is the shared store's (`connectors/_read-cache.cjs`): a **map** of answers
+       rather than one slot, keyed by the question. */
+    schema: 4,
+    entries: {
+      /* `workspace|id|folder|suffix|marketplaceUrl` — the marketplace is part of the
+         key because it decides what landing link every row carries. Empty is the
+         default: this fixture's store has configured no marketplace document. */
+      [`ws|lynk|${FOLDER}|${SUFFIX}|`]: {
+        at: Date.now(),
+        value: {
+          readAt: '2026-03-04T00:00:00.000Z',
       ms: 4200,
       folderId: FOLDER,
       suffix: SUFFIX,
@@ -58,6 +62,8 @@ fs.writeFileSync(
           ],
         },
       ],
+        },
+      },
     },
   }),
 )

@@ -50,9 +50,11 @@ export const fitbit = reactive({
   /* The device list behind the count, so the rail can name what synced. Named
      apart from `counts.devices`, which is the one-line summary of the same read. */
   deviceList: [],
-  /* What the read cost and when it happened. `stale` means the numbers came from
-     the main process's file rather than from Fitbit just now, and the page says
-     so; `cacheTtlMs` is the rule itself, so the copy cannot drift from it. */
+  /* What the read cost and when it happened. `cached` means the numbers came from the
+     main process's file rather than from Fitbit just now; `stale` is the narrower fact
+     that the file's copy is due a fresh read, which this page answers once, in the
+     background. `cacheTtlMs` is the rule itself, so the copy cannot drift from it. */
+  cached: false,
   stale: false,
   calls: 0,
   readAt: '',
@@ -106,6 +108,7 @@ function adopt(answer) {
   fitbit.bands = Array.isArray(value.bands) ? value.bands : []
   fitbit.week = Array.isArray(value.week) ? value.week : []
   fitbit.deviceList = Array.isArray(value.devices) ? value.devices : []
+  fitbit.cached = value.cached === true
   fitbit.stale = value.stale === true
   fitbit.calls = Number(value.calls || 0)
   fitbit.readAt = String(value.readAt || '')
@@ -143,6 +146,7 @@ export async function readDashboard({ day = '', force = false } = {}) {
      second `ensureDay` during the flight must not queue the same day behind
      itself, and a read that fails still answered *which day was wanted*. */
   fitbit.askedDay = dayKey(day)
+  let again = false
   try {
     const answer = await call('fitbit.dashboard', { day, force })
     /* A spent hour is an answer, not a failure: the numbers already on screen are
@@ -155,6 +159,10 @@ export async function readDashboard({ day = '', force = false } = {}) {
     } else {
       adopt(answer)
       fitbit.limited = null
+      /* `cached` is "this came from the file", `stale` is "the file's copy is due a
+         fresh one": a day inside its window is neither, and it used to be called
+         stale. Past the window the day is painted and re-read once, here. */
+      again = answer?.stale === true && !force
     }
     fitbit.error = ''
   } catch (problem) {
@@ -166,6 +174,8 @@ export async function readDashboard({ day = '', force = false } = {}) {
       const next = waiting
       waiting = null
       readDashboard(next)
+    } else if (again) {
+      readDashboard({ day: fitbit.askedDay, force: true }).catch(() => {})
     }
   }
 }

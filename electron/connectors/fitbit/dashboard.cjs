@@ -531,10 +531,22 @@ async function readDay({ day = '', force = false } = {}) {
     if (!hit || !hit.value) return null
     const today = zonedDay(Date.now(), store.hourly?.timezone || 'UTC')
     const ttl = date === today ? TTL_TODAY_MS : TTL_PAST_MS
-    if (Date.now() - (Number(hit.at) || 0) >= ttl) return null
-    /* A stored day costs nothing now: `calls: 0` is what the receipt prints, and
-       `stale` is what makes the page say the numbers are from the file. */
-    return { ...hit.value, ok: true, stale: true, calls: 0, cacheTtlMs: ttl, budget: budgetOf(store) }
+    /* A stored day costs nothing now: `calls: 0` is what the receipt prints.
+       **Past its window it is still painted**, marked `stale: true`, and the page
+       re-reads it once in the background — a day from the file is a day, and the
+       alternative was holding the tab on a five-call read. `cached` is the fact that
+       it came from the file; `stale` is the fact that it is due a fresh one. They
+       were one field, and the smaller word was doing the larger job. */
+    const expired = Date.now() - (Number(hit.at) || 0) >= ttl
+    return {
+      ...hit.value,
+      ok: true,
+      cached: true,
+      stale: expired,
+      calls: 0,
+      cacheTtlMs: ttl,
+      budget: budgetOf(store),
+    }
   }
 
   try {

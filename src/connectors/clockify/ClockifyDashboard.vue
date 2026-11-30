@@ -328,12 +328,18 @@ async function read({ force = false } = {}) {
   if (reading.value) return
   reading.value = true
   failure.value = null
+  let again = false
   try {
-    state.value = await call('connector.dashboard', {
+    const answer = await call('connector.dashboard', {
       workspace: hub.workspace,
       week: week.value || undefined,
       force,
     })
+    state.value = answer
+    /* Past its ten minutes the stored week is **painted** first and re-read once here,
+       in the background — waiting on Clockify is what this tab used to do every ten
+       minutes, and the numbers it waited for were usually identical. */
+    again = answer?.stale === true && !force
   } catch (problem) {
     failure.value = { code: String(problem?.code || 'error'), message: String(problem?.message || problem) }
     if (failure.value.code === 'clockify-429') {
@@ -347,6 +353,7 @@ async function read({ force = false } = {}) {
   } finally {
     reading.value = false
   }
+  if (again) read({ force: true }).catch(() => {})
 }
 
 async function readSpaces() {
@@ -443,7 +450,7 @@ onMounted(async () => {
              did not exist before the tab did. -->
         <span class="ck-src" aria-hidden="true">from <code>GET /v1/workspaces</code> <span class="ck-new">new</span></span>
         <div class="dsh-when">
-          <span>{{ reading ? 'reading…' : state ? `read ${ago(state.readAt)}` : 'not read yet' }}</span>
+          <span>{{ reading ? 'reading…' : state ? `read ${ago(state.readAt)}${state.stale ? (reading ? ' · refreshing…' : ' · stale') : ''}` : 'not read yet' }}</span>
           <span class="sep" aria-hidden="true">·</span>
           <a class="dsh-linkbtn" :href="REPORT_URL" target="_blank" rel="noreferrer noopener">Open in Clockify ↗</a>
           <span class="sep" aria-hidden="true">·</span>

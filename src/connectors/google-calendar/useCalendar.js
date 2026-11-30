@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { paintedStale } from '@/connectors/parts/stalePaint'
 
 /**
  * Google Calendar's read layer, in the renderer.
@@ -52,6 +53,8 @@ export const googleCalendar = reactive({
   reads: 0,
   scopeMissing: false,
   cached: false,
+  /* Served from the file, past its ten minutes: painted first, re-read at once. */
+  stale: false,
   /* How long a stored answer stays good, as the main process reports it. The page
      prints this instead of hardcoding "10 minutes" — a copy that drifted from the
      constant was how the GitHub tab came to lie about its own cache. */
@@ -102,6 +105,7 @@ export async function readDashboard({ force = false } = {}) {
   if (googleCalendar.reading) return
   googleCalendar.reading = true
   if (!googleCalendar.readAt) googleCalendar.loading = true
+  let again = false
   try {
     const answer = await call('calendar.dashboard', { force })
     googleCalendar.window = answer?.window || googleCalendar.window
@@ -124,6 +128,9 @@ export async function readDashboard({ force = false } = {}) {
     googleCalendar.cached = answer?.cached === true
     googleCalendar.cacheTtlMs = Number(answer?.cacheTtlMs || 0)
     googleCalendar.error = ''
+    /* A rate-limited answered payload names its own reset time; asking again is the
+       same wait for the same refusal. */
+    again = paintedStale(googleCalendar, answer, { force, blocked: Boolean(answer?.limited) })
     /* The gate is answered again from the same read: the number of calendars per
        account only exists once something was read. */
     readAccounts().catch(() => {})
@@ -133,6 +140,7 @@ export async function readDashboard({ force = false } = {}) {
     googleCalendar.reading = false
     googleCalendar.loading = false
   }
+  if (again) readDashboard({ force: true }).catch(() => {})
 }
 
 /** Forget what is cached in this renderer — a sign-in happened elsewhere and the

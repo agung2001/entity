@@ -27,6 +27,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { createStore } = require('../_read-cache.cjs')
 const oauthAccounts = require('../../oauth-accounts.cjs')
 
 const WINDOW_DAYS = 7
@@ -42,7 +43,7 @@ const CACHE_FILE = path.join(ROOT, 'calendar-dashboard.json')
 /* 4: 3 was written before the week grid learned that a seven-day window lands on
    eight calendar days and can end mid-day, so its `days` has no `partial` and one
    day short. Refused rather than reused, exactly like 1 and 2 were. */
-const CACHE_SCHEMA = 4
+const CACHE_SCHEMA = 5
 const CONNECTOR = 'google-calendar'
 const SCOPE = 'calendar.readonly'
 /* What one page read may cost an account: the calendar list, the free/busy pass,
@@ -66,30 +67,10 @@ const PERSONAL_TITLE =
   /\b(lunch|breakfast|dinner|break|gym|workout|run|walk|private|personal|family|doctor|dentist|school|pickup|holiday|vacation|nap|rest)\b/i
 
 /* ── the cache, on disk ────────────────────────────────────────────
-   `at` is when the read finished, `key` is the accounts and the window it was read
-   for, and `value` is the payload verbatim — `readAt` inside it is what the page
-   stamps. Every failure here is a miss, never a read that fails. */
-function readCache() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-    if (raw?.schema !== CACHE_SCHEMA || !Number.isFinite(raw?.at) || !raw?.value) return null
-    return raw
-  } catch {
-    return null
-  }
-}
-
-function writeCache(key, value) {
-  const body = `${JSON.stringify({ schema: CACHE_SCHEMA, key, at: Date.now(), value }, null, 2)}\n`
-  try {
-    fs.mkdirSync(ROOT, { recursive: true })
-    const staged = `${CACHE_FILE}.${process.pid}.tmp`
-    fs.writeFileSync(staged, body, 'utf8')
-    fs.renameSync(staged, CACHE_FILE)
-  } catch {
-    /* read-only home, a full disk: the next visit reads Google again. */
-  }
-}
+   The store every dashboard in this app shares (`connectors/_read-cache.cjs`): one
+   answer per account set, served whole and painted with `stale: true` when it is past
+   its ten minutes — instead of the tab waiting on Google for it. */
+const cache = createStore({ file: CACHE_FILE, schema: CACHE_SCHEMA, ttlMs: CACHE_MS })
 
 /* ── talking to Google ───────────────────────────────────────────── */
 
@@ -724,11 +705,16 @@ async function dashboard({ force = false } = {}) {
   }
   if (!accounts.length) return base
 
-  const key = `${accounts.map((entry) => entry.localpart).join(',')}|${dayKey(new Date(win.since))}`
-  const stored = readCache()
-  if (!force && stored && stored.key === key && Date.now() - stored.at < CACHE_MS) {
-    return { ...stored.value, cached: true, reads: 0 }
-  }
+  /* **The day is not in the key.** It moves every midnight, so a key built on it made
+     tomorrow's first visit a guaranteed read. The payload carries the window it was
+     read for, and `matches` serves a read for another day as `stale` — painted, then
+     re-read once — which is both faster and honest about which day it shows. */
+  const key = accounts.map((entry) => entry.localpart).join(',')
+  const answered = cache.answer(key, {
+    force,
+    matches: (value) => dayKey(new Date(value?.window?.since || 0)) === dayKey(new Date(win.since)),
+  })
+  if (answered) return { ...answered, reads: 0 }
 
   const counter = { n: 0 }
   const lanes = []
@@ -866,7 +852,7 @@ async function dashboard({ force = false } = {}) {
   /* Stale numbers are better than none, and they are what a rate-limited tab shows
      — but they are never presented as fresh, and a rate-limited read is not worth
      storing: it would only re-serve the same refusal for ten minutes. */
-  if (!limited) writeCache(key, value)
+  if (!limited) cache.store(key, value)
   return value
 }
 
@@ -881,14 +867,14 @@ function emptyTiles() {
  */
 function accounts() {
   const rows = oauthAccounts.connectedAccounts(CONNECTOR)
-  const stored = readCache()
-  const known = stored?.value?.accounts || null
+  const last = cache.latest()
+  const known = last?.accounts || null
   return {
     /* The gate's third sentence: an API that is off is a different lock from an
        account that is missing, and the page has to be able to tell them apart
        before it presses anything. */
-    apiOff: stored?.value?.apiOff === true,
-    readAt: String(stored?.value?.readAt || ''),
+    apiOff: last?.apiOff === true,
+    readAt: String(last?.readAt || ''),
     accounts: rows.map((row) => {
       const lane = known?.[row.localpart]
       return {

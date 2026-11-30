@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { paintedStale } from '@/connectors/parts/stalePaint'
 
 /**
  * The GitHub connector's read layer, in the renderer.
@@ -37,6 +38,9 @@ export const github = reactive({
   limited: null,
   reads: 0,
   cached: false,
+  /* Served from the file, past the day it was read for: the numbers are real and the
+     page stamps their own `readAt`, and `readDashboard` answers it with one read. */
+  stale: false,
   /* How long a stored answer stays good, as the main process reports it. The page
      prints this instead of hardcoding "15 minutes" — a copy that drifted from the
      constant was the bug that made the cache look shorter than it is. */
@@ -74,12 +78,15 @@ export async function readLogins() {
  *
  * `force` is the Refresh button; without it the main process serves the answer it
  * stored on disk within the last day and says so (`cached`), so opening the tab
- * and pressing Refresh are the only two ways this ever reaches GitHub.
+ * and pressing Refresh are the only two ways this ever reaches GitHub. A stored answer
+ * past its day comes back `stale` and is re-read once here, in the background, so the
+ * page opens on the numbers it already has instead of on a wait.
  */
 export async function readDashboard({ force = false } = {}) {
   if (github.reading) return
   github.reading = true
   if (!github.readAt) github.loading = true
+  let again = false
   try {
     const answer = await call('github.dashboard', { force })
     adopt(answer)
@@ -93,12 +100,16 @@ export async function readDashboard({ force = false } = {}) {
     github.cached = answer?.cached === true
     github.cacheTtlMs = Number(answer?.cacheTtlMs || 0)
     github.error = ''
+    /* A rate-limited payload names its own reset time: reading again is the same wait
+       for the same refusal. */
+    again = paintedStale(github, answer, { force, blocked: Boolean(answer?.limited) })
   } catch (problem) {
     github.error = String(problem?.message || problem)
   } finally {
     github.reading = false
     github.loading = false
   }
+  if (again) readDashboard({ force: true }).catch(() => {})
 }
 
 /** The one write: make another login the active one, so the reads that follow use
