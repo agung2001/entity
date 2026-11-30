@@ -80,6 +80,9 @@ function decayOf({ videos = [], windowDays, windowEnd } = {}) {
       id: String(video?.id || ''),
       title: String(video?.title || video?.id || ''),
       published: String(video?.published || ''),
+      /* The filter is a reading of the row, so the privacy value travels with it and the
+         page decides which selection is on screen — never the engine. */
+      privacy: video?.privacy ?? null,
       ageDays,
       lifetimeViews,
       windowViews,
@@ -91,24 +94,38 @@ function decayOf({ videos = [], windowDays, windowEnd } = {}) {
   })
 
   const judgedRows = rows.filter((row) => row.ageDays !== null && row.ageDays >= DECAY_MIN_AGE_DAYS)
+  /* The headline reads `N of M public uploads in decay`, so M has to answer for the same
+     selection as N — counted here, per privacy value, because only this module knows
+     which rows are old enough to be judged at all. */
+  const judgedByPrivacy = { public: 0, unlisted: 0, private: 0, unknown: 0 }
+  for (const row of judgedRows) judgedByPrivacy[row.privacy || 'unknown'] += 1
+  /* Counted the way the card reads them: `dead + fading + slipping` are the rows listed,
+     and `live` is the remainder of the judged set rather than a fourth list. */
   const bands = { dead: 0, fading: 0, slipping: 0, live: 0 }
-  for (const row of judgedRows) bands[row.band] += 1
+  for (const row of judgedRows) {
+    if (row.band === 'live') bands.live += 1
+    else bands[row.band] += 1
+  }
 
   /* Worst band first, then the steepest fall: a well-watched video that died is a
      different decision from an upload nobody ever found, and the band leads so the
      first one outranks the second. */
+  /* One's order, kept: band first, then the least-watched, then the oldest — the
+     least-watched of a dead band is the upload nobody ever found, which is a different
+     decision from a well-watched one that just died. */
   const decayingRows = judgedRows
     .filter((row) => row.band !== 'live')
     .sort(
       (a, b) =>
         BAND_ORDER[a.band] - BAND_ORDER[b.band] ||
-        (a.ratio ?? Infinity) - (b.ratio ?? Infinity) ||
-        (a.lifetimeViews ?? 0) - (b.lifetimeViews ?? 0),
+        (a.lifetimeViews ?? 0) - (b.lifetimeViews ?? 0) ||
+        a.published.localeCompare(b.published),
     )
 
   return {
     thresholds: { minAgeDays: DECAY_MIN_AGE_DAYS, fading: DECAY_FADING, slipping: DECAY_SLIPPING },
     judged: judgedRows.length,
+    judgedByPrivacy,
     decaying: decayingRows.length,
     bands,
     rows: decayingRows,

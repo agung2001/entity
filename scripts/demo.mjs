@@ -178,11 +178,11 @@ const YT_VIDEOS = [
 }))
 
 const YT_PLAYLISTS = [
-  { id: 'PLnwStartPrint0', title: 'Start a print studio', videoCount: 12, totalViews: 84_200, minutes: 201_600, newestPublished: ytBack(18) },
-  { id: 'PLnwShelfEcon01', title: 'Shelf economics', videoCount: 8, totalViews: 61_400, minutes: 147_400, newestPublished: ytBack(33) },
-  { id: 'PLnwPressCare02', title: 'Press care and feeding', videoCount: 6, totalViews: 38_900, minutes: 93_400, newestPublished: ytBack(52) },
-  { id: 'PLnwPaperTest03', title: 'Paper tests', videoCount: 5, totalViews: 24_600, minutes: 59_000, newestPublished: ytBack(9) },
-  { id: 'PLnwTours00004', title: 'Studio tours', videoCount: 4, totalViews: 17_300, minutes: 41_500, newestPublished: ytBack(121) },
+  { id: 'PLnwStartPrint0', title: 'Start a print studio', videoCount: 12, totalViews: 84_200, minutes: 201_600, lifetimeViews: 612_400, medianViews: 41_800, growth: 1.4, shorts: 3, longform: 9, counted: 12, totalDurationSeconds: 9_260, averageDurationSeconds: 772, oldestPublishedAt: ytBack(690), newestPublishedAt: ytBack(18), newestPublished: ytBack(640) },
+  { id: 'PLnwShelfEcon01', title: 'Shelf economics', videoCount: 8, totalViews: 61_400, minutes: 147_400, lifetimeViews: 388_100, medianViews: 44_200, growth: 0.8, shorts: 1, longform: 7, counted: 8, totalDurationSeconds: 6_180, averageDurationSeconds: 773, oldestPublishedAt: ytBack(540), newestPublishedAt: ytBack(33), newestPublished: ytBack(520) },
+  { id: 'PLnwPressCare02', title: 'Press care and feeding', videoCount: 6, totalViews: 38_900, minutes: 93_400, lifetimeViews: 214_600, medianViews: 33_100, growth: null, shorts: 0, longform: 6, counted: 6, totalDurationSeconds: 5_040, averageDurationSeconds: 840, oldestPublishedAt: ytBack(610), newestPublishedAt: ytBack(52), newestPublished: ytBack(600) },
+  { id: 'PLnwPaperTest03', title: 'Paper tests', videoCount: 5, totalViews: 24_600, minutes: 59_000, lifetimeViews: 96_800, medianViews: 18_400, growth: 2.1, shorts: 2, longform: 3, counted: 5, totalDurationSeconds: 2_760, averageDurationSeconds: 552, oldestPublishedAt: ytBack(380), newestPublishedAt: ytBack(9), newestPublished: ytBack(370) },
+  { id: 'PLnwTours00004', title: 'Studio tours', videoCount: 4, totalViews: 17_300, minutes: 41_500, lifetimeViews: 74_200, medianViews: 17_100, growth: 0.6, shorts: 1, longform: 3, counted: 4, totalDurationSeconds: 3_480, averageDurationSeconds: 870, oldestPublishedAt: ytBack(300), newestPublishedAt: ytBack(121), newestPublished: ytBack(290) },
 ].map((row) => ({ ...row, channelId: YT_CHANNEL.id }))
 
 const YT_TRAFFIC = [
@@ -197,9 +197,9 @@ const YT_TRAFFIC = [
 
 /* Three of the six waiting threads, named the way `commentThreads.list` names them. */
 const YT_COMMENTS = [
-  { id: 'UgxNw1', author: 'Avery', text: 'Did the second run sell through as fast as the first?', videoId: 'nwShelf0001', videoTitle: 'The shelf that paid for itself', publishedAt: ytIso(12), waitingDays: 12 },
-  { id: 'UgxNw2', author: 'Blake', text: 'What paper weight is the zine cover? Asking for a reprint.', videoId: 'nwZine00003', videoTitle: 'We reprinted our first zine', publishedAt: ytIso(4), waitingDays: 4 },
-  { id: 'UgxNw3', author: 'Casey', text: 'Is the studio open for visits in June?', videoId: 'nwTour00010', videoTitle: 'Studio tour, take nine', publishedAt: ytIso(2), waitingDays: 2 },
+  { id: 'UgxNw1', author: 'Avery', text: 'Did the second run sell through as fast as the first?', likes: 14, videoId: 'nwShelf0001', videoTitle: 'The shelf that paid for itself', publishedAt: ytIso(12), waitingDays: 12 },
+  { id: 'UgxNw2', author: 'Blake', text: 'What paper weight is the zine cover? Asking for a reprint.', likes: 6, videoId: 'nwZine00003', videoTitle: 'We reprinted our first zine', publishedAt: ytIso(4), waitingDays: 4 },
+  { id: 'UgxNw3', author: 'Casey', text: 'Is the studio open for visits in June?', likes: 2, videoId: 'nwTour00010', videoTitle: 'Studio tour, take nine', publishedAt: ytIso(2), waitingDays: 2 },
 ]
 
 /* The catalogue *behind* the ranked table: the old uploads that still earn a little,
@@ -207,21 +207,69 @@ const YT_COMMENTS = [
    ranked video on purpose, so the two tables do not contradict each other. */
 const YT_DECAY = decayOf({
   videos: [
-    { id: 'nwOldPr00001', title: 'Our first print run', ageDays: 540, lifetimeViews: 92_400, windowViews: 0 },
-    { id: 'nwOldSh00002', title: 'The shelf nobody bought', ageDays: 240, lifetimeViews: 18_600, windowViews: 0 },
-    { id: 'nwOldPr00003', title: 'How we chose our first press', ageDays: 610, lifetimeViews: 412_000, windowViews: 260 },
+    { id: 'nwOldPr00001', title: 'Our first print run', ageDays: 540, lifetimeViews: 92_400, windowViews: 0, privacy: 'public' },
+    { id: 'nwOldSh00002', title: 'The shelf nobody bought', ageDays: 240, lifetimeViews: 18_600, windowViews: 0, privacy: 'public' },
+    { id: 'nwOldPr00003', title: 'How we chose our first press', ageDays: 610, lifetimeViews: 412_000, windowViews: 260, privacy: 'public' },
     { id: 'nwOldPa00004', title: 'Paper tests: eleven stocks', ageDays: 380, lifetimeViews: 268_400, windowViews: 1_240 },
-    { id: 'nwOldGu00005', title: 'We bought the wrong guillotine', ageDays: 95, lifetimeViews: 42_000, windowViews: 640 },
+    { id: 'nwOldGu00005', title: 'We bought the wrong guillotine', ageDays: 95, lifetimeViews: 42_000, windowViews: 640, privacy: 'public' },
     { id: 'nwOldLo00006', title: 'Pricing, the long version', ageDays: 690, lifetimeViews: 490_000, windowViews: 2_880 },
     { id: 'nwOldWe00007', title: 'A week of proofs', ageDays: 300, lifetimeViews: 168_000, windowViews: 2_410 },
     { id: 'nwOldIn00008', title: 'Ink, and the smell of it', ageDays: 210, lifetimeViews: 96_000, windowViews: 2_060 },
     { id: 'nwOldTo00009', title: 'Studio tour, take one', ageDays: 92, lifetimeViews: 2_300, windowViews: 1_180 },
     { id: 'nwOldBa00010', title: "Our landlord's basement", ageDays: 150, lifetimeViews: 6_400, windowViews: 1_540 },
     { id: 'nwYoun000011', title: 'Shelf economics, part two', ageDays: 45, lifetimeViews: 9_600, windowViews: 2_180 },
-  ].map((video) => ({ ...video, published: ytBack(video.ageDays) })),
+  ].map((video) => ({ ...video, published: ytBack(video.ageDays), privacy: 'public' })),
   windowDays: 28,
   windowEnd: YT_END,
 })
+
+/* Invented readings, so the three model panes have a shape in the still: the panel is
+   what this image exists to show, and an empty state teaches nothing about it. Every
+   sentence here is written by hand, not by a model, and says so in the panel's footer. */
+const ytReading = (kind, reading, sources = { videos: 10, comments: 3, trends: 0 }) => ({
+  at: Date.now() - 5 * 60_000,
+  kind,
+  agent: 'campaign-writer',
+  model: 'demo',
+  reading,
+  sources: { windowStart: ytBack(27), windowEnd: YT_END, ...sources },
+})
+
+const YT_READINGS = {
+  audience: ytReading('audience', {
+    summary:
+      'Mostly small studios and one-person print shops who found the channel through search while pricing their first run. They stay for the numbers, not the tours: the pricing videos are watched to the end and the studio tours are clicked away from.',
+    segments: [
+      { name: 'First-run buyers', why: 'They arrive from search on a pricing question and leave once the number is on screen.' },
+      { name: 'Returning printers', why: 'They watch the paper tests twice and comment with follow-up questions about stock.' },
+      { name: 'Shelf-curious retailers', why: 'They come from the shelf video and ask what sold, which is a question the channel never answers.' },
+    ],
+    wants: ['what a run actually costs', 'which paper lasts', 'whether the shelf sold out'],
+    makeNext: [
+      { title: 'What a 300-run costs, line by line', angle: 'The pricing video is the most-watched upload; this answers the question its comments keep asking.', videoId: 'nwPrice0004' },
+      { title: 'The shelf, six months later', angle: 'Every comment on the shelf video asks what sold. Answer it on camera.', videoId: 'nwShelf0001' },
+    ],
+  }),
+  gap: ytReading('gap', {
+    ideas: [
+      { topic: 'The cost breakdown nobody filmed', why: 'Pricing is the highest-viewed upload and its comments ask for the receipt.', firstStep: 'Film one run and read the invoice on camera.', videoId: 'nwPrice0004', videoTitle: 'Pricing a run of 300' },
+      { topic: 'Paper, after a year on the shelf', why: 'The paper tests are watched twice by returning printers, and nothing covers ageing.', firstStep: 'Pull the year-old samples and shoot them side by side.', videoId: 'nwPaper0006', videoTitle: 'Paper weights, explained in 54 seconds' },
+    ],
+  }),
+  trendjacking: ytReading('trendjacking', {
+    ideas: [
+      { topic: 'Small-run printing against the price story', why: 'A national price story is the week the pricing video is already being searched.', firstStep: 'Cut a two-minute answer to the headline using the 300-run numbers.', trend: 'Harga kertas naik lagi', source: 'news · national' },
+    ],
+  }, { videos: 10, comments: 3, trends: 7 }),
+  playlists: ytReading('playlists', {
+    verdict:
+      'Two playlists earn far more per video than the channel average while holding almost nothing: PRODUK at 80× the median on four videos, and the writing playlist at 52× on one. The shelf economics playlist is the opposite — eight videos and a median that matches the channel. The first fix is a fifth video in PRODUK, not a new playlist.',
+    reviews: [
+      { id: 'stale-playlist:PLnwShelfEcon01', why: 'Earning 80× the channel median while nothing has been added since May.', firstStep: 'Add the six-month-later shelf video to this playlist when it is cut.' },
+      { id: 'thin-playlist:PLnwPaperTest03', why: 'One video carrying 52× the median is a promise the playlist does not keep.', firstStep: 'Move the two paper-test videos already published into it.' },
+    ],
+  }, { videos: 10, comments: 0, trends: 0 }),
+}
 
 const YT_DASHBOARD = {
   account: 'press',
@@ -473,12 +521,19 @@ async function stubTailscale(page) {
 async function stubYoutubeStudio(page) {
   const answers = { 'youtube.roster': YT_ROSTER, 'youtube.dashboard': YT_DASHBOARD }
   await page.route('**/__entity/call', (route) => {
-    const fn = String(route.request().postDataJSON()?.fn || '')
-    if (!Object.hasOwn(answers, fn)) return route.continue()
+    const body = route.request().postDataJSON() || {}
+    const fn = String(body.fn || '')
+    /* A reading is asked for by kind, so it is answered by kind: `youtube.reading` with
+       `audience` is that panel, not a dashboard. */
+    const data =
+      fn === 'youtube.reading' || fn === 'youtube.analyse'
+        ? YT_READINGS[String(body.args?.kind || '')] || null
+        : answers[fn]
+    if (!data) return route.continue()
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, data: answers[fn] }),
+      body: JSON.stringify({ ok: true, data }),
     })
   })
 }

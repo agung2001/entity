@@ -715,6 +715,79 @@
   font-size: var(--fs-label);
 }
 
+/* The pane strip *inside* the Dashboard tab — the same smaller `.cxn-tabs` grammar the
+   store's dashboard uses, because the page's strip is one axis and this is another:
+   `Overview | Dashboard` above, `Overview | Decay` here, and they must not read as four
+   tabs in a row. */
+.dsh-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 14px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+}
+.dsh-tabs button {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dsh-tabs button:hover {
+  color: var(--ink);
+}
+.dsh-tabs button[aria-selected='true'] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--border);
+  font-weight: 600;
+}
+.dsh-tabs button:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 1px;
+}
+
+/* Chips inside a card: the page's `.dsh-chip` row, but paying the card's padding rather
+   than the band's, and separated from the head by the same rule the table's head has. */
+.dsh-chips-in {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+}
+/* One's pager: the count on the left, the two verbs on the right. */
+.dsh-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
+.dsh-pager p {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* A twelve-column table in a 700 px card: the cells pay for the digits, not for air.
+   `.dsh-tbl`'s 12 px is right for seven columns and too much for twelve, and the box
+   above it already scrolls sideways when a window is narrower than the table. */
+.dsh-tbl.numtight thead th,
+.dsh-tbl.numtight tbody td {
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
 /* ── the band: which accounts, over which window, read when ───────────── */
 .dsh-band {
   min-width: 0;
@@ -2068,8 +2141,237 @@ table.dsh-tbl {
   stroke: var(--border);
   stroke-width: 1;
 }
-.yt-chart .area {
-  fill: color-mix(in oklab, var(--hero) 26%, transparent);
+/* One bar per day: the hero colour at low opacity, so a month of them reads as a shape
+   rather than thirty competing marks. A zero-height day still draws a hairline (the
+   minimum width above), because a missing bar and a day with no views look the same. */
+.yt-chart .bar {
+  fill: color-mix(in oklab, var(--hero) 34%, transparent);
+}
+/* The window mean: one dashed rule across the plot, the only line that is not derived
+   from a run of days. */
+.yt-chart .avg {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.65;
+}
+/* The plot is the positioning box for the readout that floats over it; the chart keeps
+   its `viewBox` scale and the readout is placed in percentages of the same box. */
+.yt-plot {
+  position: relative;
+}
+.yt-chart:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+/* The hovered day, marked with a rule rather than a tinted bar: a highlighted bar would
+   change the very shape being read. */
+.yt-chart .cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+.yt-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.yt-tip b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.yt-tip .m {
+  color: var(--muted);
+}
+/* The Audience panel's one paragraph, its wants row and an idea's first step — the three
+   places a reading needs a shape the tables do not have. No new colour: the paragraph is
+   body ink, the wants are chips in the surface tone, the first step is muted. */
+.aud-sum {
+  margin: 0 0 10px;
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.aud-wants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 10px 0;
+  font-size: var(--fs-micro);
+}
+.aud-want {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+/* A reading's rows: a name and a sentence each. `dl.cxn-facts` was the wrong shape for
+   this — its `dd` is a one-line key/value cell (`nowrap` + ellipsis), so every sentence
+   of an audience or an idea was clipped to a single line and the panel read as broken. */
+.rd-rows {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rd-rows > li {
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.rd-rows > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.rd-name {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--ink);
+}
+.rd-why {
+  margin: 3px 0 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.rd-step {
+  margin: 4px 0 0;
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.rd-cite {
+  margin: 3px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.rd-head {
+  margin: 16px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The three bands inside the Playlists card, in One's order: the reading, the demand
+   rows, then the table. Each band is separated by a rule rather than a second card, so
+   the card stays one subject with three depths. */
+.pl-read,
+.pl-demand {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.pl-verdict {
+  margin: 4px 0 0;
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.pl-attr {
+  margin: 6px 0 0;
+}
+.dsh-card .eyebrow,
+.pl-read .eyebrow,
+.pl-demand .eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pl-demand ul {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-demand li {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.pl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pl-row a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--ink);
+}
+.pl-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.pl-badge[data-tone='warn'] {
+  color: var(--muted);
+}
+.pl-detail {
+  margin: 3px 0 0;
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* The playlist card's own aggregate line, above its table. */
+.pl-over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 0 14px;
+}
+.pl-over b {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The three marks, named once under the chart. */
+.yt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 4px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.yt-legend i {
+  font-style: normal;
+  margin-right: 3px;
 }
 .yt-chart .line {
   fill: none;
@@ -2085,14 +2387,6 @@ table.dsh-tbl {
   stroke: var(--muted);
   stroke-width: 1.25;
 }
-/* A hole, not a highlight: the band under the peak is already the hero colour, so
-   a solid dot would disappear into the thing it is marking. */
-.yt-chart .dot {
-  fill: var(--bg);
-  stroke: color-mix(in oklab, var(--hero) 45%, var(--ink-2));
-  stroke-width: 1.5;
-}
-
 /* Three labels for three facts: where the window starts, the highest day, where
    it ends. The peak is the only one that is decoration, so it is the one the
    narrow window drops. */

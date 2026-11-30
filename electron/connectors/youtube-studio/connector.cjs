@@ -34,6 +34,17 @@ module.exports = {
        both live beside it. */
     'youtube.channelAdd': (args) => require('./dashboard.cjs').addChannel(args),
     'youtube.channelRemove': (args) => require('./dashboard.cjs').removeChannel(args),
+    /* The three panels a model writes (`reading.cjs`). The trend half is read from
+       this workspace's own news feeds — the same store the News page shows — so a
+       trendjacking panel can only ride a trend somebody here is already reading. */
+    'youtube.reading': (args) => require('./reading.cjs').readingOf(args),
+    'youtube.analyse': async (args) => {
+      const trends =
+        args?.kind === 'trendjacking'
+          ? (await require('../../news-store.cjs').read({ workspace: args?.workspace })).items
+          : []
+      return require('./reading.cjs').analyse({ ...args, trends })
+    },
   },
 
   mentionModule: () => require('./mention.cjs'),
