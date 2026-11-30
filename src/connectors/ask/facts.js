@@ -52,23 +52,10 @@ export function readsWord(n) {
   return `${count} ${count === 1 ? 'read' : 'reads'}`
 }
 
-/** `1 card` / `2 cards`. */
-export function cardsWord(n) {
-  const count = Number(n) || 0
-  return `${count} ${count === 1 ? 'card' : 'cards'}`
-}
-
 /** `1 endpoint` / `4 endpoints` — a count and its own noun, never a bare zero. */
 export function countWord(n, one, many) {
   const count = Number(n) || 0
   return `${count} ${count === 1 ? one : many}`
-}
-
-/** `09:51` from an ISO stamp, in the machine's own clock. */
-export function clockText(iso) {
-  const date = iso ? new Date(iso) : new Date()
-  if (!Number.isFinite(date.getTime())) return ''
-  return date.toTimeString().slice(0, 5)
 }
 
 /** `4 min ago`, `2h ago`, `yesterday` — the app's own words for an age. */
@@ -82,12 +69,6 @@ export function agoText(iso) {
   const hours = Math.floor(mins / 60)
   if (hours < 24) return `${hours}h ago`
   return hours < 48 ? 'yesterday' : `${Math.floor(hours / 24)}d ago`
-}
-
-/** `2h 45m` — hours, with the minutes padded so a column of them lines up. */
-export function hoursText(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0))
-  return `${Math.floor(total / 3600)}h ${String(Math.floor((total % 3600) / 60)).padStart(2, '0')}m`
 }
 
 /**
@@ -279,16 +260,6 @@ function genericFacts(payload) {
     readAt: String(payload?.readAt || ''),
     range: rangeOf(payload),
     counts,
-    weights: [],
-    cards: counts.length ? 1 : 0,
-    weeks: 1,
-    cannot:
-      'The rail can read what this payload plainly holds — when it was read, the range it covers and how many things it returned. It cannot interpret a row or draw a trend; that is the tab’s job.',
-    shapes: [
-      { id: 'holds', label: 'What does this tab hold?' },
-      { id: 'age', label: 'How old is this read?' },
-      { id: 'limits', label: 'What can you not answer?' },
-    ],
   }
 }
 
@@ -301,26 +272,10 @@ function clockifyFacts(payload) {
     kind: 'clockify',
     readAt: String(payload?.readAt || ''),
     range: String(payload?.label || ''),
-    weekKey: String(payload?.weekKey || ''),
-    seconds: Number(payload?.seconds) || 0,
-    entries: Number(payload?.entries) || 0,
-    weeks: payload?.delta ? 2 : 1,
-    cards: 4,
     counts: [
       { id: 'people', label: 'people', n: people.length },
       { id: 'projects', label: 'projects', n: projects.length },
       { id: 'daily', label: 'days', n: daily.length },
-    ],
-    weights: [
-      { id: 'people', label: 'people', n: people.length },
-      { id: 'projects', label: 'projects', n: projects.length },
-    ],
-    cannot:
-      'It cannot answer a trend: it holds this week and the week before it, and two points are not a line. Saying “up” from them would be a claim about a chart nobody drew.',
-    shapes: [
-      { id: 'short', label: 'Who is short this week?' },
-      { id: 'where', label: 'Where did the hours go?' },
-      { id: 'heaviest', label: 'Which day was the heaviest?' },
     ],
   }
 }
@@ -328,17 +283,7 @@ function clockifyFacts(payload) {
 /** Payload → the plain facts a composer can use. */
 export function dashboardFacts(payload) {
   if (!payload) {
-    return {
-      kind: '',
-      readAt: '',
-      range: '',
-      counts: [],
-      weights: [],
-      cards: 0,
-      weeks: 1,
-      cannot: 'No read is in reach from this page yet, so the rail can answer about setup and nothing else.',
-      shapes: [],
-    }
+    return { kind: '', readAt: '', range: '', counts: [] }
   }
   const clockifyShaped =
     Array.isArray(payload.people) && Array.isArray(payload.projects) && Array.isArray(payload.daily)

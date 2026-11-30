@@ -15,7 +15,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import PickMenu from '@/components/PickMenu.vue'
-import SlashComposer from '@/components/SlashComposer.vue'
+import RailFoot from '@/components/RailFoot.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { markFor, moodGlyph } from '@/composables/entityMark'
@@ -364,24 +364,23 @@ const timeOf = (value) => {
         </div>
       </div>
 
-      <div class="gc-foot">
+      <RailFoot
+        :agent="current || {}"
+        :disabled="sending"
+        :draft="draft"
+        :attachments="attachments"
+        placeholder="Ask about the plan — / skills · @ mentions"
+        label="Message this entity about the plan"
+        :show-enhance="false"
+        :note="CHAT_TTL_NOTE"
+        @update:draft="draft = $event"
+        @update:attachments="attachments = $event"
+        @send="send"
+      >
         <div v-if="error" class="gc-err" role="status">
           <b>{{ error }}</b>
         </div>
-        <SlashComposer
-          :agent="current || {}"
-          :harness="harness"
-          :show-enhance="false"
-          :disabled="sending"
-          :draft="draft"
-          v-model:attachments="attachments"
-          placeholder="Ask about the plan — / skills · @ mentions"
-          label="Message this entity about the plan"
-          @update:draft="draft = $event"
-          @send="send"
-        />
-        <p class="gc-note">{{ CHAT_TTL_NOTE }}</p>
-      </div>
+      </RailFoot>
     </aside>
   </Teleport>
 </template>

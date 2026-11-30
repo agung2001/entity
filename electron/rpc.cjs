@@ -31,6 +31,7 @@ const newsStore = require('./news-store.cjs')
 const goalsStore = require('./goals-store.cjs')
 const goalBrief = require('./goal-brief.cjs')
 const goalChat = require('./goal-chat.cjs')
+const connectorAsk = require('./connector-ask.cjs')
 const goalDraft = require('./goal-draft.cjs')
 const accountStore = require('./oauth-accounts.cjs')
 const oauthSecrets = require('./oauth-secrets.cjs')
@@ -491,6 +492,10 @@ function createRpc({
     'goals.chat': (args) => goalChat.chat({ ...args, emit }),
     'goals.chats': (args) => goalsStore.chats(args),
     'goals.chatSave': (args) => goalsStore.saveChats(args),
+    /* The connector page's Ask rail: one entity turn over the connector row and
+       the read the open tab holds. No thread and no template — the question is
+       answered as asked, from that context. */
+    'connector.ask': (args) => connectorAsk.ask(args),
     /* The page's clothes: an icon name and a backdrop, plus the one image a
        custom background may need. Read only when the page draws it. */
     /* A task's brief: one harness turn, saved as a real artifact on the shelf and

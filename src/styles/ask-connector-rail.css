@@ -276,6 +276,9 @@
 .ask-rail .msg-body p {
   max-width: 44ch;
   margin: 0;
+  /* a generated answer may keep a single line break; it is the model's prose,
+     not markup, so it is shown as written */
+  white-space: pre-wrap;
 }
 .ask-rail .msg-body p + p {
   margin-top: 7px;
@@ -286,151 +289,6 @@
 }
 .ask-rail .msg-body .num {
   font-variant-numeric: tabular-nums;
-}
-
-/* ── the citation ───────────────────────────────────────────────────────
-   A `<button>` because it jumps, but it reads as a word in a sentence — so it
-   is fully reset: no UA outset border, no 13.3333 px default, no grey system
-   paint. The arrow is 8 px in CSS; an SVG with a `viewBox` and no size renders
-   at its intrinsic 300 × 150. */
-.cite {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  max-width: 100%;
-  margin: 0 1px;
-  padding: 1px 4px 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  background: var(--surface);
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  line-height: 1.25;
-  color: var(--ink-2);
-  white-space: nowrap;
-  vertical-align: baseline;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-.cite svg {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  align-self: center;
-  opacity: 0.6;
-}
-.cite:hover {
-  border-color: var(--border-strong);
-  background: var(--bg);
-  color: var(--ink);
-}
-.cite:hover svg {
-  opacity: 1;
-}
-.cite:focus-visible {
-  outline: 2px solid var(--field-edge);
-  outline-offset: 1px;
-}
-
-/* ── the read line, the follow-ups, the foot of a turn ────────────────── */
-.ask-rail .msg-read {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  justify-self: start;
-  max-width: 100%;
-  margin-top: 2px;
-  padding: 3px 7px 3px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-xs);
-  background: var(--surface);
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.03em;
-  color: var(--muted);
-}
-.ask-rail .msg-read svg {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  opacity: 0.7;
-}
-.ask-rail .msg-read b {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.ask-rail .msg-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--muted);
-}
-.ask-rail .msg-foot .link {
-  padding: 2px 0;
-}
-
-/* the link inside a note and a turn's foot is a control, not an anchor: it
-   stays on the page and scrolls the tab behind the rail */
-.ask-rail .link {
-  border: 0;
-  border-bottom: 1px solid var(--border-strong);
-  background: none;
-  padding: 0;
-  font-family: var(--font);
-  font-size: var(--fs-secondary);
-  color: var(--ink);
-  cursor: pointer;
-}
-.ask-rail .link:hover {
-  border-color: var(--ink);
-}
-.ask-rail .link:focus-visible {
-  outline: 2px solid var(--field-edge);
-  outline-offset: 2px;
-}
-
-.ask-rail .follow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 9px;
-}
-
-/* a starter is a question, not a command — the same pill as a follow-up */
-.chipq {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  max-width: 100%;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--bg);
-  font-family: var(--font);
-  font-size: var(--fs-meta);
-  font-weight: 500;
-  letter-spacing: -0.004em;
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-.chipq:hover {
-  border-color: var(--border-strong);
-  background: var(--surface);
-  color: var(--ink);
-}
-.chipq:focus-visible {
-  outline: 2px solid var(--field-edge);
-  outline-offset: 2px;
 }
 
 /* ── the health line ──────────────────────────────────────────────────── */
@@ -497,25 +355,15 @@
 }
 
 /* ── the foot ─────────────────────────────────────────────────────────── */
+/* Layout is `RailFoot`'s, shared with the goal drawer; the rail only supplies
+   its own paint. A state that needs acting on is a box above the field. */
 .ar-foot {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 9px 12px 10px;
-  border-top: 1px solid var(--border);
   background: var(--rail-bg);
 }
 .ar-foot > * {
   min-width: 0;
 }
-.ar-start {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 5px;
-}
-
 /* The two facts the rail must never hide: what it is reading, and whether that
    read is still true. */
 .ar-note {
@@ -555,78 +403,6 @@
 }
 .ar-note[data-tone='warn'] {
   border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
-}
-
-/* ── the dock, one size down ────────────────────────────────────────────
-   The chat's own card, narrowed: the bands keep their order and lose a few
-   pixels, so the field and the send sit inside a 342 px column. */
-.ar-dock .cp-dock {
-  box-shadow: none;
-  border-radius: var(--r-md);
-}
-.ar-dock .cp-picks {
-  height: 24px;
-  padding: 0 4px;
-  border-bottom: 0;
-}
-.ar-dock .cp-stats {
-  font-size: var(--fs-micro);
-}
-.ar-dock .cp-compose {
-  margin-top: 2px;
-  padding: 0;
-}
-.ar-dock .slash-input {
-  min-height: 42px;
-  padding: 3px 6px 20px;
-  font-size: var(--fs-small);
-}
-.ar-dock .slash-actions {
-  height: 26px;
-  padding: 0 6px;
-}
-.ar-dock .slash-hint {
-  font-size: var(--fs-micro);
-}
-.ar-dock .go {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-sm);
-  font-family: var(--font);
-  font-size: var(--fs-meta);
-}
-.ar-dock .go:focus-visible {
-  outline: 2px solid var(--field-edge);
-  outline-offset: 2px;
-}
-
-/* ── narrow ───────────────────────────────────────────────────────────── */
-@media (max-width: 760px) {
-  /* 32 px is the thumb target; the type moves one step, the pill grows */
-  .chipq {
-    height: 32px;
-    font-size: var(--fs-secondary);
-  }
-  .cite {
-    padding: 3px 6px 4px;
-  }
-}
-
-
-/* the card a citation lands on: the ring is a fact about where the number came
-   from, so it stays for 800 ms and then leaves the page as it was */
-.dsh-card.is-cited,
-.cxn-card.is-cited,
-.entp-sec.is-cited {
-  box-shadow: 0 0 0 2px var(--accent-soft), 0 0 0 1px var(--accent-ink);
-}
-
-/* An inert field is a shape, and the reason is words in the note above it:
-   a dashed edge alone would leave a person guessing why the box is dead. */
-.ar-dock .cp-dock.inert {
-  border-style: dashed;
-  background: var(--surface);
-  box-shadow: none;
 }
 
 /* ── motion ─────────────────────────────────────────────────────────────
@@ -707,19 +483,9 @@
   .ar-body {
     padding: 2px 10px 6px;
   }
-  .ar-foot {
-    padding: 8px 10px 10px;
-  }
   .ar-x {
     width: 34px;
     height: 34px;
-  }
-  .ar-dock .go {
-    width: 34px;
-    height: 34px;
-  }
-  .ar-dock .slash-input {
-    min-height: 40px;
   }
 }
 
@@ -727,9 +493,7 @@
   .ask-slide-enter-active,
   .ask-slide-leave-active,
   #ask-scrim,
-  .askbtn,
-  .cite,
-  .chipq {
+  .askbtn {
     transition: none;
   }
 

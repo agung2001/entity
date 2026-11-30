@@ -49,6 +49,11 @@ const props = defineProps({
   /* a page that draws its own enhance next to the field turns this off, so the
      same action is not offered twice in one box */
   showEnhance: { type: Boolean, default: true },
+  /* A box whose answer surface cannot read a file does not offer to attach one:
+     the chip would be a promise nothing keeps. Mentions and skills stay. */
+  showAttach: { type: Boolean, default: true },
+  /* The element that explains a disabled box, when the host has one. */
+  describedBy: { type: String, default: '' },
 })
 const emit = defineEmits(['send', 'stop', 'enhance', 'dismiss', 'update:attachments', 'update:draft'])
 
@@ -118,17 +123,21 @@ const MENTION_KINDS = computed(() => {
     .filter((entry) => gated(entry.id))
     .map((entry) => ({ name: entry.name, desc: entry.desc, kind: 'mention' }))
   return [
-    {
-      name: '@file:',
-      desc: props.baseDir ? 'A file under the base directory' : 'A local file for this turn only',
-      kind: 'attachment-file',
-    },
-    ...(props.machine === 'local'
+    ...(props.showAttach
       ? [
-          { name: '@mcp:', desc: 'A workspace MCP server for this turn', kind: 'attachment-mcp' },
-          /* A custom connector has no resolver, so there is no query syntax — but
-             it can still be attached as context, which is the honest form. */
-          { name: '@connector:', desc: 'A custom connector, as context for this turn', kind: 'attachment-connector' },
+          {
+            name: '@file:',
+            desc: props.baseDir ? 'A file under the base directory' : 'A local file for this turn only',
+            kind: 'attachment-file',
+          },
+          ...(props.machine === 'local'
+            ? [
+                { name: '@mcp:', desc: 'A workspace MCP server for this turn', kind: 'attachment-mcp' },
+                /* A custom connector has no resolver, so there is no query syntax — but
+                   it can still be attached as context, which is the honest form. */
+                { name: '@connector:', desc: 'A custom connector, as context for this turn', kind: 'attachment-connector' },
+              ]
+            : []),
         ]
       : []),
     ...services,
@@ -1046,6 +1055,7 @@ defineExpose({ focus, addFiles, addDrop, restore })
         autocomplete="off"
         spellcheck="false"
         :aria-label="label"
+        :aria-describedby="describedBy || undefined"
         :title="focusShortcut ? `Message (${focusShortcut} to focus)` : 'Message'"
         :disabled="disabled"
         @input="refresh"
@@ -1053,7 +1063,7 @@ defineExpose({ focus, addFiles, addDrop, restore })
         @blur="onBlur"
       ></textarea>
       <div class="slash-actions">
-        <span class="attach-picker">
+        <span v-if="showAttach" class="attach-picker">
           <button
             class="attach-btn"
             type="button"
