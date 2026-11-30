@@ -4,6 +4,8 @@ import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { StarterKit } from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { Placeholder } from '@tiptap/extension-placeholder'
+import { TableKit } from '@tiptap/extension-table'
+import { Image } from '@tiptap/extension-image'
 import { useDialogDismiss } from '@/composables/useDialog'
 
 /**
@@ -12,11 +14,18 @@ import { useDialogDismiss } from '@/composables/useDialog'
  * never downloads an editor.
  *
  * The shape is Multica's issue editor. What you type is what you see — headings,
- * lists, quotes, code and links render as you go — and the formatting controls
- * are a pill over the selection, because the input rules and keymaps already
- * cover the keys and a strip that is always there costs the document a row. The
- * roundtrip runs through `@tiptap/markdown` in both directions instead of a
- * hand-written serialiser, so `Write` and `Review` cannot disagree.
+ * lists, quotes, code, links, **tables and images** render as you go — and the
+ * formatting controls are a pill over the selection, because the input rules and
+ * keymaps already cover the keys and a strip that is always there costs the
+ * document a row. The roundtrip runs through `@tiptap/markdown` in both
+ * directions instead of a hand-written serialiser, so what is written and what
+ * is saved cannot disagree.
+ *
+ * Tables and images are in the schema for their *reading* value. StarterKit alone
+ * has no node for either, so a brief with a table in it lost the table on parse —
+ * which is why this surface could not be the only one. Both extensions carry
+ * markdown parse and render handlers, so `| a | b |` and `![alt](src)` come back
+ * out as they went in.
  *
  * There is no find here: the document is rendered text, so `PageFind` searches
  * it with the rest of the page and highlighting never rewrites a node this
@@ -38,6 +47,14 @@ const editor = useEditor({
     /* A link in an Instructions file is text, not a card: link it while typing,
        never follow one on a click — this is an editor. */
     StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+    /* GFM, not plain CommonMark: `|` tables are how a brief is written, and a
+       document is opened to be read before it is edited. Not resizable — a
+       handle on a column edge is a pointer target nobody asked for in prose. */
+    TableKit.configure({ table: { resizable: false } }),
+    /* A screenshot pasted into a brief is a `data:` image, so base64 is on. A
+       relative `src` points at a sibling file the app cannot reach and shows its
+       alt text, exactly as the artifact preview does. */
+    Image.configure({ allowBase64: true }),
     Markdown,
     Placeholder.configure({ placeholder: () => props.placeholder }),
   ],

@@ -20,9 +20,11 @@ test.describe('artifacts', () => {
     await page.goto(`/${profile.workspace}/artifacts/e2e-turn-note.md`)
     await expect(page.getByRole('heading', { name: 'e2e-turn-note.md' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Download/ }).first()).toBeVisible()
-    /* Markdown opens in the editor; the rendered text lives behind Review. */
-    await page.getByRole('tab', { name: 'Review' }).click()
-    await expect(page.locator('.md-preview')).toContainText('E2E-ARTIFACT-CANARY')
+    /* A Markdown document opens in the prose editor: what is written is the page. */
+    await expect(page.locator('.md-richtext')).toContainText('E2E-ARTIFACT-CANARY')
+    /* Source is the same file as its own text, so the heading marker is there. */
+    await page.getByRole('tab', { name: 'Source' }).click()
+    await expect(page.locator('.md-source')).toContainText('# E2E artifact')
   })
 
   test('a reply can be saved back to the artifact shelf', async ({ page }) => {

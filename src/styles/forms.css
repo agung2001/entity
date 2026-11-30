@@ -586,9 +586,8 @@
 }
 /* The rich-text surface. Typography follows the compact prose tier the team
    already writes in (Multica's editor benchmark): a 14.5px body at 1.625
-   leading, 10px between paragraphs, 20px of list indent, a 3px quote rule — so
-   Write and Review are one measure and the text does not shift sideways when
-   the tab changes. */
+   leading, 10px between paragraphs, 20px of list indent, a 3px quote rule — one
+   measure, whether the document is being written or read. */
 .md-input {
   display: flex;
   flex-direction: column;
@@ -601,6 +600,20 @@
   color: var(--ink-2);
   font-size: var(--fs-body);
   line-height: 1.62;
+}
+/* Source is the same column at the same floor, so switching tabs does not move
+   the page: CodeMirror keeps its own scroll inside a box the size of the editor. */
+.md-source {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: var(--md-floor, 260px);
+  background: var(--bg);
+}
+.md-source .code-editor {
+  flex: 1;
+  min-height: 0;
 }
 .md-richtext {
   display: flex;
@@ -714,6 +727,48 @@
 .md-richtext s {
   color: var(--muted);
 }
+/* A table is a paragraph you read across, not a grid you resize: fixed layout so
+   `colgroup` widths hold, and no handles (`TableKit` is not resizable here). */
+.md-richtext table {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  overflow: hidden;
+  font-size: var(--fs-secondary);
+}
+.md-richtext th,
+.md-richtext td {
+  position: relative;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+}
+.md-richtext th {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* A cell you are inside is where the next characters go; say so without drawing
+   a box over the text. */
+.md-richtext .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+.md-richtext .tableWrapper {
+  overflow-x: auto;
+}
+/* An image with a `data:` source is a screenshot someone meant to read; one with
+   a relative source cannot be reached from here and falls back to its alt text. */
+.md-richtext img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--r-sm);
+}
 /* The empty document still says what it is for. */
 .md-richtext .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
@@ -723,92 +778,9 @@
   pointer-events: none;
 }
 
-.md-preview {
-  min-height: 260px;
-  overflow: auto;
-  padding: 14px 16px;
-  font-size: var(--fs-secondary);
-  line-height: 1.62;
-  color: var(--ink-2);
-}
-.md-preview > :first-child {
-  margin-top: 0;
-}
-.md-preview h1,
-.md-preview h2,
-.md-preview h3,
-.md-preview h4 {
-  margin: 16px 0 7px;
-  font-family: var(--font);
-  color: var(--ink);
-  letter-spacing: -0.02em;
-}
-.md-preview h1 {
-  font-size: var(--fs-h4);
-}
-.md-preview h2 {
-  font-size: var(--fs-h6);
-}
-.md-preview h3 {
-  font-size: var(--fs-body);
-}
-.md-preview p,
-.md-preview ul,
-.md-preview ol,
-.md-preview blockquote {
-  margin: 7px 0;
-}
-.md-preview ul,
-.md-preview ol {
-  padding-left: 20px;
-}
-.md-preview li {
-  margin: 3px 0;
-}
-.md-preview code {
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  padding: 1px 4px;
-  border-radius: var(--r-xs);
-  background: var(--surface-2);
-}
-.md-preview pre {
-  overflow: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-.md-preview pre code {
-  padding: 0;
-  background: none;
-}
-.md-preview blockquote {
-  padding-left: 11px;
-  border-left: 2px solid var(--border-strong);
-  color: var(--muted);
-}
-.md-preview a {
-  color: var(--accent-ink);
-  text-underline-offset: 2px;
-}
-.md-preview table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-label);
-}
-.md-preview th,
-.md-preview td {
-  padding: 5px 7px;
-  border: 1px solid var(--border);
-  text-align: left;
-}
-.md-preview th {
-  background: var(--surface);
-  color: var(--ink);
-}
 .md-editor[data-disabled='1'] .md-bar,
-.md-editor[data-disabled='1'] .md-input {
+.md-editor[data-disabled='1'] .md-input,
+.md-editor[data-disabled='1'] .md-source {
   opacity: 0.65;
 }
 
@@ -881,12 +853,6 @@
 .hmenu-danger:hover svg,
 .hmenu-danger.confirming svg {
   color: var(--danger);
-}
-
-.md-preview img {
-  max-width: 100%;
-  height: auto;
-  border-radius: var(--r-sm);
 }
 
 .thread-body {

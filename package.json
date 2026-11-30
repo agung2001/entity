@@ -51,8 +51,11 @@
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
+    "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/lang-python": "^6.2.1",
+    "@tiptap/extension-image": "3.35.0",
     "@tiptap/extension-placeholder": "^3.35.0",
+    "@tiptap/extension-table": "3.35.0",
     "@tiptap/markdown": "^3.35.0",
     "@tiptap/pm": "^3.35.0",
     "@tiptap/starter-kit": "^3.35.0",

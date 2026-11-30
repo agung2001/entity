@@ -2260,23 +2260,50 @@ the chat header recipe rather than a floating rounded card.
   three text lines and is taller than 56px, so the view measures its **border
   box** into `--abar-h`; the scroll and the media stage reserve that, never a
   hard-coded number.
-- A **Markdown** artifact opens in `MarkdownEditor` (Write / Review, word count)
+- A **Markdown** artifact opens in `MarkdownEditor` (Editor / Source, word count)
   as the surface itself: `.artifact-scroll--editor` removes the side gutters, the
   frame and the bottom padding, and the editor flexes to the full width and
   height under the bar. A short document must not leave a white strip below the
   editor. Save writes back to the same id through `artifact.writeText` —
   `saveText` allocates a new name and is only for derived exports. `save` is in
   the shortcut catalog.
+- **A document has two surfaces, and both formats name them the same way**: prose
+  in an editor, and the file's own text. An HTML artifact shows
+  `Preview` (the rendered page) / `Source`; a Markdown document shows
+  `Editor` (Tiptap) / `Source` (CodeMirror). The default differs because the
+  formats differ — a page is opened to be seen, a document to be written — but
+  `Source` is always the same component, `CodeEditor`, lazily imported, so there
+  is one escape hatch rather than two. There is deliberately no `Review` tab: it
+  was a second renderer of the same string that could not edit anything.
+- **Source is what makes the roundtrip safe, not a second editor.**
+  `@tiptap/markdown` writes a document back in its own dialect the first time a
+  key is pressed — `*` bullets become `-`, setext headings become ATX, blocks
+  gain a blank line, table columns are padded to align. That is a real
+  normalisation of the person's file, and a hand-written serialiser would be
+  worse. Without `Source` it was invisible and unfixable inside the app; with it,
+  what the editor re-spelled is one click away and editable as text. Keep the two
+  reading one string (`modelValue`): a mode is a view, never a copy.
 - **The Write surface is a Tiptap editor over the same Markdown the file holds**
   (`MarkdownEditor` shell, lazy `MarkdownRichText`). The artifact document and
   the entity Instructions field mount the same shell, so both get the same
-  document, the same find and the same formatting. `Review` is still the renderer
-  this app already had, and the two read one string, so they cannot disagree.
-  The roundtrip is `@tiptap/markdown` in both directions — `contentType:
-  'markdown'` in, `getMarkdown()` out — never an HTML detour and never a
-  hand-written serialiser. The editor is the heavy chunk (Tiptap + ProseMirror);
-  the shell that draws the bar and the find UI is a few kB, so a page that only
-  reviews a document never downloads an editor.
+  document, the same find, the same formatting and the same `Source`. The
+  roundtrip is `@tiptap/markdown` in both directions — `contentType: 'markdown'`
+  in, `getMarkdown()` out — never an HTML detour and never a hand-written
+  serialiser. The editor is the heavy chunk (Tiptap + ProseMirror); the shell
+  that draws the bar is a few kB, so a page that only reads a document never
+  downloads an editor, and one that only fixes a line in `Source` never downloads
+  Tiptap either.
+- **Tables and images are in the schema for their reading value.** StarterKit has
+  no node for either, so `| a | b |` and `![alt](src)` were dropped on parse — a
+  brief with a table opened as prose with the table missing, and one keystroke
+  then saved the loss. `@tiptap/extension-table` (via `TableKit`, not resizable)
+  and `@tiptap/extension-image` both carry markdown parse *and* render handlers,
+  so the construct round-trips. `allowBase64` is on, because a screenshot in a
+  brief is a `data:` URL; a relative `src` points at a sibling file the app
+  cannot reach and falls back to its alt text, as the preview does. Install them
+  **exactly pinned** to `@tiptap/core`'s version (`--save-exact`): every
+  `@tiptap/*` peer-requires an exact core version, and `^3.35.0` resolves to a
+  patch npm then refuses to install.
 - **Formatting is a pill over the selection, not a permanent tool strip.** The
   shape is Multica's issue editor: `md-pill` teleported to `body`, drawn at the
   selection's own coordinates (flipped above the range near the bottom edge),
@@ -2286,8 +2313,8 @@ the chat header recipe rather than a floating rounded card.
   is picked and goes when it collapses, because a bar that is always there costs
   the document a row and acts on a caret it is not describing. The prose tier
   follows the same benchmark: a 14.5px body at 1.625 leading over 10px paragraph
-  spacing and 20px of list indent, so Write and Review are one measure and the
-  text does not shift sideways when the tab changes.
+  spacing and 20px of list indent, so the editor is one measure and the text does
+  not shift sideways when the tab changes.
 - **Find is the page's, not the editor's.** `PageFind` is the app's counterpart
   of a browser's find bar: one field, mounted once in `HubLayout`, that walks
   every text node on screen. The Markdown document is searched with everything
@@ -2298,6 +2325,14 @@ the chat header recipe rather than a floating rounded card.
   the bar reports `3 / 17` or `no matches` with `aria-live="polite"`. It skips
   itself (`[data-find-skip]`) and anything `aria-hidden`, so the field cannot
   match its own placeholder.
+- **`Source` is the one surface this walk cannot see whole.** CodeMirror only
+  keeps its rendered lines in the DOM, so a page find in `Source` counts what is
+  on screen and grows as the document scrolls. That is a real limit of the
+  virtualised editor, not a bug in `PageFind`, and it is why `Source` is a
+  deliberate second click rather than the default: for full coverage of a
+  document, read it in `Editor`, where the text is real DOM text. Do not "fix"
+  this by letting a surface report phantom matches — a count nobody can highlight
+  is worse than a count of what is on screen.
 - **The highlight is the Custom Highlight API, never a wrapper element.** Painting
   a match by wrapping it in a `<mark>` would rewrite the nodes ProseMirror
   derives its document from — the next `setContent` would have to explain a

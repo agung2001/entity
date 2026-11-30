@@ -2,9 +2,17 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 /**
- * A CodeMirror surface for a text artifact that is not Markdown. The library is
- * imported only when such a file is opened, so a workspace that never edits code
- * never downloads the editor.
+ * The source surface: CodeMirror over a file's own bytes.
+ *
+ * It is what an HTML artifact shows behind `Source`, and what a Markdown document
+ * shows behind its own `Source` tab, so the two formats name their escape hatch
+ * the same way. A Markdown document is *also* edited as prose, in `MarkdownEditor`
+ * — this is the one surface that writes the text as text, which is the only way
+ * to fix something the rich-text roundtrip has re-spelled.
+ *
+ * The library is imported only when this surface mounts, so a workspace that
+ * never opens one never downloads the editor, and neither does a person who only
+ * ever reads a document in `Editor`.
  *
  * The component owns one EditorView. Keeping the value in sync is a two-way
  * edge: a document change emits `update:modelValue`, and a parent change (a
@@ -23,6 +31,19 @@ const failed = ref('')
 let view = null
 let destroyed = false
 let applying = false
+
+/* One loader per language this app opens. A file that is not one of them gets
+   plain text rather than a guess, and the pack is imported with the editor, so
+   a document read in the prose editor downloads no language mode at all. */
+const LANGUAGES = {
+  python: async () => (await import('@codemirror/lang-python')).python(),
+  markdown: async () => {
+    const { markdown, markdownLanguage } = await import('@codemirror/lang-markdown')
+    /* GFM, not the CommonMark default: tables and task lists are exactly what a
+       brief is written with, and `commonmarkLanguage` highlights neither. */
+    return markdown({ base: markdownLanguage })
+  },
+}
 
 const THEME = {
   '&': {
@@ -70,10 +91,11 @@ watch(
 
 onMounted(async () => {
   try {
-    const [cm, stateMod, pythonMod] = await Promise.all([
+    const load = LANGUAGES[props.language]
+    const [cm, stateMod, language] = await Promise.all([
       import('codemirror'),
       import('@codemirror/state'),
-      props.language === 'python' ? import('@codemirror/lang-python') : Promise.resolve(null),
+      load ? load() : Promise.resolve(null),
     ])
     if (destroyed || !host.value) return
     const { basicSetup, EditorView } = cm
@@ -89,7 +111,7 @@ onMounted(async () => {
         emit('update:modelValue', update.state.doc.toString())
       }),
     ]
-    if (pythonMod) extensions.push(pythonMod.python())
+    if (language) extensions.push(language)
     view = new EditorView({
       parent: host.value,
       state: EditorState.create({ doc: props.modelValue, extensions }),

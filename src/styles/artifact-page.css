@@ -701,11 +701,10 @@
   flex: 1;
   min-height: 0;
 }
-.artifact-scroll--document .md-preview {
+.artifact-scroll--document .md-source {
   flex: 1;
   min-height: 0;
-  padding: 18px 22px;
-  overflow: auto;
+  height: auto;
 }
 /* A plain text artifact is a surface too: no box, no side gutter, and it fills
    the column to the bottom. */

@@ -1,20 +1,26 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
-import { loadProse, proseReady, renderProse } from '@/lib/prose'
+import { computed, defineAsyncComponent, ref } from 'vue'
 
 /**
- * The Markdown surface. `Write` is a rich-text editor over the same Markdown the
- * file holds; `Review` is the renderer this app already had. Both read one
+ * The Markdown surface: `Editor` is a rich-text editor over the same Markdown the
+ * file holds, `Source` is that file's own text in CodeMirror. Both read one
  * string, so the two cannot disagree.
  *
- * The editor itself is the lazy chunk: a page that only reviews a document never
- * downloads Tiptap, which is why this shell is cheap and `MarkdownRichText` is
- * not.
+ * Source is not a second editor for its own sake — it is the escape hatch for a
+ * roundtrip that re-spells. `@tiptap/markdown` writes the document back in its
+ * own dialect (`*` bullets become `-`, setext headings become ATX), and a
+ * hand-written serialiser would be worse. `Source` is where that is visible and
+ * fixable, so a normalisation is recoverable instead of silent. It is also the
+ * one surface that can edit a construct the schema has no node for.
  *
- * This surface has no find of its own. What you type is on the page as text, so
- * `PageFind` — the app's one find, the counterpart of the browser's — searches
- * it along with the rest of the screen, and highlighting never has to rewrite a
- * node the editor owns.
+ * Both halves are lazy chunks: a document opened to be read downloads only the
+ * editor, and a document opened only to fix a line downloads only CodeMirror.
+ *
+ * This surface has no find of its own. What you type in `Editor` is on the page
+ * as text, so `PageFind` — the app's one find, the counterpart of the browser's —
+ * searches it along with the rest of the screen, and highlighting never has to
+ * rewrite a node the editor owns. `Source` is the one exception and it is
+ * CodeMirror's: only its rendered lines are in the DOM.
  */
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -25,14 +31,11 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const RichText = defineAsyncComponent(() => import('@/components/MarkdownRichText.vue'))
+const SourceText = defineAsyncComponent(() => import('@/components/CodeEditor.vue'))
 
-const mode = ref('write')
-
-const preview = computed(() => {
-  /* reading the flag re-runs this the moment the parser chunk lands */
-  void proseReady.value
-  return renderProse(props.modelValue)
-})
+/* One mode per document: an artifact is opened to be read, so `Editor` is the one
+   that opens. `Source` is a deliberate second click. */
+const mode = ref('editor')
 
 const words = computed(() => {
   const text = String(props.modelValue || '').trim()
@@ -42,40 +45,43 @@ const words = computed(() => {
 /* `rows` is a floor rather than a frame: the document flows with the page. */
 const floor = computed(() => `${Math.round(props.rows * 22)}px`)
 
-/* Review unmounts the editor, so the document is written before it is reviewed:
-   a tab switch must not lose what the editor has not published yet. */
+/* Switching unmounts one surface, so the document is written before the other is
+   built: a tab switch must not lose what the editor has not published yet. */
 function update(value) {
   emit('update:modelValue', value)
 }
-
-onMounted(() => loadProse().catch(() => {}))
 </script>
 
 <template>
-  <div class="md-editor" :data-disabled="disabled ? '1' : '0'">
+  <div
+    class="md-editor"
+    :data-disabled="disabled ? '1' : '0'"
+    :data-mode="mode"
+    :style="{ '--md-floor': floor }"
+  >
     <div class="md-bar">
-      <div class="md-tabs" role="tablist" aria-label="Markdown mode">
+      <div class="md-tabs" role="tablist" aria-label="How to open this document">
         <button
           type="button"
           role="tab"
-          :aria-selected="mode === 'write' ? 'true' : 'false'"
-          @click="mode = 'write'"
+          :aria-selected="mode === 'editor' ? 'true' : 'false'"
+          @click="mode = 'editor'"
         >
-          Write
+          Editor
         </button>
         <button
           type="button"
           role="tab"
-          :aria-selected="mode === 'preview' ? 'true' : 'false'"
-          @click="mode = 'preview'"
+          :aria-selected="mode === 'source' ? 'true' : 'false'"
+          @click="mode = 'source'"
         >
-          Review
+          Source
         </button>
       </div>
       <span class="md-words">{{ words }} words</span>
     </div>
 
-    <div v-if="mode === 'write'" class="md-input">
+    <div v-if="mode === 'editor'" class="md-input">
       <RichText
         :model-value="modelValue"
         :disabled="disabled"
@@ -84,6 +90,13 @@ onMounted(() => loadProse().catch(() => {}))
         @update:model-value="update"
       />
     </div>
-    <div v-else class="md-preview" v-html="preview"></div>
+    <div v-else class="md-source">
+      <SourceText
+        :model-value="modelValue"
+        :disabled="disabled"
+        language="markdown"
+        @update:model-value="update"
+      />
+    </div>
   </div>
 </template>
