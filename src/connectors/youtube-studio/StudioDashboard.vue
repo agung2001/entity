@@ -446,6 +446,28 @@ const outlierOf = (video) => {
 }
 const lifetime = computed(() => payload.value?.lifetime === true)
 const videoCount = computed(() => num(payload.value?.videoCount))
+/* The decay block the main process judged over the whole ranked set, not the ten rows
+   above it. `null` is "no window view count to compare against", which is a grant
+   without Analytics and not a channel with nothing decaying. */
+const decay = computed(() => payload.value?.decay || null)
+const decayFloor = computed(() => decay.value?.thresholds?.minAgeDays ?? 60)
+const decayFading = computed(() => Math.round((decay.value?.thresholds?.fading ?? 0.1) * 100))
+const decaySlipping = computed(() => Math.round((decay.value?.thresholds?.slipping ?? 0.35) * 100))
+/* One's decimals, kept: 0.04× is a 96% fall, so the digits stay while the drop is under
+   a few percent rather than rounding the finding away to `0%`. */
+const decayPercent = (value) => {
+  const n = N(value)
+  if (!Number.isFinite(n)) return '—'
+  const points = n * 100
+  return `${points.toFixed(points < 1 ? 2 : points < 10 ? 1 : 0)}%`
+}
+/* A pace of 8.4 views a day is a pace; 1,204 is a count. Two decimals below ten, then
+   grouped, exactly like One's `perDay`. */
+const perDay = (value) => {
+  const n = N(value)
+  if (!Number.isFinite(n)) return '—'
+  return n >= 10 ? nFmt.format(Math.round(n)) : n.toFixed(2)
+}
 const commentsReadable = computed(() => payload.value !== null && scopes.value?.comments !== false)
 const comments = computed(() => payload.value?.comments || [])
 const oldestWait = computed(() =>
@@ -944,6 +966,115 @@ onMounted(async () => {
               <a :href="studioUrl" target="_blank" rel="noreferrer noopener">open in Studio ↗</a> ·
               <a v-if="uploadsUrl" :href="uploadsUrl" target="_blank" rel="noreferrer noopener">uploads ↗</a>
             </template>
+          </p>
+        </section>
+
+        <section class="dsh-card dsh-tblcard" aria-labelledby="dsh-decay-head">
+          <div class="hd">
+            <h3 id="dsh-decay-head">Uploads in decay</h3>
+            <span class="n">
+              {{ studio.loading ? '—' : decay ? `${decay.decaying} of ${decay.judged}` : '—' }}
+            </span>
+            <span class="spacer"></span>
+            <span class="hd-when">
+              {{ !studio.loading && decay ? `${decay.bands.dead} dead · ${decay.bands.fading} fading · ${decay.bands.slipping} slipping` : '' }}
+            </span>
+          </div>
+          <div class="dsh-tblscroll" tabindex="0" role="group" aria-labelledby="dsh-decay-head">
+            <table class="dsh-tbl">
+              <thead>
+                <tr>
+                  <th scope="col">Video</th>
+                  <th scope="col" class="num">Age</th>
+                  <th scope="col" class="num">Lifetime</th>
+                  <th scope="col" class="num">Window</th>
+                  <th scope="col" class="num">Was /day</th>
+                  <th scope="col" class="num">Now /day</th>
+                  <th scope="col" class="num">Decay</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="studio.loading" class="skrow">
+                  <td>
+                    <span class="dsh-skel" style="width: 76%; height: 9px"></span>
+                    <span class="dsh-skel" style="width: 96%; height: 12px; margin-top: 7px"></span>
+                  </td>
+                  <td class="num"><span class="dsh-skel" style="width: 24px; height: 9px"></span></td>
+                  <td class="num"><span class="dsh-skel" style="width: 40px; height: 9px"></span></td>
+                  <td class="num"><span class="dsh-skel" style="width: 34px; height: 9px"></span></td>
+                  <td class="num"><span class="dsh-skel" style="width: 32px; height: 9px"></span></td>
+                  <td class="num"><span class="dsh-skel" style="width: 32px; height: 9px"></span></td>
+                  <td class="num"><span class="dsh-skel" style="width: 30px; height: 9px"></span></td>
+                </tr>
+                <!-- Three different absences, three sentences: a grant that cannot read
+                     Analytics has no window view count to divide, a page nobody read has
+                     nothing at all, and a channel still earning at its own pace has an
+                     empty set that is an answer rather than a failure. -->
+                <tr v-else-if="scopes?.analytics === false" class="emptyrow">
+                  <td colspan="7">
+                    <b>Decay needs Analytics.</b>
+                    <span>A pace is this window's views against the video's own lifetime
+                      count, and the window half is a <code class="mono">reports.query</code>
+                      that needs <code class="mono">yt-analytics.readonly</code>.</span>
+                    <button class="dsh-linkbtn" type="button" @click="emit('overview')">Re-consent with analytics ↗</button>
+                  </td>
+                </tr>
+                <tr v-else-if="!decay" class="emptyrow">
+                  <td colspan="7">
+                    <b>Nothing has been read yet.</b>
+                  </td>
+                </tr>
+                <tr v-else-if="!decay.rows.length" class="emptyrow">
+                  <td colspan="7">
+                    <b>No upload is in decay.</b>
+                    <span>Every upload aged {{ decayFloor }} days or more is still earning at its
+                      own pace — or there are none that old to judge.</span>
+                    <a :href="studioUrl" target="_blank" rel="noreferrer noopener">Open Studio ↗</a>
+                  </td>
+                </tr>
+                <template v-else>
+                  <tr v-for="row in decay.rows" :key="row.id">
+                    <td>
+                      <div class="dsh-pr">
+                        <span class="repo">{{ row.id }} · <span class="who">{{ row.band }}</span></span>
+                        <a class="yt-rowmain" :href="videoAnalyticsUrl(row.id)" target="_blank" rel="noreferrer noopener" :title="`${row.title} — opens YouTube Studio analytics`">
+                          <img
+                            class="yt-thumb"
+                            :src="thumbUrl(row.id)"
+                            :alt="`Thumbnail for ${row.title}`"
+                            width="56"
+                            height="32"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          <span>{{ row.title }}</span>
+                        </a>
+                        <span class="yt-rowlinks">
+                          <a :href="videoEditUrl(row.id)" target="_blank" rel="noreferrer noopener" title="Edit this video in Studio">edit ↗</a>
+                          <a :href="videoCommentsUrl(row.id)" target="_blank" rel="noreferrer noopener" title="This video's comments in Studio">comments ↗</a>
+                        </span>
+                      </div>
+                    </td>
+                    <td class="num" data-l="age">{{ row.ageDays === null ? '—' : `${Math.round(row.ageDays)} d` }}</td>
+                    <td class="num" data-l="lifetime">{{ num(row.lifetimeViews) ?? '—' }}</td>
+                    <td class="num" data-l="window">{{ num(row.windowViews) ?? '—' }}</td>
+                    <td class="num" data-l="was">{{ perDay(row.wasPerDay) }}</td>
+                    <td class="num" data-l="now">{{ perDay(row.nowPerDay) }}</td>
+                    <td class="num" data-l="decay">{{ decayPercent(row.ratio) }}</td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="dsh-foot">
+            Every upload aged <b>{{ decayFloor }} days</b> or more is judged, worst first — a younger
+            upload has had no life to decay from, so it is never counted.
+            <code class="mono">dead</code> is no views in this window at all,
+            <code class="mono">fading</code> is now under <b>{{ decayFading }}%</b> of the video's own
+            lifetime pace, <code class="mono">slipping</code> under <b>{{ decaySlipping }}%</b>.
+            <b>Was</b> is lifetime views ÷ days since publication, <b>Now</b> is this window's views ÷
+            the days it was exposed; both were read for the whole ranked set, not the ten rows above ·
+            <a :href="studioUrl" target="_blank" rel="noreferrer noopener">open in Studio ↗</a>
           </p>
         </section>
 

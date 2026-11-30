@@ -5,7 +5,7 @@
  * Two answers, both read-only:
  *
  *   roster()             every YouTube Studio account, and the channels it owns
- *   dashboard({…})       six counts, the daily series, the videos, the traffic
+ *   dashboard({…})       six counts, the daily series, the videos, the traffic, decay
  *
  * **Nothing here writes to YouTube and no scope beyond reading is used.** Five
  * Analytics reports and at most two Data API calls per read; why each one exists
@@ -48,6 +48,7 @@ const {
   verifyRead,
   ytChannels,
 } = require('./channels.cjs')
+const { decayOf } = require('./decay.cjs')
 
 const CONNECTOR = 'youtube-studio'
 /* One visit, one read. `Refresh` is the only thing that reads sooner. */
@@ -59,8 +60,9 @@ const ROOT = process.env.ENTITY_HOME
   : path.join(os.homedir(), '.entity')
 const CACHE_FILE = path.join(ROOT, 'youtube-studio-dashboard.json')
 /* Bumped when the payload grows: a stored answer from before the playlist card
-   would render a table of dashes rather than a table the reader can trust. */
-const CACHE_SCHEMA = 2
+   would render a table of dashes rather than a table the reader can trust — which is
+   also why `3` is here, for the decay block a `2` never carried. */
+const CACHE_SCHEMA = 3
 
 const YT_DATA = 'https://www.googleapis.com/youtube/v3'
 const YT_ANALYTICS = 'https://youtubeanalytics.googleapis.com/v2/reports'
@@ -301,13 +303,15 @@ async function fallbackVideos(token, picked, calls) {
   return { videos, videoCount: videos.length, lifetime: true }
 }
 
-/** Titles, privacy, length and publish dates for the videos the window ranked. */
+/** Titles, privacy, length, lifetime views and publish dates for the videos the
+ *  window ranked. */
 async function videoMeta(token, ids, calls) {
   if (!ids.length) return new Map()
   const url = new URL(`${YT_DATA}/videos`)
-  /* `contentDetails` rides the call that already runs: a length costs no extra
-     unit, and the table has a column for it. */
-  url.searchParams.set('part', 'snippet,status,contentDetails')
+  /* `contentDetails` and `statistics` ride the call that already runs: a length and a
+     lifetime view count cost no extra unit, and the table and the decay block have a
+     column for each. */
+  url.searchParams.set('part', 'snippet,status,contentDetails,statistics')
   url.searchParams.set('id', ids.join(','))
   const body = await data(token, 'videos.list', url, calls)
   return new Map((body?.items || []).map((item) => [String(item.id), item]))
@@ -618,15 +622,19 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
   let videos = []
   let videoCount = null
   let lifetime = false
+  let decay = null
+  /* Every ranked id, joined to one batched `videos.list`: the rendered table is the
+     top ten, but the decay block judges the tail too, and 50 ids cost the same single
+     unit as 10. One map, reused below for the comment rows' titles. */
+  const metaById = new Map()
   if (byVideo) {
     videoCount = byVideo.length
-    videos = byVideo.slice(0, 10)
-    const meta = await videoMeta(
-      channelToken,
-      videos.map((entry) => String(entry.video)).filter((id) => ID_RE.test(id)),
-      calls,
-    )
-    videos = videos
+    const ranked = byVideo
+      .map((entry) => String(entry.video || ''))
+      .filter((id) => ID_RE.test(id))
+    const meta = await videoMeta(channelToken, ranked, calls)
+    for (const [id, item] of meta) metaById.set(id, item)
+    const joined = byVideo
       .map((entry) => {
         const id = String(entry.video || '')
         if (!ID_RE.test(id)) return null
@@ -641,9 +649,20 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
           comments: num(entry.comments),
           durationSeconds: secondsOf(item?.contentDetails?.duration),
           published: String(item?.snippet?.publishedAt || '').slice(0, 10),
+          /* Lifetime views per video, from the same call: the window's count is what a
+             decay ratio is measured against, and it is the one number Analytics does
+             not give. `null` when Google did not return it, never `0`. */
+          lifetimeViews: num(item?.statistics?.viewCount),
         }
       })
       .filter(Boolean)
+    videos = joined.slice(0, 10)
+    /* **Decay is judged over the whole ranked set, not the ten rendered rows.** A view
+       count is already here for every one of them, and a tail that stopped earning is
+       exactly what the card exists to show. ponytail: this is an average pace over the
+       window, not a slope — upgrade: one `video`+`day` series per row, a much bigger
+       payload, only if a channel asks to tell a week-one spike from a slow bleed. */
+    decay = decayOf({ videos: joined, windowDays: window.days, windowEnd: window.end })
   } else {
     const fallback = await fallbackVideos(channelToken, picked, calls)
     videos = fallback.videos
@@ -654,23 +673,24 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
   let threads = { comments: null, unreplied: null }
   if (canComments) threads = await unreplied(channelToken, picked, calls)
   /* Titles for the videos the comment rows point at, so the second table's
-     "Video" column is a title and not a `UC…` id. Free when the ids already came
-     back in the top-ten batch. */
+     "Video" column is a title and not a `UC…` id. Free when the id already came back
+     in the ranked batch above — the tail of it is in `metaById` too, so a comment on
+     video #37 costs no second call. */
   const missing = (threads.comments || [])
     .map((entry) => entry.videoId)
-    .filter((id) => ID_RE.test(id) && !videos.some((video) => video.id === id))
+    .filter((id) => ID_RE.test(id) && !metaById.has(id) && !videos.some((video) => video.id === id))
   if (missing.length) {
     const meta = await videoMeta(channelToken, [...new Set(missing)], calls)
-    threads.comments = (threads.comments || []).map((entry) => ({
-      ...entry,
-      videoTitle: String(meta.get(entry.videoId)?.snippet?.title || entry.videoId),
-    }))
-  } else {
-    threads.comments = (threads.comments || []).map((entry) => ({
-      ...entry,
-      videoTitle: videos.find((video) => video.id === entry.videoId)?.title || entry.videoId,
-    }))
+    for (const [id, item] of meta) metaById.set(id, item)
   }
+  threads.comments = (threads.comments || []).map((entry) => ({
+    ...entry,
+    videoTitle: String(
+      metaById.get(entry.videoId)?.snippet?.title ||
+        videos.find((video) => video.id === entry.videoId)?.title ||
+        entry.videoId,
+    ),
+  }))
 
   const quota = quotaWhy(calls)
   /* A quota is a clock, not an error: the last good answer stays on screen with
@@ -730,6 +750,10 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     videos,
     videoCount,
+    /* `null` without Analytics: a window view count is the "now" half of every ratio,
+       and a card that printed today's lifetime pace as zero decay would be inventing
+       the one number it cannot compute. */
+    decay,
     channelVideos: num(picked.videos),
     lifetime,
     playlists: await playlistsOf(channelToken, picked, byPlaylist, calls),
