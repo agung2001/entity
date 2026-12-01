@@ -22,6 +22,12 @@ const { channelsOf, ytChannels } = require('./channels.cjs')
 /* A Studio answer is a report, not a search result: three rows truncated the KPI
    tiles before the top videos ever appeared. Twelve is the block's own ceiling. */
 const YT_STUDIO_ROWS = 12
+/* `all` is **one report per account**, and the total still has to fit the block the
+   planner reads (`sentence-sources.cjs` clips each source at 8 000 chars, and a
+   summary row is ~250 of them, so ~24 rows). Two reports' worth is what fits; a
+   login with more channels than that gets a smaller share each, never a channel
+   silently left unread. */
+const YT_STUDIO_ALL_ROWS = 24
 
 /* ── YouTube Studio: the channel's own numbers ─────────────────────────
    `@youtube-studio:<account>:<what> [<days>]`.
@@ -685,12 +691,39 @@ async function ytRevenue(token, channel, days) {
   }
 }
 
+/**
+ * How many rows one account may take in a read that spans several.
+ *
+ * **`all` must actually read every account.** It used to be one total cap: the
+ * first channel's summary is exactly `YT_STUDIO_ROWS` rows (four KPI tiles and the
+ * eight videos under them), so it filled the block alone and the loop broke before
+ * the second account was ever queried. A login with three channels answered "one
+ * channel here" — and every row it printed was true, which is what made it look
+ * like a fact about the account rather than a truncation. The share is the report's
+ * own size, shrunk only when the accounts outnumber what the block can carry.
+ *
+ * `limit` stays per account: a picker preview asking for three rows still gets
+ * three, and a report asking for twelve gets twelve each until the ceiling bites.
+ */
+function studioShare(count, limit) {
+  const n = Math.max(1, Number(count) || 1)
+  /* A caller that asks for nothing usable gets the report: a `0`, a `NaN` or a
+     negative is a missing argument, never an instruction to print one row. */
+  const asked = Number(limit)
+  const report = Number.isFinite(asked) && asked > 0 ? Math.min(asked, YT_STUDIO_ROWS) : YT_STUDIO_ROWS
+  return Math.max(1, Math.min(report, Math.floor(YT_STUDIO_ALL_ROWS / n)))
+}
+
 /** `@youtube-studio:<account>:<what> [<days>]` */
 async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
   /* The caller may ask for fewer (a picker preview), never for more than the block
-     can print. */
-  const cap = Math.min(limit || YT_STUDIO_ROWS, YT_STUDIO_ROWS)
+     can print — and the budget is **per account**, because one account's summary is
+     one report. */
   const accounts = accountScope('youtube-studio', segment.account, 'youtube-studio')
+  const cap = studioShare(accounts.length, limit)
+  /* The block's own ceiling, not the caller's: summing the shares is how a read can
+     answer for every channel and still be bounded. */
+  const total = cap * accounts.length
   const intent = ytIntent(segment.query)
   const { what, days, id } = intent
   const picked = idScope(segment.query)
@@ -721,29 +754,30 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
     /* Every intent answers from the channel's own data. An unknown word is an
        error that lists the vocabulary, because a typo should not silently return
        the overview and look like it understood. */
+    let batch = []
     if (picked) {
       for (const videoId of picked) {
-        rows.push(...(await ytVideo(channelToken, channel, videoId, days)))
-        if (rows.length >= cap) break
+        batch.push(...(await ytVideo(channelToken, channel, videoId, days)))
+        if (batch.length >= cap) break
       }
     } else if (what === 'summary' || what === 'overview') {
-      rows.push(...(await ytSummary(channelToken, channel, days)))
+      batch = await ytSummary(channelToken, channel, days)
     } else if (what === 'traffic' || what === 'sources') {
-      rows.push(...(await ytTraffic(channelToken, channel, days)))
+      batch = await ytTraffic(channelToken, channel, days)
     } else if (what === 'subscribers' || what === 'audience') {
-      rows.push(...(await ytSubscribers(channelToken, channel, days)))
+      batch = await ytSubscribers(channelToken, channel, days)
     } else if (what === 'comments') {
-      rows.push(...(await ytComments(channelToken, channel, cap)))
+      batch = await ytComments(channelToken, channel, cap)
     } else if (what === 'unreplied' || what === 'reply' || what === 'replies') {
-      rows.push(...(await ytUnreplied(channelToken, channel, cap)))
+      batch = await ytUnreplied(channelToken, channel, cap)
     } else if (what === 'videos') {
-      rows.push(...(await ytVideos(channelToken, channel, cap)))
+      batch = await ytVideos(channelToken, channel, cap)
     } else if (what === 'video') {
-      rows.push(...(await ytVideo(channelToken, channel, id, days)))
+      batch = await ytVideo(channelToken, channel, id, days)
     } else if (what === 'playlists') {
-      rows.push(...(await ytPlaylists(channelToken, channel)))
+      batch = await ytPlaylists(channelToken, channel)
     } else if (what === 'revenue' || what === 'money') {
-      rows.push(...(await ytRevenue(channelToken, channel, days)))
+      batch = await ytRevenue(channelToken, channel, days)
     } else if (what === 'search') {
       /* Reach inside this channel only: the channel is the scope, so a word can
          never return someone else's video. */
@@ -755,7 +789,7 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
       url.searchParams.set('maxResults', String(cap))
       const body = await get(url, channelToken, 'youtube-studio')
       for (const item of body.items || []) {
-        rows.push({
+        batch.push({
           id: item.id?.videoId || '',
           account: channel.title,
           label: item.snippet?.title || '(untitled)',
@@ -770,10 +804,14 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
         `@youtube-studio:${account.localpart}:${what} is not something it reads. Try ${YT_STUDIO_WORDS.join(', ')}.`,
       )
     }
-    if (rows.length >= cap) break
+    /* This account's share is the whole report; anything past it belongs to the next
+       account, so it is dropped here instead of in the total slice — cutting the
+       total is what left the last channel unread. */
+    rows.push(...batch.slice(0, cap))
+    if (rows.length >= total) break
   }
   segment.skipped = skipped
-  return rows.slice(0, cap)
+  return rows.slice(0, total)
 }
 
 module.exports = {
@@ -781,7 +819,10 @@ module.exports = {
   /* the vocabulary, so the composer can offer what this reads */
   YT_STUDIO_WORDS,
   YT_STUDIO_ROWS,
+  YT_STUDIO_ALL_ROWS,
   YT_STUDIO_KEYWORDS,
+  /* the per-account budget, so the rule `all` broke is testable without a token */
+  studioShare,
   ytIsKeyword,
   ytChannelChoices,
   /* the dashboard's read half, so it reads what this module already knows
