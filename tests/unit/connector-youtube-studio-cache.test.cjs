@@ -68,3 +68,50 @@ test('a read that answered keeps nothing — it is the answer', () => {
   const kept = { at: AT, value: payloadOf() }
   assert.equal(keptAnswer({ kept, calls: [], refused: false, quota: null }), null)
 })
+
+/* ── the catalogue's window views: a refused batch is not a quiet channel ─────
+   `viewsByUpload` joins the batched `filters=video==…` answers back onto the ids they
+   were asked for. Paid for once: the window views were paged with `startIndex`, Google
+   refuses page two with `400 The query is not supported`, and the old code treated that
+   as "the whole dimension is unreadable" — every upload `null`, every one judged `live`,
+   and a channel with 810 decaying uploads showed an empty Decay panel. */
+
+const { viewsByUpload } = require('../../electron/connectors/youtube-studio/dashboard.cjs')
+
+test('an answered batch measures every id in it, and an absent row is a quiet window', () => {
+  const ids = ['a', 'b', 'c', 'd']
+  const batches = [['a', 'b'], ['c', 'd']]
+  const answers = [
+    [
+      { video: 'a', views: 17 },
+      /* `b` is missing: the filter named it, so nothing happened in the window. */
+    ],
+    [
+      { video: 'c', views: 0 },
+      { video: 'd', views: 4 },
+    ],
+  ]
+  const views = viewsByUpload(ids, batches, answers)
+  assert.deepEqual([...views.entries()], [
+    ['a', 17],
+    ['b', 0],
+    ['c', 0],
+    ['d', 4],
+  ])
+})
+
+test('a refused batch is null for its own ids only, never for the ones beside it', () => {
+  const ids = ['a', 'b', 'c']
+  const batches = [['a', 'b'], ['c']]
+  const views = viewsByUpload(ids, batches, [null, [{ video: 'c', views: 9 }]])
+  assert.deepEqual([...views.entries()], [
+    ['a', null],
+    ['b', null],
+    ['c', 9],
+  ])
+})
+
+test('a non-numeric count stays null instead of becoming a zero', () => {
+  const views = viewsByUpload(['a'], [['a']], [[{ video: 'a', views: 'not a number' }]])
+  assert.equal(views.get('a'), null)
+})

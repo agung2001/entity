@@ -633,9 +633,10 @@ const outlierOf = (video) => {
 }
 const lifetime = computed(() => payload.value?.lifetime === true)
 const videoCount = computed(() => num(payload.value?.videoCount))
-/* The decay block the main process judged over the whole ranked set, not the ten rows
+/* The decay block the main process judged over the whole catalogue, not the ten rows
    above it. `null` is "no window view count to compare against", which is a grant
-   without Analytics and not a channel with nothing decaying. */
+   without Analytics and not a channel with nothing decaying. It carries its own window:
+   One's fixed 90 days, which is deliberately not the period chip's span. */
 const decay = computed(() => payload.value?.decay || null)
 /* One's two component-state choices, kept as component state: which privacy selection is
    on screen, and which page of 50 rows. No `?privacy=`, no request. */
@@ -652,17 +653,27 @@ const decayIn = (row) =>
     ? row.privacy === 'public' || row.privacy === 'unlisted'
     : row.privacy === decayPrivacy.value
 const decayRows = computed(() => (decay.value?.rows || []).filter(decayIn))
-/* The M of `N of M`: the judged uploads in the same selection, counted by the engine. */
-const decayJudged = computed(() => {
-  const counts = decay.value?.judgedByPrivacy || {}
-  const keys = decayPrivacy.value === 'both' ? ['public', 'unlisted'] : [decayPrivacy.value]
-  return keys.reduce((sum, key) => sum + (counts[key] || 0), 0)
+/* The chip's own block, counted by the engine over exactly the rows the chip shows —
+   `visible` is the M of `N of M` (every catalogue row in the selection, young uploads
+   included, like One), and `bands` is counted over this selection's decaying rows, so
+   the header can never out-count the table beneath it. */
+const decaySelection = computed(() => decay.value?.selections?.[decayPrivacy.value] || null)
+const decayVisible = computed(() => decaySelection.value?.visible ?? 0)
+const decayBands = computed(() => decaySelection.value?.bands || { dead: 0, fading: 0, slipping: 0 })
+/* Everything the catalogue holds that the selection does not — the rows the chip hides,
+   not the young ones the engine never judged. */
+const decayHidden = computed(() => decaySelection.value?.hidden ?? null)
+/* The block's own window, which is One's fixed 90 days and **not** the period chip above:
+   `dead` means no views in those days, so the card has to name them. */
+const decayWindowDays = computed(() => decay.value?.window?.days ?? 90)
+const decayWindowText = computed(() => {
+  const w = decay.value?.window
+  if (!w?.start || !w?.end) return `${decayWindowDays.value} days`
+  return `${w.days} days · ${dayText(w.start)} – ${dayText(w.end, true)}`
 })
-/* Everything the catalogue holds that the selection does not: the number One prints as
-   `hidden`, and the reason a private upload is never offered here. */
-const decayHidden = computed(() =>
-  payload.value?.catalogue ? payload.value.catalogue.length - decayJudged.value : null,
-)
+/* What could not be judged at all, so an empty list is never read as an answer: a
+   window view count nobody could read would otherwise put every upload in `live`. */
+const decayMissing = computed(() => decay.value?.missing || {})
 const decayPageCount = computed(() => Math.max(1, Math.ceil(decayRows.value.length / DECAY_PAGE_SIZE)))
 const decaySafePage = computed(() => Math.min(decayPage.value, decayPageCount.value - 1))
 const decayShown = computed(() =>
@@ -1822,11 +1833,11 @@ onMounted(async () => {
           <div class="hd">
             <h3 id="dsh-decay-head">Uploads in decay</h3>
             <span class="n">
-              {{ studio.loading ? '—' : decay ? `${decayRows.length} of ${decayJudged} ${decayChoice} uploads in decay` : '—' }}
+              {{ studio.loading ? '—' : decay ? `${decayRows.length} of ${decayVisible} ${decayChoice} uploads in decay` : '—' }}
             </span>
             <span class="spacer"></span>
             <span class="hd-when">
-              {{ !studio.loading && decay ? `${decay.bands.dead} dead · ${decay.bands.fading} fading · ${decay.bands.slipping} slipping · ${decayHidden ?? '—'} hidden` : '' }}
+              {{ !studio.loading && decay ? `${decayBands.dead} dead · ${decayBands.fading} fading · ${decayBands.slipping} slipping · ${decayHidden ?? '—'} hidden` : '' }}
             </span>
             <a v-if="uploadsUrl" class="btn btn-sm" :href="uploadsUrl" target="_blank" rel="noreferrer noopener">Content list ↗</a>
           </div>
@@ -1850,7 +1861,7 @@ onMounted(async () => {
                   <th scope="col">Video</th>
                   <th scope="col" class="num">Age</th>
                   <th scope="col" class="num">Lifetime</th>
-                  <th scope="col" class="num">Window</th>
+                  <th scope="col" class="num">{{ decayWindowDays }} d</th>
                   <th scope="col" class="num">Was /day</th>
                   <th scope="col" class="num">Now /day</th>
                   <th scope="col" class="num">Decay</th>
@@ -1871,9 +1882,10 @@ onMounted(async () => {
                   <td class="num"><span class="dsh-skel" style="width: 30px; height: 9px"></span></td>
                   <td class="upd"><span class="dsh-skel" style="width: 38px; height: 9px"></span></td>
                 </tr>
-                <!-- Three different absences, three sentences: a grant that cannot read
-                     Analytics has no window view count to divide, a page nobody read has
-                     nothing at all, and a channel still earning at its own pace has an
+                <!-- Four different absences, four sentences: a grant that cannot read
+                     Analytics has no window view count to divide, a read whose window query
+                     failed has rows but no "now" half, a read with no privacy status can
+                     select nothing, and a channel still earning at its own pace has an
                      empty set that is an answer rather than a failure. -->
                 <tr v-else-if="scopes?.analytics === false" class="emptyrow">
                   <td colspan="8">
@@ -1887,6 +1899,21 @@ onMounted(async () => {
                 <tr v-else-if="!decay" class="emptyrow">
                   <td colspan="8">
                     <b>Nothing has been read yet.</b>
+                  </td>
+                </tr>
+                <tr v-else-if="decayMissing.privacy" class="emptyrow">
+                  <td colspan="8">
+                    <b>No upload carries a privacy status.</b>
+                    <span>This answer was read before each video's visibility was asked for, so
+                      Public/Unlisted/Both cannot pick anything. Refresh to rebuild it.</span>
+                  </td>
+                </tr>
+                <tr v-else-if="!decayRows.length && decayMissing.windowViews" class="emptyrow">
+                  <td colspan="8">
+                    <b>This window's views were not read.</b>
+                    <span>A pace is the {{ decayWindowDays }} days' views against the video's own
+                      lifetime count, and that query did not answer — so nothing can be called
+                      decayed. Refresh to ask again.</span>
                   </td>
                 </tr>
                 <tr v-else-if="!decayRows.length" class="emptyrow">
@@ -1949,11 +1976,14 @@ onMounted(async () => {
           <p class="dsh-foot">
             Every upload aged <b>{{ decayFloor }} days</b> or more is judged, worst first — a younger
             upload has had no life to decay from, so it is never counted.
-            <code class="mono">dead</code> is no views in this window at all,
+            <code class="mono">dead</code> is no views at all across <b>{{ decayWindowText }}</b> — this
+            panel's own window, not the chip's —
             <code class="mono">fading</code> is now under <b>{{ decayFading }}%</b> of the video's own
             lifetime pace, <code class="mono">slipping</code> under <b>{{ decaySlipping }}%</b>.
-            <b>Was</b> is lifetime views ÷ days since publication, <b>Now</b> is this window's views ÷
-            the days it was exposed; both were read for the whole ranked set, not the ten rows above ·
+            <b>Was</b> is lifetime views ÷ days since publication, <b>Now</b> is that window's views ÷
+            the days it was exposed; both were read for the whole catalogue, not the ten rows above.
+            This panel keeps its own window — the chips above slice the daily series and the KPI
+            tiles, never this table ·
             <a :href="studioUrl" target="_blank" rel="noreferrer noopener">open in Studio ↗</a>
           </p>
         </section>

@@ -7,6 +7,11 @@
  *   roster()             every YouTube Studio account, and the channels it owns
  *   dashboard({…})       six counts, the daily series, the videos, the traffic, decay
  *
+ * **The Decay panel is judged on its own 90-day window** (`DECAY_DAYS`, One's report
+ * window), never on the period chip: `dead` means no views in those 90 days, and a
+ * 7-day chip would call the whole channel dead. Everything else on the page follows
+ * `days`.
+ *
  * **Nothing here writes to YouTube and no scope beyond reading is used.** Five
  * Analytics reports and at most two Data API calls per read; why each one exists
  * is noted where it is made.
@@ -76,14 +81,24 @@ const CACHE_FILE = path.join(ROOT, 'youtube-studio-dashboard.json')
    also why `3` is here, for the decay block a `2` never carried — and `4` for the
    playlist detail and the comment likes a `3` did not have — `5` for the whole catalogue the Decay panel judges.
    `6` changed the *shape of the file*: one answer became a map of answers, keyed
-   without the calendar (`see the header`). An older file is a miss, not a crash. */
-const CACHE_SCHEMA = 6
+   without the calendar (`see the header`). `7` is the decay block that is judged on
+   its own 90-day window and counted per privacy selection (`decay.cjs`), so a `6`
+   answer's catalogue views are the period chip's and its counts answer a set the table
+   no longer shows. `8` is the catalogue whose window views are asked for by id rather
+   than paged by `startIndex` — a `7` answer could hold a whole channel of `live` because
+   page two of that query was refused. An older file is a miss, not a crash. */
+const CACHE_SCHEMA = 8
 
 const YT_DATA = 'https://www.googleapis.com/youtube/v3'
 const YT_ANALYTICS = 'https://youtubeanalytics.googleapis.com/v2/reports'
 
 const DEFAULT_DAYS = 28
 const MAX_DAYS = 730
+/* The Decay panel's own window, and it is **not** the period chip's. One's report is one
+   fixed 90-day window and `?period=` only slices the daily series; a decay verdict that
+   moved with the chart's range would call almost every upload `dead` on a 7-day chip
+   because nothing happened in seven days. Same span, same two-day Analytics lag. */
+const DECAY_DAYS = 90
 /* Analytics is the scale here; anything longer is a mistake or an injection
    attempt, and a Google URL is only ever built from an id that matches this. */
 const ID_RE = /^[A-Za-z0-9_-]{6,64}$/
@@ -506,17 +521,30 @@ async function playlistsOf(token, picked, ranked, calls) {
  *
  * The Decay panel is about the *tail*: an upload that stopped earning two years ago is
  * exactly what it exists to find, and a top-50 ranking cannot see it. So the whole
- * uploads playlist is read (paged), every batch's lifetime count and privacy fetched in
- * one `videos.list`, and the window's views joined from a single `video` dimension query.
+ * uploads playlist is read (paged to One's own ceiling, `MAX_CATALOGUE`), every batch's
+ * lifetime count and privacy fetched in one `videos.list`, and the window's views asked
+ * for by id in `filters=video==…` batches.
  *
  * **An upload with no row in that answer earned 0 views in the window** — `0`, not
- * `null`: Analytics omits it because nothing happened, not because it could not tell.
+ * `null`: the filter asked for that upload by name, so Analytics omitting it means
+ * nothing happened, not that it could not tell.
+ *
+ * **Never `startIndex`.** The `video` dimension does not paginate: `startIndex=200`
+ * answers `400 The query is not supported`, and this read used to treat that as "the
+ * whole dimension is unreadable" — every upload `null`, every one judged `live`, and a
+ * channel with 843 decaying uploads showed an empty Decay panel. A filter names the
+ * videos it wants, so a batch can never silently run past an end it did not know about.
+ * A batch that *is* refused costs only its own ids (`null`, never `0`), and the rest of
+ * the catalogue is still judged.
+ *
+ * ponytail: 20 playlist pages + 20 `videos.list` batches is ~40 Data API units on a
+ * 1000-upload channel, One's own ceiling and cost, spent once a day into the cache.
  */
 async function catalogueOf(token, picked, window, calls) {
   if (!picked.uploads) return null
   const ids = []
   let pageToken = ''
-  for (let page = 0; page < CATALOGUE_PAGES; page += 1) {
+  for (let page = 0; page < CATALOGUE_PAGES && ids.length < MAX_CATALOGUE; page += 1) {
     const url = new URL(`${YT_DATA}/playlistItems`)
     url.searchParams.set('part', 'contentDetails')
     url.searchParams.set('playlistId', picked.uploads)
@@ -526,6 +554,7 @@ async function catalogueOf(token, picked, window, calls) {
     for (const item of body?.items || []) {
       const id = String(item?.contentDetails?.videoId || '')
       if (ID_RE.test(id)) ids.push(id)
+      if (ids.length >= MAX_CATALOGUE) break
     }
     pageToken = String(body?.nextPageToken || '')
     if (!pageToken) break
@@ -543,16 +572,15 @@ async function catalogueOf(token, picked, window, calls) {
   })
   for (const body of pages) for (const item of body?.items || []) meta.set(String(item.id), item)
 
-  /* Every page of the `video` dimension, not the first one — a 983-video channel judged
-     783 uploads `dead` when the page ended early, not because the audience left.
-     One page at a time, and stop as soon as a page comes back short. Firing all ten
-     in parallel looked faster and was wrong: Analytics rejects a `startIndex` past the
-     end, the whole dimension read as unreadable, and every upload was judged `live`.
-     A channel under 200 uploads therefore costs exactly one query. */
-  const byVideo = new Map()
-  let unreadable = false
-  for (let page = 0; page < CATALOGUE_VIEW_PAGES; page += 1) {
-    const chunk = await query(
+  /* The window's views, one filtered query per `CATALOGUE_VIEW_BATCH` ids. A batch of
+     n ids can match at most n rows, so no response can run past the 200-row ceiling
+     that made the old page-by-page read fail. */
+  const viewBatches = []
+  for (let at = 0; at < ids.length; at += CATALOGUE_VIEW_BATCH) {
+    viewBatches.push(ids.slice(at, at + CATALOGUE_VIEW_BATCH))
+  }
+  const answers = await pool(viewBatches, 3, (batch) =>
+    query(
       token,
       {
         ids: `channel==${picked.id}`,
@@ -560,20 +588,14 @@ async function catalogueOf(token, picked, window, calls) {
         endDate: window.end,
         dimensions: 'video',
         metrics: 'views',
-        sort: '-views',
-        maxResults: 200,
-        startIndex: page * 200,
+        filters: `video==${batch.join(',')}`,
       },
       calls,
       'reports.query · catalogue views',
-    )
-    if (chunk === null) {
-      unreadable = true
-      break
-    }
-    for (const row of chunk) byVideo.set(String(row.video || ''), num(row.views))
-    if (chunk.length < 200) break
-  }
+    ),
+  )
+  const views = viewsByUpload(ids, viewBatches, answers)
+
   return ids
     .map((id) => {
       const item = meta.get(id)
@@ -589,22 +611,55 @@ async function catalogueOf(token, picked, window, calls) {
         privacy: ['public', 'unlisted', 'private'].includes(String(item.status?.privacyStatus))
           ? String(item.status.privacyStatus)
           : null,
-        windowViews: unreadable ? null : Number(byVideo.get(id) ?? 0),
+        /* `null` only for a batch Google refused: an upload inside a batch it answered
+           earned the `0` Analytics left out for it. */
+        windowViews: views.get(id) ?? null,
       }
     })
     .filter(Boolean)
+}
+
+/**
+ * The window's views per upload id, one entry for every id the catalogue holds.
+ *
+ * **`0` and `null` are different answers, and the batch decides which one.** A batch
+ * Google answered for measures every id in it: `n` views, or `0` when the answer left
+ * that id out (the filter named it, so an absent row is a quiet window, not a lost one).
+ * A batch that was refused measures nothing in it, so its ids are `null` — and they are
+ * the *only* ones: one failed request used to cost the whole catalogue, which judged
+ * every upload `live` and emptied the Decay panel on a channel with 810 decaying ones.
+ *
+ * Pure, so "a refused batch does not blank its neighbours" is a test and not a claim.
+ */
+function viewsByUpload(ids, batches, answers) {
+  const measured = new Map()
+  const refused = new Set()
+  for (const [index, answer] of answers.entries()) {
+    if (answer === null) {
+      for (const id of batches[index] || []) refused.add(id)
+      continue
+    }
+    for (const row of answer) measured.set(String(row.video || ''), num(row.views))
+  }
+  const out = new Map()
+  for (const id of ids) out.set(id, refused.has(id) ? null : measured.has(id) ? measured.get(id) : 0)
+  return out
 }
 
 /** The top rows get their whole contents, up to four pages each. */
 const PLAYLIST_DETAIL_ROWS = 8
 const VIDEOS_PER_CALL = 50
 const PAGES_PER_PLAYLIST = 4
-/* Eight pages of fifty is every upload on a channel of 400 videos; a longer channel's
-   oldest tail is not catalogued rather than paged forever on every read. */
-const CATALOGUE_PAGES = 8
-/* Ten pages of two hundred: the whole dimension for any channel under two thousand
-   uploads, which is every channel this page has been pointed at. */
-const CATALOGUE_VIEW_PAGES = 10
+/* Twenty pages of fifty is One's own catalogue ceiling — 1000 uploads — and it is the
+   number that decides whether the Decay panel can see a channel at all: at eight pages
+   this read stopped at the newest 400, so a 978-upload channel's whole tail (a video
+   from last November, one view, no watch since) was not catalogued and could not be
+   judged. The cost is the ceiling's: ~40 Data API units on a full channel, once a day. */
+const CATALOGUE_PAGES = 20
+const MAX_CATALOGUE = 1000
+/* Ids per `filters=video==…` query. A batch of n can match at most n rows, which keeps
+   every answer under Analytics' 200-row ceiling without paginating (see `catalogueOf`). */
+const CATALOGUE_VIEW_BATCH = 200
 
 /* Every field of the "inside" half, so a row the enumeration missed prints a dash
    instead of `undefined` — the same rule the rest of this folder keeps. */
@@ -852,6 +907,13 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
 
   const span = Math.min(MAX_DAYS, Math.max(1, Math.round(Number(days)) || DEFAULT_DAYS))
   const window = ytWindow(span)
+  /* **One window for the catalogue and for everything the decay block prints**, so a
+     row's view count and the `Now /day` beside it can never be different spans. On the
+     90-day chip that is the page's own window, reused rather than recomputed — two
+     `Date.now()` calls either side of midnight would otherwise date the two halves a day
+     apart. On any other chip it is `DECAY_DAYS` regardless, and the block carries it so
+     the page can say so. */
+  const decayWindow = span === DECAY_DAYS ? window : ytWindow(DECAY_DAYS)
   const scopes = Array.isArray(row.scopes) ? row.scopes : []
   /* Reading a number and being allowed to read it are different questions. This
      is the grant's answer, not the call's: a scope that is present but whose
@@ -1041,7 +1103,7 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
      answer. `pool` keeps Google's own concurrency ceiling inside each one. */
   const [meta, catalogue, threadsRead, rankedPlaylists] = await Promise.all([
     byVideo ? videoMeta(channelToken, ranked, calls) : null,
-    byVideo ? catalogueOf(channelToken, picked, window, calls) : null,
+    byVideo ? catalogueOf(channelToken, picked, decayWindow, calls) : null,
     canComments ? unreplied(channelToken, picked, calls) : null,
     playlistsOf(channelToken, picked, byPlaylist, calls),
   ])
@@ -1074,7 +1136,8 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       .filter(Boolean)
       .slice(0, 10)
     /* The Decay panel judges the catalogue, not the ten rows the table draws: an upload
-       nobody has watched since 2024 is only reachable from here. */
+       nobody has watched since 2024 is only reachable from here. The window is the
+       decay window (`DECAY_DAYS`), not the period chip's, and it travels in the block. */
     if (catalogue?.length) {
       decay = decayOf({
         videos: catalogue.map((video) => ({
@@ -1085,8 +1148,9 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
           lifetimeViews: video.lifetimeViews,
           windowViews: video.windowViews,
         })),
-        windowDays: window.days,
-        windowEnd: window.end,
+        windowDays: decayWindow.days,
+        windowStart: decayWindow.start,
+        windowEnd: decayWindow.end,
       })
     }
   } else {
@@ -1174,8 +1238,9 @@ async function dashboard({ account = '', channel = '', days = DEFAULT_DAYS, forc
       : null,
     videos,
     videoCount,
-    /* Every upload with the window's views: the Decay panel's input. `null` when the
-       uploads playlist could not be listed, which is not the same as an empty channel. */
+    /* Every upload with the decay window's views: the Decay panel's input, and the only
+       reader of that window. `null` when the uploads playlist could not be listed, which
+       is not the same as an empty channel. */
     catalogue,
     /* `null` without Analytics: a window view count is the "now" half of every ratio,
        and a card that printed today's lifetime pace as zero decay would be inventing
@@ -1317,6 +1382,7 @@ module.exports = {
   CACHE_MS,
   CACHE_FILE,
   keptAnswer,
+  viewsByUpload,
   DEFAULT_DAYS,
   roster,
   dashboard,
