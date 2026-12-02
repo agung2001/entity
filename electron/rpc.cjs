@@ -516,8 +516,10 @@ function createRpc({
     'goals.chatSave': (args) => goalsStore.saveChats(args),
     /* The connector page's Ask rail: one entity turn over the connector row and
        the read the open tab holds. No thread and no template — the question is
-       answered as asked, from that context. */
-    'connector.ask': (args) => connectorAsk.ask(args),
+       answered as asked, from that context. It streams its steps through the
+       same `emit` the run stream uses, so the rail shows the thinking and the
+       answer as they arrive instead of one long skeleton. */
+    'connector.ask': (args) => connectorAsk.ask({ ...args, emit }),
     /* The page's clothes: an icon name and a backdrop, plus the one image a
        custom background may need. Read only when the page draws it. */
     /* A task's brief: one harness turn, saved as a real artifact on the shelf and

@@ -1039,7 +1039,12 @@ watch(name, async () => {
 </script>
 
 <template>
-  <div class="view detail-view" :data-ask="ask.open ? '1' : '0'">
+  <!-- The rail's width, and the page's price for it, read the same property. -->
+  <div
+    class="view detail-view"
+    :data-ask="ask.open ? '1' : '0'"
+    :style="{ '--ask-w': `${ask.width}px` }"
+  >
     <div class="entp-bar">
       <button class="back" type="button" @click="back">
         <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7.5 2.5L4 6l3.5 3.5" /></svg>

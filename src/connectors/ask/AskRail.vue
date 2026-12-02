@@ -2,11 +2,22 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { hub, initials } from '@/stores/hub'
 import IntegrationMark from '@/components/IntegrationMark.vue'
+import MessageBody from '@/components/MessageBody.vue'
+import PickMenu from '@/components/PickMenu.vue'
 import RailFoot from '@/components/RailFoot.vue'
 import { matchesShortcut } from '@/lib/shortcuts'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { call } from '@/composables/localBridge'
-import { ask, closeAsk, toggleAsk } from '@/connectors/ask/useAsk'
+import { call, onRunEvent } from '@/composables/localBridge'
+import {
+  ASK_WIDTH_DEFAULT,
+  ASK_WIDTH_MAX,
+  ASK_WIDTH_MIN,
+  ask,
+  closeAsk,
+  setAskSpeaker,
+  setAskWidth,
+  toggleAsk,
+} from '@/connectors/ask/useAsk'
 import {
   agoText,
   connectorFacts,
@@ -28,6 +39,23 @@ import {
  * holding as the context (`connector.ask`). The rail keeps the turns and shows
  * them; it does not decide which questions exist.
  *
+ * A turn **streams**: the main process emits `connector.ask` phases for the
+ * reasoning, the tool calls and the answer as they arrive, so the rail shows
+ * what is happening and for how long. It used to show three skeleton bars for
+ * the whole turn, which reads as a hung rail rather than a slow model.
+ *
+ * The answer is rendered by `MessageBody`, the chat's own markdown reader, so
+ * **bold**, lists and code land as themselves instead of as asterisks and
+ * backticks in a paragraph.
+ *
+ * The rail is resizable from its left edge (drag, arrow keys, double-click to
+ * reset); the width is `useAsk`'s, because the page pays for it too.
+ *
+ * Who answers is a choice, not the roster's first row: the row under the head
+ * names the speaking entity and opens the app's own entity picker. The speaker
+ * is read once per question, so switching it mid-answer attributes the answer
+ * that is landing to the entity that actually wrote it.
+ *
  * `Esc` closes it through the one dismiss stack, and the composer is the app's
  * own — the same one the goal drawer mounts — so `/` skills and `@` mentions
  * work here for the same reason they work there.
@@ -41,10 +69,15 @@ const props = defineProps({
 
 const field = ref('')
 const footEl = ref(null)
+const bodyEl = ref(null)
 const turns = ref([])
-const pending = ref(false)
+/* The turn in flight: its id (every streamed frame carries it), when it
+   started, the rows it has shown and the answer as it is being written. */
+const live = ref(null)
 const failure = ref('')
 let seq = 0
+
+const pending = computed(() => Boolean(live.value))
 
 const hhmm = () => new Date().toTimeString().slice(0, 5)
 
@@ -53,6 +86,88 @@ const state = computed(() => connectorState(props.row))
 const info = computed(() => connectorFacts(props.row, state.value))
 const health = computed(() => healthWord(props.row, state.value))
 const healthToneValue = computed(() => toneForHealth(props.row, state.value))
+
+/* ── the clock ───────────────────────────────────────────────────────────
+   A question that takes forty seconds is fine; a rail that says nothing for
+   forty seconds is not. The answer's head carries the elapsed time, so "slow"
+   never looks like "stuck". */
+const elapsedMs = ref(0)
+let clockTimer = null
+
+function startClock() {
+  stopClock()
+  const startedAt = live.value?.startedAt || Date.now()
+  elapsedMs.value = 0
+  clockTimer = setInterval(() => {
+    elapsedMs.value = Date.now() - startedAt
+  }, 250)
+}
+
+function stopClock() {
+  if (!clockTimer) return
+  clearInterval(clockTimer)
+  clockTimer = null
+}
+
+const elapsedLabel = computed(() => {
+  const seconds = Math.max(0, Math.round(elapsedMs.value / 1000))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+})
+
+/* ── the answer as it is written ─────────────────────────────────────────
+   Streamed text replaces itself, so the rail follows the newest line — unless
+   the person scrolled up to reread something, in which case it stays put. */
+let follow = true
+
+function onBodyScroll() {
+  const el = bodyEl.value
+  if (!el) return
+  follow = el.scrollHeight - el.scrollTop - el.clientHeight < 48
+}
+
+watch(
+  () => live.value?.text,
+  async () => {
+    if (!follow) return
+    await nextTick()
+    const el = bodyEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  },
+)
+
+/* One subscription for the window's one rail. Frames from another rail, or from
+   a turn this rail has already replaced, are not this rail's business. */
+function mergeStep(step) {
+  const turn = live.value
+  if (!turn || !step) return
+  const rows = turn.steps
+  const last = rows[rows.length - 1]
+  /* Reasoning and the writing row grow; refresh that row instead of stacking a
+     new one per chunk. Four rows is the whole point: what, now, not a log. */
+  if (step.type === 'thinking' && last && last.type === 'thinking') {
+    live.value = { ...turn, steps: [...rows.slice(0, -1), step] }
+    return
+  }
+  live.value = { ...turn, steps: [...rows.slice(-3), step] }
+}
+
+function onAskEvent(event) {
+  if (!event || event.kind !== 'connector.ask') return
+  const turn = live.value
+  if (!turn || !event.askId || event.askId !== turn.id) return
+  if (event.phase === 'text') {
+    const text = String(event.data?.text || '')
+    if (text) live.value = { ...turn, text, steps: turn.steps }
+    return
+  }
+  /* The harness is spawned and has the prompt: this is the turn's first honest
+     stage row, and it stays until the model's own steps arrive. */
+  if (event.phase === 'start') {
+    mergeStep({ type: 'status', tool: `Asking ${turn.speaker || entityName.value}`, detail: '' })
+    return
+  }
+  if (event.phase === 'step') mergeStep(event.data)
+}
 
 /* ── the dashboard's payload ─────────────────────────────────────────────
    Read once when the rail opens on this scope. It is the context a question is
@@ -101,10 +216,32 @@ watch(
   { immediate: true },
 )
 
-/* The entity that answers. The workspace's first entity is the app's default
-   speaker; its name is on every answer, so the person can see who replied. */
-const entity = computed(() => (hub.agents || [])[0] || null)
+/* ── who answers ──────────────────────────────────────────────────
+   Every entity in this workspace that has a harness can speak; one without a
+   harness has nothing to run, so it is not an option rather than a row that
+   fails on send. The remembered name wins only in the workspace that stored
+   it — an `Ada` in another workspace is a different person. */
+const answerers = computed(() => (hub.agents || []).filter((agent) => agent.harness))
+
+const entity = computed(() => {
+  const list = answerers.value
+  if (!list.length) return null
+  const wanted = ask.speakerWorkspace === hub.workspace ? ask.speaker : ''
+  return list.find((agent) => agent.name === wanted) || list[0]
+})
 const entityName = computed(() => String(entity.value?.name || 'the entity'))
+
+const entityOptions = computed(() =>
+  answerers.value.map((agent) => ({
+    id: agent.name,
+    label: agent.name,
+    meta: [agent.harnessLabel || agent.harness, agent.model].filter(Boolean).join(' · '),
+  })),
+)
+
+function chooseSpeaker(name) {
+  setAskSpeaker(String(name || ''), hub.workspace)
+}
 
 /* ── the scope's own words ───────────────────────────────────────────────
    What the rail is looking at, and the three facts it holds. These describe the
@@ -243,30 +380,53 @@ const historyNow = () =>
   }))
 
 /* ── one turn ────────────────────────────────────────────────────────────
-   The question is shown at once, the answer is one entity turn. No matching, no
-   template, no refusal: if the context cannot answer it, the entity says so. */
+   The question is shown at once, then the turn streams, then the answer is one
+   entity turn. No matching, no template, no refusal: if the context cannot
+   answer it, the entity says so. */
 async function send(text) {
   const question = String(text ?? '').trim()
   if (!question || pending.value) return
-  if (!entity.value?.harness) {
+  /* The speaker is read once, here: a person who switches entity while an
+     answer streams gets the new one for the *next* question, and this answer
+     keeps the name of the entity that wrote it. */
+  const speakerEntity = entity.value
+  if (!speakerEntity?.harness) {
     failure.value = 'No entity in this workspace has a harness to answer with.'
     field.value = question
     return
   }
+  const speaker = String(speakerEntity.name || 'the entity')
 
   const history = historyNow()
   const when = hhmm()
-  turns.value.push({ id: (seq += 1), who: 'me', when, text: question, paras: [question] })
+  /* The id is this turn's thread: every streamed frame carries it, so a turn
+     that lands after a newer question is ignored instead of painted into it. */
+  const askId = `a_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  turns.value.push({ id: (seq += 1), who: 'me', when, text: question })
   field.value = ''
   failure.value = ''
-  pending.value = true
+  follow = true
+  live.value = {
+    id: askId,
+    speaker,
+    startedAt: Date.now(),
+    /* A dashboard question waits for a payload read before the harness is even
+       spawned; saying so is the difference between "working" and "nothing". */
+    steps:
+      props.scope === 'dashboard' && !payload.value && !payloadFailure.value
+        ? [{ type: 'status', tool: 'Reading this tab', detail: '' }]
+        : [],
+    text: '',
+  }
+  startClock()
   try {
     if (props.scope === 'dashboard' && !payload.value && !payloadFailure.value) await loadPayload()
     const answer = await call('connector.ask', {
       workspace: hub.workspace,
-      entity: entity.value.name,
-      harness: entity.value.harness,
-      model: entity.value.model || '',
+      entity: speaker,
+      harness: speakerEntity.harness,
+      model: speakerEntity.model || '',
+      askId,
       scope: props.scope,
       connector: connectorContext.value,
       facts: factsContext.value,
@@ -278,17 +438,65 @@ async function send(text) {
     turns.value.push({
       id: (seq += 1),
       who: 'agent',
-      by: entityName.value,
+      by: speaker,
       when: hhmm(),
       text: reply,
-      paras: reply.split(/\n{2,}/).map((para) => para.trim()).filter(Boolean),
     })
   } catch (problem) {
     failure.value = String(problem?.message || problem)
     field.value = question
   } finally {
-    pending.value = false
+    stopClock()
+    live.value = null
   }
+}
+
+/* ── the rail's width ────────────────────────────────────────────────────
+   The rail hangs off the right edge, so a drag **left** makes it wider. The
+   width lives in `useAsk` because the page's `padding-right` reads the same
+   property; a drag writes it many times a second, so it is a plain property
+   write until the pointer is released, which is when it is remembered. */
+const resizing = ref(false)
+let dragStartX = 0
+let dragStartWidth = ASK_WIDTH_DEFAULT
+
+function startResize(event) {
+  if (event.button !== 0) return
+  event.preventDefault()
+  resizing.value = true
+  dragStartX = event.clientX
+  dragStartWidth = ask.width
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', stopResize)
+}
+
+function onResizeMove(event) {
+  if (!resizing.value) return
+  setAskWidth(dragStartWidth - (event.clientX - dragStartX))
+}
+
+function stopResize() {
+  if (!resizing.value) return
+  resizing.value = false
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', stopResize)
+  setAskWidth(ask.width, { remember: true })
+}
+
+/* A pointer is not the only way in: the handle is a focusable separator, and
+   arrow keys move it by a step. */
+function nudgeResize(event) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  setAskWidth(ask.width + (event.key === 'ArrowLeft' ? 16 : -16), { remember: true })
+}
+
+function resetWidth() {
+  setAskWidth(ASK_WIDTH_DEFAULT, { remember: true })
 }
 
 /* One window listener for the page's one rail; `Esc` is the dismiss stack's. */
@@ -298,9 +506,18 @@ function onKey(event) {
   toggleAsk()
 }
 
-onMounted(() => window.addEventListener('keydown', onKey))
+let stopEvents = null
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  stopEvents = onRunEvent(onAskEvent)
+})
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
+  stopEvents?.()
+  stopEvents = null
+  stopResize()
+  stopClock()
   closeAsk()
 })
 
@@ -325,6 +542,8 @@ watch(
     payload.value = null
     payloadFailure.value = null
     field.value = ''
+    live.value = null
+    stopClock()
     if (ask.open) closeAsk()
   },
 )
@@ -334,7 +553,31 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
 
 <template>
   <Transition name="ask-slide">
-    <aside v-if="ask.open" id="ask-rail" class="ask-rail" aria-labelledby="ask-rail-h">
+    <aside
+      v-if="ask.open"
+      id="ask-rail"
+      class="ask-rail"
+      :data-resizing="resizing ? '1' : '0'"
+      aria-labelledby="ask-rail-h"
+    >
+      <!-- The rail's one edge. A button, not a div: it has to be reachable by
+           Tab, understandable by a screen reader, and resettable by a
+           double-click like the app rail's own separator. -->
+      <button
+        class="ar-resize"
+        type="button"
+        role="separator"
+        aria-orientation="vertical"
+        :aria-label="`Resize the ask rail, ${ask.width} pixels`"
+        :aria-valuemin="ASK_WIDTH_MIN"
+        :aria-valuemax="ASK_WIDTH_MAX"
+        :aria-valuenow="ask.width"
+        title="Drag to resize · double-click to reset"
+        @pointerdown="startResize"
+        @keydown="nudgeResize"
+        @dblclick="resetWidth"
+      ></button>
+
       <div class="ar-head">
         <span class="ar-mk" aria-hidden="true">
           <IntegrationMark v-if="props.row?.builtIn" :name="props.row.builtIn" :size="20" />
@@ -351,7 +594,25 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
         </button>
       </div>
 
-      <div class="ar-body">
+      <!-- Who answers. A row of its own rather than a corner of the head:
+           the head's title is the connector, and squeezing a picker beside it
+           clipped both. -->
+      <div class="ar-who">
+        <span class="ar-who-l">Asking</span>
+        <PickMenu
+          v-if="answerers.length > 1"
+          class="ar-who-pick"
+          head="Who answers"
+          icons="entity"
+          :options="entityOptions"
+          :model-value="entity?.name || ''"
+          @update:model-value="chooseSpeaker"
+        />
+        <span v-else class="ar-who-only">{{ entityName }}</span>
+        <span v-if="entity?.harnessLabel" class="ar-who-h">{{ entity.harnessLabel }}</span>
+      </div>
+
+      <div ref="bodyEl" class="ar-body" @scroll.passive="onBodyScroll">
         <div class="ar-facts">
           <span v-for="fact in facts" :key="fact.id" class="ar-fact" :data-tone="fact.tone">
             <i aria-hidden="true"></i>{{ fact.text }}
@@ -386,12 +647,16 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
             <span class="who">{{ turn.who === 'me' ? 'you' : turn.by || entityName }}</span>
             <span v-if="turn.when" class="when">{{ turn.when }}</span>
           </div>
-          <div class="msg-body">
-            <p v-for="(para, index) in turn.paras" :key="index">{{ para }}</p>
-          </div>
+          <!-- The chat's own reader: **bold**, lists and `code` are markup in an
+               answer, not text to be shown raw. -->
+          <MessageBody v-if="turn.who === 'agent'" :text="turn.text" />
+          <div v-else class="msg-body"><p>{{ turn.text }}</p></div>
         </article>
 
-        <article v-if="pending" class="msg" data-who="agent" role="status">
+        <!-- The turn in flight. The head counts, the rows say what, the body is
+             the answer being written. Nothing here is a spinner with no words:
+             a slow turn and a broken one have to look different. -->
+        <article v-if="pending && live" class="msg" data-who="agent" role="status">
           <div class="msg-head">
             <span class="emk" aria-hidden="true">
               <svg viewBox="0 0 30 30" aria-hidden="true">
@@ -401,9 +666,19 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
               </svg>
             </span>
             <span class="who">{{ entityName }}</span>
-            <span class="when">answering…</span>
+            <span class="when ar-clock">{{ elapsedLabel }}</span>
           </div>
-          <div class="ar-wait" aria-hidden="true">
+          <ol v-if="live.steps.length" class="ar-live">
+            <li
+              v-for="(step, index) in live.steps"
+              :key="`${index}-${step.tool}`"
+              :data-type="step.type"
+            >
+              <b>{{ step.tool }}</b><span v-if="step.detail">{{ step.detail }}</span>
+            </li>
+          </ol>
+          <MessageBody v-if="live.text" :text="live.text" />
+          <div v-else-if="!live.steps.length" class="ar-wait" aria-hidden="true">
             <span class="skel"></span>
             <span class="skel"></span>
             <span class="skel"></span>

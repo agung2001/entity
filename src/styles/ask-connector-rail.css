@@ -10,7 +10,10 @@
    sibling, so it is mounted once and survives a tab switch. */
 
 .view.detail-view {
-  /* the rail's width, declared where the page can yield it */
+  /* The rail's width, declared where the page can yield it. The page's root
+     also binds it from `useAsk` — the rail is resizable, and the `padding-right`
+     the page pays has to move with the drag — so this value is the fallback for
+     a root that never mounted the rail. */
   --ask-w: 342px;
 }
 
@@ -273,21 +276,179 @@
 .ask-rail .emk .eye {
   fill: var(--ink);
 }
-.ask-rail .msg-body p {
-  max-width: 44ch;
+/* The rail's *own* paragraphs — the greeting and the person's question — are
+   plain text, so one line break is shown as one line break. A generated answer
+   is `MessageBody`'s markdown, and must not inherit that: a `p` inside `.msg-md`
+   is a paragraph in a document, not a preserved blank line. */
+.ask-rail .msg-body > p {
+  max-width: 62ch;
   margin: 0;
-  /* a generated answer may keep a single line break; it is the model's prose,
-     not markup, so it is shown as written */
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.ask-rail .msg-body p + p {
+.ask-rail .msg-body > p + p {
   margin-top: 7px;
 }
-.ask-rail .msg-body b {
+/* A wide rail is a wide measure: 62ch is the reading bound both ways, so a
+   drag to 720 px buys bigger tables and code, not a line nobody can follow. */
+.ask-rail .msg-body .msg-md {
+  max-width: 62ch;
+}
+.ask-rail .msg-body b,
+.ask-rail .msg-body strong {
   color: var(--ink);
   font-weight: 600;
 }
 .ask-rail .msg-body .num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── the resize edge ────────────────────────────────────────────────────
+   The rail hangs off the right edge, so its only free edge is the left one.
+   The hit area is 9 px (a 1 px hairline is not draggable) but it paints
+   nothing until it is hovered, focused or dragged — a rail at rest is still a
+   rail, not a window with a grab bar. */
+.ar-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 1;
+  width: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.ar-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.ar-resize:hover::after,
+.ar-resize:focus-visible::after,
+.ask-rail[data-resizing='1'] .ar-resize::after {
+  background: var(--accent);
+}
+.ar-resize:focus-visible {
+  outline: none;
+}
+
+/* ── who answers ────────────────────────────────────────────────────────
+   A band of its own, 30 px, between the head and the turns: it is a fact about
+   every answer below it, so it must not scroll away and it must not be mistaken
+   for the connector's own identity — the mark on the left is that. */
+.ar-who {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface) 55%, var(--rail-bg));
+}
+.ar-who-l {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ar-who-pick {
+  min-width: 0;
+}
+.ar-who .pickbtn {
+  max-width: 100%;
+  height: 22px;
+  padding: 0 5px;
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.ar-who .pickbtn:hover {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.ar-who .pickbtn:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 1px;
+}
+/* The voxel mark defaults to 30 px, which is the head's slot; this one sits in
+   a 22 px control. */
+.ar-who .pickbtn .mark {
+  width: 15px;
+  height: 15px;
+}
+.ar-who-only {
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The harness is context for the picker, not a second label: it gives up its
+   width first. */
+.ar-who-h {
+  margin-left: auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── the turn in flight ─────────────────────────────────────────────────
+   The rows the entity is working through, at the rail's measure: one line each,
+   the newest last, clipped at the end so the newest words survive. A row is a
+   status, not a transcript — the whole trace stays in the stream. */
+.ar-live {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.ar-live li {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ar-live li b {
+  flex: none;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.ar-live li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ar-live li[data-type='error'] b,
+.ar-live li[data-type='error'] span {
+  color: var(--danger);
+}
+/* The clock is the answer to "is this stuck?", so it is tabular: the digits
+   must not jump the line while it counts. */
+.ask-rail .ar-clock {
   font-variant-numeric: tabular-nums;
 }
 
@@ -430,6 +591,11 @@
 }
 
 @media (max-width: 1023px) {
+  /* A sheet has no edge to drag: it is already the width of the page's
+     remainder, and a 720 px sheet over a 768 px window is just the window. */
+  .ar-resize {
+    display: none;
+  }
   #ask-rail {
     width: min(var(--ask-w), 92%);
     z-index: 71;

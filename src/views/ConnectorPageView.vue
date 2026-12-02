@@ -937,7 +937,15 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
 
   <McpServerView v-else-if="!isCliPage" />
 
-  <div v-else class="view detail-view" :data-ask="ask.open ? '1' : '0'">
+  <!-- `--ask-w` is the rail's width and the page's own price for it, so it is
+       declared where both read it. A drag on the rail's edge moves this one
+       property. -->
+  <div
+    v-else
+    class="view detail-view"
+    :data-ask="ask.open ? '1' : '0'"
+    :style="{ '--ask-w': `${ask.width}px` }"
+  >
     <header class="entp-bar">
       <button class="back" type="button" title="Back to Connectors" @click="back">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
