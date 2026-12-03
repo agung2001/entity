@@ -229,16 +229,14 @@
   height: 10px;
   background: var(--ink);
 }
-/* the state colours must beat the generic `.fill` above (§9 line 22) */
+/* The fill is work (rows closed, on this page), so its colour never depends on
+   what a read did or did not answer — `unread` and `stale` are facts about the
+   pace, and the words at the bar's right end are where they are said. A goal that
+   is `behind` or `missed` paints the closed rows in the danger ink: the work that
+   is done is not enough for the calendar it sits on. */
 .goals-page .bar[data-state='behind'] .fill,
 .goals-page .bar[data-state='missed'] .fill {
   background: var(--danger);
-}
-.goals-page .bar[data-state='stale'] .fill {
-  background: color-mix(in oklab, var(--ok) 45%, var(--surface-2));
-}
-.goals-page .bar[data-state='unread'] .fill {
-  background: var(--skel);
 }
 
 /* ── the goal page: four cards, the bar, one list ─────────────────────── */
@@ -1587,7 +1585,7 @@
 .goals-page .plan-warn b {
   font-weight: 500;
 }
-.goals-page .dph .chat-plan {
+.goals-page .chat-plan {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1598,18 +1596,31 @@
   background: var(--surface);
   color: var(--ink-2);
   font-size: var(--fs-secondary);
+  white-space: nowrap;
   cursor: pointer;
 }
-.goals-page .dph .chat-plan:hover:not(:disabled) {
+.goals-page .chat-plan:hover:not(:disabled) {
   border-color: var(--border-strong);
   color: var(--ink);
 }
-.goals-page .dph .chat-plan:disabled {
+.goals-page .chat-plan:disabled {
   opacity: 0.5;
 }
-/* the key hint lives inside the control it describes: `+ Task` and `Chat` are
-   both in this row, and both are in the catalog */
-.goals-page .dph .add-kbd {
+/* In the page head the trigger shares the row with `.btn`s, so it takes their
+   height and type instead of the compact shape it wears in a panel heading. */
+.goals-page .head-actions .chat-plan {
+  height: 34px;
+  padding: 0 12px;
+  flex: none;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.goals-page .head-actions .chat-plan .add-kbd {
+  margin-left: 1px;
+}
+/* the key hint lives inside the control it describes — `Chat` in the page head,
+   `+ Task` in a plan heading — and both pairs are in the catalog */
+.goals-page .add-kbd {
   margin-left: 6px;
   padding-left: 6px;
   border-left: 1px solid var(--border);
@@ -3200,8 +3211,20 @@
   top: 13px;
   right: 12px;
 }
+/* The picker is the drawer's one control in the header, so it takes the header's
+   width: a half-wide trigger reads as a stray chip above the conversation. */
 .goalchat .gc-pick {
-  align-self: flex-start;
+  align-self: stretch;
+  width: 100%;
+}
+.goalchat .gc-pick .pickbtn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}
+/* the chevron stays against the far edge, so the row says "a menu" at a glance */
+.goalchat .gc-pick .pickbtn .ch {
+  margin-left: auto;
 }
 .goalchat .gc-body {
   flex: 1;
@@ -3469,7 +3492,6 @@
   .goals-page .dph h2,
   .goals-page .dph .c,
   .goals-page .dph .add,
-  .goals-page .dph .chat-plan,
   .goals-page .dph .pview {
     white-space: nowrap;
   }

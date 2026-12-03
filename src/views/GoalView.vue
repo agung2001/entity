@@ -5,11 +5,11 @@
  *
  * The tick is the action: it writes one task and one boolean, and because the
  * backlog and the calendar read the same task object, both move without a
- * Refresh. `Refresh` is the only thing that may change `.goalbar .big`; a local
- * edit moves the count beside it and leaves the bar alone, and the footnote says
- * so. Read-only (a workspace goal opened by someone who is not its owner) keeps
- * the tick as `aria-disabled`, drops `.tmenu` and `+ task` from the DOM, and names
- * the owner in a `.notebar` (§F5r).
+ * Refresh. The bar's fill is the same fact — the share of dated rows closed — so
+ * a tick moves it; `Refresh` runs GOAL.js, whose answer is the pace (`ahead`,
+ * `behind`, `met`), not the fill. Read-only (a workspace goal opened by someone
+ * who is not its owner) keeps the tick as `aria-disabled`, drops `.tmenu` and
+ * `+ task` from the DOM, and names the owner in a `.notebar` (§F5r).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -840,6 +840,15 @@ async function archive() {
             <p class="page-sub">{{ goal.sentence }}</p>
           </div>
           <div class="head-actions">
+            <!-- The plan's conversation is a page-level verb: it opens beside the
+                 plan and talks about all of it, so its trigger sits with Archive,
+                 Refresh and Customize rather than inside one panel's heading. -->
+            <button v-if="editable" class="chat-plan" type="button" :disabled="busy" @click="chatOpen = true">
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
+              </svg>
+              Chat<kbd class="add-kbd">{{ chatKey }}</kbd>
+            </button>
             <button v-if="editable && !archived" class="btn" type="button" :disabled="busy || refreshing" @click="archive">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.5 5.5h11v8h-11zM2 2.5h12v3H2zM6.5 8.5h3" />
@@ -889,7 +898,7 @@ async function archive() {
 
         <div v-if="refreshingError" class="errbar" role="status">
           <b>The read did not answer.</b>
-          <p>{{ refreshingError }} The bar keeps the figure its last read answered with.</p>
+          <p>{{ refreshingError }} The pace still says what the last read answered with; the fill counts the rows on this page.</p>
         </div>
 
         <!-- The same receipt, for a run with no box to live in: the post-create
@@ -1071,12 +1080,6 @@ async function archive() {
               <button type="button" role="tab" :aria-selected="planView === 'calendar' ? 'true' : 'false'" @click="planView = 'calendar'">Calendar</button>
             </span>
             <span class="sp"></span>
-            <button v-if="editable" class="chat-plan" type="button" :disabled="busy" @click="chatOpen = true">
-              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2.4 3.6h11.2v7.2H8l-3.4 2.8v-2.8H2.4z" />
-              </svg>
-              Chat<kbd class="add-kbd">{{ chatKey }}</kbd>
-            </button>
             <button v-if="editable" class="add" type="button" :disabled="busy" @click="openAdd">
               + Task<kbd class="add-kbd">{{ taskKey }}</kbd>
             </button>
@@ -1183,9 +1186,10 @@ async function archive() {
           <NavIcon name="goal" />
           <p>
             <b>{{ bar.percent === null ? '—' : `${bar.percent}%` }} is a count, not a judgement.</b>
-            {{ counts.done }} of {{ counts.total }} closed. A tick moves the count at once; the bar waits for
-            Refresh, because a new figure is the one thing this page may not invent. The stripe is where the
-            pace lands if nothing changes; it is not a promise.
+            {{ counts.done }} of {{ counts.total }} dated tasks closed, and the fill is that share — a tick moves it at
+            once. The tick on the bar is today between the start and the deadline, so a fill left of it is a plan
+            under its own clock. The words at the right are what <b>Refresh</b> read; the faint band is where the pace
+            lands if nothing changes, and it is not a promise.
           </p>
         </div>
       </div>

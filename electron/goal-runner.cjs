@@ -2,9 +2,11 @@
  * GOAL.js — the only path a number takes to the screen (§8).
  *
  * A goal stores one script. `Refresh` runs it here, in the main process, and the
- * object it returns is the whole read the page may print. Nothing else writes a
- * figure: a tick writes a `done` boolean, and the bar keeps the numbers its last
- * read answered with.
+ * object it returns is the whole read the page may print. No figure reaches the
+ * screen except through this read — with one deliberate exception: the bar's fill
+ * is the share of the plan's own dated rows that are closed, because a tick is a
+ * write to a task in this file and a bar that ignores it answers nothing. The read
+ * owns the words beside it: `ahead`, `behind`, `met`, `missed`, and the metrics.
  *
  * The sandbox has **no capability it was not given**. A fresh `vm` context holds
  * `goal`, `sources`, `connectors`, `cache`, `log` and `signal` and nothing else:

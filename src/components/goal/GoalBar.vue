@@ -2,11 +2,18 @@
 /**
  * The goal's one figure (§2.4).
  *
- * `.big` is the count-derived percentage of the **last read**: `—` when the read
- * is null, and never `0`. `.of` is the live count, so a tick updates the words
- * immediately while the bar waits for the next Refresh — that is the rule, and
- * the footnote under the card says it. The fill takes its colour from the state,
- * and `.proj` is the pace's own stripe, not a second bar.
+ * The card answers two questions at once, so the bar carries two marks. The
+ * **fill** is work: the share of the plan's dated tasks that are closed, taken
+ * from the rows on this page, so a tick moves it and it always matches the
+ * fraction printed beside it. The **tick** (and the faint band behind it) is
+ * time: where today sits between start and deadline. Read together they say
+ * whether the work is ahead of the calendar — a fill left of the tick is a plan
+ * under its own clock.
+ *
+ * The words are the last read's: `ahead` / `behind` / `met` / `missed` / `unread`
+ * come from GOAL.js and the deadline, never from the tick count, and `.big` is the
+ * same fraction as the fill. `Refresh` is what moves the words and the pace band's
+ * reading; it is no longer the only thing that may move the figure.
  */
 import { computed } from 'vue'
 import { ago } from '@/stores/hub'
@@ -24,7 +31,7 @@ const paceWord = computed(() => {
 const label = computed(() => {
   const counts = bar.value.counts
   const how = bar.value.state === 'unread' ? 'not read yet' : paceWord.value
-  return `${counts.done} of ${counts.total} tasks closed, ${how}`
+  return `${counts.done} of ${counts.total} dated tasks closed — the fill is rows closed, the tick is today — ${how}`
 })
 </script>
 
@@ -32,7 +39,7 @@ const label = computed(() => {
   <div class="goalbar">
     <div class="top">
       <span class="big">{{ percent }}</span>
-      <span class="of">{{ bar.counts.done }} of {{ bar.counts.total }} dated tasks<span class="rule"> · a local tick moves the count, Refresh moves the bar</span></span>
+      <span class="of">{{ bar.counts.done }} of {{ bar.counts.total }} dated tasks<span class="rule"> · the fill is rows closed, the tick is today</span></span>
       <span class="pace" :data-late="bar.state === 'missed' || bar.state === 'behind' ? '1' : undefined">{{ paceWord }}</span>
     </div>
     <div class="bar" role="img" :aria-label="label" :data-state="bar.state">

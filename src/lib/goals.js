@@ -150,13 +150,18 @@ export function taskState(task) {
 const STALE_MS = 24 * 60 * 60 * 1000
 
 /**
- * The bar, derived from the **last read** and the deadline — never from today's
- * tick count.
+ * The bar: the plan's own rows for the fill, the last read and the deadline for
+ * the words.
  *
- * `percent` is `null` whenever the read is: that is the em dash, and it is the
- * only value an unread goal may print. A `missed` goal keeps `missed by N days`
- * even with no read, because the deadline is a date fact and not a figure (§8
- * rule 4). `state` and `pace` are the words §4.2 fixes.
+ * `percent` is the share of the plan's **dated** tasks that are closed — the same
+ * pair the bar prints in words beside it — so a tick moves the fill and the two
+ * can never disagree. It is `null` only when there is no dated task to divide
+ * by; that is the em dash, and `0` would be a claim.
+ *
+ * The **read** owns `state` and `pace` (§4.2): `ahead` / `behind` are what GOAL.js
+ * last measured, never what today's tick count implies, and `read`-less means
+ * `unread`. A `missed` goal keeps `missed by N days` even with no read, because
+ * the deadline is a date fact and not a figure (§8 rule 4).
  */
 export function barOf(goal) {
   const counts = countsOf(goal)
@@ -176,8 +181,10 @@ export function barOf(goal) {
     else state = 'ahead'
   }
 
-  const percent =
-    read && read.total !== null ? Math.round((read.done / (read.total || 1)) * 100) : null
+  /* The fill is the rows closed, not the read's fraction: an unread plan used to
+     draw an empty bar, so a goal with 3 of 13 rows ticked showed the shape of its
+     deadline and nothing about the work. */
+  const percent = counts.total > 0 ? Math.round((counts.done / counts.total) * 100) : null
 
   let pace = 'not read yet · Refresh'
   if (state === 'missed') pace = `missed by ${Math.abs(left)} ${Math.abs(left) === 1 ? 'day' : 'days'}`

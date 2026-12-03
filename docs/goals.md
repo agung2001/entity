@@ -158,8 +158,9 @@ looking at instead of re-deriving it.
 that holds `goal`, `sources`, `connectors`, `cache`, `log` and `signal` and nothing else
 — no `require`, no `fetch`, no `fs`, no environment. The object it returns is the whole
 read the page may print: `done`, `total`, `late`, `next`, `deadlineDays`, `slip`, and
-the observed signals and metrics. Nothing else writes a figure; a tick writes a `done`
-boolean and the bar keeps the numbers its last read answered with.
+the observed signals and metrics. A tick writes a `done` boolean, and that is the one
+figure the sandbox does not own: the bar's fill counts the rows on the page, so a tick
+moves it at once and the fraction beside it can never disagree with the drawing.
 
 A new goal starts with a real script on the record — it counts the dated tasks the person
 accepted, and says so in its own comment that these are *input* metrics. A goal's outcome
@@ -167,11 +168,13 @@ metric is declared on the goal and implemented in that script by hand; the runne
 not invent one. A throw, a timeout, a non-function export or a malformed answer all end
 as `read: null`, which prints an em dash. `0` would be a claim.
 
-The bar's state is derived from the **last read** and the deadline, never from today's
-tick count: `unread`, `ahead`, `behind`, `stale` (a read older than a day), `met`, or
-`missed`. A goal with no read shows an em dash and `not read yet · Refresh`; a missed goal
-says `missed by N days` even with no read, because a deadline is a date fact and not a
-figure.
+The bar's **words** are derived from the **last read** and the deadline, never from
+today's tick count: `unread`, `ahead`, `behind`, `stale` (a read older than a day), `met`,
+or `missed`. A goal with no read says `not read yet · Refresh`; a missed goal says
+`missed by N days` even with no read, because a deadline is a date fact and not a figure.
+The fill is the other half of the bar: the share of the plan's dated rows that are closed,
+counted from the rows themselves — so an unread goal still draws its work, and the tick
+(today, between start and deadline) sits where the calendar is.
 
 ## Use cases
 
