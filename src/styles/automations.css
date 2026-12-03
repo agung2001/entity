@@ -645,8 +645,8 @@
 }
 .automation-dialog .iconpick-b[aria-pressed='true'] {
   border-color: var(--field-edge);
-  background: var(--surface-2);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .webhook-section .events-fld {
   margin: 12px 0 0;
@@ -707,8 +707,15 @@
 }
 /* The entity is the app's own picker, so the trigger is the field: one border,
    the shipped input grammar. */
+/* The picker's trigger *is* the field here, so it takes the field's width and the
+   field's border — the app's input grammar, not a second look. */
+.automation-dialog .combo .pickwrap {
+  display: flex;
+  width: 100%;
+}
 .automation-dialog .combo .pickbtn {
   width: 100%;
+  justify-content: flex-start;
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
@@ -716,6 +723,13 @@
   background: var(--bg);
   color: var(--ink);
   font-size: var(--fs-small);
+}
+.automation-dialog .combo .pickbtn .nm {
+  flex: 1;
+  text-align: left;
+}
+.automation-dialog .combo .pickbtn .ch {
+  margin-left: auto;
 }
 .automation-dialog .combo .pickbtn:hover {
   border-color: var(--muted);
@@ -977,9 +991,16 @@
 }
 
 /* ── deliveries: five columns, the row grammar again ──────────────────── */
+/* Four tracks, not five: a delivery has four facts and no menu — the drawing's
+   fifth column held a `⋯` with nothing behind it. The widths are the page's
+   right column (406 px), not the dialog's 620: 74 + 88 + 92 + gaps overflowed a
+   panel that narrow, which is what made the columns collide. */
 .automation-dialog .dl,
 .automations-page .dl {
-  --dt: 74px minmax(0, 1fr) 88px 92px 26px;
+  --dt: 58px minmax(0, 1fr) 58px 96px;
+  /* `.dl` is cards.css's definition list — an 88px/1fr grid. This is the row
+     grammar instead, so the block itself is not a grid: its head and rows are. */
+  display: block;
   margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
@@ -1261,12 +1282,12 @@
 }
 
 /* ── the answer to Run now ────────────────────────────────────────────── */
-/* `position: fixed`, not `absolute`: the box this toast means is the corner of
-   the window you are looking at, and the page under it is a scroller — an
-   absolute toast inside the page parks itself at the bottom of 3000 px of
-   content, which is the same bug as the draft's `.main`-is-static one wearing a
-   different hat. */
-.automations-page .toast {
+/* `position: fixed` **and** teleported: the box this toast means is the corner of
+   the window you are looking at, and the page under it is a scroller. Two traps,
+   both paid for here — an absolute toast inside the page parks itself at the
+   bottom of 3000 px of content, and a toast that is a child of `.detail-view`
+   inherits that rule's reading measure (it measured 1180 × 67 instead of 352). */
+.automation-toast {
   position: fixed;
   right: 22px;
   bottom: 22px;
@@ -1288,16 +1309,16 @@
     transform: translateY(6px);
   }
 }
-.automations-page .toast .tb {
+.automation-toast .tb {
   min-width: 0;
   flex: 1;
 }
-.automations-page .toast b {
+.automation-toast b {
   display: block;
   font-size: var(--fs-small);
   font-weight: 500;
 }
-.automations-page .toast p {
+.automation-toast p {
   margin: 3px 0 0;
   font-size: var(--fs-secondary);
   line-height: 1.5;
@@ -1567,6 +1588,11 @@
   .automations-page .agenda {
     display: block;
   }
+  /* the legend describes the grid — a bed for today and a muted "outside" — and
+     neither of those exists in the agenda */
+  .automations-page .clegend {
+    display: none;
+  }
   .automations-page .calbar {
     align-items: flex-start;
   }
@@ -1605,6 +1631,15 @@
   /* the row is the link, and the actions belong on the page it opens */
   .automations-page .arow .tmenu {
     display: none;
+  }
+  /* Two lines, not three: the sub-line's `writes an artifact · run by …` is the
+     first thing a 332 px row can afford to lose, and the trigger is the last —
+     it is what the row is scanned for (§6.1). */
+  .automations-page .arow .nm > span {
+    display: none;
+  }
+  .automations-page .arow .c-trg {
+    margin-top: 2px;
   }
   .automations-page .head-actions {
     width: 100%;
@@ -1650,7 +1685,7 @@
     animation: none;
   }
   .automations-page .arow.is-new,
-  .automations-page .toast {
+  .automation-toast {
     animation: none;
   }
 }

@@ -253,6 +253,9 @@ const SECTION_TITLES = {
   /* all five goals routes carry `crumb: 'goals'`, so the detail and create
      steps land here too */
   goals: 'Goals',
+  /* all three automations routes carry `crumb: 'automations'`, so the month and
+     one automation's page land here too */
+  automations: 'Automations',
   account: 'Account',
 }
 const sectionTitle = computed(() => {

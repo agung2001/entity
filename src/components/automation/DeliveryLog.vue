@@ -42,7 +42,7 @@ const rows = computed(() =>
 <template>
   <div class="dl">
     <div class="dl-h">
-      <span>When</span><span>Event</span><span class="c-lat">Latency</span><span>Result</span><span></span>
+      <span>When</span><span>Event</span><span class="c-lat">Latency</span><span>Result</span>
     </div>
     <div v-if="!rows.length" class="dl-empty">
       No request has arrived yet. A delivery is written when a sender pushes one — the panel is not a log of
@@ -53,7 +53,6 @@ const rows = computed(() =>
       <span class="ev-n">{{ row.event }}</span>
       <span class="c-lat">{{ row.latency }}</span>
       <span class="state" :data-s="row.tone"><i aria-hidden="true"></i>{{ row.word }}</span>
-      <span></span>
     </div>
   </div>
 </template>

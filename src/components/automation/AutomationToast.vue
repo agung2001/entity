@@ -11,6 +11,11 @@
  * `fixed` names that box outright instead of hoping an ancestor agrees.
  *
  * `role="status"`: it is an announcement, not an alarm — the run started.
+ *
+ * It is **not** `.toast`: that class belongs to the app's notification pill, which
+ * is `opacity: 0` until `data-open="1"` — a name borrowed here would have been a
+ * toast that exists, holds its text and is invisible. `AutomationToast` is its own
+ * surface, and it is teleported to `<body>` so no page layout rule can size it.
  */
 defineProps({
   title: { type: String, default: 'Run started' },
@@ -22,15 +27,17 @@ const emit = defineEmits(['stop', 'close'])
 </script>
 
 <template>
-  <div class="toast" role="status">
-    <span class="state" data-s="live"><i aria-hidden="true"></i></span>
-    <div class="tb">
-      <b>{{ title }}</b>
-      <p>{{ detail }}</p>
+  <Teleport to="body">
+    <div class="automation-toast" role="status">
+      <span class="state" data-s="live"><i aria-hidden="true"></i></span>
+      <div class="tb">
+        <b>{{ title }}</b>
+        <p>{{ detail }}</p>
+      </div>
+      <button v-if="runId" class="btn btn-sm" type="button" :disabled="busy" @click="emit('stop', runId)">
+        {{ busy ? 'Stopping…' : 'Stop' }}
+      </button>
+      <button v-else class="btn btn-sm" type="button" @click="emit('close')">Close</button>
     </div>
-    <button v-if="runId" class="btn btn-sm" type="button" :disabled="busy" @click="emit('stop', runId)">
-      {{ busy ? 'Stopping…' : 'Stop' }}
-    </button>
-    <button v-else class="btn btn-sm" type="button" @click="emit('close')">Close</button>
-  </div>
+  </Teleport>
 </template>

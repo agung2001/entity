@@ -74,12 +74,19 @@ const agenda = computed(() => {
   }
   return [...days.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([key, rows]) => ({
-      key,
-      date: new Date(rows[0].when),
-      rows: rows.sort((a, b) => a.when - b.when),
-      today: key === stamp(now),
-    }))
+    .map(([key, rows]) => {
+      const sorted = rows.sort((a, b) => a.when - b.when)
+      /* the line beside the day is the wait until its *next* firing; a day that
+         has already fired has nothing left to wait for and says nothing */
+      const next = sorted.find((entry) => entry.when >= now)
+      return {
+        key,
+        date: new Date(sorted[0].when),
+        rows: sorted,
+        today: key === stamp(now),
+        wait: next ? gap(now, next.when) : '',
+      }
+    })
 })
 
 onMounted(() => {
@@ -151,7 +158,7 @@ onMounted(() => {
             <div class="aday-h">
               <b>{{ monthDayOf(day.date) }}</b>
               <span v-if="day.today" class="wk">today</span>
-              <span class="now">{{ gap(now, day.rows[0].when) }}</span>
+              <span v-if="day.wait" class="now">{{ day.wait }}</span>
             </div>
             <router-link
               v-for="entry in day.rows"
@@ -176,7 +183,7 @@ onMounted(() => {
         </div>
 
         <p class="ctx-note">
-          Every chip links to the row it came from, so the month and the list cannot disagree. A name in ink
+          Every entry links to the row it came from, so the month and the list cannot disagree. A name in ink
           is still to come; a muted one has fired. <b>Blocked</b> is the one state written in red.
         </p>
       </template>

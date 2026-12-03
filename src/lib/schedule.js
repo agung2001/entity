@@ -235,33 +235,18 @@ export function gap(from, to) {
   return restHours ? `in ${days} d ${restHours} h` : `in ${days} d`
 }
 
+/* Composed from two formats rather than one: `en-GB` puts a comma between a date
+   and a time (`Wed 12 Mar, 07:00`), and every sentence in this feature reads
+   `Wed 12 Mar 07:00`. */
 const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-const STAMP = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const SOON = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-const DAY_MONTH = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
+const WEEKDAY_DAY_MONTH = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
+const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const MONTH_DAY = new Intl.DateTimeFormat('en-GB', { month: 'short', day: 'numeric' })
 
 export const clockOf = (value) => CLOCK.format(new Date(value))
 /** `Wed 12 Mar 07:00` — the sentence a preview reads. */
-export const stampOf = (value) => STAMP.format(new Date(value))
+export const stampOf = (value) => `${WEEKDAY_DAY_MONTH.format(new Date(value))} ${CLOCK.format(new Date(value))}`
 /** `March 2025`. */
 export const monthLabel = (year, monthIndex) =>
   new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(new Date(year, monthIndex, 1))
@@ -334,11 +319,17 @@ export function whenText(trigger) {
  */
 export function triggerLine(record, now = new Date()) {
   const { when, time } = whenText(record?.trigger)
-  const status = record?.status === 'blocked' ? 'blocked' : String(record?.status || 'active')
+  /* `blocked` is the derived state (`src/stores/automations.js`), never a stored
+     status: a record it is true for is still `active` on disk. */
+  const blocked = record?.blocked === true || record?.status === 'blocked'
+  const status = blocked ? 'blocked' : String(record?.status || 'active')
   const off = status === 'paused' || status === 'archived'
-  const runs = off || status === 'blocked' ? [] : nextRuns(record?.trigger, { from: now })
+  const runs = off || blocked ? [] : nextRuns(record?.trigger, { from: now })
   let detail = ''
   if (off) detail = 'off'
+  else if (blocked) detail = 'needs a machine'
+  /* a webhook has no clock to be "in 2 h" from — the event decides when it runs */
+  else if (record?.trigger?.kind === 'webhook') detail = ''
   else if (!runs.length) detail = record?.lastRun ? 'no next firing' : 'never ran'
   else if (!record?.lastRun) detail = 'never ran'
   else detail = gap(now, runs[0])
@@ -361,7 +352,9 @@ export function duration(ms) {
  * there is no duration. Never `null`, never `Never`, never a raw ISO stamp.
  */
 export function lastRunText(record, now = new Date()) {
-  if (record?.status === 'blocked') return { when: '—', detail: 'needs a machine' }
+  if (record?.blocked === true || record?.status === 'blocked') {
+    return { when: '—', detail: 'needs a machine' }
+  }
   const last = record?.lastRun
   if (!last || !last.at) return { when: '—', detail: 'never ran' }
   const when = new Date(last.at)
@@ -369,7 +362,12 @@ export function lastRunText(record, now = new Date()) {
   const days = Math.round(
     (new Date(today).setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 86_400_000,
   )
-  const stamp = days <= 0 ? `Today ${clockOf(when)}` : days <= 6 ? SOON.format(when) : DAY_MONTH.format(when)
+  const stamp =
+    days <= 0
+      ? `Today ${clockOf(when)}`
+      : days <= 6
+        ? `${WEEKDAY.format(when)} ${clockOf(when)}`
+        : `${DAY_MONTH.format(when)} ${clockOf(when)}`
   const detail = last.ok === false
     ? `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
     : `ok · ${duration(last.ms)}`

@@ -64,6 +64,20 @@ const history = computed(() => {
 
 const scheduleSentence = computed(() => previewSentence(record.value?.trigger))
 const scheduleNext = computed(() => firings.value[0] || '')
+/** The one word on the schedule row. `Blocked` is not `Off`: the schedule is on
+    and the machine it names is not answering, which is a different repair. */
+const scheduleChip = computed(() =>
+  record.value?.blocked
+    ? { word: 'Blocked', status: 'blocked' }
+    : readOnly.value || record.value?.status === 'paused'
+      ? { word: 'Off', status: record.value?.status }
+      : { word: 'On', status: 'active' },
+)
+const scheduleMeta = computed(() => {
+  if (record.value?.blocked) return `${record.value.machine || 'a machine'} is not answering`
+  if (scheduleNext.value) return `next ${stampOf(scheduleNext.value)}`
+  return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
+})
 
 async function setStatus(next) {
   failure.value = ''
@@ -226,35 +240,35 @@ onMounted(() => {
                   </span>
                   <span class="b">
                     <b>{{ scheduleSentence }}</b>
-                    <span>
-                      {{ record.trigger?.tz || 'this machine' }}
-                      <template v-if="scheduleNext"> · next {{ stampOf(scheduleNext) }}</template>
-                      <template v-else> · nothing scheduled</template>
-                    </span>
+                    <span>{{ record.trigger?.tz || 'this machine' }} · {{ scheduleMeta }}</span>
                   </span>
                   <span class="r">
-                    <span class="tag" :data-st="record.status === 'active' && !record.blocked ? 'active' : record.status">
-                      {{ record.status === 'active' && !record.blocked ? 'On' : 'Off' }}
-                    </span>
+                    <span class="tag" :data-st="scheduleChip.status">{{ scheduleChip.word }}</span>
                   </span>
                 </div>
 
-                <div v-else class="trgrow">
-                  <span class="mk2" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
-                      <path d="M6.2 4.4L3 7.6l3.2 3.2M9.8 4.4L13 7.6l-3.2 3.2" />
-                    </svg>
-                  </span>
-                  <span class="b webhook-b">
-                    <b>Webhook · {{ (record.trigger?.events || []).length }} events</b>
-                    <WebhookSection
-                      compact
-                      :automation="record"
-                      :events="record.trigger?.events || []"
-                      :workspace="workspace"
-                    />
-                  </span>
-                </div>
+                <template v-else>
+                  <div class="trgrow">
+                    <span class="mk2" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                        <path d="M6.2 4.4L3 7.6l3.2 3.2M9.8 4.4L13 7.6l-3.2 3.2" />
+                      </svg>
+                    </span>
+                    <span class="b">
+                      <b>Webhook · {{ (record.trigger?.events || []).length }} events</b>
+                      <span>{{ (record.trigger?.events || []).join(' · ') }}</span>
+                    </span>
+                  </div>
+                  <!-- The URL block is a sibling, not a child of `.b`: `.trgrow .b span`
+                       is a two-line cell rule, and a hint nested inside it inherits
+                       `display: block` and the mono micro voice. -->
+                  <WebhookSection
+                    compact
+                    :automation="record"
+                    :events="record.trigger?.events || []"
+                    :workspace="workspace"
+                  />
+                </template>
               </div>
             </section>
 
@@ -338,10 +352,16 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Next firings</span>
-                <span class="sm">computed</span>
+                <span class="sm">{{ webhook ? 'on an event' : 'computed' }}</span>
               </div>
               <div class="panel-b">
-                <div v-if="!firings.length" class="trgrow">
+                <div v-if="webhook" class="trgrow">
+                  <span class="b">
+                    <b>No clock</b>
+                    <span>a webhook starts it — {{ (record.trigger?.events || []).join(', ') || 'no event ticked' }}</span>
+                  </span>
+                </div>
+                <div v-else-if="!firings.length" class="trgrow">
                   <span class="b">
                     <b>—</b>
                     <span>{{ readOnly ? 'archived' : record.blocked ? 'needs a machine' : 'paused' }}</span>

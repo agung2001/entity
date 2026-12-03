@@ -63,7 +63,7 @@ function toggle(event) {
 </script>
 
 <template>
-  <div class="hookblock">
+  <div class="hookblock webhook-section">
     <div class="hook">
       <code><b>••••••••</b>{{ masked.slice('••••••••'.length) }}</code>
       <button class="btn btn-sm" type="button" :disabled="!automation" @click="copy">

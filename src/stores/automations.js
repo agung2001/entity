@@ -51,9 +51,12 @@ const blockedFor = (record) => {
 
 const RANK = { blocked: 0, paused: 1, active: 2, archived: 3 }
 const NEXT = new Map()
+/* `blocked` is not a stored status: a record it is true for is still `active` on
+   disk, so the rank has to read the flag and not the word. */
+const rankOf = (record) => RANK[record.blocked ? 'blocked' : record.status] ?? RANK.active
 
 function order(a, b) {
-  const rank = RANK[a.status] - RANK[b.status]
+  const rank = rankOf(a) - rankOf(b)
   if (rank) return rank
   const left = NEXT.get(a.id)
   const right = NEXT.get(b.id)
