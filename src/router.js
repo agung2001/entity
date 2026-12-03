@@ -26,6 +26,9 @@ const GoalCreateView = () => import('@/views/GoalCreateView.vue')
 const GoalsBacklogView = () => import('@/views/GoalsBacklogView.vue')
 const GoalsArchiveView = () => import('@/views/GoalsArchiveView.vue')
 const GoalsCalendarView = () => import('@/views/GoalsCalendarView.vue')
+const AutomationsView = () => import('@/views/AutomationsView.vue')
+const AutomationView = () => import('@/views/AutomationView.vue')
+const AutomationsCalendarView = () => import('@/views/AutomationsCalendarView.vue')
 const NewsItemView = () => import('@/views/NewsItemView.vue')
 const MachineDetailView = () => import('@/views/MachineDetailView.vue')
 const AccountView = () => import('@/views/AccountView.vue')
@@ -226,6 +229,29 @@ const router = createRouter({
           name: 'goal',
           component: GoalView,
           meta: { crumb: 'goals', title: 'Goal · entity', rail: false },
+        },
+        {
+          /* Automations is one destination with three addresses: the list, one
+             automation and the month. All three carry `rail: false` for the same
+             reason Goals does — the page owns its own second tier, and the shell
+             must not draw another one beside it. The static `calendar` segment is
+             declared before `:id`, so it can never be read as an automation id. */
+          path: ':workspace/automations',
+          name: 'automations',
+          component: AutomationsView,
+          meta: { crumb: 'automations', title: 'Automations · entity', rail: false },
+        },
+        {
+          path: ':workspace/automations/calendar',
+          name: 'automations-calendar',
+          component: AutomationsCalendarView,
+          meta: { crumb: 'automations', title: 'Calendar · entity', rail: false },
+        },
+        {
+          path: ':workspace/automations/:id',
+          name: 'automation',
+          component: AutomationView,
+          meta: { crumb: 'automations', title: 'Automation · entity', rail: false },
         },
         {
           /* A trend's RSS `<link>` is the feed's own XML, so a Google Trends row

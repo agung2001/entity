@@ -198,7 +198,11 @@
   }
   .tab-track {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    /* Eight cells, not seven: Automations joined the rail. `max-width` below is
+       unchanged, so a tablet gets 65 px cells instead of stretching eight icons
+       to the window's edges, and a 360 phone gets 45 px — 1 px over the 44 px
+       touch floor. The cell count and the component's `NAV` change together. */
+    grid-template-columns: repeat(8, 1fr);
     width: 100%;
     max-width: 520px;
     height: var(--tabbar-h);

@@ -330,6 +330,23 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    id: 'automations',
+    label: 'On the automations pages',
+    items: [
+      {
+        id: 'new-automation',
+        label: 'New automation',
+        desc: 'On the automations list: open the dialog. Nothing is created until Create.',
+        /* `⌘N` is the new-thread key everywhere else in the app. The automations
+           page takes it in a capture-phase listener before the shell's generic
+           handler runs, so one key cannot open two dialogs; the browser variant
+           is the same pair `new-thread` uses there, taken the same way. */
+        desktop: ['mod', 'N'],
+        browser: ['alt', 'shift', 'N'],
+      },
+    ],
+  },
+  {
     id: 'connector',
     label: 'On a connector page',
     items: [
