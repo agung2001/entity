@@ -62,6 +62,7 @@ const busy = ref(false)
 const touched = ref(false)
 const nameEl = ref(null)
 const comboEl = ref(null)
+const sheet = ref(null)
 
 const name = computed(() => form.name.trim())
 const duplicate = computed(
@@ -171,6 +172,29 @@ const close = () => {
   if (!busy.value) emit('close')
 }
 
+/**
+ * The focus trap. `Tab` wraps inside the sheet instead of walking out into the page
+ * behind it: twenty controls and a scrim is exactly the case where a stray `Tab`
+ * lands on a button nobody can see. The ends are enough — the browser keeps the
+ * order in between, and the picker's own menu is a separate surface on top.
+ */
+function onTab(event) {
+  if (event.key !== 'Tab' || !sheet.value) return
+  const items = [...sheet.value.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((el) => el.offsetParent !== null)
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  }
+}
+
 useDialogDismiss({ active: () => true, close, guard: () => busy.value })
 
 onMounted(() =>
@@ -185,11 +209,13 @@ onMounted(() =>
   <Teleport to="body">
     <div class="scrim scrim-dialog" data-open="1" @click="close" />
     <div
+      ref="sheet"
       class="modal automation-dialog"
       data-open="1"
       role="dialog"
       aria-modal="true"
       aria-labelledby="automation-t"
+      @keydown="onTab"
     >
       <header class="mo-head">
         <h2 id="automation-t">New automation</h2>
