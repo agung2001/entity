@@ -1698,6 +1698,38 @@ tokens and time per keystroke. It is not the answer:
   owns the question; the host owns the write.
 
 
+## A row may not be a button, and a skeleton's height is pinned
+
+Three classes of bug, all paid for once in the automations draft and all cheaper to
+recognise than to rediscover.
+
+- **A row that contains a control is a link, not a button.** `.arow` was a
+  `<button>` with a `.tmenu` button inside it. Chrome parses a nested button by
+  *hoisting* the inner one out, so the DOM written is not the DOM rendered: the
+  row's click target silently shrank and the menu became the row's sibling. A link
+  may contain a button; a button may not.
+- **A skeleton's height is pinned, never derived.** `padding: 11px 12px` and
+  nothing else gave a 59 px row and a **38 px** skeleton, because a skeleton has
+  one bar where a row has two lines — the table jumped when the read landed, which
+  is the one thing a skeleton exists to prevent. `min-height` is on the row and
+  the skeleton is measured against it.
+- **`position: absolute` needs the ancestor you mean, and "the page" is not a
+  box.** A toast with `right: 22px; bottom: 22px` inside a `static` `.main`
+  measured the whole window instead of a corner. Two fixes, both now the rule:
+  give the surface a positioned ancestor, and when the box you mean is the corner
+  of the window *while the page scrolls under it*, `position: fixed` names that box
+  outright rather than hoping an ancestor agrees.
+
+**A shared class name is a shared stylesheet.** The delivery log is a `.dl`, and
+`cards.css` already owns `.dl` as a two-column definition list — so its `display:
+grid` and `88px 1fr` template quietly re-laid the panel out and every column
+collided. Scoping a name (`.automations-page .dl`) does not win against another
+sheet's *layout* declarations when they do not compete; declare the display you
+mean, or pick a name. The same trap one level down: `.trgrow .b span` is a
+two-line cell rule, so a hint nested inside `.b` inherited `display: block` and the
+mono micro voice. A block with its own typography is a *sibling* of the cell, not a
+child of it.
+
 ## Common mistakes
 
 | Symptom | Rule | Where it is enforced |
