@@ -108,12 +108,14 @@ onMounted(() => {
           </p>
         </div>
         <div class="head-actions">
-          <div class="seg" role="group" aria-label="View">
-            <button type="button" aria-pressed="false" @click="router.push({ name: 'automations', params: { workspace } })">
-              List
-            </button>
-            <button type="button" aria-pressed="true">Month</button>
-          </div>
+          <nav class="seg automations-seg" aria-label="View">
+            <router-link :to="{ name: 'automations', params: { workspace } }">
+              List <span class="n">{{ automations.items.length }}</span>
+            </router-link>
+            <router-link :to="{ name: 'automations-calendar', params: { workspace } }" aria-current="page">
+              Month
+            </router-link>
+          </nav>
         </div>
       </header>
 

@@ -248,6 +248,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           </p>
         </div>
         <div class="head-actions">
+          <!-- The two views of these records, in the same corner on both pages: the
+               month is the list transposed, so getting from one to the other must not
+               need the address bar. Links, not buttons — they change the route, so
+               the pressed one is `aria-current`, not `aria-pressed`. -->
+          <nav class="seg automations-seg" aria-label="View">
+            <router-link :to="{ name: 'automations', params: { workspace } }" aria-current="page">
+              List <span class="n">{{ total }}</span>
+            </router-link>
+            <router-link :to="{ name: 'automations-calendar', params: { workspace } }">Month</router-link>
+          </nav>
           <div class="seg automations-seg" role="group" aria-label="Filter by status">
             <button
               v-for="entry in FILTERS"
