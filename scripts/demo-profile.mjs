@@ -767,6 +767,188 @@ writeFileSync(
   }, null, 2)}\n`,
 )
 
+/* ── six saved turns: the list, the page and the month ──────────────
+   The trigger model is the one `src/lib/schedule.js` validates: a time and a set
+   of days (or a webhook and its events). One of the six names a machine that this
+   demo never scans, which is what makes `blocked` a *derived* state here rather
+   than a stored one — the same rule the app applies from `fleet.probes`.
+   Every run row below is a file `<ws>/runs/<runId>.jsonl` really holds, because
+   the page reads the log rather than inventing a history. */
+const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString()
+const daysAgoDate = (days) => new Date(Date.now() - days * 86_400_000).toISOString()
+
+const DEMO_AUTOMATIONS = [
+  {
+    id: 'aut_brief01',
+    name: 'Morning brief',
+    entity: 'campaign-writer',
+    icon: 'news',
+    output: 'artifact',
+    status: 'active',
+    createdBy: 'Sam Rivers',
+    createdAt: daysAgoDate(48),
+    prompt:
+      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.md and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '07:00' },
+      days: { kind: 'weekly', daysOfWeek: [1, 2, 3, 4, 5] },
+      tz: 'Asia/Jakarta',
+    },
+    lastRun: { at: hoursAgo(3), ok: true, ms: 41_000, runId: 'run_demo_brief' },
+    deliveries: [],
+  },
+  {
+    id: 'aut_triage1',
+    name: 'Pull request triage',
+    entity: 'line-editor',
+    icon: 'agent',
+    output: 'run_only',
+    status: 'active',
+    createdBy: 'Sam Rivers',
+    createdAt: daysAgoDate(30),
+    prompt:
+      '1. Read the diff of the pull request named in the payload.\n2. Label it from what changed, not from the title.\n3. Name the person who last touched the files it changes.\n4. Answer in one comment; do not approve and do not request changes.',
+    trigger: {
+      kind: 'webhook',
+      url: 'https://hooks.example.test/automations/triage1',
+      events: ['pull_request.opened', 'pull_request.synchronize'],
+      tokenRef: 'automations.tokens.json#aut_triage1',
+    },
+    lastRun: { at: hoursAgo(2), ok: true, ms: 72_000, runId: 'run_demo_triage' },
+    deliveries: [
+      { at: hoursAgo(1), event: 'pull_request.opened', status: 200, ms: 38 },
+      { at: hoursAgo(2), event: 'pull_request.synchronize', status: 200, ms: 41 },
+      { at: hoursAgo(3), event: 'pull_request.closed', status: 204, ms: 12 },
+      { at: hoursAgo(4), event: 'pull_request.opened', status: 401, ms: 0 },
+    ],
+  },
+  {
+    id: 'aut_release1',
+    name: 'Release notes draft',
+    entity: 'campaign-writer',
+    icon: 'artifact',
+    output: 'artifact',
+    status: 'active',
+    createdBy: 'Sam Rivers',
+    createdAt: daysAgoDate(21),
+    prompt:
+      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.md.\n4. Leave the version number to a person — that is the decision this run does not make.",
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '16:30' },
+      days: { kind: 'weekly', daysOfWeek: [5] },
+      tz: 'Asia/Jakarta',
+    },
+    lastRun: { at: daysAgoDate(3), ok: true, ms: 125_000, runId: 'run_demo_release' },
+    deliveries: [],
+  },
+  {
+    id: 'aut_digest1',
+    name: 'Weekly ops digest',
+    entity: 'studio-manager',
+    icon: 'artifact',
+    output: 'run_only',
+    status: 'active',
+    createdBy: 'Rina Kusuma',
+    createdAt: daysAgoDate(14),
+    prompt:
+      "1. Read this week's runs.\n2. Summarise what ran, what failed and how much each harness cost.\n3. Name the one automation whose failures would matter next week.\n4. Keep it under a screen.",
+    trigger: { kind: 'schedule', time: { kind: 'at', time: '09:00' }, days: { kind: 'weekly', daysOfWeek: [1] }, tz: 'Asia/Jakarta' },
+    lastRun: null,
+    deliveries: [],
+  },
+  {
+    id: 'aut_sweep01',
+    name: 'Stale entity sweep',
+    entity: 'inbox-triage',
+    icon: 'grid',
+    output: 'run_only',
+    status: 'active',
+    /* a host this demo never scans: the row is `blocked` because the machine is
+       not answering, not because somebody stored the word */
+    machine: 'borealis-gpu',
+    createdBy: 'Sam Rivers',
+    createdAt: daysAgoDate(60),
+    prompt:
+      '1. Find the entities nobody has opened in 30 days.\n2. List each one with what it was for, in its own words.\n3. Do not edit, merge or delete anything — the list is the whole output.',
+    trigger: { kind: 'schedule', time: { kind: 'at', time: '18:00' }, days: { kind: 'every' }, tz: 'Asia/Jakarta' },
+    lastRun: { at: daysAgoDate(9), ok: true, ms: 12_000, runId: 'run_demo_sweep' },
+    deliveries: [],
+  },
+  {
+    id: 'aut_health1',
+    name: 'Connector health report',
+    entity: 'photo-notes',
+    icon: 'mcp',
+    output: 'artifact',
+    status: 'paused',
+    createdBy: 'Budi Santoso',
+    createdAt: daysAgoDate(70),
+    statusAt: daysAgoDate(20),
+    prompt:
+      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.md.',
+    trigger: { kind: 'schedule', time: { kind: 'every', hours: 6 }, days: { kind: 'every' }, tz: 'Asia/Jakarta' },
+    lastRun: { at: daysAgoDate(20), ok: true, ms: 58_000, runId: 'run_demo_health' },
+    deliveries: [],
+  },
+]
+
+function seedAutomations(workspaceId) {
+  const record = workspaces.open(workspaceId)
+  const dir = record.path
+  const runsDir = path.join(dir, 'runs')
+  mkdirSync(runsDir, { recursive: true })
+
+  for (const automation of DEMO_AUTOMATIONS) {
+    /* one log file per run the panel claims to have read */
+    if (!automation.lastRun?.runId) continue
+    const { at, ms, ok, runId } = automation.lastRun
+    const endedAt = new Date(new Date(at).getTime() + ms).toISOString()
+    const events = [
+      {
+        runId,
+        workspace: workspaceId,
+        seq: 1,
+        at,
+        kind: 'state',
+        data: {
+          status: 'running',
+          entity: automation.entity,
+          harness: 'claude',
+          dir: '~/Studio',
+          prompt: automation.prompt,
+          startedAt: at,
+        },
+      },
+      { runId, workspace: workspaceId, seq: 2, at: endedAt, kind: 'stdout', data: 'One page, no loose ends.\n' },
+      {
+        runId,
+        workspace: workspaceId,
+        seq: 3,
+        at: endedAt,
+        kind: 'exit',
+        data: { code: ok ? 0 : 1, ms, endedAt, canceled: false },
+      },
+    ]
+    writeFileSync(path.join(runsDir, `${runId}.jsonl`), events.map((event) => JSON.stringify(event)).join('\n') + '\n')
+  }
+
+  writeFileSync(
+    path.join(dir, 'automations.json'),
+    `${JSON.stringify({ schema: 1, automations: DEMO_AUTOMATIONS }, null, 2)}\n`,
+  )
+  /* the token file exists and is 0600, so `Copy` has something to read — and the
+     token is invented, like everything else in this profile */
+  writeFileSync(
+    path.join(dir, 'automations.tokens.json'),
+    `${JSON.stringify({ schema: 1, tokens: { aut_triage1: 'whk_demo_not_a_real_token' } }, null, 2)}\n`,
+    { mode: 0o600 },
+  )
+}
+
+seedAutomations(studio.id)
+
 /* ── a year of quiet activity, so the charts are not one lonely bar ─ */
 const BEATS = [
   { entity: 'campaign-writer', title: 'A line for the window card' },
