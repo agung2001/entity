@@ -648,8 +648,12 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
+.webhook-section {
+  display: block;
+  margin-top: 10px;
+}
 .webhook-section .events-fld {
-  margin: 12px 0 0;
+  margin: 14px 0 0;
 }
 .webhook-section .rotate-open {
   margin: 0 4px;
