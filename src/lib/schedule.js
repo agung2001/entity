@@ -185,6 +185,42 @@ export function nextRuns(trigger, { from = new Date(), anchor = null, count = 2 
   return runs
 }
 
+/**
+ * Every firing inside a window — what the month grid draws (§2.13).
+ *
+ * The same arithmetic as `nextRuns`, in the other direction: the month is a
+ * projection of the one trigger, never a second store, so a chip and its row
+ * cannot disagree. `from` is inclusive, `to` is exclusive.
+ */
+export function runsBetween(trigger, from, to) {
+  const model = normaliseTrigger(trigger)
+  if (!model || model.kind !== 'schedule') return []
+  const start = new Date(from)
+  const end = new Date(to)
+  const out = []
+
+  if (model.time.kind === 'every') {
+    const step = model.time.hours * 3_600_000
+    for (let when = start.getTime(); when < end.getTime(); when += step) {
+      if (when >= start.getTime()) out.push(new Date(when))
+    }
+    return out
+  }
+
+  const [hour, minute] = model.time.time.split(':').map(Number)
+  const wanted = model.days.kind === 'every' ? WEEKDAY_NUMBERS : model.days.daysOfWeek
+  const cursor = new Date(start)
+  cursor.setHours(0, 0, 0, 0)
+  while (cursor.getTime() < end.getTime()) {
+    if (wanted.includes(cursor.getDay())) {
+      const when = at(cursor, hour, minute)
+      if (when.getTime() >= start.getTime() && when.getTime() < end.getTime()) out.push(when)
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return out
+}
+
 /** `in 2 h`, `in 3 d`, `in 1 d 2 h`, `in 45 m`, `now`. */
 export function gap(from, to) {
   const ms = new Date(to).getTime() - new Date(from).getTime()
