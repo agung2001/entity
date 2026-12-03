@@ -29,6 +29,7 @@ const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
 const goalsStore = require('./goals-store.cjs')
+const automationsStore = require('./automations-store.cjs')
 const goalBrief = require('./goal-brief.cjs')
 const goalChat = require('./goal-chat.cjs')
 const connectorAsk = require('./connector-ask.cjs')
@@ -500,6 +501,18 @@ function createRpc({
       }
       return { ...answer, removedBriefs: purge ? briefs.length : 0 }
     },
+    /* Automations: one file in the workspace directory, the same shape as goals.
+       `read` is the list; the four writes answer with the whole list, so the list,
+       the page and the month cannot disagree after a click. `token` is `Copy`: the
+       secret is built here, at click time, and never rides on a read. */
+    'automations.read': (args) => automationsStore.read(args),
+    'automations.create': (args) => automationsStore.create(args),
+    'automations.status': (args) => automationsStore.setStatus(args),
+    'automations.rotate': (args) => automationsStore.rotate(args),
+    'automations.token': (args) => automationsStore.token(args),
+    /* The row's last-run cell, stamped by `Run now` through the one turn path
+       (`run.start`). A scheduler would write the same field when it fires. */
+    'automations.ran': (args) => automationsStore.ran(args),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),

@@ -1,0 +1,425 @@
+/**
+ * Automations: one workspace file, one record per saved turn, and the token file
+ * beside it.
+ *
+ * An automation is a saved turn — one entity, one prompt, and a reason to start
+ * it without a person. It produces nothing new: the run lands in
+ * `<ws>/runs/<runId>.jsonl`, the same append-only file the entity's own history
+ * already writes, and this file only holds the *reason*.
+ *
+ * Three refusals are load-bearing:
+ *
+ * 1. **No cron string.** The trigger is a time and a set of days. There is no
+ *    field that accepts `*`, so there is no schedule to get wrong.
+ * 2. **A malformed file is a read error, never a crash.** It answers with the
+ *    file name and the line JSON.parse stopped on, because the person who can fix
+ *    the comma is the person reading the list.
+ * 3. **`blocked` is derived, never stored.** The truth is "this automation names
+ *    a machine that is not answering" (`src/stores/fleet.js:25 probes`); a stored
+ *    `blocked` goes stale the moment the machine comes back and then the list
+ *    lies in the one place it must not.
+ *
+ * The token is never in this file and never in a read payload: it lives in
+ * `automations.tokens.json` with mode 0600, and `tokenRef` names the entry. Copy
+ * asks for it at click time.
+ */
+const fs = require('node:fs')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const workspaces = require('./workspace-store.cjs')
+
+const FILE = 'automations.json'
+/* Its own file, its own mode: a token in `automations.json` would ride along on
+   every list read and into every log line that prints one. */
+const TOKEN_FILE = 'automations.tokens.json'
+const STATUSES = ['active', 'paused', 'archived']
+const OUTPUTS = ['run_only', 'artifact']
+const ICONS = ['news', 'agent', 'artifact', 'grid', 'mcp']
+const WEBHOOK_EVENTS = [
+  'pull_request.opened',
+  'pull_request.synchronize',
+  'pull_request.closed',
+  'issue.created',
+  'push',
+]
+const NAME_MAX = 96
+const MAX_DELIVERIES = 5
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+/* The demo's own host: `example.test` can never be registered, so a URL printed
+   in a screenshot cannot be a real endpoint. */
+const HOOK_HOST = 'hooks.example.test'
+
+/** Every refusal says the second sentence a person needs: nothing moved. */
+function refusal(message, code = 'automation') {
+  const error = new Error(`${message} Nothing was changed.`)
+  error.code = code
+  return error
+}
+
+const text = (value, max = 600) => String(value ?? '').trim().slice(0, max)
+
+const isTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''))
+
+/**
+ * A trigger, normalised. This is the same model `src/lib/schedule.js` validates in
+ * the renderer — deliberately a copy rather than a `require` of an ESM module from
+ * the main process, the way `goal-priority.cjs` mirrors `src/lib/goals.js`. A
+ * `null` here is "cannot fire", and every caller refuses instead of guessing.
+ */
+function triggerOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  if (raw.kind === 'webhook') {
+    const events = [...new Set(
+      (Array.isArray(raw.events) ? raw.events : []).filter((event) => WEBHOOK_EVENTS.includes(String(event))),
+    )]
+    return { kind: 'webhook', url: text(raw.url, 300), events, tokenRef: text(raw.tokenRef, 300) }
+  }
+  if (raw.kind !== 'schedule') return null
+  const time = raw.time || {}
+  let clock
+  if (time.kind === 'every') {
+    const hours = Math.round(Number(time.hours))
+    if (!Number.isInteger(hours) || hours < 1 || hours > 24) return null
+    clock = { kind: 'every', hours }
+  } else {
+    if (!isTime(time.time)) return null
+    clock = { kind: 'at', time: String(time.time) }
+  }
+  const days = raw.days || {}
+  const weekly = [...new Set(
+    (Array.isArray(days.daysOfWeek) ? days.daysOfWeek : [])
+      .map((n) => Math.round(Number(n)))
+      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6),
+  )]
+  if (days.kind === 'weekly' && !weekly.length) return null
+  return {
+    kind: 'schedule',
+    time: clock,
+    days: days.kind === 'weekly' ? { kind: 'weekly', daysOfWeek: weekly } : { kind: 'every' },
+    tz: text(raw.tz, 80),
+  }
+}
+
+const urlOf = (id) => `https://${HOOK_HOST}/automations/${String(id).replace(/^aut_/, '')}`
+
+/** A delivery is a request that arrived; it is a row in the panel, not a run. */
+function deliveryOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const at = String(raw.at || '')
+  const event = text(raw.event, 120)
+  if (!at || !event) return null
+  const status = Math.round(Number(raw.status))
+  return {
+    at,
+    event,
+    status: Number.isInteger(status) && status > 0 ? status : 200,
+    ms: Math.max(0, Math.round(Number(raw.ms) || 0)),
+  }
+}
+
+function lastRunOf(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.at) return null
+  return {
+    at: String(raw.at),
+    ok: raw.ok !== false,
+    ms: Math.max(0, Math.round(Number(raw.ms) || 0)),
+    runId: text(raw.runId, 120),
+    exit: Number.isFinite(Number(raw.exit)) ? Number(raw.exit) : 0,
+  }
+}
+
+/** One stored record. A row with no name, entity or prompt is not a row. */
+function recordOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = text(raw.id, 80)
+  const name = text(raw.name, NAME_MAX)
+  if (!id || !name) return null
+  const trigger = triggerOf(raw.trigger)
+  if (!trigger) return null
+  return {
+    id,
+    name,
+    entity: text(raw.entity, 200),
+    prompt: text(raw.prompt, 20_000),
+    output: OUTPUTS.includes(String(raw.output)) ? String(raw.output) : 'run_only',
+    icon: ICONS.includes(String(raw.icon)) ? String(raw.icon) : 'news',
+    trigger,
+    status: STATUSES.includes(String(raw.status)) ? String(raw.status) : 'active',
+    /* '' is this machine; an alias is the user's own ssh host. */
+    machine: text(raw.machine, 120),
+    lastRun: lastRunOf(raw.lastRun),
+    deliveries: (Array.isArray(raw.deliveries) ? raw.deliveries : []).map(deliveryOf).filter(Boolean).slice(-MAX_DELIVERIES),
+    createdBy: text(raw.createdBy, 200),
+    createdAt: String(raw.createdAt || ''),
+    statusAt: String(raw.statusAt || ''),
+  }
+}
+
+/**
+ * A machine-bound automation whose machine is not answering is `blocked`. The
+ * renderer derives the same flag from the same probes for the row's chip —
+ * two lines, kept in step by saying so here (`src/stores/automations.js`).
+ */
+function blockedOf(record, probes) {
+  if (record.status !== 'active') return false
+  const machine = String(record.machine || '')
+  if (!machine) return false
+  return (probes && probes[machine]?.state) !== 'ok'
+}
+
+/** blocked → paused → active → archived, then the soonest inside a group. */
+const RANK = { blocked: 0, paused: 1, active: 2, archived: 3 }
+function timeHint(record) {
+  const time = record.trigger?.time
+  if (time?.kind === 'at') return time.time
+  if (time?.kind === 'every') return `~${String(time.hours).padStart(2, '0')}:00`
+  /* A webhook has no next firing to sort by — an event decides — so it comes
+     after every clock in its group rather than at an invented 00:00. `99:99`
+     rather than a punctuation sentinel: ICU collation sorts `~` before digits,
+     which put every webhook first. */
+  return '99:99'
+}
+const compare = (a, b) =>
+  RANK[a.blocked ? 'blocked' : a.status] - RANK[b.blocked ? 'blocked' : b.status] ||
+  timeHint(a).localeCompare(timeHint(b)) ||
+  a.name.localeCompare(b.name)
+
+function fileOf(workspace) {
+  workspaces.open(workspace)
+  return path.join(workspaces.workspaceDir(workspace), FILE)
+}
+
+function tokenFileOf(workspace) {
+  workspaces.open(workspace)
+  return path.join(workspaces.workspaceDir(workspace), TOKEN_FILE)
+}
+
+/** The line JSON.parse died on, so the message names something fixable. */
+function parseLine(body, message) {
+  const said = String(message || '')
+  const line = /line (\d+)/i.exec(said)
+  if (line) return Number(line[1])
+  const position = /position (\d+)/i.exec(said)
+  if (!position) return 0
+  return body.slice(0, Number(position[1])).split('\n').length
+}
+
+function readRecords(workspace) {
+  const file = fileOf(workspace)
+  let body
+  try {
+    body = fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    /* No file is an empty workspace: the first create writes one. */
+    if (error?.code === 'ENOENT') return []
+    throw refusal(`The automation list could not be read (${error.message}).`, 'unreadable')
+  }
+  let raw
+  try {
+    raw = JSON.parse(body)
+  } catch (error) {
+    /* A malformed file is not an empty one: answering [] would let the next
+       create replace every automation with the one just written. The line is the
+       whole message — a person can open the file and fix a comma. */
+    const line = parseLine(body, error.message)
+    throw refusal(
+      `JSON.parse failed on ${FILE}${line ? ` — line ${line}` : ''}. Retry, or open the file and fix the comma.`,
+      'unreadable',
+    )
+  }
+  if (!Array.isArray(raw?.automations)) throw refusal(`${FILE} does not hold an automation list.`, 'unreadable')
+  return raw.automations.map(recordOf).filter(Boolean)
+}
+
+function writeRecords(workspace, automations) {
+  /* `writeJson` is the workspace store's staged rename: a reader never sees half
+     a file, and a failed write leaves the previous one whole. */
+  workspaces.writeJson(fileOf(workspace), { schema: 1, automations })
+  return automations
+}
+
+function readTokens(workspace) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(tokenFileOf(workspace), 'utf8'))
+    return raw && typeof raw === 'object' && raw.tokens && typeof raw.tokens === 'object' ? raw.tokens : {}
+  } catch (error) {
+    /* A missing or unreadable token file is not a read failure for the list: it
+       costs a `Copy`, not a page. */
+    return {}
+  }
+}
+
+function writeTokens(workspace, tokens) {
+  workspaces.writeJson(tokenFileOf(workspace), { schema: 1, tokens }, { mode: 0o600 })
+  return tokens
+}
+
+const newToken = () => `whk_${crypto.randomBytes(9).toString('base64url')}`
+const newId = () => `aut_${crypto.randomBytes(3).toString('hex')}`
+
+/** The whole list, sorted. `probes` is the fleet's alias → state map. */
+function read({ workspace, probes } = {}) {
+  const items = readRecords(workspace)
+    .map((record) => ({ ...record, blocked: blockedOf(record, probes) }))
+    .sort(compare)
+  return { automations: items }
+}
+
+/**
+ * One new automation. Every field is validated here, not in the dialog: a second
+ * door into the same file must not be able to write half a record.
+ */
+function create({ workspace, automation, probes } = {}) {
+  const records = readRecords(workspace)
+  const name = text(automation?.name, NAME_MAX)
+  if (!name) throw refusal('An automation needs a name.', 'invalid')
+  /* Names are unique because the rotate confirmation asks the member to type one:
+     two `Morning brief`s make that check meaningless (§10.6). */
+  if (records.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) {
+    throw refusal(`An automation called “${name}” already exists.`, 'conflict')
+  }
+  const entity = text(automation?.entity, 200)
+  if (!entity) throw refusal('An automation needs an entity to run as.', 'invalid')
+  const prompt = text(automation?.prompt, 20_000)
+  if (!prompt) throw refusal('An automation needs a prompt.', 'invalid')
+  const trigger = triggerOf(automation?.trigger)
+  if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
+
+  const id = newId()
+  const record = {
+    id,
+    name,
+    entity,
+    prompt,
+    output: OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only',
+    icon: ICONS.includes(String(automation?.icon)) ? String(automation.icon) : 'news',
+    trigger,
+    status: 'active',
+    machine: text(automation?.machine, 120),
+    lastRun: null,
+    deliveries: [],
+    createdBy: text(automation?.createdBy, 200),
+    createdAt: new Date().toISOString(),
+    statusAt: '',
+  }
+  if (trigger.kind === 'webhook') {
+    const tokens = readTokens(workspace)
+    tokens[id] = newToken()
+    writeTokens(workspace, tokens)
+    record.trigger = { ...trigger, url: urlOf(id), tokenRef: `${TOKEN_FILE}#${id}` }
+  }
+  writeRecords(workspace, [...records, record])
+  return read({ workspace, probes })
+}
+
+/**
+ * Pause, resume, archive, restore — four verbs, one field.
+ *
+ * Nothing here touches `trigger`: pausing is not a disable (§F5a). The schedule,
+ * its next firing and the history survive, so `Resume` restores the cadence
+ * instead of recomputing one from the click.
+ */
+function setStatus({ workspace, id, status, probes } = {}) {
+  const records = readRecords(workspace)
+  const at = records.findIndex((entry) => entry.id === String(id || ''))
+  if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
+  const next = String(status || '')
+  if (!STATUSES.includes(next)) throw refusal('That is not a status an automation can hold.', 'invalid')
+  records[at] = { ...records[at], status: next, statusAt: new Date().toISOString() }
+  writeRecords(workspace, records)
+  return read({ workspace, probes })
+}
+
+/**
+ * A new token, and the old senders start getting 401.
+ *
+ * The token is never returned: the caller asked to invalidate one, and the new
+ * URL is fetched by `token` at the moment somebody copies it.
+ */
+function rotate({ workspace, id, probes } = {}) {
+  const records = readRecords(workspace)
+  const record = records.find((entry) => entry.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  if (record.trigger?.kind !== 'webhook') throw refusal('That automation has no webhook token.', 'invalid')
+  const tokens = readTokens(workspace)
+  tokens[record.id] = newToken()
+  writeTokens(workspace, tokens)
+  return read({ workspace, probes })
+}
+
+/** The full URL, built at click time. The only verb that hands out a secret. */
+function token({ workspace, id } = {}) {
+  const record = readRecords(workspace).find((entry) => entry.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  if (record.trigger?.kind !== 'webhook') throw refusal('That automation has no webhook token.', 'invalid')
+  const secret = readTokens(workspace)[record.id]
+  if (!secret) throw refusal('That automation has no token on file. Rotate it to write one.', 'missing')
+  return { url: `https://${secret}@${HOOK_HOST}/automations/${record.id.replace(/^aut_/, '')}` }
+}
+
+function patch({ workspace, id, change, probes } = {}) {
+  const records = readRecords(workspace)
+  const at = records.findIndex((entry) => entry.id === String(id || ''))
+  if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
+  records[at] = change({ ...records[at] })
+  writeRecords(workspace, records)
+  return read({ workspace, probes })
+}
+
+/**
+ * One delivery, kept for seven days, five at most (§10.5).
+ *
+ * Written by whatever received the request — the run writer, or the scheduler
+ * that does not exist yet. The panel is why this feature exists: without the 401
+ * row, a webhook that stopped working looks identical to a repository that
+ * stopped opening pull requests.
+ */
+function recordDelivery({ workspace, id, delivery, probes } = {}) {
+  const entry = deliveryOf(delivery)
+  if (!entry) throw refusal('A delivery needs a time and an event.', 'invalid')
+  return patch({
+    workspace,
+    id,
+    probes,
+    change: (record) => ({
+      ...record,
+      deliveries: [...record.deliveries, entry]
+        .filter((row) => Date.now() - Date.parse(row.at) < KEEP_MS)
+        .slice(-MAX_DELIVERIES),
+    }),
+  })
+}
+
+function readDeliveries({ workspace, id } = {}) {
+  const record = readRecords(workspace).find((entry) => entry.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  return { deliveries: record.deliveries }
+}
+
+/**
+ * The row's last-run cell, stamped when a run starts (`Run now`) or whenever the
+ * run writer finishes one. Without it the list would show `never ran` beside a run
+ * that is visibly in the history.
+ */
+function ran({ workspace, id, lastRun, probes } = {}) {
+  const entry = lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun })
+  if (!entry) throw refusal('A run needs a time.', 'invalid')
+  return patch({ workspace, id, probes, change: (record) => ({ ...record, lastRun: entry }) })
+}
+
+module.exports = {
+  FILE,
+  TOKEN_FILE,
+  STATUSES,
+  OUTPUTS,
+  ICONS,
+  WEBHOOK_EVENTS,
+  read,
+  create,
+  setStatus,
+  rotate,
+  token,
+  recordDelivery,
+  readDeliveries,
+  ran,
+}
