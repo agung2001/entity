@@ -341,38 +341,52 @@
 }
 
 /* ── who answers ────────────────────────────────────────────────────────
-   A band of its own, 30 px, between the head and the turns: it is a fact about
-   every answer below it, so it must not scroll away and it must not be mistaken
-   for the connector's own identity — the mark on the left is that. */
+   The goal drawer's header, at this rail's measure: a caption line and one
+   full-width trigger under it. The band used to be a single 30 px row — the
+   label, a picker squeezed into whatever width was left and the harness pushed
+   to the far edge — so a narrowed rail clipped the name, and three facts fought
+   over one line. It is still a fact about every answer below it, so it keeps its
+   own band and still does not scroll; only its shape changed. */
 .ar-who {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 5px;
   min-width: 0;
-  height: 30px;
-  padding: 0 10px 0 12px;
+  padding: 10px 12px 11px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in oklab, var(--surface) 55%, var(--rail-bg));
 }
 .ar-who-l {
-  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
   font-family: var(--mono);
   font-size: var(--fs-micro);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
 }
 .ar-who-pick {
   min-width: 0;
+  width: 100%;
 }
+/* The trigger takes the rail's width: the name has room to be read, and the
+   chevron sits at the far edge, where it says "a menu" instead of trailing the
+   name like a stray glyph. */
 .ar-who .pickbtn {
-  max-width: 100%;
-  height: 22px;
-  padding: 0 5px;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  justify-content: flex-start;
+  text-align: left;
   font-family: var(--font);
   font-size: var(--fs-secondary);
   color: var(--ink);
+}
+.ar-who .pickbtn .ch {
+  margin-left: auto;
 }
 .ar-who .pickbtn:hover {
   border-color: var(--border);
@@ -382,22 +396,32 @@
   outline: 2px solid var(--field-edge);
   outline-offset: 1px;
 }
-/* The voxel mark defaults to 30 px, which is the head's slot; this one sits in
-   a 22 px control. */
-.ar-who .pickbtn .mark {
-  width: 15px;
-  height: 15px;
+/* The voxel mark defaults to 30 px, which is the head's slot; this one sits in a
+   26 px control, at the size the app's other pickers use. */
+.ar-who .pickbtn .mark,
+.ar-who-only .mark {
+  width: 16px;
+  height: 16px;
 }
+/* One entity is a fact, not a choice: the same row, without a menu. */
 .ar-who-only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
+  height: 26px;
+  padding: 0 6px;
   font-size: var(--fs-secondary);
   color: var(--ink);
+}
+.ar-who-only .nm {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The harness is context for the picker, not a second label: it gives up its
-   width first. */
+/* The harness is context for the picker, not a second label: it rides the
+   caption line, at the far end, and gives up its width first. */
 .ar-who-h {
   margin-left: auto;
   min-width: 0;

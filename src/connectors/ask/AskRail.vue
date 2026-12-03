@@ -1,10 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { hub, initials } from '@/stores/hub'
+import EntityMark from '@/components/EntityMark.vue'
 import IntegrationMark from '@/components/IntegrationMark.vue'
 import MessageBody from '@/components/MessageBody.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import RailFoot from '@/components/RailFoot.vue'
+import { markFor, moodGlyph } from '@/composables/entityMark'
 import { matchesShortcut } from '@/lib/shortcuts'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
@@ -236,6 +238,9 @@ const entityOptions = computed(() =>
     id: agent.name,
     label: agent.name,
     meta: [agent.harnessLabel || agent.harness, agent.model].filter(Boolean).join(' · '),
+    /* the goal drawer's picker wears the entity's mood beside its mark, and this
+       is the same choice of who answers: the two read as one control */
+    glyph: moodGlyph(markFor(hub.workspace, agent.name, agent.mark).mood),
   })),
 )
 
@@ -594,11 +599,15 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
         </button>
       </div>
 
-      <!-- Who answers. A row of its own rather than a corner of the head:
-           the head's title is the connector, and squeezing a picker beside it
-           clipped both. -->
+      <!-- Who answers, in the goal drawer's shape: a caption line, then one
+           full-width trigger under it. The band used to be one 30 px row with the
+           picker squeezed between the label and the harness, which clipped the
+           name as soon as the rail was narrowed. -->
       <div class="ar-who">
-        <span class="ar-who-l">Asking</span>
+        <div class="ar-who-l">
+          <span>Asking</span>
+          <span v-if="entity?.harnessLabel" class="ar-who-h">{{ entity.harnessLabel }}</span>
+        </div>
         <PickMenu
           v-if="answerers.length > 1"
           class="ar-who-pick"
@@ -608,8 +617,11 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
           :model-value="entity?.name || ''"
           @update:model-value="chooseSpeaker"
         />
-        <span v-else class="ar-who-only">{{ entityName }}</span>
-        <span v-if="entity?.harnessLabel" class="ar-who-h">{{ entity.harnessLabel }}</span>
+        <!-- One entity is a fact, not a choice: the same row without a menu. -->
+        <span v-else class="ar-who-only">
+          <EntityMark mini :entity="entityName" />
+          <span class="nm">{{ entityName }}</span>
+        </span>
       </div>
 
       <div ref="bodyEl" class="ar-body" @scroll.passive="onBodyScroll">
