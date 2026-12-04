@@ -393,12 +393,13 @@ function teammateJob(plan, team, who, job) {
   const steps = (plan?.steps || []).filter((step) =>
     (Array.isArray(step.who) ? step.who : [step.who]).includes(who),
   )
+  const check = plan?.check || team.check || ''
   return [
     ...steps.map(
       (step) => `Round ${step.round}${step.parallel ? ' (parallel)' : ''}: ${step.job}`,
     ),
     String(job || '').trim(),
-    `The check that decides whether this worked is: \`${plan?.check || team.check}\``,
+    ...(check ? [`The check that decides whether this worked is: \`${check}\``] : []),
     'You are running headless: nobody can answer a question back, so do not ask one.',
     'Report what you changed as `path:line` and what you verified.',
   ]

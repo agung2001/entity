@@ -50,6 +50,8 @@
    The shared `.thread-body` leaves overflow visible (drawers rely on it), so
    this form gets its own scroll area and a footer that stays reachable. */
 .newthread-modal {
+  /* a team roster is a row of pickers, not a column of fields */
+  width: min(680px, 94vw);
   max-height: min(94vh, 860px);
 }
 .modal .newthread-body {

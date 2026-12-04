@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
+import SlashComposer from '@/components/SlashComposer.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
@@ -59,9 +60,11 @@ const dirOpen = ref(false)
 const scans = reactive({})
 
 /* Single is today's dialog. Team is a thread whose leader may dispatch: it asks
-   the same four pins, so only the roster and the rules below them are extra. */
+   the same four pins, so only the roster below them is extra. What the team is
+   doing is the first message, written in the app's composer so it can carry a
+   `/` skill and `@` mentions like any other turn. */
 const tab = ref('single')
-const team = reactive({ members: [], check: '', rounds: 3, issue: '' })
+const team = reactive({ members: [] })
 const MAX_MEMBERS = 4
 
 /* Escape is ignored while a provider call is in flight; the footer's Cancel is
@@ -180,9 +183,6 @@ function reset() {
   dirOpen.value = false
   tab.value = 'single'
   team.members = []
-  team.check = ''
-  team.rounds = 3
-  team.issue = ''
   error.value = ''
   loadHarnesses().catch(() => {})
   settleMachine()
@@ -369,8 +369,6 @@ function teamRoster() {
   if (members.length === 1 && members[0].name === form.entity) {
     return refuse('A team of one is a single thread.')
   }
-  const check = team.check.trim()
-  if (!check) return refuse('A team needs a check command the verdict can cite.')
   if (remote.value) return refuse('A team thread runs on this machine.')
   const workers = members.filter((member) => member.role === 'worker')
   for (const member of members) {
@@ -384,7 +382,7 @@ function teamRoster() {
       )
     }
   }
-  return { leader: form.entity, members, check, rounds: Number(team.rounds), issue: team.issue.trim() }
+  return { leader: form.entity, members }
 }
 
 async function submit() {
@@ -708,54 +706,26 @@ async function submit() {
         </div>
 
         <div class="fld">
-          <span class="lbl">Check <em class="opt">the verdict quotes its exit code</em></span>
-          <input
-            v-model="team.check"
-            type="text"
-            class="acct-input"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="npm run test:gate"
-            aria-label="Check command"
-            :disabled="busy"
-            @keydown.enter.prevent
-          />
-        </div>
-
-        <div class="fld">
-          <span class="lbl">Rounds</span>
-          <input
-            v-model.number="team.rounds"
-            type="number"
-            min="1"
-            max="3"
-            class="acct-input nt-rounds"
-            aria-label="Rounds"
-            :disabled="busy"
-            @keydown.enter.prevent
-          />
-          <p class="mnote">
-            {{ team.rounds }} rounds × 2 dispatches in a 90-minute turn ⇒ ≤{{ Math.floor(90 / Math.max(1, Number(team.rounds) || 3) / 2) }} min per dispatch.
-          </p>
-        </div>
-
-        <div class="fld">
-          <span class="lbl">Issue <em class="opt">optional</em></span>
-          <input
-            v-model="team.issue"
-            type="text"
-            class="acct-input"
-            spellcheck="false"
-            autocomplete="off"
-            placeholder="ENTITY-83"
-            aria-label="Issue"
-            :disabled="busy"
-            @keydown.enter.prevent
-          />
+          <span class="lbl">What this team does <em class="opt">sent as the first message</em></span>
+          <div class="cm cm-composer">
+            <SlashComposer
+              :agent="agent || {}"
+              :show-send="false"
+              :show-enhance="false"
+              :show-attach="false"
+              :machine="form.machine"
+              :base-dir="form.dir"
+              :draft="form.message"
+              placeholder="What this team is doing — / skills · @ mentions"
+              label="What this team does — / for a skill, @ to mention"
+              @update:draft="form.message = $event"
+              @send="submit"
+            />
+          </div>
         </div>
       </template>
 
-      <div v-if="message || form.message" class="fld nt-first">
+      <div v-if="tab === 'single' && (message || form.message)" class="fld nt-first">
         <span class="lbl">First message <em class="opt">sent when the thread starts</em></span>
         <textarea
           v-model="form.message"
@@ -823,9 +793,6 @@ async function submit() {
 .nt-member-role {
   grid-area: 1 / 2;
 }
-.nt-member-x {
-  grid-area: 1 / 3;
-}
 .nt-member-harness {
   grid-area: 2 / 1;
 }
@@ -833,6 +800,7 @@ async function submit() {
   grid-area: 2 / 2 / 2 / 4;
 }
 .nt-member-x {
+  grid-area: 1 / 3;
   height: 30px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
@@ -843,11 +811,4 @@ async function submit() {
 .nt-member-x:hover:not(:disabled) {
   color: var(--ink);
   background: var(--surface-2);
-}
-.nt-member-add {
-  margin-bottom: 2px;
-}
-.nt-rounds {
-  width: 88px;
-}
-</style>
+}</style>

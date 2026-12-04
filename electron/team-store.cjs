@@ -102,8 +102,9 @@ function normaliseTeam(raw) {
       )
     }
   }
+  /* The check is the leader's to name — a test command is one kind of check,
+     not the definition — so an empty one is allowed and the plan fills it in. */
   const check = String(source.check || '').trim()
-  if (!check) throw new Error('A team needs a check command the verdict can cite.')
   return {
     leader,
     members,
@@ -200,7 +201,7 @@ function validatePlan(raw, team) {
   return {
     issue: String(source.issue || team.issue || '').trim(),
     intent: String(source.intent || '').trim(),
-    check: String(source.check || team.check).trim(),
+    check: String(source.check || team.check || '').trim(),
     rounds: declared || Math.max(...normalised.map((step) => step.round)),
     steps: normalised,
     escalate: String(source.escalate || '').trim(),
@@ -256,13 +257,13 @@ function brief(team, { threadId = '', planPath = '', verdictPath = '' } = {}) {
         `- ${member.name} · ${member.role} · ${member.harness || 'inherited'} · ${member.model || 'default'}`,
     ),
     '',
-    `Check: \`${team.check}\``,
+    ...(team.check ? [`Check: \`${team.check}\``] : []),
     `Rounds: at most ${team.rounds}. ${team.rounds} rounds × 2 dispatches in ${TURN_MINUTES} minutes ⇒ ≤${minutes} min per dispatch.`,
     `Plan: \`${planPath}\``,
     `Verdict: \`${verdictPath}\``,
     '',
     '1. Write the plan with `team_plan` before any dispatch — the rounds, who does which',
-    '   job, and the check. A step you did not write is a step you did not plan.',
+    '   job, and the check that will decide it.',
     '2. One `ask_teammate` call per dispatch. Several calls in one message run in',
     '   parallel, and that is the only parallelism switch there is.',
     '3. Judge the work by the answer it returned and by the check — never by the',
