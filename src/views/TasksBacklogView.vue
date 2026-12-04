@@ -156,6 +156,7 @@ const totals = computed(() => {
 })
 
 const goalName = computed(() => goalOptions.value.find((option) => option.id === goalFilter.value)?.label || '')
+const hasFilters = computed(() => Boolean(search.value.trim() || goalFilter.value || lateOnly.value))
 const filteredTotal = computed(() => (state.value === 'done' ? closedTasks().length : pool.value.length))
 const base = computed(() => pool.value)
 
@@ -391,7 +392,7 @@ async function remove(row) {
         <div v-for="n in 5" :key="n" class="bt-row"><span class="skel" :style="{ width: `${68 - n * 6}%`, height: '10px' }"></span></div>
       </div>
 
-      <div v-else-if="!totals.open && !ticked.size" class="blank">
+      <div v-else-if="state !== 'done' && !totals.open && !ticked.size" class="blank">
         <h3>No open task</h3>
         <p>
           Nothing is waiting on you. A task arrives three ways: you add one, a goal you create writes its
@@ -457,18 +458,24 @@ async function remove(row) {
         </div>
 
         <div v-if="!filtered.length" class="blank">
-          <h3>Nothing matches</h3>
-          <p>
-            No task answers
-            <template v-if="search.trim()">to “{{ search.trim() }}”</template>
-            <template v-else>to that filter</template>
-            <template v-if="goalName"> with the goal filter on {{ goalName }}</template>
-            <template v-if="lateOnly"> and the late filter</template>.
-            Clear them to see all {{ filteredTotal }}.
-          </p>
-          <div class="row">
-            <button class="btn" type="button" @click="clearFilters">Clear the filters</button>
-          </div>
+          <template v-if="state === 'done' && !hasFilters">
+            <h3>Nothing ticked</h3>
+            <p>No task has been ticked yet. A tick moves a task here from the backlog, newest first.</p>
+          </template>
+          <template v-else>
+            <h3>Nothing matches</h3>
+            <p>
+              No task answers
+              <template v-if="search.trim()">to “{{ search.trim() }}”</template>
+              <template v-else>to that filter</template>
+              <template v-if="goalName"> with the goal filter on {{ goalName }}</template>
+              <template v-if="lateOnly"> and the late filter</template>.
+              Clear them to see all {{ filteredTotal }}.
+            </p>
+            <div class="row">
+              <button class="btn" type="button" @click="clearFilters">Clear the filters</button>
+            </div>
+          </template>
         </div>
 
         <div v-else class="bt">
