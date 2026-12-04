@@ -1196,15 +1196,22 @@ test('a batch reports itself in the bar, where the button was pressed', () => {
 
 test('a task starts a session with the goal in its first message', () => {
   const view = fs.readFileSync(path.join(SRC, 'views', 'GoalView.vue'), 'utf8')
+  const tasks = fs.readFileSync(path.join(SRC, 'views', 'TasksBacklogView.vue'), 'utf8')
+  const goals = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'NewThreadDialog.vue'), 'utf8')
   const chat = fs.readFileSync(path.join(SRC, 'views', 'ChatView.vue'), 'utf8')
 
   /* the row's conversation is a session, not a second drawer: entity, harness
-     and model are asked once, and the message carries the goal by name */
+     and model are asked once, and the message carries the goal by name. Both
+     pages build it in `taskChatText`, so they cannot disagree. */
   assert.match(view, /<NewThreadDialog/, 'the goal page mounts the session dialog')
-  assert.match(view, /goal: \$\{quoted\(goal\.value\.title\)\}/, 'the first message names the goal')
-  assert.match(view, /task #\$\{numberOf\(task\)\} of \$\{goal\.value\.tasks\.length\}/, 'and the task by number')
-  assert.match(view, /function quoted\(/, 'a title is data, not mention syntax')
+  assert.match(tasks, /<NewThreadDialog/, 'Tasks mounts the same session dialog')
+  assert.match(goals, /goal: \$\{quoted\(goal\.title\)\}/, 'the first message names the goal')
+  assert.match(goals, /task #\$\{numberOf\(task\)\} of \$\{\(goal\.tasks \|\| \[\]\)\.length\}/, 'and the task by number')
+  assert.match(goals, /export function quoted\(/, 'a title is data, not mention syntax')
+  assert.match(view, /taskChatText\(task, goal\.value\)/, 'the goal page builds the message in one place')
+  assert.match(tasks, /taskChatText\(task, parent\)/, 'so does the backlog, with its row\'s goal')
+  assert.match(tasks, /allow-chat/, 'a backlog row offers the conversation')
   assert.match(dialog, /message: \{ type: String, default: '' \}/, 'the dialog accepts a first message')
   assert.match(dialog, /v-model="form\.message"/, 'and shows it')
   assert.match(dialog, /carryFirstMessage\(thread\.id, form\.message\)/, 'Start hands it to the chat')

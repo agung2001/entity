@@ -35,7 +35,7 @@ import { markFor, moodGlyph } from '@/composables/entityMark'
 import { dialogDepth, useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, connectorsOf, countsOf, day, effortWord, levelOf, levelWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
+import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, connectorsOf, countsOf, day, effortWord, levelOf, levelWord, nextSeq, priorityWord, taskChatText } from '@/lib/goals'
 import { plural } from '@/lib/transfer'
 import { archiveGoal, goals, loadChats, loadGoalImage, loadGoals, refreshGoal, restoreGoal, saveChats, saveGoalImage, tickTask, updateGoal, writeGoalBrief, writeTaskBrief } from '@/stores/goals'
 
@@ -678,33 +678,21 @@ async function toggleLock(task) {
  */
 /* A task's conversation is a session like any other: the dialog asks which
    entity, harness and model, shows the instruction it will send, and Start
-   creates the thread. The instruction names the goal — `goal:` is the context,
-   so the entity is not reading a task that fell out of a plan. */
+   creates the thread. The instruction is `taskChatText`'s — the same one Tasks
+   starts — so the two pages cannot disagree about what the session is for. */
 const sessionOpen = ref(false)
 const sessionEntity = ref('')
 const sessionText = ref('')
 
-/* A task's title is data, not a command. The mention grammar reads every bare
-   `@word` as an entity (and refuses the whole message when no such entity
-   exists), so a title like "the @mention and slash pickers" would stop the
-   session before it started. Quoting the token keeps the words and takes the
-   `@` out of mention syntax: `@` after a quotation mark is not a mention. */
-function quoted(text) {
-  return String(text || '').replace(/(^|[\s(\[])(@\S+)/g, '$1‘$2’')
-}
-
 function chatAbout(task) {
-  if (!task?.entity || !goal.value) return
+  if (!goal.value) return
+  /* a row with no entity uses the plan's own default — the same entity the goal
+     was planned by — so the menu is never a button that does nothing */
+  const entity = task?.entity || agent.value.id || agent.value.name || ''
+  if (!entity) return
   pageError.value = ''
-  const brief = task.brief?.id ? [`brief: ${task.brief.id}`] : []
-  sessionEntity.value = task.entity
-  sessionText.value = [
-    `goal: ${quoted(goal.value.title)}${goal.value.deadline ? ` — due ${day(goal.value.deadline)}` : ''}`,
-    `task #${numberOf(task)} of ${goal.value.tasks.length}: ${quoted(task.title)}`,
-    ...brief,
-    '',
-    "Let's work on this task together. Start by telling me how you'd approach it.",
-  ].join('\n')
+  sessionEntity.value = entity
+  sessionText.value = taskChatText(task, goal.value)
   sessionOpen.value = true
 }
 

@@ -44,7 +44,7 @@ const props = defineProps({
   wide: { type: Boolean, default: false },
   /** the draft hides the source: every token there is the goal itself */
   showSource: { type: Boolean, default: true },
-  /** a conversation needs a stored task, so only the goal page offers one */
+  /** a conversation needs a stored task; the goal page and Tasks both offer one */
   allowChat: { type: Boolean, default: false },
   /** on the draft, the box is a lock: a locked row cannot be edited or removed */
   lockable: { type: Boolean, default: false },
@@ -72,7 +72,7 @@ function placeMenu() {
   const rect = trigger.getBoundingClientRect()
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const width = 170
+  const width = 198
   const left = Math.min(Math.max(8, rect.right - width), vw - width - 8)
   menuStyle.value = { left: `${left}px`, top: '0px', width: `${width}px`, maxHeight: '320px' }
   const height = el.offsetHeight
@@ -325,12 +325,12 @@ function hit() {
           Edit task
         </button>
         <button
-          v-if="task.entity && allowChat"
+          v-if="allowChat"
           type="button"
           role="menuitem"
           @click="menuOpen = false; emit('chat')"
         >
-          Chat with {{ task.entity }}
+          {{ task.entity ? `Chat with ${task.entity}` : 'Chat about this task' }}
         </button>
         <!-- Two doors, because they are two verbs: reading is the artifact
              dialog (free), writing is a harness turn. A row with a brief gets

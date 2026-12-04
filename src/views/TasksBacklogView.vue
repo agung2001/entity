@@ -20,13 +20,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
+import NewThreadDialog from '@/components/NewThreadDialog.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import TasksSubnav from '@/components/goal/TasksSubnav.vue'
 import { dialogDepth } from '@/composables/useDialog'
-import { PRIORITY_ORDER, daysTo, priorityWord } from '@/lib/goals'
+import { PRIORITY_ORDER, daysTo, priorityWord, taskChatText } from '@/lib/goals'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { plural } from '@/lib/transfer'
 import { hub } from '@/stores/hub'
@@ -80,6 +81,11 @@ const tickError = ref('')
 const pageError = ref('')
 const editing = ref(null)
 const newOpen = ref(false)
+/* A task's conversation opens the shipped New-thread dialog with the row already
+   written into its message, so Start files the session and sends the first turn. */
+const sessionOpen = ref(false)
+const sessionEntity = ref('')
+const sessionText = ref('')
 /* the key is printed on the page's primary and handled by the page; inside the
    dialog the dialog answers its own two field keys */
 const newKey = shortcutLabel('task-new')
@@ -317,6 +323,26 @@ const entityOptions = computed(() =>
 )
 const agent = computed(() => hub.agents?.[0] || {})
 
+/**
+ * "Chat with" starts a real session, not a drawer: the dialog asks which entity,
+ * machine, harness and model, shows the task as the first message, and Start
+ * creates the thread. A loose task uses the workspace's default entity — the same
+ * one the Add-a-task dialog now starts on.
+ */
+function chatAbout({ goal: parent, task }) {
+  pageError.value = ''
+  sessionEntity.value = task.entity || agent.value.id || agent.value.name || ''
+  sessionText.value = taskChatText(task, parent)
+  sessionOpen.value = true
+}
+
+function onSessionCreated(thread) {
+  sessionOpen.value = false
+  if (thread?.id) {
+    router.push({ name: 'chat', params: { workspace: workspace.value }, query: { thread: thread.id } })
+  }
+}
+
 const readOnly = (goal) =>
   Boolean(goal?.privacy === 'workspace' && goal.owner && goal.owner !== hub.session?.email)
 const ownerName = (goal) => String(goal?.owner || '').split('@')[0] || 'Its owner'
@@ -502,9 +528,11 @@ async function remove(row) {
                 :readonly="readOnly(parent)"
                 :readonly-owner="readOnly(parent) ? ownerName(parent) : ''"
                 :data-ticked="ticked.has(task.id) ? '1' : undefined"
+                allow-chat
                 @tick="tick({ goal: parent, task }, $event)"
                 @edit="editing = task"
                 @remove="remove({ goal: parent, task })"
+                @chat="chatAbout({ goal: parent, task })"
               />
             </ul>
           </template>
@@ -529,10 +557,19 @@ async function remove(row) {
       :open="newOpen"
       :agent="agent"
       :harness="agent.harness || ''"
+      :entity="agent.id || agent.name || ''"
       :plan-size="openTaskCount()"
       :entity-options="entityOptions"
       @close="newOpen = false"
       @submit="submitNew"
+    />
+
+    <NewThreadDialog
+      :open="sessionOpen"
+      :defaults="{ entity: sessionEntity }"
+      :message="sessionText"
+      @close="sessionOpen = false"
+      @created="onSessionCreated"
     />
 
     <TaskEditDialog

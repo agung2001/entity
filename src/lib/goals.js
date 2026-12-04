@@ -416,6 +416,36 @@ export const numberOf = (task) => {
   return Number.isInteger(seq) && seq > 0 ? seq : 0
 }
 
+/**
+ * A task's title is data, not a command. The mention grammar reads every bare
+ * `@word` as an entity and refuses the whole message when no such entity
+ * exists, so a title like "the @mention and slash pickers" would stop a session
+ * before it started. Quoting the token keeps the words and takes the `@` out of
+ * mention syntax: `@` after a quotation mark is not a mention.
+ */
+export function quoted(text) {
+  return String(text || '').replace(/(^|[\s(\[])(@\S+)/g, '$1‘$2’')
+}
+
+/**
+ * The first message a task's conversation starts with. A row on a goal names the
+ * goal, its own number and any brief it carries; a loose row names itself. The
+ * instruction is the same on both pages, so a session opened from Tasks and one
+ * opened from the goal cannot disagree about what they are working on.
+ */
+export function taskChatText(task, goal = null) {
+  const lines = []
+  if (goal) {
+    lines.push(`goal: ${quoted(goal.title)}${goal.deadline ? ` — due ${day(goal.deadline)}` : ''}`)
+    lines.push(`task #${numberOf(task)} of ${(goal.tasks || []).length}: ${quoted(task?.title)}`)
+  } else {
+    lines.push(`task: ${quoted(task?.title)}`)
+  }
+  if (task?.brief?.id) lines.push(`brief: ${task.brief.id}`)
+  lines.push('', "Let's work on this task together. Start by telling me how you'd approach it.")
+  return lines.join('\n')
+}
+
 export const nextSeq = (tasks) =>
   (Array.isArray(tasks) ? tasks : []).reduce((max, task) => Math.max(max, numberOf(task)), 0) + 1
 
