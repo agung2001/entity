@@ -1630,17 +1630,6 @@
 .automations-page .panel-b {
   padding: 12px;
 }
-.automations-page .prompt {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: var(--fs-secondary);
-  line-height: 1.6;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 260px;
-  overflow: auto;
-}
 .automations-page .trgrow {
   display: flex;
   align-items: flex-start;
@@ -1821,14 +1810,24 @@
   z-index: 1;
   pointer-events: none;
 }
-.automations-page .run-wrote-cell {
+/* `>.` wins: `.run-r > span` sets `pointer-events: none` for the row's text
+   cells, and that selector is more specific than `.run-wrote-cell` alone. The
+   artifact cell has to opt back in at the same weight, or its button is painted
+   under the stretched run opener and every click opens the run's timeline — the
+   bug this line exists to end. */
+.automations-page .run-r > span.run-wrote-cell {
+  z-index: 2;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  pointer-events: auto;
 }
 .automations-page .run-art {
+  /* above the row's stretched opener: the artifact is the quick look, the rest
+     of the row is the run's timeline */
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1861,6 +1860,7 @@
   margin-left: 2px;
   font-style: normal;
   color: var(--muted);
+  pointer-events: none;
 }
 .automations-page .run-r:hover {
   background: var(--surface);

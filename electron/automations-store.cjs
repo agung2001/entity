@@ -360,6 +360,11 @@ function update({ workspace, id, patch, probes } = {}) {
     if (!entity) throw refusal('An automation needs an entity to run as.', 'invalid')
     record.entity = entity
   }
+  if (patch?.prompt !== undefined) {
+    const prompt = text(patch.prompt, 20_000)
+    if (!prompt) throw refusal('An automation needs a prompt.', 'invalid')
+    record.prompt = prompt
+  }
   if (patch?.model !== undefined) record.model = text(patch.model, 120)
   if (patch?.output !== undefined) {
     if (!OUTPUTS.includes(String(patch.output))) throw refusal('That is not an output this automation can write.', 'invalid')
@@ -402,6 +407,30 @@ function setStatus({ workspace, id, status, probes } = {}) {
   if (!STATUSES.includes(next)) throw refusal('That is not a status an automation can hold.', 'invalid')
   records[at] = { ...records[at], status: next, statusAt: new Date().toISOString() }
   writeRecords(workspace, records)
+  return read({ workspace, probes })
+}
+
+/**
+ * Delete one record, and the token that belonged to it.
+ *
+ * Deleting an automation removes the *reason* to run, not the runs it already
+ * started: those live in `<ws>/runs/<runId>.jsonl` as the entity's own history and
+ * are not addressable from this file. The token goes with the record, so a sender
+ * that still holds the old URL gets a 404 instead of starting a deleted turn.
+ */
+function remove({ workspace, id, probes } = {}) {
+  const records = readRecords(workspace)
+  const at = records.findIndex((entry) => entry.id === String(id || ''))
+  if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
+  const [record] = records.splice(at, 1)
+  writeRecords(workspace, records)
+  if (record.trigger?.kind === 'webhook') {
+    const tokens = readTokens(workspace)
+    if (tokens[record.id]) {
+      delete tokens[record.id]
+      writeTokens(workspace, tokens)
+    }
+  }
   return read({ workspace, probes })
 }
 
@@ -492,6 +521,7 @@ module.exports = {
   read,
   create,
   update,
+  remove,
   setStatus,
   rotate,
   token,

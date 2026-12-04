@@ -140,9 +140,13 @@ export const setAutomationStatus = (id, status, workspace) =>
 
 export const rotateWebhook = (id, workspace) => write('automations.rotate', { id }, workspace)
 
-/** The page's own edit — name, entity, model override, output, machine, trigger. */
+/** The page's own edit — prompt, name, entity, model override, output, machine, trigger. */
 export const updateAutomation = (id, patch, workspace) =>
   write('automations.update', { id, patch }, workspace)
+
+/** Delete the saved turn and its webhook token. Runs already started stay in the
+    entity's history — this removes the reason to run, not what it did. */
+export const deleteAutomation = (id, workspace) => write('automations.delete', { id }, workspace)
 
 /** `Copy`: the full URL is built in main at click time and never sits in the DOM. */
 export async function webhookUrl(id, workspace = hub.workspace) {

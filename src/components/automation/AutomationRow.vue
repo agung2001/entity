@@ -39,7 +39,7 @@ const line = computed(() => triggerLine(props.automation))
 const last = computed(() => lastRunText(props.automation))
 const archived = computed(() => props.automation.status === 'archived')
 
-/** `writes an artifact · run by Avery` — and the pause/archive note when there is one. */
+/** `writes an artifact · run by Avery` — and the pause note when there is one. */
 const subtitle = computed(() => {
   const output = outputWord(props.automation.output)
   const who = props.automation.createdBy
@@ -63,19 +63,19 @@ const actions = computed(() => {
     return [
       { id: 'bind', label: 'Bind a machine' },
       { id: 'run', label: 'Run now', disabled: true, title: 'Bind a machine first — a blocked automation has nowhere to run.' },
-      { id: 'archive', label: 'Archive' },
+      { id: 'delete', label: 'Delete…', tone: 'danger' },
     ]
   }
   const list = [{ id: 'run', label: 'Run now', disabled: archived.value }]
   if (archived.value) {
-    list.push({ id: 'restore', label: 'Restore' })
+    list.push({ id: 'restore', label: 'Restore' }, { id: 'delete', label: 'Delete…', tone: 'danger' })
     return list
   }
   list.push(
     props.automation.status === 'paused'
       ? { id: 'resume', label: 'Resume' }
       : { id: 'pause', label: 'Pause' },
-    { id: 'archive', label: 'Archive', tone: 'danger' },
+    { id: 'delete', label: 'Delete…', tone: 'danger' },
   )
   return list
 })

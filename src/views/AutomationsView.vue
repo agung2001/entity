@@ -8,12 +8,13 @@
  * "is it still running, and when next?" — opening a page must not be the price of
  * asking it.
  *
- * The dialog is the page's, not the row's: `Run now`, `Pause` and `Archive` all
- * answer here, and the composer is one component with two branches.
+ * The dialog is the page's, not the row's: `Run now`, `Pause`, `Delete…` and the
+ * created toast all answer here, and the composer is one component with two branches.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationDialog from '@/components/automation/AutomationDialog.vue'
+import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
 import AutomationRow from '@/components/automation/AutomationRow.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import NavIcon from '@/components/NavIcon.vue'
@@ -48,6 +49,9 @@ const filter = ref('all')
 const dialog = ref(false)
 const template = ref(null)
 const fresh = ref('')
+/* the row's `Delete…` opens this, not a second confirm inside the menu: the
+   dialog names what goes and what stays, and one Esc puts it away */
+const deleting = ref(null)
 
 const counts = computed(() => statusCounts())
 const rows = computed(() =>
@@ -118,8 +122,14 @@ function onAction(action, record) {
   if (action === 'bind') return router.push({ name: 'machines', params: { workspace: workspace.value } })
   if (action === 'pause') return onStatus(record.id, 'paused')
   if (action === 'resume') return onStatus(record.id, 'active')
-  if (action === 'archive') return onStatus(record.id, 'archived')
+  if (action === 'delete') return (deleting.value = record)
   if (action === 'restore') return onStatus(record.id, 'active')
+}
+
+/* The store's answer is the whole list, so the row is gone before the dialog
+   closes; the toast is the receipt, not the change. */
+function onDeleted(record) {
+  toast(`Deleted ${record?.name || 'the automation'}`)
 }
 
 /* The page's own key. The same combo opens a new thread everywhere else in the
@@ -306,6 +316,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
       :create="create"
       @close="dialog = false"
       @created="onCreated"
+    />
+
+    <AutomationDeleteDialog
+      :open="Boolean(deleting)"
+      :automation="deleting"
+      :workspace="workspace"
+      @close="deleting = null"
+      @deleted="onDeleted"
     />
   </div>
 </template>

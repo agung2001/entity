@@ -3,16 +3,21 @@
  * One automation's page (§2.8): the prompt above the log, because the prompt *is*
  * the design.
  *
- * Two columns — what it does and what it did. The prompt is printed in full, in
- * mono and read-only here: it is the turn's first message, and every run row below
- * it is a line `<ws>/runs/<runId>.jsonl` already holds. Nothing on this page is
- * invented; the next firings are derived from the trigger, the runs come from the
- * runs store, the deliveries from the record.
+ * Two columns — what it does and what it did. The prompt is the turn's first
+ * message and is edited in place; every run row below it is a line
+ * `<ws>/runs/<runId>.jsonl` already holds. Nothing on this page is invented; the
+ * next firings are derived from the trigger, the runs come from the runs store,
+ * the deliveries from the record.
  *
  * `Pause` is not a disable (§F5a): the trigger, the saved next firing and the whole
  * history survive it, and `Resume` restores the cadence instead of recomputing one
- * from the click. Archiving keeps the record and the row's place, and turns the bar's
- * primary verb into `Restore`.
+ * from the click. An archived record (from a file written before delete existed)
+ * keeps its row and turns the bar's primary verb into `Restore`; the way out is
+ * `Delete…`, behind the confirmation that names what goes and what stays.
+ *
+ * The prompt is edited here, in the app's own Markdown editor — Editor and Source
+ * over the one string the turn is started with — and saved through
+ * `automations.update`. It is not a read-only `<pre>`.
  *
  * ponytail: `Edit` and `Duplicate` from the drawing are **not here**. Editing a
  * stored trigger is its own dialog (the create form is one branch of a two-branch
@@ -20,14 +25,17 @@
  * about what exists. Their addresses are the row menu and this head when the write
  * path behind them lands.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
+import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
+import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
+import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
@@ -49,7 +57,7 @@ import {
 import { colorById, markFor } from '@/composables/entityMark'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { harnesses, loadModels } from '@/stores/harnesses'
-import { hub, toast } from '@/stores/hub'
+import { hub, openArtifactPreview, toast } from '@/stores/hub'
 import {
   clockOf,
   DEFAULT_TIME,
@@ -86,6 +94,13 @@ const edit = ref({
 const toastFor = ref(null)
 const stopping = ref(false)
 const openedRun = ref('')
+/* `Delete…` is the page's, and the dialog names what goes before anything does */
+const deleteOpen = ref(false)
+/* The prompt is the design, so it is edited in the app's own editor, not read as
+   a `<pre>`. `promptDraft` is seeded from the record whenever the page lands on
+   a different automation; `promptDirty` is the only thing the save bar reads. */
+const promptDraft = ref('')
+const savingPrompt = ref(false)
 
 const status = computed(() => (record.value?.blocked ? 'blocked' : record.value?.status || ''))
 const statusWord = computed(
@@ -95,7 +110,33 @@ const readOnly = computed(() => record.value?.status === 'archived')
 const webhook = computed(() => record.value?.trigger?.kind === 'webhook')
 const firings = computed(() => (readOnly.value || record.value?.blocked ? [] : firingsOf(record.value, 3)))
 const prompt = computed(() => String(record.value?.prompt || ''))
-const chars = computed(() => new Intl.NumberFormat('en-GB').format(prompt.value.length))
+const chars = computed(() => new Intl.NumberFormat('en-GB').format(promptDraft.value.length))
+const promptDirty = computed(() => promptDraft.value !== prompt.value)
+const promptRows = computed(() => Math.min(24, Math.max(10, promptDraft.value.split('\n').length + 2)))
+
+watch(
+  () => record.value?.id,
+  () => {
+    promptDraft.value = prompt.value
+  },
+  { immediate: true },
+)
+
+async function savePrompt() {
+  if (!record.value || readOnly.value || savingPrompt.value || !promptDirty.value) return
+  savingPrompt.value = true
+  failure.value = ''
+  try {
+    await updateAutomation(id.value, { prompt: promptDraft.value }, workspace.value)
+    toast('Prompt saved')
+  } catch (problem) {
+    failure.value = problem?.message || 'The prompt was not saved.'
+  } finally {
+    savingPrompt.value = false
+  }
+}
+
+const resetPrompt = () => (promptDraft.value = prompt.value)
 
 /** This automation's own turns: same entity, same prompt. The log is the record. */
 const history = computed(() => {
@@ -214,6 +255,13 @@ async function setStatus(next) {
   }
 }
 
+/** The store answered with the whole list, so `record` is already gone; the page
+    only has to leave the address of the thing it was showing. */
+function onDeleted(record) {
+  toast(`Deleted ${record?.name || 'the automation'}`)
+  router.push({ name: 'automations', params: { workspace: workspace.value } })
+}
+
 async function runNow() {
   if (!record.value || record.value.blocked || readOnly.value) return
   starting.value = true
@@ -259,8 +307,7 @@ const wroteByRun = computed(() => {
   return map
 })
 
-const openArtifact = (item) =>
-  router.push({ name: 'artifact', params: { workspace: workspace.value, id: item.id } })
+const openArtifact = (item) => openArtifactPreview(item.id)
 
 const modelChoices = computed(() => {
   const harness = hub.agents.find((entry) => entry.name === (editing.value ? edit.value.entity : record.value?.entity))?.harness
@@ -378,10 +425,39 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Prompt</span>
-                <span class="sm">{{ chars }} chars · sent verbatim</span>
+                <span class="sm">{{ chars }} chars · {{ readOnly ? 'archived' : 'sent verbatim' }}</span>
               </div>
-              <div class="panel-b">
-                <pre class="prompt">{{ prompt }}</pre>
+              <div class="panel-b prompt-b">
+                <MarkdownEditor
+                  v-model="promptDraft"
+                  :rows="promptRows"
+                  :disabled="readOnly || savingPrompt"
+                  placeholder="Write the turn this automation starts…"
+                />
+                <div class="entp-savebar">
+                  <span v-if="readOnly" class="entp-saved">Archived — restore it to edit.</span>
+                  <span v-else-if="promptDirty" class="entp-dirty"><i></i> Unsaved changes</span>
+                  <span v-else class="entp-saved">Markdown — the whole prompt, sent verbatim.</span>
+                  <span v-if="!readOnly" class="r">
+                    <button
+                      v-if="promptDirty"
+                      class="btn btn-sm"
+                      type="button"
+                      :disabled="savingPrompt"
+                      @click="resetPrompt"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      class="btn btn-ink btn-sm"
+                      type="button"
+                      :disabled="savingPrompt || !promptDirty"
+                      @click="savePrompt"
+                    >
+                      {{ savingPrompt ? 'Saving…' : 'Save prompt' }}
+                    </button>
+                  </span>
+                </div>
               </div>
             </section>
 
@@ -624,17 +700,13 @@ onMounted(() => {
               <div class="panel-h"><span class="t">Danger</span></div>
               <div class="panel-b">
                 <div class="danger-row">
-                  <button
-                    v-if="!readOnly"
-                    class="btn btn-sm btn-danger"
-                    type="button"
-                    @click="setStatus('archived')"
-                  >
-                    Archive
-                  </button>
-                  <button v-else class="btn btn-sm" type="button" @click="setStatus('active')">Restore</button>
+                  <button v-if="readOnly" class="btn btn-sm" type="button" @click="setStatus('active')">Restore</button>
+                  <button class="btn btn-sm btn-danger" type="button" @click="deleteOpen = true">Delete…</button>
                 </div>
-                <p class="ctx-note">Archiving keeps the record, the row's place and every run. Nothing is deleted here.</p>
+                <p class="ctx-note">
+                  Deleting removes the saved turn and its webhook token for good. The runs it already started stay
+                  in the entity's history.
+                </p>
               </div>
             </section>
           </div>
@@ -650,6 +722,19 @@ onMounted(() => {
       @open-artifact="openArtifact"
       @close="openedRun = ''"
     />
+
+    <AutomationDeleteDialog
+      :open="deleteOpen"
+      :automation="record"
+      :workspace="workspace"
+      @close="deleteOpen = false"
+      @deleted="onDeleted"
+    />
+
+    <!-- The artifact page as a dialog over the run it was written by: a run's
+         `Wrote` cell is a quick look, not a navigation. Same surface a chat or a
+         goal opens for its files. -->
+    <ArtifactDialog />
 
     <AutomationToast
       v-if="toastFor"
