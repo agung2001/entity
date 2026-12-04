@@ -20,6 +20,7 @@ const harnesses = require('./harness-store.cjs')
 const entities = require('./entity-store.cjs')
 const chats = require('./chat-store.cjs')
 const artifacts = require('./artifact-store.cjs')
+const teamStore = require('./team-store.cjs')
 
 const CONFIG_FILE = path.join(workspaces.ROOT, 'mcp-server.json')
 const DEFAULT_PORT = 4781
@@ -135,6 +136,93 @@ const TOOL_DEFS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'team_plan',
+    title: 'Write the team plan',
+    description:
+      'A team leader records this turn\'s plan before dispatching anyone: the rounds, who does which job, and the check.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', description: 'One sentence: what this turn must land.' },
+        issue: { type: 'string', description: 'Issue key this turn is for, e.g. ENTITY-83.' },
+        check: { type: 'string', description: "The deciding command; defaults to the team's." },
+        rounds: { type: 'number', description: 'Rounds this plan uses.' },
+        steps: {
+          type: 'array',
+          description: 'Dispatches in order; the same round may run in parallel.',
+          items: {
+            type: 'object',
+            properties: {
+              round: { type: 'number' },
+              parallel: { type: 'boolean' },
+              who: { description: 'A member name, or an array of names dispatched together.' },
+              role: { type: 'string' },
+              job: { type: 'string' },
+            },
+            required: ['round', 'who', 'job'],
+          },
+        },
+        escalate: { type: 'string', description: 'What the next turn should pick up, if the cap is hit.' },
+      },
+      required: ['intent', 'steps'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'ask_teammate',
+    title: 'Ask a teammate',
+    description:
+      'Give one team member a job and wait for the answer. Calls in one message run in parallel.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        who: { type: 'string', description: 'A member name from this team.' },
+        job: { type: 'string', description: 'The whole job: a teammate cannot ask a question back.' },
+      },
+      required: ['who', 'job'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'team_verdict',
+    title: 'Record the verdict',
+    description: 'Finish the turn: what the check actually did, and what is next.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pass: { type: 'boolean' },
+        check: {
+          type: 'object',
+          properties: {
+            cmd: { type: 'string', description: 'The command that ran.' },
+            exit: { type: 'number', description: 'Its exit code.' },
+            ran: { type: 'boolean', description: 'True only if it really ran.' },
+          },
+          required: ['cmd', 'exit', 'ran'],
+        },
+        fails: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              where: { type: 'string' },
+              why: { type: 'string' },
+              fix: { type: 'string' },
+            },
+            required: ['where', 'why', 'fix'],
+          },
+        },
+        evidence: { type: 'string', description: 'The output the check printed.' },
+        next: { type: 'string' },
+      },
+      required: ['pass', 'check', 'evidence'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
   },
 ]
 
@@ -276,7 +364,49 @@ function summaryOf(entity) {
   }
 }
 
-function callTool(name, args = {}) {
+/* ── a leader's team turn ───────────────────────────────────────────
+ *
+ * The three team tools answer only a request that carries the thread it belongs
+ * to (`?team=`) and that thread's own token (`x-entity-team-token`). The bearer
+ * still authenticates the connection; the team token is what makes the turn the
+ * leader's, so a tool call cannot be replayed for another thread.
+ */
+const TEAM_ONLY = "This tool only answers a leader's team turn."
+
+function teamContext(ctx) {
+  const threadId = String(ctx?.team || '')
+  const workspace = String(ctx?.ws || '')
+  if (!threadId || !workspace) throw new Error(TEAM_ONLY)
+  let record
+  try {
+    record = workspaces.open(workspace)
+  } catch {
+    throw new Error(TEAM_ONLY)
+  }
+  const team = teamStore.readTeam(record, threadId)
+  if (!team || !teamStore.checkToken(record, threadId, ctx.teamToken)) throw new Error(TEAM_ONLY)
+  return { record, team, threadId }
+}
+
+/** The job one teammate gets: its planned steps, the ask, the check, and the rules. */
+function teammateJob(plan, team, who, job) {
+  const steps = (plan?.steps || []).filter((step) =>
+    (Array.isArray(step.who) ? step.who : [step.who]).includes(who),
+  )
+  return [
+    ...steps.map(
+      (step) => `Round ${step.round}${step.parallel ? ' (parallel)' : ''}: ${step.job}`,
+    ),
+    String(job || '').trim(),
+    `The check that decides whether this worked is: \`${plan?.check || team.check}\``,
+    'You are running headless: nobody can answer a question back, so do not ask one.',
+    'Report what you changed as `path:line` and what you verified.',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+async function callTool(name, args = {}, ctx = {}) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error('Tool arguments must be an object.')
   }
@@ -360,14 +490,54 @@ function callTool(name, args = {}) {
     case 'list_artifacts':
       return artifacts.list({ workspace: resolveWorkspace(args.workspace) })
 
+    case 'team_plan': {
+      const { record, team, threadId } = teamContext(ctx)
+      const plan = teamStore.validatePlan(args, team)
+      teamStore.writePlan(record, threadId, plan)
+      return { ok: true, plan }
+    }
+
+    case 'ask_teammate': {
+      const { record, team, threadId } = teamContext(ctx)
+      const plan = teamStore.readPlan(record, threadId)
+      if (!plan) return { error: 'no plan' }
+      const who = String(args.who || '').trim()
+      const names = team.members.map((member) => member.name)
+      if (!names.includes(who)) {
+        throw new Error(`"${who}" is not on this team. Members: ${names.join(', ')}.`)
+      }
+      const member = entities.read(record.id, who)
+      if (!member) throw new Error(`No entity called "${who}".`)
+      /* lazy: `mention-ref` owns a runner and would meet chat-store at load time */
+      const mentionRef = require('./mention-ref.cjs')
+      const result = await mentionRef.runEntity(
+        record,
+        member,
+        teammateJob(plan, team, who, args.job),
+      )
+      return result.ok
+        ? { who, ok: true, answer: result.answer }
+        : { who, ok: false, error: result.error }
+    }
+
+    case 'team_verdict': {
+      const { record, threadId } = teamContext(ctx)
+      if (!teamStore.readPlan(record, threadId)) {
+        throw new Error('Write the plan with team_plan before the verdict.')
+      }
+      const verdict = teamStore.verdictOf(args)
+      teamStore.writeVerdict(record, threadId, verdict)
+      return { ok: true }
+    }
+
     default:
       throw new Error(`Unknown tool "${name}".`)
   }
 }
 
-function toolResult(name, args) {
+async function toolResult(name, args, ctx) {
   try {
-    const data = callTool(name, args)
+    const data = await callTool(name, args, ctx)
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
       structuredContent: data,
@@ -381,7 +551,7 @@ function toolResult(name, args) {
   }
 }
 
-function handleRpc(message) {
+async function handleRpc(message, ctx = {}) {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0') {
     return rpcError(message?.id, -32600, 'Invalid Request')
   }
@@ -410,7 +580,7 @@ function handleRpc(message) {
       return {
         jsonrpc: '2.0',
         id,
-        result: toolResult(name, message.params?.arguments || {}),
+        result: await toolResult(name, message.params?.arguments || {}, ctx),
       }
     }
     default:
@@ -486,8 +656,19 @@ async function handler(req, res) {
     return
   }
 
+  /* The query names the thread a leader's turn belongs to, and the header is
+     that thread's own token. Every other caller leaves both out and gets the
+     ordinary workspace tools. */
+  const ctx = {
+    team: url.searchParams.get('team') || '',
+    ws: url.searchParams.get('ws') || '',
+    teamToken: String(req.headers['x-entity-team-token'] || ''),
+  }
+
   if (Array.isArray(parsed)) {
-    const responses = parsed.map(handleRpc).filter(Boolean)
+    const responses = (await Promise.all(parsed.map((message) => handleRpc(message, ctx)))).filter(
+      Boolean,
+    )
     if (!responses.length) {
       res.writeHead(202, { 'access-control-allow-origin': '*' })
       res.end()
@@ -497,7 +678,7 @@ async function handler(req, res) {
     return
   }
 
-  const response = handleRpc(parsed)
+  const response = await handleRpc(parsed, ctx)
   if (!response) {
     res.writeHead(202, { 'access-control-allow-origin': '*' })
     res.end()
@@ -506,9 +687,12 @@ async function handler(req, res) {
   respond(req, res, response)
 }
 
-function start() {
+function start({ team = false } = {}) {
   if (server) return Promise.resolve(status())
-  if (!config.enabled) return Promise.resolve(status())
+  /* A team turn needs its tools, so it brings the listener up even when the
+     account's own MCP switch is off; `teamEntry` is the only caller that says
+     so. */
+  if (!config.enabled && !team) return Promise.resolve(status())
   state.error = ''
   return new Promise((resolve) => {
     const next = http.createServer((req, res) => {
@@ -615,6 +799,31 @@ async function test() {
   }
 }
 
+/**
+ * The MCP entry a team leader's turn is handed.
+ *
+ * A team turn needs its three tools, so it brings the listener up even when the
+ * account's own MCP switch is off — `start({ team: true })` is that exception,
+ * and this is its only caller.
+ *
+ * ponytail: one endpoint, one bearer. A leader therefore also reaches the
+ * ordinary workspace tools (`list_chats`, `create_entity`) on the same bearer,
+ * which is acceptable while the leader is a harness this person chose. The
+ * upgrade is a per-team endpoint and token that serves only the team tools.
+ */
+async function teamEntry({ record, threadId }) {
+  await start({ team: true })
+  if (!state.running) throw new Error(state.error || 'The MCP server could not start.')
+  const token = teamStore.ensureToken(record, threadId)
+  return {
+    url: `${urlFor()}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}`,
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      'x-entity-team-token': token,
+    },
+  }
+}
+
 if (config.enabled) start().catch(() => {})
 
 module.exports = {
@@ -628,4 +837,5 @@ module.exports = {
   rotate,
   test,
   callTool,
+  teamEntry,
 }

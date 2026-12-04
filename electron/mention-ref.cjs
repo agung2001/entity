@@ -3502,4 +3502,6 @@ module.exports = {
   resolveArtifact,
   blockFor,
   listProjectFiles,
+  /* a team leader dispatches through this: one job, one harness, one answer */
+  runEntity,
 }
