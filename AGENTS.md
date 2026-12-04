@@ -21,6 +21,22 @@ The two rules that come up most often:
 `npm test` runs those two rules as a static contract
 (`tests/unit/ui-contract.test.cjs`) in addition to the unit tests.
 
+## Then read `design/` for shape
+
+[`design/index.html`](design/index.html) is the human map: a decision tree from
+"I need a control" to a class name, plus one page per family (buttons, forms,
+dialogs, popovers, tabs, rails, rows and tables, states, toasts, marks, motion,
+foundations). An agent writing a component reads `design/contract.json` for
+shape — 22 primitives, each with `when`, `classes`, `skeleton`, `tokens`,
+`states`, `dont` — and `DESIGN.md` for law. Do not open the browser for shape.
+
+Never invent a class: if the primitive you need is absent from `contract.json`,
+stop and say so. `npm test` runs `tests/unit/design-gallery.test.cjs` and fails
+on a class the contract does not define.
+
+`design/` is documentation, not shipped code: it sits outside the Vite entry and
+outside the electron-builder `files` allow-list.
+
 ## The app in one paragraph
 
 Entity is a Vue 3 + Vite renderer inside an Electron shell. An **entity** is a
