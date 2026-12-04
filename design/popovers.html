@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; }
   background: color-mix(in oklab, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
 }
-.ds-id { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
 .ds-id span {
   font-family: var(--mono);
@@ -773,11 +773,36 @@ h1.ds-h1 {
   }
 }
 
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
 </style>
 </head>
 <body>
 <header class="ds-top">
-  <div class="ds-id"><b>Entity</b><span>design system</span></div>
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
   <div class="ds-top-spacer"></div>
   <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
   <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
@@ -786,7 +811,7 @@ h1.ds-h1 {
 </header>
 <div class="ds-body">
   <nav class="ds-nav" aria-label="Design system pages">
-    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html" aria-current="page"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a>
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html" aria-current="page"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
   </nav>
   <main class="ds-main">
     <p class="ds-eyebrow">Entity · design system · 05</p>
@@ -951,5 +976,7 @@ h1.ds-h1 {
     try{localStorage.setItem(K,next);}catch(e){}
   });
 })();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
 </body>
 </html>

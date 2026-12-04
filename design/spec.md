@@ -249,11 +249,11 @@ are **under** the 44 px minimum — see §10 Q4.
 Checkable, in order of importance:
 
 1. `open design/index.html` renders with no console error and no network request.
-2. Every one of the 13 pages has: a `.ds-sec` h2, at least one `.ds-stage`, and at least one
+2. Every one of the 15 pages has: a `.ds-sec` h2, at least one `.ds-stage`, and at least one
    `.ds-pair`. A page missing any is unfinished.
 3. At 360 px on every page: `document.documentElement.scrollWidth <= 360`. No horizontal scroll.
 4. At 360 px, no text is clipped mid-word; long values ellipsize.
-5. The theme toggle flips all 13 pages, survives a reload (`localStorage`), and sets
+5. The theme toggle flips all 15 pages, survives a reload (`localStorage`), and sets
    `aria-pressed` to match.
 6. In dark mode, `--ink` on `--accent` appears **nowhere**. `.btn-primary` keeps `--on-accent`.
 7. Every token literal in the pages matches `src/styles/tokens.css` character for character —

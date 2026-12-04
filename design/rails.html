@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; }
   background: color-mix(in oklab, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
 }
-.ds-id { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
 .ds-id span {
   font-family: var(--mono);
@@ -533,7 +533,7 @@ h1.ds-h1 {
 }
 .pickbtn:hover:not(:disabled) { border-color: var(--muted); }
 .pickbtn .nm { flex: 1; text-align: left; }
-.pickbtn .car { color: var(--muted); font-size: var(--fs-meta); }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
 .search-kbd {
   flex: none;
   padding: 1px 4px;
@@ -773,11 +773,75 @@ h1.ds-h1 {
   }
 }
 
+
+/* demo only: the two rails at the app's own values (rail-two-tier.css, chat-history.css,
+   directory.css). The gallery's own classes are ds-*; these carry the shipped names. */
+.rail { position: relative; display: flex; flex-direction: row; width: fit-content; background: var(--rail-bg); border-right: 1px solid var(--border); }
+.rail-t1 { width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0 0 10px; background: var(--surface); border-right: 1px solid var(--border); }
+.rail-t1-head { display: grid; place-items: center; width: 100%; height: 56px; }
+.rail-t1-spacer { flex: 1; }
+.rail-nav { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+.rail-ico { position: relative; width: 42px; height: 38px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--r); background: none; color: var(--muted); cursor: pointer; }
+.rail-ico[aria-current='page'] { background: color-mix(in oklab, var(--ink) 8%, transparent); border-color: var(--border); color: var(--ink); }
+.rail-badge { position: absolute; top: 3px; right: 4px; font-family: var(--mono); font-size: var(--fs-micro); line-height: 1; color: var(--muted); }
+.rail-t2 { width: 236px; flex: none; min-height: 0; display: flex; flex-direction: column; }
+.rail-t2-head { height: 56px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.rail-t2-title { all: unset; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); font-weight: 600; color: var(--ink); cursor: pointer; }
+.rail-t2-count { flex: none; font-family: var(--mono); font-size: var(--fs-micro); color: var(--muted); }
+.rail-t2-add { display: grid; place-items: center; width: 20px; height: 20px; flex: none; padding: 0; border: 1px solid transparent; border-radius: var(--r-xs); background: none; color: var(--muted); cursor: pointer; }
+.rail-t2-add:hover { background: var(--surface); border-color: var(--border); color: var(--ink); }
+.rail-t2-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding-bottom: 8px; }
+.rail-t2-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: var(--r-sm); font-size: var(--fs-small); color: var(--ink-2); }
+.rail-t2-row:hover { background: var(--surface); border-color: var(--border); }
+.rail-t2-row[aria-current='page'] { background: var(--surface-2); border-color: var(--border); color: var(--ink); }
+.rail-t2-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-t2-empty { padding: 14px 10px; font-size: var(--fs-small); color: var(--muted); }
+.rail-t2-link { color: var(--accent-ink); }
+.rail-resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 7px; padding: 0; border: 0; background: transparent; cursor: col-resize; }
+.rail-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: var(--border); }
+.rail-resize:hover::after { background: var(--accent); }
+.entp-rail { width: 306px; max-width: 100%; position: sticky; top: 20px; }
+.entp-rail-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.entp-rail-h .n { margin-left: auto; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.entp-facts { margin: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+.entp-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 13px; border-top: 1px solid var(--border); }
+.entp-facts > div:first-child { border-top: 0; }
+.entp-facts dt { flex: none; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.entp-facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-label); color: var(--ink-2); }
+.entp-facts dd.mono { font-family: var(--mono); font-size: var(--fs-meta); }
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+.user { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; cursor: pointer; transition: background 0.14s ease; }
+.user:hover { background: var(--surface); }
+.avatar { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-2); font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-2); }
 </style>
 </head>
 <body>
 <header class="ds-top">
-  <div class="ds-id"><b>Entity</b><span>design system</span></div>
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
   <div class="ds-top-spacer"></div>
   <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
   <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
@@ -786,129 +850,190 @@ h1.ds-h1 {
 </header>
 <div class="ds-body">
   <nav class="ds-nav" aria-label="Design system pages">
-    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html" aria-current="page"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a>
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html" aria-current="page"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
   </nav>
   <main class="ds-main">
     <p class="ds-eyebrow">Entity · design system · 07</p>
     <h1 class="ds-h1">Rails</h1>
-    <p class="ds-lede">228 px, one warm background, one search field at the top, rows that truncate. The rail is the list; the page is the detail. It collapses to a strip at 768 and to the phone shell at 360.</p>
+    <p class="ds-lede">Two tiers on the left, one column on the right, and they are not the same object. The left rail navigates: a 64&nbsp;px icon strip, then the section's own list at 236&nbsp;px — resizable 190–360. The right rail answers: 306&nbsp;px of facts, sticky beside a page of prose.</p>
 
 <section class="ds-sec">
-  <h2>Anatomy</h2>
-  <div class="ds-stage">
-    <div class="ds-rail">
-      <div style="position:relative;display:flex;align-items:center;margin-bottom:6px">
-        <input class="input" placeholder="Find a workspace" style="height:30px;padding-right:38px;font-size:var(--fs-secondary);background:var(--bg)">
-        <span class="search-kbd" style="position:absolute;right:7px">⌘/</span>
+  <h2>Tier one <em>64 px · the destinations</em></h2>
+  <p>Every destination the app has, as one icon, at a fixed width. Tier one never grows and never scrolls sideways: what changes with the section is tier two. The mark at its head is the way back to all workspaces.</p>
+  <div class="ds-stage" style="padding:0;overflow:hidden">
+    <div class="rail" style="height:330px">
+      <div class="rail-t1">
+        <div class="rail-t1-head"><span class="mark" style="width:24px;height:24px;font-size:9px">EN</span></div>
+        <nav class="rail-nav" aria-label="Workspace">
+          <button class="rail-ico" type="button" aria-current="page" aria-label="Overview"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">OV</span></button>
+          <button class="rail-ico" type="button" aria-label="Chat"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">CH</span><span class="rail-badge">48</span></button>
+          <button class="rail-ico" type="button" aria-label="Entities"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">EN</span><span class="rail-badge">6</span></button>
+          <button class="rail-ico" type="button" aria-label="Artifacts"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">AR</span><span class="rail-badge">12</span></button>
+        </nav>
+        <div class="rail-t1-spacer"></div>
+        <button class="rail-ico" type="button" aria-label="Switch theme"><span style="font-size:12px">◐</span></button>
+        <button class="user" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account" style="justify-content:center;width:44px;padding:6px 0"><span class="avatar">AP</span></button>
       </div>
-      <div class="ds-rail" style="width:auto;border:0;background:none;padding:0">
-        <p class="rgrp">Workspaces</p>
-        <div class="rrow" aria-selected="true"><span class="mark" style="width:18px;height:18px;font-size:8px">SN</span><span class="nm">Studio Nusantara</span><span class="tag">3</span></div>
-        <div class="rrow"><span class="mark mark--ink" style="width:18px;height:18px;font-size:8px">TB</span><span class="nm">Toko Berkah</span></div>
-        <div class="rrow"><span class="mark mark--ink" style="width:18px;height:18px;font-size:8px">RK</span><span class="nm">Rina's sandbox</span></div>
-        <p class="rgrp">Archive</p>
-        <div class="rrow"><span class="nm" style="color:var(--muted)">7 archived threads</span></div>
+      <div class="rail-t2">
+        <header class="rail-t2-head">
+          <button class="rail-t2-title" type="button">Chat</button>
+          <span class="rail-t2-count">48</span>
+          <button class="rail-t2-add" type="button" aria-label="New thread">+</button>
+        </header>
+        <div class="rail-t2-body">
+          <div style="padding:8px 10px 4px"><input class="input" placeholder="Search 48 threads" style="height:28px;font-size:var(--fs-secondary)"></div>
+          <div class="rail-t2-row" aria-current="page"><span class="nm">Q3 rollout plan</span><span class="tag">2</span></div>
+          <div class="rail-t2-row"><span class="nm">Retention chart spike</span></div>
+          <div class="rail-t2-row"><span class="nm">Onboarding copy pass</span></div>
+        </div>
       </div>
+      <button class="rail-resize" type="button" role="separator" aria-orientation="vertical" aria-label="Resize context panel"></button>
     </div>
   </div>
   <table class="ds-table">
     <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
     <tbody>
-      <tr><td>Width</td><td><code>--rail: 228px</code>, <code>flex: none</code></td><td>tokens.css:87</td></tr>
-      <tr><td>Fill</td><td><code>--rail-bg</code> (#f7f5ef / #191813) — warmer than <code>--surface</code></td><td>tokens.css:88</td></tr>
-      <tr><td>Divider</td><td><code>1px --border</code> on its trailing edge only</td><td>—</td></tr>
-      <tr><td>Padding</td><td><code>10px 8px</code>; rows inset 8&nbsp;px so the hover block does not touch the edge</td><td>—</td></tr>
-      <tr><td>Row</td><td>32&nbsp;px tall, <code>--r-xs</code>, <code>--fs-small</code>, gap 8</td><td>—</td></tr>
-      <tr><td>Group label</td><td><code>--fs-micro</code> mono, uppercase, 0.08em, <code>--muted</code>, <code>9px 8px 4px</code></td><td>—</td></tr>
-      <tr><td>Selected row</td><td><code>color-mix(in oklab, var(--ink) 9%, transparent)</code> + weight 550</td><td>—</td></tr>
+      <tr><td>Width</td><td><code>64px</code>, <code>flex: none</code> — the same at every desktop width</td><td>rail-two-tier.css:476</td></tr>
+      <tr><td>Fill</td><td><code>--surface</code>, with the one border on its trailing edge</td><td>rail-two-tier.css:484</td></tr>
+      <tr><td>Icon</td><td>42×38, <code>--r</code>, transparent border, <code>--muted</code></td><td>rail-two-tier.css:522</td></tr>
+      <tr><td>Current destination</td><td>ink wash + <code>--border</code>; the icon goes to <code>--ink</code>, never to the accent</td><td>—</td></tr>
+      <tr><td>Count</td><td><code>.rail-badge</code>: mono <code>--fs-micro</code>, top-right of the icon, <code>--muted</code></td><td>rail-two-tier.css:572</td></tr>
+      <tr><td>Foot</td><td>Theme toggle and the account row, pinned below the spacer — the only two controls that are not destinations</td><td>AppRail.vue</td></tr>
     </tbody>
   </table>
-  <p class="ds-note"><span class="ds-n">9</span> The selected row is an ink wash, not an accent fill. The accent is reserved for the primary action and the selection halo in a form — a rail with a yellow row competes with the button the page wants pressed.</p>
+  <p class="ds-note"><span class="ds-n">12</span> The selected destination is an ink wash plus a border. A rail row with an accent fill competes with the page's one filled button — see §02.</p>
 </section>
 
 <section class="ds-sec">
-  <h2>Two tiers <em>DESIGN.md:2254</em></h2>
-  <p>When a workspace holds lists of its own, the rail keeps one level and the second lives behind it — a nested tree, not a second rail.</p>
+  <h2>Tier two <em>236 px · the section's own list</em></h2>
+  <p>Tier two belongs to the section in the URL: thread history under Chat, the shelf under Artifacts, the roster under Entities. One head, one search, rows. The seam between the tiers is one border, and the strip beside it resizes.</p>
   <div class="ds-stage">
-    <div class="ds-rail">
-      <p class="rgrp">Studio Nusantara</p>
-      <div class="rrow" aria-selected="true"><span style="width:13px;color:var(--muted)">▾</span><span class="nm">Threads</span><span class="tag">48</span></div>
-      <div class="rrow" style="padding-left:29px"><span class="nm">Q3 rollout plan</span></div>
-      <div class="rrow" style="padding-left:29px"><span class="nm">Retention chart spike</span></div>
-      <div class="rrow" style="padding-left:29px;color:var(--muted)"><span class="nm">+ 46 more</span></div>
-      <div class="rrow"><span style="width:13px;color:var(--muted)">▸</span><span class="nm">Artifacts</span><span class="tag">12</span></div>
-      <div class="rrow"><span style="width:13px;color:var(--muted)">▸</span><span class="nm">Skills</span></div>
-      <p class="rgrp">Other workspaces</p>
-      <div class="rrow"><span class="mark mark--ink" style="width:18px;height:18px;font-size:8px">TB</span><span class="nm">Toko Berkah</span></div>
+    <div class="rail-t2" style="height:320px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--rail-bg)">
+      <header class="rail-t2-head">
+        <button class="rail-t2-title" type="button">Chat</button>
+        <span class="rail-t2-count">48</span>
+        <button class="rail-t2-add" type="button" aria-label="New thread">+</button>
+      </header>
+      <div class="rail-t2-body">
+        <div style="padding:8px 10px 4px"><input class="input" placeholder="Search 48 threads" style="height:28px;font-size:var(--fs-secondary)"></div>
+        <div class="rail-t2-row" aria-current="page"><span class="nm">Q3 rollout plan</span><span class="tag">2</span></div>
+        <div class="rail-t2-row"><span class="nm">Retention chart spike</span></div>
+        <div class="rail-t2-row"><span class="nm">Onboarding copy pass</span></div>
+        <div class="rail-t2-row"><span class="nm" style="color:var(--muted)">Yesterday</span></div>
+        <div class="rail-t2-row"><span class="nm">Import failed twice</span></div>
+        <div class="rail-t2-empty">No threads yet. <span class="rail-t2-link">Start one →</span></div>
+      </div>
     </div>
   </div>
   <table class="ds-table">
     <thead><tr><th>Rule</th><th>Value</th></tr></thead>
     <tbody>
-      <tr><td>Indent per tier</td><td>16&nbsp;px (13&nbsp;px caret + 3&nbsp;px). Never two carets deep — a third tier is a picker.</td></tr>
-      <tr><td>Disclosure caret</td><td>One glyph, 13&nbsp;px slot, <code>--muted</code>, rotated not swapped</td></tr>
-      <tr><td>Collapsed vs expanded</td><td>The caret rotates 90°; the label weight does not change</td></tr>
-      <tr><td>Overflow</td><td>“+ 46 more” as a row, not a scrollbar. The rail does not scroll horizontally and does not nest scroll areas.</td></tr>
+      <tr><td>Width</td><td><code>var(--rail-w, 236px)</code> — dragged 190–360, remembered in <code>localStorage['entity.rail.width']</code></td></tr>
+      <tr><td>Head</td><td>56&nbsp;px, <code>0 12px</code>, <code>--fs-small</code>/600 title, mono count, one 20&nbsp;px add</td></tr>
+      <tr><td>Row</td><td><code>7px 8px</code>, <code>--r-sm</code>, gap 8; hover <code>--surface</code> + border, current <code>--surface-2</code> + border</td></tr>
+      <tr><td>Collapse</td><td><code>.rail[data-collapsed='1']</code> hides tier two and the resize strip; <code>⌘B</code> (<code>shortcutLabel('rail')</code>) toggles it, and the choice is per window</td></tr>
+      <tr><td>Resize strip</td><td><code>.rail-resize</code> 7&nbsp;px, <code>::after</code> 1&nbsp;px <code>--accent</code> on hover, arrow keys nudge 8&nbsp;px, double-click resets to 236</td></tr>
+    </tbody>
+  </table>
+  <div class="ds-call">
+    <div><b>Tier two is a surface, not chrome.</b> Some lists need 300&nbsp;px and some need 190, so the width belongs to the window. What does not move is tier one: an icon that shifts under the pointer is a navigation bar pretending to be a panel.</div>
+  </div>
+</section>
+
+<section class="ds-sec">
+  <h2>The right rail <em>306 px · the facts</em></h2>
+  <p>A detail page whose neighbour is prose gets a right rail of facts. It is not navigation and it does not scroll on its own: <code>.entp-rail</code> is sticky, and the page it sits beside is the scroller.</p>
+  <div class="ds-stage ds-stage--bg">
+    <aside class="entp-rail">
+      <p class="entp-rail-h">This entity <span class="n">3 artifacts</span></p>
+      <dl class="entp-facts">
+        <div><dt>Harness</dt><dd>Claude Code</dd></div>
+        <div><dt>Model</dt><dd class="mono">claude-sonnet-4</dd></div>
+        <div><dt>Threads</dt><dd>12 · 148 turns</dd></div>
+        <div><dt>Directory</dt><dd class="mono">.entity/workspaces/acme</dd></div>
+        <div><dt>File</dt><dd class="mono">acme.md</dd></div>
+      </dl>
+    </aside>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Shell</td><td><code>grid-template-columns: minmax(0, 1fr) 306px</code>, gap 30, <code>align-items: start</code></td><td>directory.css:887</td></tr>
+      <tr><td>Position</td><td><code>position: sticky; top: 20px</code> — the column stays while the prose scrolls</td><td>directory.css:897</td></tr>
+      <tr><td>Head</td><td><code>.entp-rail-h</code>: mono <code>--fs-micro</code>, 0.1em, uppercase, <code>--muted</code>; the count closes it on the right</td><td>—</td></tr>
+      <tr><td>Body</td><td><code>.entp-facts</code>: one card, <code>--r-lg</code>, <code>--surface</code>; rows <code>10px 13px</code> with a hairline between, <code>dt</code> mono uppercase, <code>dd</code> right-aligned</td><td>—</td></tr>
+      <tr><td>Never</td><td>A second scroller, or a rail on a five-column roster — prose gets a rail, an inventory gets the band (DESIGN.md:368)</td><td>DESIGN.md:368</td></tr>
     </tbody>
   </table>
 </section>
 
 <section class="ds-sec">
-  <h2>At three widths</h2>
+  <h2>At two widths</h2>
   <div class="ds-frames">
-    <div class="ds-frame ds-w360">
-      <p class="ds-cap">360 · rail is gone, phone shell takes over</p>
-      <div class="ds-frame-in" style="padding:0">
-        <div style="height:40px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 10px;gap:8px;font-size:var(--fs-small)"><span style="color:var(--muted)">‹</span><b style="flex:1">Studio Nusantara</b><span class="tag">3</span></div>
-        <div style="padding:8px;display:flex;flex-direction:column;gap:2px">
-          <div class="rrow" style="display:flex;gap:8px;padding:7px 8px;border-radius:var(--r-xs);font-size:var(--fs-small);background:color-mix(in oklab,var(--ink) 9%,transparent)"><span class="nm" style="flex:1">Threads</span><span class="tag">48</span></div>
-          <div class="rrow" style="display:flex;gap:8px;padding:7px 8px;border-radius:var(--r-xs);font-size:var(--fs-small);color:var(--ink-2)"><span class="nm" style="flex:1">Artifacts</span><span class="tag">12</span></div>
+    <div class="ds-frame" style="flex:1;min-width:260px">
+      <p class="ds-cap">820 and below · tier two is a drawer</p>
+      <div class="ds-frame-in" style="padding:0;display:flex;min-height:210px;position:relative;overflow:hidden">
+        <div style="width:64px;border-right:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0">
+          <span class="mark" style="width:24px;height:24px;font-size:9px">EN</span>
+          <span style="width:20px;height:20px;border-radius:var(--r);background:color-mix(in oklab,var(--ink) 12%,transparent)"></span>
+          <span style="width:20px;height:20px;border-radius:var(--r);background:color-mix(in oklab,var(--ink) 6%,transparent)"></span>
+          <span style="width:20px;height:20px;border-radius:var(--r);background:color-mix(in oklab,var(--ink) 6%,transparent)"></span>
         </div>
-        <div style="height:44px;border-top:1px solid var(--border);display:flex">
+        <div style="position:relative;z-index:2;width:min(240px,72%);border-right:1px solid var(--border-strong);background:var(--rail-bg);padding:8px;display:flex;flex-direction:column;gap:2px">
+          <div style="display:flex;align-items:center;gap:8px;height:28px;font-size:var(--fs-small);font-weight:600">Chat <span style="margin-left:auto;font-family:var(--mono);font-size:var(--fs-micro);color:var(--muted)">48</span></div>
+          <div class="rail-t2-row" aria-current="page" style="min-height:48px"><span class="nm">Q3 rollout plan</span></div>
+          <div class="rail-t2-row" style="min-height:48px"><span class="nm">Retention chart spike</span></div>
+        </div>
+        <div style="position:absolute;inset:0;z-index:1;background:color-mix(in oklab,var(--ink) 30%,transparent)"></div>
+      </div>
+      <p class="ds-note" style="margin:8px 0 0">The drawer slides in at 320&nbsp;px (86vw), rows grow to a 48&nbsp;px thumb target, and a scrim closes it.</p>
+    </div>
+    <div class="ds-frame ds-w360">
+      <p class="ds-cap">360 · tier one becomes the app bar</p>
+      <div class="ds-frame-in" style="padding:0">
+        <div style="height:52px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;padding:0 10px;gap:8px">
+          <span class="mark" style="width:20px;height:20px;font-size:8px">EN</span>
+          <span style="display:flex;flex-direction:column;line-height:1.1"><b style="font-size:var(--fs-small)">Chat</b><span style="font-family:var(--mono);font-size:var(--fs-micro);color:var(--muted)">ACME</span></span>
+          <span style="margin-left:auto;color:var(--muted)">☰</span>
+        </div>
+        <div style="padding:10px;font-size:var(--fs-small);color:var(--ink-2)">The rail's destinations are the tab bar; its second tier is the drawer the ☰ opens.</div>
+        <div style="height:57px;border-top:1px solid var(--border);display:flex;margin-top:12px">
           <div style="flex:1;display:grid;place-items:center;font-size:var(--fs-micro);font-family:var(--mono);color:var(--ink)">CHAT</div>
           <div style="flex:1;display:grid;place-items:center;font-size:var(--fs-micro);font-family:var(--mono);color:var(--muted)">FILES</div>
           <div style="flex:1;display:grid;place-items:center;font-size:var(--fs-micro);font-family:var(--mono);color:var(--muted)">ME</div>
         </div>
       </div>
     </div>
-    <div class="ds-frame" style="flex:1;min-width:260px">
-      <p class="ds-cap">768 · rail collapses to icons, 52 px wide</p>
-      <div class="ds-frame-in" style="padding:0;display:flex;min-height:200px">
-        <div style="width:52px;border-right:1px solid var(--border);background:var(--rail-bg);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0">
-          <span class="mark" style="width:24px;height:24px;font-size:9px">SN</span>
-          <span style="width:24px;height:24px;border-radius:var(--r-xs);background:color-mix(in oklab,var(--ink) 12%,transparent)"></span>
-          <span style="width:24px;height:24px;border-radius:var(--r-xs);background:color-mix(in oklab,var(--ink) 6%,transparent)"></span>
-          <span style="width:24px;height:24px;border-radius:var(--r-xs);background:color-mix(in oklab,var(--ink) 6%,transparent)"></span>
-        </div>
-        <div style="flex:1;padding:12px;font-size:var(--fs-small);color:var(--ink-2)">The page keeps its full column. The rail never squeezes the content to 180&nbsp;px of words.</div>
-      </div>
-    </div>
   </div>
   <table class="ds-table">
-    <thead><tr><th>Breakpoint</th><th>Rail</th><th>The page</th></tr></thead>
+    <thead><tr><th>Breakpoint</th><th>Left rail</th><th>Right rail</th></tr></thead>
     <tbody>
-      <tr><td>≥ 1280</td><td>228&nbsp;px, labelled, groups visible</td><td><code>--view-pad: 28px</code>, max 1060&nbsp;px</td></tr>
-      <tr><td>768 – 1279</td><td>52&nbsp;px icon strip, labels on hover/focus only</td><td>Full width, gutter drops to 20&nbsp;px</td></tr>
-      <tr><td>≤ 767</td><td>Removed. Reached from the app bar's back control.</td><td><code>--appbar-h</code> on top, <code>--tabbar-h</code> at the bottom</td></tr>
+      <tr><td>≥ 1280</td><td>64&nbsp;px + 236&nbsp;px, both labelled</td><td>306&nbsp;px, sticky</td></tr>
+      <tr><td>821 – 1279</td><td>64&nbsp;px + context tier; the tier can be folded away</td><td>Stacked under the prose below 1080</td></tr>
+      <tr><td>≤ 820</td><td>Tier one is the app bar; tier two is the drawer</td><td>Folds into the page, below the folds</td></tr>
     </tbody>
   </table>
-  <div class="ds-call ds-call--stop">
-    <div><b>An icon-only rail needs names.</b> At 52&nbsp;px every row carries <code>aria-label</code> and a tooltip on hover <i>and</i> keyboard focus. An unlabelled 24&nbsp;px square is not a navigation affordance.</div>
-  </div>
 </section>
 
 <section class="ds-sec">
   <h2>Do / don't</h2>
   <div class="ds-pair">
     <div class="ds-dodont ds-do">
-      <h3>✓ One search field, at the top</h3>
-      <div class="ds-rail" style="width:180px;padding:8px"><div style="position:relative;display:flex;align-items:center"><input class="input" placeholder="Find" style="height:28px;padding-right:34px;font-size:var(--fs-secondary);background:var(--bg)"><span class="search-kbd" style="position:absolute;right:6px">⌘/</span></div></div>
-      <p>It filters the rows below it, and says so with a count in the placeholder.</p>
+      <h3>✓ An icon with a name and a count</h3>
+      <div style="display:flex;gap:8px;align-items:center;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);width:fit-content">
+        <span class="rail-ico" aria-current="page" style="position:relative;display:grid;place-items:center"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">CH</span><span class="rail-badge">48</span></span>
+        <span style="font-size:var(--fs-secondary);color:var(--ink-2)">aria-label, <code>data-tip</code>, and the count</span>
+      </div>
+      <p>At 64&nbsp;px every icon carries its name twice — for the pointer and for the reader — and the count sits where the eye already is.</p>
     </div>
     <div class="ds-dodont ds-dont">
-      <h3>✗ A filter chip row above the list</h3>
-      <div class="ds-rail" style="width:180px;padding:8px"><div style="display:flex;gap:4px;margin-bottom:6px"><span class="tag">All</span><span class="tag">Mine</span><span class="tag">Recent</span></div><div class="rrow"><span class="nm">Studio Nusantara</span></div></div>
-      <p>Three chips in a 228&nbsp;px rail wrap to two lines and push the list down. A rail filters with its field, not with a chip strip.</p>
+      <h3>✗ A second rail beside the first</h3>
+      <div style="display:flex;gap:0;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;width:fit-content">
+        <div style="width:40px;background:var(--surface);display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0"><span class="mark mark--ink" style="width:14px;height:14px;font-size:6px">A</span><span class="mark mark--ink" style="width:14px;height:14px;font-size:6px">B</span></div>
+        <div style="width:40px;background:var(--rail-bg);border-left:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0"><span class="mark" style="width:14px;height:14px;font-size:6px">C</span><span class="mark mark--ink" style="width:14px;height:14px;font-size:6px">D</span></div>
+        <div style="width:40px;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0"><span class="mark mark--ink" style="width:14px;height:14px;font-size:6px">E</span></div>
+      </div>
+      <p>Three columns of icons is 120&nbsp;px spent saying nothing. Two tiers, then the page.</p>
     </div>
   </div>
 </section>
@@ -935,5 +1060,7 @@ h1.ds-h1 {
     try{localStorage.setItem(K,next);}catch(e){}
   });
 })();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
 </body>
 </html>

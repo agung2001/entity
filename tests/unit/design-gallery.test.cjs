@@ -78,3 +78,26 @@ test('no page reaches the network or the author machine', () => {
     for (const leak of ['/Users/', 'file://', '~/']) assert.ok(!html.includes(leak), `${file}: ${leak}`)
   }
 })
+test('the gallery runs the app own mark renderer, not a drawing of one', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'src', 'composables', 'entityMark.js'), 'utf8')
+  const copy = fs.readFileSync(path.join(DESIGN, 'entity-mark.js'), 'utf8')
+  const body = app
+    .replace(/^\/\*\*[\s\S]*?\*\/\n/, '')
+    .replace("import { reactive } from 'vue'\n", '')
+    .replace(/^export (const|function) /gm, '$1 ')
+  assert.ok(copy.includes(body), 'design/entity-mark.js drifted from src — re-copy it')
+})
+
+test('every page style block is balanced', () => {
+  for (const file of PAGES) {
+    const html = read(file)
+    const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'))
+    let depth = 0
+    for (const ch of css) {
+      if (ch === '{') depth++
+      else if (ch === '}') depth--
+      if (depth < 0) break
+    }
+    assert.equal(depth, 0, `${file}: a stray brace is swallowing the rules after it`)
+  }
+})

@@ -1,5 +1,5 @@
 {
-  "$about": "Entity design system — machine-readable shape. Read this for WHAT to write; read DESIGN.md for WHAT IT MUST DO. Executable partner: tests/unit/ui-contract.test.cjs (class registry). If this file and a sheet disagree, the sheet is right — fix this file in the same commit.",
+  "$about": "Entity design system — machine-readable shape. Read this for WHAT to write; read DESIGN.md for WHAT IT MUST DO. Executable partner: tests/unit/design-gallery.test.cjs — it reads this file against the pages and the sheets. If this file and a sheet disagree, the sheet is right — fix this file in the same commit.",
   "version": 1,
   "repo": { "app": "entity", "design_law": "DESIGN.md", "shape": "design/contract.json", "tokens": "src/styles/tokens.css", "cascade": "src/styles/app.css" },
   "primitives": [
@@ -52,6 +52,18 @@
       "geometry": { "height": "36px", "width": "100%", "menuWidth": "matches trigger" },
       "states": ["default", "hover", "focus", "open", "disabled", "error", "option-selected", "option-unavailable"],
       "dont": ["a custom dropdown div when a native select will do", "an accent fill on the selected option (a select is not a primary action)", "removing an unavailable option"]
+    },
+    {
+      "id": "pick",
+      "page": "forms.html",
+      "source": "src/components/PickMenu.vue:180, src/styles/context.css:292",
+      "when": "the thread's context — entity, harness, machine — and any choice that carries an identity",
+      "classes": ["field-select", "fld-row", "fld-solo", "fld-head", "fld-key", "fld-row-hint", "harness-icon", "pickwrap", "pickbtn", "pickmenu", "ph", "psearch", "pickopt", "ck", "mt", "pempty", "pick-glyph", "nm", "ch", "ch-lock", "ct", "mark"],
+      "skeleton": "<div class=\"pickwrap\" data-locked=\"0\"><button class=\"pickbtn\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"mark\">AP</span><span class=\"nm\">Andi Pratama</span><span class=\"ct\">3</span><svg class=\"ch\">…</svg></button><div class=\"pickmenu\" role=\"listbox\"><div class=\"ph\">Entity</div><label class=\"psearch\"><input type=\"search\"></label><button class=\"pickopt\" aria-selected=\"true\"><span class=\"nm\">Andi Pratama</span><span class=\"mt\">1</span><svg class=\"ck\">…</svg></button></div></div>",
+      "tokens": ["--border-strong", "--border", "--r", "--r-sm", "--r-xs", "--bg", "--surface", "--muted"],
+      "geometry": { "trigger": "36px, full width", "menu": "200–292px, 4px padding", "search": "28px", "option": "6px 8px" },
+      "states": ["closed", "open", "open + search", "no matches", "locked after the first turn", "option unavailable"],
+      "dont": ["a second list that is not entities in the Entity picker", "an unlocked context mid-thread", "a reset button in place of the empty sentence"]
     },
     {
       "id": "search-kbd",
@@ -160,16 +172,102 @@
     {
       "id": "rail",
       "page": "rails.html",
-      "source": "src/styles/rail.css, tokens.css:87",
-      "when": "the app's primary navigation, and the list of the current destination",
-      "classes": ["rail", "mark"],
-      "proposed": ["rgrp", "rrow"],
-      "skeleton": "<aside class=\"rail\"><input class=\"input\"><p class=\"rgrp\">Workspaces</p><div class=\"rrow\" aria-selected=\"true\">…</div></aside>",
-      "tokens": ["--rail", "--rail-bg", "--border", "--r-xs", "--fs-small", "--fs-micro"],
-      "geometry": { "width": "var(--rail) = 228px", "row": "32px", "pad": "10px 8px" },
-      "states": ["expanded", "icon-strip (768)", "absent (<=767)", "selected", "grouped", "two-tier"],
-      "dont": ["an accent fill on the selected row", "a filter chip strip above the list", "a nested scroll area", "an unlabelled icon at 52px"],
-      "law": "DESIGN.md:2254 — the shelf is a page of folders, and the rail is still the list"
+      "source": "src/styles/rail-two-tier.css:460, 476, 627, chat-history.css:610",
+      "when": "the app's left column: the destinations, then the current section's own list",
+      "classes": ["rail", "rail-t1", "rail-t1-head", "rail-t1-spacer", "rail-nav", "rail-ico", "rail-badge", "rail-t2", "rail-t2-head", "rail-t2-title", "rail-t2-count", "rail-t2-add", "rail-t2-body", "rail-t2-row", "rail-t2-empty", "rail-t2-link", "rail-resize", "user", "avatar", "mark"],
+      "skeleton": "<aside class=\"rail\"><div class=\"rail-t1\"><nav class=\"rail-nav\"><a class=\"rail-ico\" aria-label=\"Chat\">…<span class=\"rail-badge\">48</span></a></nav></div><div class=\"rail-t2\"><header class=\"rail-t2-head\"><h2>Chat</h2><span class=\"rail-t2-count\">48</span></header><div class=\"rail-t2-body\"><div class=\"rail-t2-row\" aria-current=\"page\">…</div></div></div><button class=\"rail-resize\" role=\"separator\"></button></aside>",
+      "tokens": ["--rail-bg", "--surface", "--surface-2", "--border", "--ink", "--muted"],
+      "geometry": { "tier1": "64px", "tier2": "var(--rail-w, 236px), 190–360", "resize": "7px strip", "head": "56px", "row": "7px 8px, --r-sm" },
+      "states": ["tier one only (collapsed)", "tier two open", "current row", "empty", "resizing", "drawer (≤820)"],
+      "dont": ["a single 228px column with the destinations and the list in it", "a second rail beside the first", "an accent fill on the current destination"],
+      "law": "DESIGN.md:368 — prose gets a rail, an inventory gets the band"
+    },
+    {
+      "id": "stage",
+      "page": "backgrounds.html",
+      "source": "src/components/AreaStage.vue, src/styles/login.css:449",
+      "when": "behind the auth screens — sign-in and the first-run wizard, one scene for both",
+      "classes": ["a51", "a51-stars", "a51-sun", "a51-ufo", "a51-dome", "a51-saucer", "a51-light", "a51-light--1", "a51-light--2", "a51-light--3", "a51-beam", "a51-ridge", "a51-ridge--far", "a51-ridge--near", "a51-grid", "a51-dust", "a51-search", "a51-search--left", "a51-search--right", "a51-scan", "a51-stamp"],
+      "skeleton": "<div class=\"a51\" aria-hidden=\"true\"><div class=\"a51-stars\"><i></i></div><div class=\"a51-sun\"></div><div class=\"a51-ufo\"><span class=\"a51-dome\"></span><span class=\"a51-saucer\"></span><span class=\"a51-light\"></span><span class=\"a51-beam\"></span></div><div class=\"a51-ridge a51-ridge--far\"></div><div class=\"a51-grid\"></div><div class=\"a51-ridge a51-ridge--near\"></div><div class=\"a51-dust\"><i></i></div><div class=\"a51-scan\"></div></div>",
+      "tokens": ["--accent", "--ink", "--r-lg"],
+      "geometry": { "layer": "fixed, inset 0, contain: layout paint", "stars": "34, 1–3px", "sun": "92px", "saucer": "112×56", "grid": "34 × 22px" },
+      "states": ["night (default)", "light desktop", "≤700px (saucer 0.8, stamp hidden)", "reduced motion (still)"],
+      "motion": "a51-twinkle 3s steps(2) · a51-sun 9s steps(9) alternate · a51-hover 5.2s steps(8) · a51-blink 1.4s steps(2) · a51-beam 4.6s steps(6) · a51-grid 7s linear · a51-rise 9s linear · a51-search 10s/12s steps(12)",
+      "dont": ["Math.random() for the stars", "a smooth float for a pixel hull", "one loop for the three windows", "a canvas", "a visible scanline stripe"]
+    },
+    {
+      "id": "rrail",
+      "page": "rails.html",
+      "source": "src/styles/directory.css:887, 897",
+      "when": "a detail page whose neighbour is prose, and whose facts fit in one column",
+      "classes": ["entp-rail", "entp-rail-h", "n", "entp-facts", "mono"],
+      "skeleton": "<aside class=\"entp-rail\"><p class=\"entp-rail-h\">This entity</p><dl class=\"entp-facts\"><div><dt>Harness</dt><dd>Claude Code</dd></div></dl></aside>",
+      "tokens": ["--surface", "--border", "--r-lg", "--fs-micro", "--fs-label", "--muted"],
+      "geometry": { "width": "306px", "gap": "30px", "sticky": "top: 20px", "row": "10px 13px" },
+      "states": ["short values", "long value", "absent on a roster page"],
+      "dont": ["a second scroller inside the rail", "a rail beside a five-column roster", "a card per fact"]
+    },
+    {
+      "id": "composer",
+      "page": "composer.html",
+      "source": "src/components/SlashComposer.vue, src/styles/chat.css:931, context.css:461",
+      "when": "the chat input — the one control a member types into for minutes at a time",
+      "classes": ["cp-dock", "slash-form", "slash-input", "slash-actions", "attach-picker", "attach-btn", "slash-hint", "slash-hint-term", "slash-hint-sep", "slash-enh", "enh-spark", "slash-grow", "go", "go-stop", "cp-alert", "retry", "dismiss", "grow", "slash-compose", "ask-cmdbox", "ask-cmd", "ask-cmd-more", "name", "pref", "desc", "k"],
+      "skeleton": "<div class=\"cp-dock\"><form class=\"slash-form\"><textarea class=\"slash-input\" rows=\"1\"></textarea><div class=\"slash-actions\"><button class=\"attach-btn\">…</button><span class=\"slash-hint\"><span class=\"slash-hint-term\"><kbd>⏎</kbd> send</span></span><span class=\"slash-grow\"></span><button class=\"go\">↑</button></div></form></div>",
+      "tokens": ["--bg", "--border-strong", "--r-md", "--r-xs", "--ink", "--accent-soft", "--danger-soft", "--muted"],
+      "geometry": { "card": "1px --border-strong, --r-md", "field": "min-height 30px, max min(46vh, 400px)", "row": "36px", "send": "30px circle" },
+      "states": ["rest", "draft", "busy (go-stop)", "failed (cp-alert)", "attaching", "commands/@ palette"],
+      "dont": ["a second composer for the same thread", "a legend while the draft is empty", "a failed send that clears the text", "the hint as a sentence instead of a <kbd>", "a dialog over the composer for a send error"]
+    },
+    {
+      "id": "topbar",
+      "page": "headers.html",
+      "source": "src/styles/rail.css:145",
+      "when": "every page: where the member is in the workspace, plus the two searchable tools",
+      "classes": ["topbar", "crumbs", "sep", "now", "tools", "kbdbtn", "linkbtn"],
+      "skeleton": "<header class=\"topbar\"><div class=\"crumbs\"><a>Studio Nusantara</a><span class=\"sep\">/</span><b class=\"now\">Andi Pratama</b></div><div class=\"tools\"><button class=\"kbdbtn\">Search <kbd>⌘K</kbd></button></div></header>",
+      "tokens": ["--bg", "--border", "--muted", "--ink", "--r-sm", "--fs-meta"],
+      "geometry": { "height": "56px", "padding": "0 28px", "gap": "16px" },
+      "states": ["default", "crumb hover", "at 360"],
+      "dont": ["a second bar with its own crumbs", "an action in the middle", "a breadcrumb that wraps"]
+    },
+    {
+      "id": "entp-bar",
+      "page": "headers.html",
+      "source": "src/styles/directory.css:771",
+      "when": "a detail page's second row: the way back, the subject, one filled action",
+      "classes": ["entp-bar", "back", "entp-crumb", "spacer", "entp-actions"],
+      "skeleton": "<div class=\"entp-bar\"><button class=\"back\">‹ Entities</button><span class=\"entp-crumb\">Andi Pratama</span><span class=\"spacer\"></span><div class=\"entp-actions\"><button class=\"btn btn-ink\">Chat</button></div></div>",
+      "tokens": ["--bg", "--border", "--view-pad", "--r-sm", "--fs-micro"],
+      "geometry": { "height": "56px", "gutter": "0 var(--view-pad)", "back": "30px", "action": "32px" },
+      "states": ["stuck at the top", "page at rest", "narrow window"],
+      "dont": ["a bar inside the reading measure", "a second filled button", "a crumb that restates the top bar"]
+    },
+    {
+      "id": "hero",
+      "page": "headers.html",
+      "source": "src/styles/backdrops.css:124, directory.css:829, 835",
+      "when": "the head of a detail page: an identity, its state, and one number that grows",
+      "classes": ["entp-hero", "entp-hero-inner", "entp-idhead", "entp-picker", "mk-btn", "entp-title", "eyebrow", "entp-desc", "entp-chips", "entp-chip", "state", "entp-xp", "entp-lv", "entp-xp-main", "entp-xp-head", "entp-xp-track", "entp-xp-foot", "mark"],
+      "skeleton": "<section class=\"entp-hero\" style=\"--hero: var(--accent)\"><div class=\"pxbg pxbg--hero\">…</div><div class=\"entp-hero-inner\"><header class=\"entp-idhead\"><button class=\"mk-btn entp-picker\">…</button><div class=\"entp-title\"><p class=\"eyebrow\">Entity · …</p><h1>Andi Pratama</h1><div class=\"entp-chips\">…</div></div></header><aside class=\"entp-xp\"><div class=\"entp-lv\">LV 07</div><div class=\"entp-xp-track\"><i style=\"width:64%\"></i></div></aside></div></section>",
+      "tokens": ["--hero", "--r-lg", "--r-md", "--r-xs", "--fs-h2", "--fs-micro"],
+      "geometry": { "padding": "22px 24px", "gap": "26px", "picker": "66px", "track": "12px" },
+      "states": ["live", "fail", "no skills", "level up", "reduced motion"],
+      "motion": "the card's own .pxbg (grid 12s, 18 pixels, scan 7s) and the track's width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); the card itself does not fade in",
+      "dont": ["a hero without --hero published", "an entrance animation on the card", "the accent as the paper colour", "a photo or a generated face"]
+    },
+    {
+      "id": "pxbg",
+      "page": "headers.html",
+      "source": "src/styles/backdrops.css:1, src/components/PixelBackdrop.vue",
+      "when": "a hero card or the transcript — the one animated background the app ships",
+      "classes": ["pxbg", "pxbg--hero", "pxbg--chat", "pxbg-glow", "pxbg-grid", "pxbg-px", "pxbg-scan"],
+      "skeleton": "<div class=\"pxbg pxbg--hero\" style=\"--px: var(--accent)\" aria-hidden=\"true\"><span class=\"pxbg-glow\"></span><span class=\"pxbg-grid\"></span><i class=\"pxbg-px\" style=\"--dx:6px\"></i><span class=\"pxbg-scan\"></span></div>",
+      "tokens": ["--px", "--accent", "--border-strong", "--muted"],
+      "geometry": { "layer": "absolute, inset 0, contain: paint", "pixel": "2–5px", "grid": "32px hero · 18px chat", "scan": "1px" },
+      "states": ["hero", "chat", "chat active", "reduced motion"],
+      "motion": "pxbg-grid 12s · pxbg-chat-grid 20s · pxbg-float steps(6, end) 6–15s · pxbg-scan 7s — transform and opacity only",
+      "dont": ["a canvas", "a second loop on the same surface", "a field without the card's radius clipping it", "random placement that moves between visits"]
     },
     {
       "id": "tabs",
@@ -298,7 +396,7 @@
     "spacing": "no ladder exists; use 6 / 8 / 10 / 12 / 16 / 20 / 28 / 34 only (census in foundations.html). Do not add a --s-* token without the member's go-ahead."
   },
   "rules": [
-    "A selector introduced in a sheet must exist in this file (enforced by tests/unit/ui-contract.test.cjs).",
+    "A class this file lists must be defined by a sheet, and a class a page draws must be listed here (enforced by tests/unit/design-gallery.test.cjs).",
     "No new class for an existing control. 35 selectors match a button; 8 are the .btn family, 27 are bespoke names — debt, not precedent.",
     "Law lives in DESIGN.md and is linked, never restated, in design/*.html.",
     "Never put --ink on --accent (1.50:1 at night). A filled control pins its own label colour.",
@@ -309,7 +407,6 @@
     "chip primitive is proposed, not shipped",
     "btn loading state is proposed, not shipped",
     "28px .ibtn/.btn-sm vs the 44px touch minimum — hit-area expansion unverified",
-    "design/ location: repo root vs docs/",
     "Geist does not load from file:// — the gallery uses the system fallback"
   ]
 }

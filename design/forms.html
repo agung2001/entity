@@ -118,7 +118,7 @@ button { font: inherit; color: inherit; }
   background: color-mix(in oklab, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
 }
-.ds-id { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
 .ds-id span {
   font-family: var(--mono);
@@ -773,11 +773,77 @@ h1.ds-h1 {
   }
 }
 
+
+/* demo only: the picker (context.css:292–390) at the app's own values */
+.pickwrap { position: relative; display: flex; flex-direction: column; width: 100%; }
+.pickwrap[data-locked='1'] .pickbtn { cursor: default; opacity: 0.78; }
+.pickwrap[data-locked='1'] .pickbtn:hover { background: none; border-color: transparent; color: var(--ink-2); }
+.pickbtn .ct { flex: none; font-size: var(--fs-label); letter-spacing: 0; color: var(--muted); }
+.pickbtn .ch-lock { width: 10px; height: 10px; flex: none; color: var(--muted); }
+.pick-glyph { flex: none; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.pickmenu { display: block; width: 100%; max-width: 292px; padding: 4px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: 0 12px 30px -10px rgba(10, 10, 10, 0.28), 0 2px 6px -2px rgba(10, 10, 10, 0.07); }
+.pickmenu .ph { padding: 5px 8px 4px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.11em; text-transform: uppercase; color: var(--ink); }
+.psearch { display: flex; align-items: center; gap: 6px; margin: 0 2px 4px; padding: 0 7px; height: 28px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); }
+.psearch:focus-within { border-color: var(--ink); background: var(--bg); }
+.psearch svg { width: 12px; height: 12px; flex: none; }
+.psearch input { min-width: 0; flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-small); color: var(--ink); }
+.psearch input::placeholder { color: var(--muted); }
+.pickopt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; background: none; border: 0; border-radius: var(--r-xs); cursor: pointer; font: inherit; font-size: var(--fs-secondary); color: var(--ink); }
+.pickopt:hover { background: var(--surface); }
+.pickopt .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickopt .mt { flex: none; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.03em; color: var(--muted); }
+.pickopt .ck { width: 10px; height: 10px; flex: none; color: var(--ink); opacity: 0; }
+.pickopt[aria-selected='true'] .ck { opacity: 1; }
+.pempty { margin: 0; padding: 9px 8px 7px; font-size: var(--fs-label); color: var(--muted); }
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+
+/* demo only: the goal's "Planned by" field (forms.css:244, context.css:147) */
+.fld-head { display: block; margin-bottom: 5px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.fld-key { margin-left: 5px; padding: 1px 4px; border: 1px solid var(--border); border-radius: var(--r-xs); font-family: var(--mono); font-size: var(--fs-micro); font-weight: 400; line-height: 1.25; color: var(--muted); background: var(--surface); }
+.field-select { display: block; width: 100%; }
+.field-select .pickwrap { width: 100%; }
+.fld-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fld-row .fld-solo { margin-bottom: 8px; }
+.fld-solo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 18px; }
+.fld-row-hint { display: block; margin: -6px 0 18px; }
+.field-select .pickbtn { width: 100%; height: 36px; justify-content: flex-start; gap: 4px; padding: 0 10px; border-color: var(--border-strong); border-radius: var(--r); background: var(--bg); font-size: var(--fs-small); color: var(--ink-2); font-weight: 500; letter-spacing: -0.005em; }
+.pickwrap[data-open='1'] .pickbtn { color: var(--ink); }
+.pickwrap[data-open='1'] .ch { transform: rotate(180deg); color: var(--ink); }
+.pickbtn:focus-visible { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ds-brand--field { width: 16px; height: 16px; }
+.field-select .pickmenu { max-height: 320px; overflow: auto; }
+.field-select .pickbtn:hover:not(:disabled) { border-color: var(--muted); }
+.field-select .pickmenu { width: 100%; min-width: 0; max-width: none; }
+.field-select .pickbtn .mark, .field-select .pickopt .mark { width: 16px; height: 16px; flex: none; }
 </style>
 </head>
 <body>
 <header class="ds-top">
-  <div class="ds-id"><b>Entity</b><span>design system</span></div>
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
   <div class="ds-top-spacer"></div>
   <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
   <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
@@ -786,7 +852,7 @@ h1.ds-h1 {
 </header>
 <div class="ds-body">
   <nav class="ds-nav" aria-label="Design system pages">
-    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html" aria-current="page"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a>
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html" aria-current="page"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
   </nav>
   <main class="ds-main">
     <p class="ds-eyebrow">Entity · design system · 03</p>
@@ -893,6 +959,123 @@ h1.ds-h1 {
 </section>
 
 <section class="ds-sec">
+  <h2>Planned by <em>the goal form's entity picker</em></h2>
+  <p>This is the app's default dropdown, and New goal is where it is: a <code>.fld-row</code> of two <code>.fld-solo</code> fields — <b>Planned by</b> and <b>Harness</b> — each one a <code>.field-select</code> holding a single <code>.pickbtn</code>, with the hint under the pair. Nothing here is a native <code>&lt;select&gt;</code>, and the menu opens 6&nbsp;px under the trigger, at exactly the trigger's width.</p>
+  <div class="ds-stage ds-stage--bg" style="max-width:680px">
+    <div class="fld-row">
+      <div class="fld-solo">
+        <label class="fld-head">Planned by <kbd class="fld-key">⌥⇧2</kbd></label>
+        <div class="field-select">
+          <div class="pickwrap" data-locked="0">
+            <button class="pickbtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Planned by: Andi Pratama">
+              <span class="ds-brand ds-brand--field" data-mark="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+              <span class="pick-glyph" data-mood-glyph="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+              <span class="nm">Andi Pratama</span>
+              <svg class="ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="fld-solo">
+        <label class="fld-head">Harness</label>
+        <div class="field-select">
+          <div class="pickwrap" data-locked="0">
+            <button class="pickbtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Harness: Claude Code">
+              <svg class="harness-icon" data-mark="claude" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" /></svg>
+              <span class="nm">Claude Code</span>
+              <svg class="ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <span class="hint fld-row-hint">Who writes the plan. Its harness runs the draft and its skills are the ones the composer offers — not who the tasks are for.</span>
+  </div>
+
+  <div class="ds-stage ds-stage--bg" style="max-width:420px;margin-top:12px">
+    <p class="ds-cap">open · the menu takes the field's width</p>
+    <div class="fld-solo" style="margin-bottom:0">
+      <label class="fld-head">Planned by <kbd class="fld-key">⌥⇧2</kbd></label>
+      <div class="field-select">
+        <div class="pickwrap" data-open="1">
+          <button class="pickbtn" type="button" aria-haspopup="listbox" aria-expanded="true" aria-label="Planned by: Andi Pratama">
+            <span class="ds-brand ds-brand--field" data-mark="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+            <span class="pick-glyph" data-mood-glyph="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+            <span class="nm">Andi Pratama</span>
+            <svg class="ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="pickmenu" role="listbox" aria-label="Planned by" style="margin-top:6px;width:100%;max-width:none">
+        <div class="ph">Planned by</div>
+        <label class="psearch">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.4" /><path d="M10.3 10.3L13.6 13.6" /></svg>
+          <input type="search" placeholder="Search…" aria-label="Search Planned by">
+        </label>
+        <button class="pickopt" type="button" role="option" aria-selected="true">
+          <span class="ds-brand ds-brand--field" data-mark="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+          <span class="pick-glyph" data-mood-glyph="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+          <span class="nm">Andi Pratama</span>
+          <span class="mt">Claude Code</span>
+          <svg class="ck" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.4l2 2 4-4.8" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </button>
+        <button class="pickopt" type="button" role="option" aria-selected="false">
+          <span class="ds-brand ds-brand--field" data-mark="Blake Surya" data-mood="cool" aria-hidden="true"></span>
+          <span class="pick-glyph" data-mood-glyph="Blake Surya" data-mood="cool" aria-hidden="true"></span>
+          <span class="nm">Blake Surya</span>
+          <span class="mt">Codex</span>
+          <svg class="ck" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.4l2 2 4-4.8" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </button>
+        <button class="pickopt" type="button" role="option" aria-selected="false">
+          <span class="ds-brand ds-brand--field" data-mark="Casey Nugroho" data-mood="focus" aria-hidden="true"></span>
+          <span class="pick-glyph" data-mood-glyph="Casey Nugroho" data-mood="focus" data-mood="happy" aria-hidden="true"></span>
+          <span class="nm">Casey Nugroho</span>
+          <span class="mt">Gemini</span>
+          <svg class="ck" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.4l2 2 4-4.8" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ds-stage ds-stage--bg" style="max-width:420px;margin-top:12px">
+    <p class="ds-cap">locked · the same field as a chat's context, after the first turn</p>
+    <div class="fld-solo" style="margin-bottom:0">
+      <label class="fld-head">Entity</label>
+      <div class="field-select">
+        <div class="pickwrap" data-locked="1">
+          <button class="pickbtn" type="button" disabled aria-expanded="false" aria-label="Entity: Andi Pratama, locked">
+            <span class="ds-brand ds-brand--field" data-mark="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+            <span class="pick-glyph" data-mood-glyph="Andi Pratama" data-mood="happy" aria-hidden="true"></span>
+            <span class="nm">Andi Pratama</span>
+            <svg class="ch ch-lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3.6" y="7" width="8.8" height="6.2" rx="1.4" /><path d="M5.6 7V5.3a2.4 2.4 0 014.8 0V7" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Row</td><td><code>.fld-row</code>: two columns, <code>repeat(2, minmax(0, 1fr))</code>, gap 12; one column below 700&nbsp;px</td><td>goals.css:2341</td></tr>
+      <tr><td>Field</td><td><code>.fld-solo</code> &gt; <code>.fld-head</code> + <code>.field-select</code> &gt; <code>.pickwrap</code> &gt; <code>.pickbtn</code></td><td>forms.css:244</td></tr>
+      <tr><td>Label</td><td><code>.fld-head</code>: mono <code>--fs-micro</code>, 0.09em, uppercase, <code>--muted</code>; key in <code>.fld-key</code>, 4&nbsp;px after the word</td><td>goals.css:2392</td></tr>
+      <tr><td>Trigger</td><td>36&nbsp;px, <code>--r</code>, <code>--bg</code>, <code>--border-strong</code>, gap 4, <code>--ink-2</code> at rest — the <code>.field-select</code> overrides the 24&nbsp;px base button</td><td>forms.css:251</td></tr>
+      <tr><td>Identity</td><td>The entity mark at 16&nbsp;px, then its mood glyph in <code>.pick-glyph</code>, then <code>.nm</code>, then the caret <code>.ch</code> 8×8</td><td>PickMenu.vue:207</td></tr>
+      <tr><td>Menu</td><td><code>.pickmenu</code> at the trigger's width, <code>top: rect.bottom + 6</code>, max height 320, teleported to <code>&lt;body&gt;</code></td><td>PickMenu.vue:67</td></tr>
+      <tr><td>Head</td><td><code>.ph</code>: mono <code>--fs-micro</code>, 0.11em, uppercase, <code>--ink</code> — the axis name, nothing else</td><td>context.css:308</td></tr>
+      <tr><td>Search</td><td><code>.psearch</code> 28&nbsp;px, magnifier 12, “Search…”, focus border <code>--ink</code></td><td>context.css:316</td></tr>
+      <tr><td>Option</td><td><code>.pickopt</code> <code>6px 8px</code>: mark, glyph, name, the entity's harness in <code>.mt</code>, check <code>.ck</code> only when selected</td><td>context.css:349</td></tr>
+      <tr><td>Open</td><td>Caret rotates 180°, text <code>--ink</code>, border stays <code>--border-strong</code></td><td>context.css:283</td></tr>
+      <tr><td>Locked</td><td><code>.pickwrap[data-locked='1']</code>: opacity .78, caret .4, caret replaced by <code>.ch.ch-lock</code> in a chat</td><td>context.css:239</td></tr>
+    </tbody>
+  </table>
+  <div class="ds-call">
+    <div><b>The identity in that trigger is an SVG, not a letter.</b> <code>design/entity-mark.js</code> (a copy of <code>src/composables/entityMark.js</code>) generates it: a 9 × 9 field of 4&nbsp;px cells inside <code>viewBox="-21 -21 50 50"</code>, extruded onto two depth layers, drawn with <code>shape-rendering="crispEdges"</code>. One drawing, scaled: 16&nbsp;px in this field and every menu row, 26&nbsp;px in a roster, 66&nbsp;px in a header.</div>
+  </div>
+</section>
+
+<section class="ds-sec">
   <h2>Field states, drawn</h2>
   <div class="ds-stage ds-stage--bg">
     <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
@@ -995,5 +1178,27 @@ h1.ds-h1 {
     try{localStorage.setItem(K,next);}catch(e){}
   });
 })();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){
+  if (!window.EntityMark) return;
+  document.querySelectorAll('[data-mark]').forEach(function (el) {
+    var mood = el.getAttribute('data-mood');
+    window.EntityMark.hydrateMark(el, {
+      mini: !el.hasAttribute('data-animate'),
+      animate: el.hasAttribute('data-animate'),
+      badge: el.hasAttribute('data-badge'),
+      entity: el.getAttribute('data-mark'),
+      mark: mood
+        ? { mood: mood, color: 'sun', shape: 'squircle' }
+        : window.EntityMark.markFor('', el.getAttribute('data-mark')),
+    });
+  });
+  document.querySelectorAll('[data-mood-glyph]').forEach(function (el) {
+    var id = el.getAttribute('data-mood') || window.EntityMark.markFor('', el.getAttribute('data-mood-glyph')).mood;
+    var mood = window.EntityMark.MOODS.filter(function (m) { return m.id === id; })[0];
+    if (mood && mood.glyph) el.textContent = mood.glyph;
+  });
+})();</script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
 </body>
 </html>
