@@ -67,6 +67,7 @@
     "echarts": "^5.6.0",
     "electron-updater": "^6.8.11",
     "marked": "^18.2.0",
+    "mermaid": "^12.4.1",
     "unzipper": "^0.12.5",
     "vue": "^3.5.45",
     "vue-router": "^4.6.4",

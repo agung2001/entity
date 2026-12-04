@@ -719,6 +719,54 @@
   padding: 0;
   background: none;
 }
+/* A Mermaid fence is a figure in the document, so it keeps the same margin as a
+   table and is never wider than the column: Mermaid draws at the size it
+   computed (nothing is ever upscaled) and a diagram wider than the column is
+   scaled to fit, the way every Markdown host previews one — a clipped diagram
+   with a scrollbar nobody can see is content hiding. */
+.md-richtext .md-diagram {
+  margin: 12px 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.md-richtext .md-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+/* The skeleton is the diagram's box, not a row: it holds the height the fence
+   will take, so the page does not jump when the chunk lands. */
+.md-richtext .md-diagram-skel {
+  height: 120px;
+}
+/* A fence that did not parse says why in one line and keeps its source below:
+   the reason a diagram is missing is worth more than the diagram. */
+.md-richtext .md-diagram-stop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--danger) 38%, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+}
+.md-richtext .md-diagram-stop span {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+.md-richtext .md-diagram pre {
+  margin: 0;
+}
 .md-richtext hr {
   margin: 20px 0;
   border: 0;

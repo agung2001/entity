@@ -92,6 +92,49 @@ lines, send once. The message is a draft — you read it and press send, nothing
 submitted for you. **Copy** puts the same text on the clipboard for a different
 thread or a ticket.
 
+### Markdown artifacts: a diagram is a figure
+
+A `mermaid` fence in a `.md` artifact is **drawn**, not printed. Before, a turn
+that wrote a flow chart into a report shipped a fence full of code to the person
+reading the report; the page showed the diagram's source and the diagram itself
+was nowhere.
+
+```mermaid
+flowchart LR
+  MD["report.md"] --> FENCE["a mermaid fence"]
+  FENCE --> DRAW["a figure on the page"]
+  FENCE --> BACK["written back as the same fence"]
+```
+
+The source does not move. The diagram is a **view over the fence**, not a second
+copy of it: the file keeps the fence byte for byte, which is why saving, `Source`,
+and another editor that has never heard of Mermaid all agree. In the artifact page
+`Editor` shows the figure and `Source` is where the fence is edited — the same
+division the HTML preview makes, for the same reason.
+
+- The two tags are `mermaid` and `mmd`. A fence that names **no** language is also
+  treated as one when it opens with a declaration (`graph TD`,
+  `sequenceDiagram`, `erDiagram`, …), because a model does not always tag it.
+  `graph` and `flowchart` must carry their direction, so a code fence that merely
+  starts with the word `graph` stays code.
+- A fence that does not parse keeps its **source on the page** under one line
+  saying why. A diagram that vanished into a blank card would hide both the
+  mistake and the text that fixes it.
+- The diagram is drawn in the app's own palette, in both themes: Mermaid's `base`
+  theme is fed from the tokens (`--bg`, `--ink`, `--surface-2`, …), so a figure
+  is the document's ink rather than Mermaid's purple. Edge labels included —
+  Mermaid's own `dark` theme drew them dark-on-dark.
+- Mermaid is its own chunk, fetched the first time a document has a diagram and
+  never before, exactly as the Markdown parser is. Drawings are cached by source
+  and theme, so switching `Editor` → `Source` → `Editor` does not redraw.
+- Nothing in a fence can act: `securityLevel: 'strict'` is the setting, so a
+  label is text and a click is not a handler. A document is content, not a
+  script host.
+
+This is the shared rich-text surface, so an entity file with a diagram in it
+reads the same way. Chat replies still print a fence as code — the same treatment
+is a natural next step, not part of this one.
+
 ### The page as a dialog
 
 An artifact card in a conversation opens this page **over the conversation** — full

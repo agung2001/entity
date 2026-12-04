@@ -1,12 +1,32 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EditorContent, useEditor } from '@tiptap/vue-3'
+import { EditorContent, VueNodeViewRenderer, useEditor } from '@tiptap/vue-3'
 import { StarterKit } from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
 import { Image } from '@tiptap/extension-image'
+import CodeBlock from '@tiptap/extension-code-block'
+import MermaidDiagram from '@/components/MermaidDiagram.vue'
+import { isMermaid } from '@/lib/mermaid'
 import { useDialogDismiss } from '@/composables/useDialog'
+
+/**
+ * A ```mermaid fence is drawn, not printed.
+ *
+ * The node view replaces how that one language of code block looks and hands
+ * every other block back to ProseMirror — `undefined` means "render it the
+ * default way" — so a `js` fence is still the editable block it was, and a
+ * diagram is a view of the source rather than a second copy of it. The node is
+ * untouched, so `getMarkdown()` writes the fence back exactly as it arrived.
+ */
+const MermaidBlock = CodeBlock.extend({
+  addNodeView() {
+    const draw = VueNodeViewRenderer(MermaidDiagram)
+    return (props) =>
+      isMermaid(props.node.attrs.language, props.node.textContent) ? draw(props) : undefined
+  },
+})
 
 /**
  * The rich-text host: Tiptap over the same Markdown the file holds. It is loaded
@@ -46,7 +66,10 @@ const editor = useEditor({
   extensions: [
     /* A link in an Instructions file is text, not a card: link it while typing,
        never follow one on a click — this is an editor. */
-    StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+    StarterKit.configure({ link: { openOnClick: false, autolink: true }, codeBlock: false }),
+    /* Code blocks come back in as the extension above, which is the same node
+       as StarterKit's with one language given a view of its own. */
+    MermaidBlock,
     /* GFM, not plain CommonMark: `|` tables are how a brief is written, and a
        document is opened to be read before it is edited. Not resizable — a
        handle on a column edge is a pointer target nobody asked for in prose. */
