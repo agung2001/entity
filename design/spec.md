@@ -267,7 +267,8 @@ Checkable, in order of importance:
     allow-list) and `npm run build` does not copy it into `dist/`.
 12. `tests/unit/design-gallery.test.cjs` gains the class registry: a selector introduced in a sheet
     that is absent from `contract.json` fails `npm test`.
-13. `npm test` runs in CI (`.github/workflows/` — currently only `release.yml` exists).
+13. `npm test` is the gate: it includes the gallery guard, and it runs in the team's own CI — not in
+    GitHub Actions, which only builds releases here.
 
 ---
 
