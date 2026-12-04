@@ -60,6 +60,28 @@ test('a custom PNPM_HOME is added, with and without its bin directory', () => {
   assert.ok(dirs.includes(path.join(pnpmHome, 'bin')))
 })
 
+test('windows finds the nodejs directories the machine PATH hides', () => {
+  /* The Node.js installer writes `C:\Program Files\nodejs` into the machine PATH
+     in the registry, which a running process never sees. */
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-winnode-'))
+  const programFiles = path.join(root, 'Program Files')
+  const localAppData = path.join(root, 'LocalAppData')
+  const machine = path.join(programFiles, 'nodejs')
+  const user = path.join(localAppData, 'Programs', 'nodejs')
+  fs.mkdirSync(machine, { recursive: true })
+  fs.mkdirSync(user, { recursive: true })
+
+  const env = { PATH: '', ProgramFiles: programFiles, LOCALAPPDATA: localAppData }
+  const dirs = ensureGuiPath({ platform: 'win32', home: root, env }).split(path.delimiter)
+
+  assert.ok(dirs.includes(machine))
+  assert.ok(dirs.includes(user))
+  /* No ProgramFiles(x86) in this env, and a directory that does not exist is not
+     kept, exactly as on POSIX. */
+  assert.ok(!dirs.some((dir) => dir.includes('(x86)')))
+  assert.equal(env.Path, dirs.join(path.delimiter))
+})
+
 test('version-manager bins are ordered newest first', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-path-'))
   const nvm = path.join(home, '.nvm', 'versions', 'node')

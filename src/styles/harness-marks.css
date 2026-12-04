@@ -1,0 +1,85 @@
+/* Brand colour for `HarnessIcon.vue`.
+ *
+ * Every mark keeps its geometry and its root `fill="currentColor"` — the
+ * presentation attribute is the fallback for any name this sheet does not
+ * name. A CSS `fill` beats that attribute, which is why the attribute stays.
+ *
+ * `all` (the nine-dot grid), `agents` (the shared-skills node) and the `v-else`
+ * sparkle are the app's own glyphs, not brands: they keep `currentColor` and
+ * are deliberately absent below.
+ *
+ * Where each colour came from:
+ *   claude      Anthropic's coral — the mark's own fill.
+ *   codex       OpenAI's knot is ink by design; openai.com ships #fff/#000
+ *               swapped by prefers-color-scheme, so a neutral is honest.
+ *   opencode    opencode's own favicon greys (#131010 / #5A5858).
+ *   gemini      the mark's own fill.
+ *   ollama      ollama publishes no colour; the mark follows the ink.
+ *   pi          pi.dev's favicon; the mark is black/white by design.
+ *   antigravity antigravity's own mark palette.
+ *   hermes      hermes-agent.nousresearch.com is electric blue.
+ *   node / npm  the brands' own colours, on the mono paths from thesvg.org.
+ *
+ * Each pair is day / night, so a mark reads on both plates.
+ */
+.harness-icon[data-mark='claude'] {
+  fill: #d97757;
+}
+.harness-icon[data-mark='codex'] {
+  fill: #4b4b4b;
+}
+.harness-icon[data-mark='opencode'] {
+  fill: #5a5858;
+}
+.harness-icon[data-mark='gemini'] {
+  fill: #8e75b2;
+}
+.harness-icon[data-mark='ollama'] {
+  fill: #2b2b2b;
+}
+.harness-icon[data-mark='pi'] {
+  fill: #111111;
+}
+.harness-icon[data-mark='antigravity'] {
+  fill: #3186ff;
+}
+.harness-icon[data-mark='hermes'] {
+  fill: #0000f2;
+}
+.harness-icon[data-mark='node'] {
+  fill: #5fa04e;
+}
+.harness-icon[data-mark='npm'] {
+  fill: #cb3837;
+}
+
+:root[data-theme='dark'] .harness-icon[data-mark='claude'] {
+  fill: #e08a6b;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='codex'] {
+  fill: #c9c4bc;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='opencode'] {
+  fill: #c0bbb2;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='gemini'] {
+  fill: #a692ce;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='ollama'] {
+  fill: #e6e1d6;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='pi'] {
+  fill: #f6f6f6;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='antigravity'] {
+  fill: #6fa8ff;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='hermes'] {
+  fill: #7a7aff;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='node'] {
+  fill: #7fc46e;
+}
+:root[data-theme='dark'] .harness-icon[data-mark='npm'] {
+  fill: #e0696a;
+}
