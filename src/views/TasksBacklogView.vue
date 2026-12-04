@@ -13,17 +13,21 @@
  * about the row you just pressed, not about a reload. Leaving commits: the write
  * already happened, and the next read simply finds the row under Done.
  *
- * The Add-a-task dialog is `TaskDialog` (task 4); here the strip is the fast
+ * The Add-a-task dialog is the shipped `TaskDialog`, opened by `New task`, by the
+ * empty state and by its key; the strip above the table is the one-field fast
  * path, and the row's own dialog is where priority, effort, entity and date live.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import PickMenu from '@/components/PickMenu.vue'
+import TaskDialog from '@/components/goal/TaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import TasksSubnav from '@/components/goal/TasksSubnav.vue'
+import { dialogDepth } from '@/composables/useDialog'
 import { PRIORITY_ORDER, daysTo, priorityWord } from '@/lib/goals'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { plural } from '@/lib/transfer'
 import { hub } from '@/stores/hub'
 import {
@@ -33,6 +37,7 @@ import {
   goals,
   loadGoals,
   openGoals,
+  openTaskCount,
   openTasks,
   removeTaskById,
   tickTaskById,
@@ -70,6 +75,10 @@ const ticked = ref(new Set())
 const tickError = ref('')
 const pageError = ref('')
 const editing = ref(null)
+const newOpen = ref(false)
+/* the key is printed on the page's primary and handled by the page; inside the
+   dialog the dialog answers its own two field keys */
+const newKey = shortcutLabel('task-new')
 
 onMounted(() => {
   if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
@@ -214,9 +223,41 @@ function escapeStrip() {
   else stripEl.value?.blur()
 }
 
-function focusStrip() {
-  stripEl.value?.focus()
+/** `New task` and the empty state open the shipped dialog, not a second form. */
+function openNew() {
+  newOpen.value = true
 }
+
+/** The dialog's answer becomes one loose task: one field, no planning turn. */
+async function submitNew(title, entity) {
+  newOpen.value = false
+  const value = String(title || '').trim()
+  if (!value) return
+  pageError.value = ''
+  try {
+    await createTask({ title: value, entity: String(entity || '').trim() }, workspace.value)
+  } catch (problem) {
+    pageError.value = problem?.message || 'The task was not added.'
+  }
+}
+
+/**
+ * The page's key. A modal owns the keyboard while it is open, and a key typed
+ * into a field is text, not a command — both rules are DESIGN.md's.
+ */
+function onKey(event) {
+  if (event.defaultPrevented) return
+  if (dialogDepth()) return
+  const el = event.target
+  if (el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (matchesShortcut('task-new', event)) {
+    event.preventDefault()
+    openNew()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 /* ── the tick ──────────────────────────────────────────────────────────────
    The write lands first in the row; the answer replaces the list a moment later,
@@ -321,7 +362,9 @@ async function remove(row) {
           </p>
         </div>
         <div class="head-actions">
-          <button class="btn btn-primary" type="button" @click="focusStrip">New task</button>
+          <button class="btn btn-primary" type="button" @click="openNew">
+            New task<span class="btn-kbd">{{ newKey }}</span>
+          </button>
         </div>
       </header>
 
@@ -351,7 +394,7 @@ async function remove(row) {
           plan into this page, or an agent hands one over at the end of a chat.
         </p>
         <div class="row">
-          <button class="btn btn-primary" type="button" @click="focusStrip">Add the first task</button>
+          <button class="btn btn-primary" type="button" @click="openNew">Add the first task</button>
           <router-link class="btn" :to="{ name: 'goal-new', params: { workspace } }">Create a goal</router-link>
         </div>
       </div>
@@ -472,6 +515,16 @@ async function remove(row) {
         </div>
       </template>
     </div>
+
+    <TaskDialog
+      :open="newOpen"
+      :agent="agent"
+      :harness="agent.harness || ''"
+      :plan-size="openTaskCount()"
+      :entity-options="entityOptions"
+      @close="newOpen = false"
+      @submit="submitNew"
+    />
 
     <TaskEditDialog
       :open="Boolean(editing)"
