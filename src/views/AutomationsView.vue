@@ -214,74 +214,86 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         </div>
       </div>
 
-      <template v-else-if="!automations.items.length">
-        <div class="blank">
-          <NavIcon name="clock" />
-          <h3>No automations yet</h3>
-          <p>
-            An automation is a saved turn with a reason to start it. Pick a starting point — you can edit
-            every word of it before it exists.
-          </p>
-          <div class="row">
-            <button class="btn btn-primary" type="button" @click="openDialog()">New automation</button>
-          </div>
-        </div>
-        <div class="cxns">
-          <button v-for="(entry, index) in SAMPLES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
-            <span class="cxn-mk">{{ String(index + 1).padStart(2, '0') }}</span>
-            <span class="cxn-b">
-              <b>{{ entry.name }}</b>
-              <span>{{ entry.summary }}</span>
-              <span class="uses">{{ entry.uses }}</span>
-            </span>
-            <span class="go">Use</span>
-          </button>
-        </div>
-      </template>
-
       <template v-else>
-        <div class="alist">
-          <div class="ahead">
-            <span></span><span>Name</span><span>Entity</span><span>Trigger</span><span>Status</span><span>Last run</span><span></span>
+        <template v-if="!total">
+          <div class="blank">
+            <NavIcon name="clock" />
+            <h3>No automations yet</h3>
+            <p>
+              An automation is a saved turn with a reason to start it. Pick a starting point — you can edit
+              every word of it before it exists.
+            </p>
+            <div class="row">
+              <button class="btn btn-primary" type="button" @click="openDialog()">New automation</button>
+            </div>
           </div>
-          <div v-if="rows.length" class="arows">
-            <AutomationRow
-              v-for="row in rows"
-              :key="row.id"
-              :automation="row"
-              :fresh="fresh === row.id"
-              :workspace="workspace"
-              @action="onAction"
-            />
-          </div>
-          <p v-else class="pempty">
-            No automation is <b>{{ filter }}</b>. The filter is still the one you set — <b>All</b> shows every
-            row, archived included.
-          </p>
-        </div>
+        </template>
 
-        <div v-if="counts.blocked" class="notebar" role="status">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-            <circle cx="8" cy="8" r="5.6" />
-            <path d="M8 7.2v3.4M8 5.4v.1" />
-          </svg>
-          <p>
-            <b>Waiting for a machine.</b>
-            {{ counts.blocked === 1 ? 'One automation cannot run' : `${counts.blocked} automations cannot run` }}
-            until a harness is bound.
+        <template v-else>
+          <div class="alist">
+            <div class="ahead">
+              <span></span><span>Name</span><span>Entity</span><span>Trigger</span><span>Status</span><span>Last run</span><span></span>
+            </div>
+            <div v-if="rows.length" class="arows">
+              <AutomationRow
+                v-for="row in rows"
+                :key="row.id"
+                :automation="row"
+                :fresh="fresh === row.id"
+                :workspace="workspace"
+                @action="onAction"
+              />
+            </div>
+            <p v-else class="pempty">
+              No automation is <b>{{ filter }}</b>. The filter is still the one you set — <b>All</b> shows every
+              row, archived included.
+            </p>
+          </div>
+
+          <div v-if="counts.blocked" class="notebar" role="status">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.6" />
+              <path d="M8 7.2v3.4M8 5.4v.1" />
+            </svg>
+            <p>
+              <b>Waiting for a machine.</b>
+              {{ counts.blocked === 1 ? 'One automation cannot run' : `${counts.blocked} automations cannot run` }}
+              until a harness is bound.
+            </p>
+            <div class="grow-r">
+              <button class="btn btn-sm" type="button" @click="router.push({ name: 'machines', params: { workspace } })">
+                Bind a machine
+              </button>
+            </div>
+          </div>
+
+          <p class="ctx-note">
+            Sorted <b>blocked → paused → active → archived</b>, then by the soonest firing, so the thing that is
+            quietly not running is never below the fold. A paused automation keeps its trigger, its next firing
+            and its history.
           </p>
-          <div class="grow-r">
-            <button class="btn btn-sm" type="button" @click="router.push({ name: 'machines', params: { workspace } })">
-              Bind a machine
+        </template>
+
+        <!-- The samples stay reachable once the first automation exists: a workspace
+             with one row has a page of empty stage under it, and the next step is one
+             of these six rather than nothing. They are the empty state's own list, so
+             the page and the dialog cannot disagree about what a starting point is. -->
+        <section v-if="!rows.length || total < 4" class="starting">
+          <p v-if="total" class="starting-h">
+            Starting points <span>· {{ SAMPLES.length }} saved turns — pick one and edit every word before it exists</span>
+          </p>
+          <div class="cxns">
+            <button v-for="(entry, index) in SAMPLES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
+              <span class="cxn-mk">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span class="cxn-b">
+                <b>{{ entry.name }}</b>
+                <span>{{ entry.summary }}</span>
+                <span class="uses">{{ entry.uses }}</span>
+              </span>
+              <span class="go">Use</span>
             </button>
           </div>
-        </div>
-
-        <p class="ctx-note">
-          Sorted <b>blocked → paused → active → archived</b>, then by the soonest firing, so the thing that is
-          quietly not running is never below the fold. A paused automation keeps its trigger, its next firing
-          and its history.
-        </p>
+        </section>
       </template>
     </div>
 

@@ -37,8 +37,7 @@
 /* The header arrives once, then stays still: a page whose title keeps moving is a
    page you cannot read, and motion under a sticky glass bar is the app's answer to
    "alive" — the sky already drifts behind it. */
-.automations-page .page-head,
-.automations-page .dhead {
+.automations-page .page-head {
   animation: automation-head-in 220ms ease-out both;
 }
 @keyframes automation-head-in {
@@ -446,6 +445,22 @@
   justify-content: center;
   gap: 8px;
   margin-top: 14px;
+}
+.automations-page .starting {
+  margin-top: 18px;
+}
+.automations-page .starting-h {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automations-page .starting-h span {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
 }
 .automations-page .cxns {
   margin-top: 16px;
@@ -1314,6 +1329,47 @@
 }
 
 /* ── the automation's own page ────────────────────────────────────────── */
+/* The entity page's hero, reused whole: its dark band, its pixel field, its
+   `--hero` hue, its chips. Only the face is this page's — the automation's own
+   emoji tile, standing where the entity's mark picker stands. */
+.automations-page .automation-hero {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+.automations-page .automation-face {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: var(--fs-h3);
+  line-height: 1;
+}
+.automations-page .automation-face .ico {
+  border: 0;
+  background: none;
+  width: auto;
+  height: auto;
+}
+.automations-page .automation-face .ico-em {
+  /* an emoji carries its own padding, so it takes the biggest ladder step to sit
+     with the weight of the entity page's 44 px mark in the same 52 px slot */
+  font-size: var(--fs-h1);
+}
+.automations-page .automation-hero .entp-title h1 {
+  overflow-wrap: anywhere;
+}
+.automations-page .automation-hero .entp-chips .mark {
+  width: 16px;
+  height: 16px;
+}
+:root:not([data-theme='dark']) .automations-page .automation-face {
+  background: color-mix(in oklab, #fff 72%, transparent);
+  border-color: color-mix(in oklab, var(--hero) 26%, var(--border));
+}
 .automations-page.automation-view {
   /* the containing block the toast measures itself against */
   position: relative;
@@ -1328,37 +1384,6 @@
 }
 .automations-page .dwrap {
   padding: 22px 0 60px;
-}
-.automations-page .dhead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-.automations-page .dhead h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 6px 0 6px;
-  font-size: var(--fs-h2);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  /* a 96-character name is complete here, however it ellipsises in the row */
-  overflow-wrap: anywhere;
-}
-/* the page's face is the row's face: same tile, one size up */
-.automations-page .dhead h1 .ico {
-  flex: none;
-}
-.automations-page .dhead .sub {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-  font-size: var(--fs-secondary);
-  color: var(--muted);
 }
 .automations-page .dgrid {
   display: grid;
@@ -1486,44 +1511,62 @@
   font-size: var(--fs-micro);
   color: var(--ink-2);
 }
-/* four tracks, because a run has four facts: when it started, what started
-   it, what it did, and how long it took */
+/* Three tracks, because a run has three facts a reader uses: when it started,
+   what it did, and how long it took. The trigger column is gone: on an
+   automation's own page every run was started the same way, so it printed the same
+   word eight times and pushed the two columns that differ into the margins. The
+   head and the rows are the list's grammar — `.ahead` over `.arow` — so the log
+   reads as part of this page rather than a table inside a panel. */
 .automations-page .runs {
-  --rt: 104px 74px minmax(0, 1fr) 78px;
+  --rt: 132px minmax(0, 1fr) 72px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
 }
 .automations-page .run-h,
 .automations-page .run-r {
   display: grid;
   grid-template-columns: var(--rt);
   align-items: center;
-  gap: 10px;
-  padding: 6px 0;
+  gap: 12px;
+  padding: 0 12px;
 }
 .automations-page .run-h {
+  height: 28px;
+  background: var(--surface);
   font-family: var(--mono);
   font-size: var(--fs-micro);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--muted);
-  border-bottom: 1px solid var(--border);
 }
 .automations-page .run-r {
+  min-height: 40px;
   border-top: 1px solid var(--border);
+  background: var(--bg);
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--ink-2);
+  transition: background 140ms ease;
 }
-.automations-page .run-r:first-of-type {
-  border-top: 0;
+.automations-page .run-r:hover {
+  background: var(--surface);
 }
 .automations-page .run-r .why {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.automations-page .run-r > :last-child {
+  justify-self: end;
+}
 .automations-page .runs-empty {
-  padding: 8px 0;
+  padding: 12px;
+  border-top: 1px solid var(--border);
   font-size: var(--fs-secondary);
   color: var(--muted);
 }
@@ -1951,7 +1994,6 @@
   }
   .automations-page .arow.is-new,
   .automations-page .page-head,
-  .automations-page .dhead,
   .automation-toast {
     animation: none;
   }

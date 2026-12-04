@@ -25,13 +25,15 @@ import { useRoute, useRouter } from 'vue-router'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
+import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
 import { automationById, firingsOf, loadAutomations, setAutomationStatus, stampRun } from '@/stores/automations'
+import { colorById, markFor } from '@/composables/entityMark'
 import { loadFleet } from '@/stores/fleet'
-import { toast } from '@/stores/hub'
+import { hub, toast } from '@/stores/hub'
 import { clockOf, duration, gap, monthDayOf, outputWord, previewSentence, stampOf } from '@/lib/schedule'
 
 const route = useRoute()
@@ -64,6 +66,14 @@ const history = computed(() => {
     .slice(0, 8)
 })
 
+/* The hero wears the hue of the entity it runs as — the same colour its voxel mark
+   is, so the two faces on this page agree. */
+const heroColor = computed(() => {
+  const entity = record.value?.entity
+  if (!entity) return 'var(--accent)'
+  const mark = markFor(workspace.value, entity, hub.agents.find((entry) => entry.name === entity)?.mark || null)
+  return colorById(mark.color, mark.custom).hex
+})
 const scheduleSentence = computed(() => previewSentence(record.value?.trigger))
 const scheduleNext = computed(() => firings.value[0] || '')
 /** The one word on the schedule row. `Blocked` is not `Off`: the schedule is on
@@ -200,21 +210,32 @@ onMounted(() => {
           </div>
         </div>
 
-        <header class="dhead">
-          <div class="id">
-            <div class="board-eyebrow">Automation <b aria-hidden="true">·</b> {{ record.trigger?.kind === 'webhook' ? 'on a webhook' : 'on a clock' }}</div>
-            <h1><AutomationIcon :icon="record.icon" lg />{{ record.name }}</h1>
-            <div class="sub">
-              <span class="c-agent">
-                <span class="ent">
-                  <EntityMark animate :entity="record.entity" :workspace="workspace" />
-                  <span class="ent-nm">{{ record.entity }}</span>
-                </span>
-              </span>
-              <span>created by {{ record.createdBy || 'a member' }}, {{ monthDayOf(record.createdAt) }}</span>
-            </div>
+        <!-- The entity page's hero, in an automation's words: the face, the name, the
+             promise and the facts on one band, with the pixel field sweeping behind
+             it. Same component, same dark band, same `--hero` hue as the entity's own
+             mark — so the page a row opens looks like the page its entity opens. -->
+        <section class="entp-hero automation-hero" :style="{ '--hero': heroColor }">
+          <PixelBackdrop variant="hero" :color="heroColor" :count="16" />
+          <div class="entp-hero-inner">
+            <header class="entp-idhead">
+              <span class="automation-face" aria-hidden="true"><AutomationIcon :icon="record.icon" /></span>
+              <div class="entp-title">
+                <p class="eyebrow">Automation · {{ record.trigger?.kind === 'webhook' ? 'on a webhook' : 'on a clock' }}</p>
+                <h1>{{ record.name }}</h1>
+                <p class="entp-desc">{{ scheduleSentence }}</p>
+                <div class="entp-chips">
+                  <span class="state" :data-s="record.blocked ? 'fail' : record.status === 'active' ? 'ok' : 'sleep'">
+                    <i aria-hidden="true"></i>{{ statusWord }}
+                  </span>
+                  <span class="entp-chip">{{ outputWord(record.output) }}</span>
+                  <span class="entp-chip"><EntityMark mini :entity="record.entity" :workspace="workspace" />{{ record.entity }}</span>
+                  <span class="entp-chip">run by {{ record.createdBy || 'a member' }}</span>
+                  <span class="entp-chip">created {{ monthDayOf(record.createdAt) }}</span>
+                </div>
+              </div>
+            </header>
           </div>
-        </header>
+        </section>
 
         <div class="dgrid">
           <div class="dcol">
@@ -283,7 +304,7 @@ onMounted(() => {
               <div class="panel-b">
                 <div class="runs">
                   <div class="run-h">
-                    <span>Started</span><span>Trigger</span><span>Result</span><span>Took</span>
+                    <span>Started</span><span>Result</span><span>Took</span>
                   </div>
                   <div v-if="!history.length" class="runs-empty">
                     Nothing has run yet. `Run now` starts one, and a schedule starts one when it fires.
@@ -295,7 +316,6 @@ onMounted(() => {
                     :aria-label="`${stampOf(run.startedAt)}: ${run.status}`"
                   >
                     <span>{{ run.startedAt ? stampOf(run.startedAt) : '—' }}</span>
-                    <span>{{ webhook ? 'webhook' : 'schedule' }}</span>
                     <span class="why">
                       <span class="state" :data-s="run.status === 'ok' ? 'ok' : run.status === 'running' ? 'live' : 'fail'">
                         <i aria-hidden="true"></i>{{ run.status === 'canceled' ? 'stopped' : run.status }}
