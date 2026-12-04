@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
+import UiIcon from '@/components/UiIcon.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
@@ -40,10 +41,14 @@ const pickKeys = {
   harness: shortcutLabel('pick-harness'),
   model: shortcutLabel('pick-model'),
 }
+/* The team tab's own two verbs, and the key that flips the strip. */
+const tabKey = shortcutLabel('new-thread-tab')
+const teamKeys = { purpose: shortcutLabel('pick-purpose'), add: shortcutLabel('add-member') }
 const entityPick = ref(null)
 const machinePick = ref(null)
 const harnessPick = ref(null)
 const modelField = ref(null)
+const purposeField = ref(null)
 /* The dialog is now fully keyboard-driven: it opens on the first picker, each
    picker takes arrows and Enter, and the combo below files the thread without
    reaching for the mouse. */
@@ -163,11 +168,28 @@ function useEntityModel() {
   form.model = form.harness === agent.value.harness ? agent.value.model || '' : ''
 }
 
+/* The entity list is the main process's and can land after this dialog opens.
+   A dialog that opened first would sit on a placeholder — and with no entity,
+   no default model either — so the first agent settles the field once it is
+   known. A person who already picked one is left alone. */
+watch(
+  () => hub.agents,
+  (agents) => {
+    if (!props.open || form.entity || !agents?.length) return
+    form.entity = agents[0].id
+  },
+  { deep: true },
+)
+
 function reset() {
   const defaults = props.defaults || {}
   const last = hub.chat.last || {}
   resetting.value = true
-  form.entity = defaults.entity || last.entity || hub.agents[0]?.id || ''
+  /* A remembered entity can belong to another workspace — the rail keeps the
+     last thread's context across a switch — so it is only this dialog's default
+     when this workspace still has it. Otherwise the first entity is. */
+  const known = (id) => Boolean(id && agentById(id))
+  form.entity = [defaults.entity, last.entity].find(known) || hub.agents[0]?.id || ''
   const wantedMachine = defaults.machine || last.machine || machines.value[0]?.id || 'local'
   form.machine = machines.value.some((entry) => entry.id === wantedMachine)
     ? wantedMachine
@@ -317,6 +339,23 @@ function onKey(event) {
     submit()
     return
   }
+  if (matchesShortcut('new-thread-tab', event)) {
+    event.preventDefault()
+    tab.value = tab.value === 'single' ? 'team' : 'single'
+    return
+  }
+  if (tab.value === 'team') {
+    if (matchesShortcut('pick-purpose', event)) {
+      event.preventDefault()
+      purposeField.value?.focus?.()
+      return
+    }
+    if (matchesShortcut('add-member', event)) {
+      event.preventDefault()
+      addMember()
+      return
+    }
+  }
   const pickers = [
     ['pick-entity', entityPick],
     ['pick-machine', machinePick],
@@ -337,7 +376,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 function addMember() {
   if (team.members.length >= MAX_MEMBERS) return
-  team.members.push({ name: '', role: 'worker', harness: form.harness, model: '' })
+  /* The roster picks for you, the way the leader row does: the next entity that
+     is not on the team yet, with its own harness and model. */
+  const taken = new Set([form.entity, ...team.members.map((member) => member.name)])
+  const next = hub.agents.find((item) => !taken.has(item.id)) || null
+  team.members.push({
+    name: next?.id || '',
+    role: 'worker',
+    harness: next?.harness || form.harness,
+    model: next?.model || '',
+  })
 }
 
 function removeMember(index) {
@@ -440,12 +488,10 @@ async function submit() {
       </button>
     </div>
 
-    <div class="nt-tabs" role="tablist" aria-label="Single or team">
+    <div class="tabs" role="tablist" aria-label="Single or team">
       <button
         type="button"
         role="tab"
-        class="nt-tab"
-        :data-on="tab === 'single' ? '1' : '0'"
         :aria-selected="tab === 'single' ? 'true' : 'false'"
         :disabled="busy"
         @click="tab = 'single'"
@@ -455,14 +501,13 @@ async function submit() {
       <button
         type="button"
         role="tab"
-        class="nt-tab"
-        :data-on="tab === 'team' ? '1' : '0'"
         :aria-selected="tab === 'team' ? 'true' : 'false'"
         :disabled="busy"
         @click="tab = 'team'"
       >
         Team
       </button>
+      <span class="nt-tab-hint"><kbd>{{ tabKey }}</kbd> switch</span>
     </div>
 
     <form ref="body" class="mo-body thread-body newthread-body" @submit.prevent="submit">
@@ -643,72 +688,88 @@ async function submit() {
       <template v-if="tab === 'team'">
         <div class="fld">
           <span class="lbl">Members <em class="opt">{{ team.members.length }}/{{ MAX_MEMBERS }}</em></span>
-          <div v-for="(member, index) in team.members" :key="index" class="nt-member">
-            <PickMenu
-              class="field-select nt-member-who"
-              head="Entity"
-              icons="entity"
-              :options="entityOptions"
-              :model-value="member.name"
-              :disabled="busy"
-              @update:model-value="pickMember(index, $event)"
-            />
-            <select
-              v-model="member.role"
-              class="acct-input nt-member-role"
-              aria-label="Role"
-              :disabled="busy"
-            >
-              <option value="worker">worker</option>
-              <option value="evaluator">evaluator</option>
-              <option value="both">both</option>
-            </select>
-            <PickMenu
-              class="field-select nt-member-harness"
-              head="Harness"
-              icons="harness"
-              :options="harnessOptions"
-              :model-value="member.harness"
-              :disabled="busy"
-              @update:model-value="member.harness = $event"
-            />
-            <ModelInput
-              class="nt-member-model"
-              :model-value="member.model"
-              :options="modelOptions"
-              :loading="modelLoading"
-              :disabled="busy"
-              label="Model"
-              placeholder="harness default"
-              @update:model-value="member.model = $event"
-            />
+          <div class="nteam" role="group" aria-label="Team members">
+            <div v-if="team.members.length" class="nteam-head" aria-hidden="true">
+              <span>Entity</span>
+              <span>Role</span>
+              <span>Harness</span>
+              <span>Model</span>
+              <span></span>
+            </div>
+            <div v-for="(member, index) in team.members" :key="index" class="nteam-row">
+              <PickMenu
+                class="field-select nteam-who"
+                head="Entity"
+                icons="entity"
+                :options="entityOptions"
+                :model-value="member.name"
+                :disabled="busy"
+                @update:model-value="pickMember(index, $event)"
+              />
+              <select
+                v-model="member.role"
+                class="nteam-role"
+                :aria-label="`Role for ${member.name || 'this member'}`"
+                :disabled="busy"
+              >
+                <option value="worker">worker</option>
+                <option value="evaluator">evaluator</option>
+                <option value="both">both</option>
+              </select>
+              <PickMenu
+                class="field-select nteam-harness"
+                head="Harness"
+                icons="harness"
+                :options="harnessOptions"
+                :model-value="member.harness"
+                :disabled="busy"
+                @update:model-value="member.harness = $event"
+              />
+              <ModelInput
+                class="nteam-model"
+                :model-value="member.model"
+                :options="modelOptions"
+                :loading="modelLoading"
+                :disabled="busy"
+                label="Model"
+                placeholder="harness default"
+                @update:model-value="member.model = $event"
+              />
+              <button
+                type="button"
+                class="ibtn nteam-x"
+                :title="`Remove ${member.name || 'this member'}`"
+                :aria-label="`Remove ${member.name || 'this member'}`"
+                :disabled="busy"
+                @click="removeMember(index)"
+              >
+                <UiIcon name="trash" :size="13" />
+              </button>
+            </div>
             <button
+              v-if="team.members.length < MAX_MEMBERS"
               type="button"
-              class="nt-member-x"
-              aria-label="Remove member"
+              class="nteam-add"
               :disabled="busy"
-              @click="removeMember(index)"
+              @click="addMember"
             >
-              ×
+              + Add member<kbd class="nteam-kbd">{{ teamKeys.add }}</kbd>
             </button>
           </div>
-          <button
-            type="button"
-            class="btn nt-member-add"
-            :disabled="busy || team.members.length >= MAX_MEMBERS"
-            @click="addMember"
-          >
-            Add member
-          </button>
           <p class="mnote">
             A teammate gets one job per dispatch, headless: it cannot ask a question back.
           </p>
         </div>
 
         <div class="fld">
-          <span class="lbl">What this team does <em class="opt">sent as the first message</em></span>
+          <span class="lbl">
+            What this team does
+            <kbd v-if="!busy" class="fld-key">{{ teamKeys.purpose }}</kbd>
+            <em class="opt">sent as the first message</em>
+          </span>
           <div class="cm cm-composer">
             <SlashComposer
+              ref="purposeField"
               :agent="agent || {}"
               :show-send="false"
               :show-enhance="false"
@@ -750,65 +811,3 @@ async function submit() {
   </div>
 </template>
 
-<style scoped>
-/* Only what is new here: the tab strip, a member row, and two short fields.
-   `.fld`, `.lbl`, `.mnote`, `.btn`, `.acct-input` and `.field-select` are the
-   shell's, so a team pane is not a second design of the same form. */
-.nt-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 18px 2px;
-  border-bottom: 1px solid var(--border);
-}
-.nt-tab {
-  padding: 7px 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font-size: var(--fs-label);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-.nt-tab[data-on='1'] {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
-}
-.nt-tab:disabled {
-  cursor: default;
-}
-
-/* A member is one row of two lines: who and its role, then what runs it. */
-.nt-member {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px 26px;
-  gap: 6px;
-  align-items: center;
-  margin-bottom: 6px;
-}
-.nt-member-who {
-  grid-area: 1 / 1;
-}
-.nt-member-role {
-  grid-area: 1 / 2;
-}
-.nt-member-harness {
-  grid-area: 2 / 1;
-}
-.nt-member-model {
-  grid-area: 2 / 2 / 2 / 4;
-}
-.nt-member-x {
-  grid-area: 1 / 3;
-  height: 30px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.nt-member-x:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--surface-2);
-}</style>
