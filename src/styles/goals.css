@@ -1767,6 +1767,15 @@
 .goals-page .dcal-chip[data-p='minor'] {
   border-left-color: var(--muted);
 }
+/* a chip that opens the task rather than the goal is a button, painted by the
+   same rule above — one chip, two destinations */
+.goals-page button.dcal-chip {
+  width: 100%;
+  border: 0;
+  border-left: 2px solid var(--border-strong);
+  text-align: left;
+  cursor: pointer;
+}
 .goals-page .dcal-more {
   font-family: var(--mono);
   font-size: var(--fs-micro);
