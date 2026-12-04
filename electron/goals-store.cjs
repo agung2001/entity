@@ -1,11 +1,13 @@
 /**
- * Goals: one workspace file, one record per goal, and its tasks inside it.
+ * Goals: one workspace file, one record per goal, its tasks inside it, and the
+ * tasks that belong to no goal beside them.
  *
- * A goal is a sentence and a date; a task is a row inside that goal. Both live in
- * `goals.json` in the workspace directory, which is what makes a task one object
- * rather than four copies — the goal page, the backlog and the calendar read the
- * same records, so a tick is one write to one task and no page has to be told
- * what the others did.
+ * A goal is a sentence and a date; a task is a row inside that goal — or, since
+ * Tasks became a destination of its own, a row in the file's top-level `tasks`.
+ * Both live in `goals.json` in the workspace directory, which is what makes a
+ * task one object rather than four copies — the goal page, the tasks backlog and
+ * the calendar read the same records, so a tick is one write to one task and no
+ * page has to be told what the others did.
  *
  * Nothing here reads a connector. `refresh` is the GOAL.js runner's, and it is
  * the only verb that may put a new *figure* on the page; the file only ever holds
@@ -50,6 +52,8 @@ const PRIVACY = ['private', 'workspace']
 const SCOPES = ['auto', 'only']
 const BACKDROPS = ['none', 'sky', 'stars', 'image']
 const TOKEN_KINDS = ['connector', 'file', 'artifact', 'note', 'issue', 'draft']
+/* Where a task came from. Provenance only: not a filter and not a column. */
+const ORIGINS = ['manual', 'goal', 'chat', 'connector']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** Every refusal says the second sentence a person needs: nothing moved. */
@@ -194,8 +198,14 @@ function metricsOf(value) {
   return out
 }
 
-/** A stored task, normalised. A row without a title is not a row. */
-function taskOf(raw) {
+/**
+ * A stored task, normalised. A row without a title is not a row.
+ *
+ * `fallback` is what a caller's own container supplies: a goal's id and the
+ * `'goal'` origin for the rows a plan writes. A hand-made row arrives with
+ * neither and is `goalId: ''`, `origin: 'manual'`.
+ */
+function taskOf(raw, { goalId = '', origin = '' } = {}) {
   if (!raw || typeof raw !== 'object') return null
   const title = text(raw.title, 500)
   if (!title) return null
@@ -208,6 +218,13 @@ function taskOf(raw) {
     token: tokenOf(raw.token),
     date: day(raw.date),
     done: raw.done === true,
+    /* the day it was ticked, so Done can sort by it; cleared by an un-tick. A
+       row that was done before this field existed keeps '' — honest, not now. */
+    doneAt: raw.done === true ? String(raw.doneAt || '') : '',
+    /* which goal wrote this row, '' for a task that stands alone */
+    goalId: text(raw.goalId, 80) || goalId,
+    /* provenance, never a filter */
+    origin: ORIGINS.includes(String(raw.origin)) ? String(raw.origin) : origin || 'manual',
     /* a draft-only lock: a locked row is not edited or removed by plan edits.
        It is stored so the promise survives a reload of the draft. */
     locked: raw.locked === true,
@@ -404,7 +421,7 @@ function goalOf(raw) {
 }
 
 /** A submitted task list: every row keeps its id, so a tick after an edit lands. */
-function taskList(value) {
+function taskList(value, fallback = {}) {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value)) throw refusal('The task list must be an array.', 'invalid')
   const seen = new Set()
@@ -414,7 +431,7 @@ function taskList(value) {
     return Number.isInteger(seq) && seq > 0 ? Math.max(max, seq) : max
   }, 0)
   return value.map((raw) => {
-    const task = taskOf(raw)
+    const task = taskOf(raw, fallback)
     if (!task) throw refusal('Every task needs a title.', 'invalid')
     if (seen.has(task.id)) throw refusal(`Two tasks share the id ${task.id}.`, 'invalid')
     seen.add(task.id)
@@ -449,14 +466,20 @@ function fileOf(workspace) {
   return path.join(workspaces.workspaceDir(workspace), FILE)
 }
 
-function readGoals(workspace) {
+/**
+ * The whole document: the goals with their rows, and the tasks that stand alone.
+ *
+ * An older file has no `tasks` key; that reads as `[]` without rewriting it, so
+ * a read never changes what is on disk.
+ */
+function readDocument(workspace) {
   const file = fileOf(workspace)
   let body
   try {
     body = fs.readFileSync(file, 'utf8')
   } catch (error) {
     /* No file is an empty workspace: the first create writes one. */
-    if (error?.code === 'ENOENT') return []
+    if (error?.code === 'ENOENT') return { goals: [], tasks: [] }
     throw refusal(`The goals file could not be read (${error.message}).`, 'unreadable')
   }
   let raw
@@ -468,32 +491,37 @@ function readGoals(workspace) {
     throw refusal(`${FILE} is not readable JSON, so reading it would guess at your goals.`, 'unreadable')
   }
   if (!Array.isArray(raw?.goals)) throw refusal(`${FILE} does not hold a goal list.`, 'unreadable')
-  return raw.goals.map(goalOf).filter(Boolean)
+  return {
+    goals: raw.goals.map(goalOf).filter(Boolean),
+    tasks: Array.isArray(raw?.tasks) ? raw.tasks.map((task) => taskOf(task)).filter(Boolean) : [],
+  }
 }
 
-function writeGoals(workspace, goals) {
+function writeDocument(workspace, { goals, tasks }) {
   /* `writeJson` is the workspace store's staged rename: a reader never sees half
      a file, and a failed write leaves the previous one whole. */
-  workspaces.writeJson(fileOf(workspace), { schema: 1, goals })
-  return goals
+  workspaces.writeJson(fileOf(workspace), { schema: 1, goals, tasks })
+  return { goals, tasks }
 }
 
 /* ── the verbs ────────────────────────────────────────────────────────── */
 
 function read({ workspace } = {}) {
-  return { goals: readGoals(workspace) }
+  return readDocument(workspace)
 }
 
 function create({ workspace, goal } = {}) {
-  const goals = readGoals(workspace)
+  const document = readDocument(workspace)
+  const goals = document.goals
   const title = text(goal?.title, 500)
   if (!title) throw refusal('A goal needs a title.', 'invalid')
   const sentence = text(goal?.sentence, 4000)
   if (!sentence) throw refusal('A goal needs a sentence.', 'invalid')
   const deadline = day(goal?.deadline)
   if (!deadline) throw refusal('A goal needs a date.', 'invalid')
+  const id = crypto.randomUUID()
   const record = {
-    id: crypto.randomUUID(),
+    id,
     title,
     sentence,
     summary: text(goal?.summary, 1_400),
@@ -514,7 +542,8 @@ function create({ workspace, goal } = {}) {
     owner: text(goal?.owner, 200),
     createdAt: new Date().toISOString(),
     archivedAt: '',
-    tasks: taskList(goal?.tasks),
+    /* every row the plan writes belongs to this goal, and says so */
+    tasks: taskList(goal?.tasks, { goalId: id, origin: 'goal' }),
     brief: briefOf(goal?.brief),
     /* A new goal starts with the counting script, on the record. An empty string
        would make Refresh answer `null` for ever, which is honest but useless;
@@ -523,8 +552,7 @@ function create({ workspace, goal } = {}) {
     read: null,
     readAt: '',
   }
-  writeGoals(workspace, [...goals, record])
-  return { goal: record, goals: [...goals, record] }
+  return { goal: record, ...writeDocument(workspace, { ...document, goals: [...goals, record] }) }
 }
 
 /**
@@ -534,7 +562,8 @@ function create({ workspace, goal } = {}) {
  * is why a tick still finds the row afterwards.
  */
 function update({ workspace, id, title, sentence, summary, tasks, appearance, level, brief, signals, metrics } = {}) {
-  const goals = readGoals(workspace)
+  const document = readDocument(workspace)
+  const goals = document.goals
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
   const goal = { ...goals[at] }
@@ -571,7 +600,9 @@ function update({ workspace, id, title, sentence, summary, tasks, appearance, le
     goal.tasks = goal.tasks.map((task) => (task.signal && !live.has(task.signal) ? { ...task, signal: '' } : task))
   }
   if (tasks !== undefined) {
-    const next = taskList(tasks)
+    /* a row's own stamp wins; a row a stale renderer sent without one is still
+       this goal's, because it is stored inside this goal */
+    const next = taskList(tasks, { goalId: goal.id, origin: 'goal' })
     const kept = new Set(next.map((task) => task.id))
     /* a lock protects the row from every plan edit that removes it, including a
        stale renderer that never saw it */
@@ -580,8 +611,7 @@ function update({ workspace, id, title, sentence, summary, tasks, appearance, le
     goal.tasks = next
   }
   goals[at] = goal
-  writeGoals(workspace, goals)
-  return { goals }
+  return writeDocument(workspace, document)
 }
 
 /**
@@ -590,14 +620,21 @@ function update({ workspace, id, title, sentence, summary, tasks, appearance, le
  * renderer copy, which is how a second tab's edit would disappear.
  */
 function tick({ workspace, id, task, done } = {}) {
-  const goals = readGoals(workspace)
-  const goal = goals.find((entry) => entry.id === String(id || ''))
+  const document = readDocument(workspace)
+  const goal = document.goals.find((entry) => entry.id === String(id || ''))
   if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
   const row = goal.tasks.find((entry) => entry.id === String(task || ''))
   if (!row) throw refusal('That task is not in this goal.', 'not_found')
-  row.done = done === true
-  writeGoals(workspace, goals)
-  return { goals }
+  stampDone(row, done === true)
+  return writeDocument(workspace, document)
+}
+
+/** One tick, one row, one timestamp: the same shape wherever `done` is written. */
+function stampDone(row, done) {
+  /* re-ticking an already-done row keeps the day it was finished */
+  if (done && !row.done) row.doneAt = new Date().toISOString()
+  row.done = done
+  if (!done) row.doneAt = ''
 }
 
 /**
@@ -613,25 +650,23 @@ function tick({ workspace, id, task, done } = {}) {
  * link is the same shape.
  */
 function briefTask({ workspace, id, task, brief } = {}) {
-  const goals = readGoals(workspace)
-  const goal = goals.find((entry) => entry.id === String(id || ''))
+  const document = readDocument(workspace)
+  const goal = document.goals.find((entry) => entry.id === String(id || ''))
   if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
   const row = goal.tasks.find((entry) => entry.id === String(task || ''))
   if (!row) throw refusal('That task is not in this goal.', 'not_found')
   row.brief = briefOf(brief)
-  writeGoals(workspace, goals)
-  return { goals }
+  return writeDocument(workspace, document)
 }
 
 /** Restore: the archive is a place, not a deletion. Clearing the stamp puts the
     goal back on the index with its tasks, reads and briefs untouched. */
 function restore({ workspace, id } = {}) {
-  const goals = readGoals(workspace)
-  const goal = goals.find((entry) => entry.id === String(id || ''))
+  const document = readDocument(workspace)
+  const goal = document.goals.find((entry) => entry.id === String(id || ''))
   if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
   goal.archivedAt = ''
-  writeGoals(workspace, goals)
-  return { goals }
+  return writeDocument(workspace, document)
 }
 
 /**
@@ -643,7 +678,8 @@ function restore({ workspace, id } = {}) {
  * that another goal still links is never removed, whatever this goal decides.
  */
 function deleteGoal({ workspace, id } = {}) {
-  const goals = readGoals(workspace)
+  const document = readDocument(workspace)
+  const goals = document.goals
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
   const goal = goals[at]
@@ -679,18 +715,17 @@ function deleteGoal({ workspace, id } = {}) {
     /* the goal row still goes */
   }
   goals.splice(at, 1)
-  writeGoals(workspace, goals)
-  return { goals, briefs: unique, keptBriefs: briefs.length - unique.length }
+  writeDocument(workspace, document)
+  return { goals: document.goals, tasks: document.tasks, briefs: unique, keptBriefs: briefs.length - unique.length }
 }
 
 /** Archive, not delete: the row leaves the index and the file keeps everything. */
 function remove({ workspace, id } = {}) {
-  const goals = readGoals(workspace)
-  const goal = goals.find((entry) => entry.id === String(id || ''))
+  const document = readDocument(workspace)
+  const goal = document.goals.find((entry) => entry.id === String(id || ''))
   if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
   goal.archivedAt = new Date().toISOString()
-  writeGoals(workspace, goals)
-  return { goals }
+  return writeDocument(workspace, document)
 }
 
 /**
@@ -702,7 +737,8 @@ function remove({ workspace, id } = {}) {
  * dash, never a zero, and the Sources panel can say why.
  */
 async function refresh({ workspace, id } = {}) {
-  const goals = readGoals(workspace)
+  const document = readDocument(workspace)
+  const goals = document.goals
   const at = goals.findIndex((goal) => goal.id === String(id || ''))
   if (at < 0) throw refusal('That goal is not in this workspace.', 'not_found')
   const goal = goals[at]
@@ -714,8 +750,7 @@ async function refresh({ workspace, id } = {}) {
        while ago", and a failed attempt is `unread`, not stale. */
     readAt: read ? new Date().toISOString() : '',
   }
-  writeGoals(workspace, goals)
-  return { goal: goals[at], goals, error: error || '' }
+  return { goal: goals[at], ...writeDocument(workspace, document), error: error || '' }
 }
 
 /** The conversations about one goal, for the drawer that opens beside it. */
@@ -782,6 +817,58 @@ function saveImage({ workspace, id, image: value } = {}) {
   return { image: data }
 }
 
+/**
+ * One loose task, appended. A task with no goal is its own row in the file's
+ * top-level `tasks`, not a child of a goal that would have to be invented.
+ */
+function taskAdd({ workspace, task } = {}) {
+  const document = readDocument(workspace)
+  const row = taskOf({ ...task, goalId: '', done: false, doneAt: '' })
+  if (!row) throw refusal('A task needs a title.', 'invalid')
+  document.tasks = [...document.tasks, row]
+  return writeDocument(workspace, document)
+}
+
+/** Patch one loose task: the fields its own row dialog asks for. */
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, done } = {}) {
+  const document = readDocument(workspace)
+  const at = document.tasks.findIndex((task) => task.id === String(id || ''))
+  if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
+  const row = { ...document.tasks[at] }
+  if (title !== undefined) {
+    const next = text(title, 500)
+    if (!next) throw refusal('A task needs a title.', 'invalid')
+    row.title = next
+  }
+  if (priority !== undefined) {
+    row.priority = PRIORITIES.includes(String(priority)) ? String(priority) : 'normal'
+  }
+  if (date !== undefined) row.date = day(date)
+  if (entity !== undefined) row.entity = text(entity, 200)
+  if (effort !== undefined) row.effort = EFFORTS.includes(String(effort)) ? String(effort) : ''
+  if (done !== undefined) stampDone(row, done === true)
+  document.tasks[at] = row
+  return writeDocument(workspace, document)
+}
+
+/** One loose task, one boolean — the same shape as a goal's tick. */
+function taskTick({ workspace, id, done } = {}) {
+  const document = readDocument(workspace)
+  const row = document.tasks.find((task) => task.id === String(id || ''))
+  if (!row) throw refusal('That task is not in this workspace.', 'not_found')
+  stampDone(row, done === true)
+  return writeDocument(workspace, document)
+}
+
+/** Remove one loose task. A goal's row is removed by rewriting that goal. */
+function taskRemove({ workspace, id } = {}) {
+  const document = readDocument(workspace)
+  const at = document.tasks.findIndex((task) => task.id === String(id || ''))
+  if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
+  document.tasks.splice(at, 1)
+  return writeDocument(workspace, document)
+}
+
 module.exports = {
   FILE,
   CHAT_FILE,
@@ -791,6 +878,10 @@ module.exports = {
   create,
   update,
   tick,
+  taskAdd,
+  taskUpdate,
+  taskTick,
+  taskRemove,
   remove,
   restore,
   deleteGoal,

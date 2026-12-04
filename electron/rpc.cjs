@@ -480,6 +480,13 @@ function createRpc({
     'goals.create': (args) => goalsStore.create(args),
     'goals.update': (args) => goalsStore.update(args),
     'goals.tick': (args) => goalsStore.tick(args),
+    /* A task that belongs to no goal lives in the file's top-level `tasks`, and
+       has its own four verbs: add, patch, tick, remove. Each answers with the
+       whole `{ goals, tasks }`, so every page agrees without a second read. */
+    'goals.taskAdd': (args) => goalsStore.taskAdd(args),
+    'goals.taskUpdate': (args) => goalsStore.taskUpdate(args),
+    'goals.taskTick': (args) => goalsStore.taskTick(args),
+    'goals.taskRemove': (args) => goalsStore.taskRemove(args),
     'goals.remove': (args) => goalsStore.remove(args),
     /* The archive page's one verb: the stamp is cleared, nothing was ever gone. */
     'goals.restore': (args) => goalsStore.restore(args),
