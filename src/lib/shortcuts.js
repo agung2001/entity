@@ -390,6 +390,16 @@ export const SHORTCUT_GROUPS = [
         desktop: ['alt', 'shift', '6'],
         browser: ['alt', 'shift', '6'],
       },
+      {
+        id: 'automation-create',
+        label: 'Create the automation',
+        desc: 'In the New automation dialog: write it, once every required field is filled. Nothing exists until this fires.',
+        /* The dialog's own primary, on the app's "commit this box" pair — `send` in a
+           thread, `start-thread` in the New thread dialog, `goal-draft` on New goal.
+           One surface at a time, and this one is never mounted with those. */
+        desktop: ['mod', 'enter'],
+        browser: ['mod', 'enter'],
+      },
     ],
   },
   {

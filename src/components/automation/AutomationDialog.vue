@@ -25,6 +25,7 @@ import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { moodGlyph, markFor } from '@/composables/entityMark'
+import { SAMPLES } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 import { hub } from '@/stores/hub'
@@ -72,6 +73,7 @@ const nameEl = ref(null)
 const comboEl = ref(null)
 const sheet = ref(null)
 const iconOpen = ref(false)
+const samplesOpen = ref(false)
 const iconDrawer = ref(null)
 const iconButton = ref(null)
 
@@ -131,6 +133,27 @@ const keys = {
   time: shortcutLabel('automation-time'),
   days: shortcutLabel('automation-days'),
   output: shortcutLabel('automation-output'),
+  create: shortcutLabel('automation-create'),
+}
+
+/** A sample fills the five fields; the entity is the one it leaves alone, because a
+    sample names a job and this workspace names who runs it. */
+function applySample(sample) {
+  form.name = sample.name
+  form.prompt = sample.prompt
+  form.output = sample.output
+  form.icon = sample.icon
+  form.kind = sample.trigger.kind === 'webhook' ? 'webhook' : 'schedule'
+  if (sample.trigger.kind === 'webhook') {
+    form.events = [...sample.trigger.events]
+  } else {
+    form.schedule.time = sample.trigger.time.time
+    form.schedule.days =
+      sample.trigger.days.kind === 'weekly' ? [...sample.trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n)
+  }
+  samplesOpen.value = false
+  nextTick(() => nameEl.value?.focus())
+  if (touched.value) validate()
 }
 
 /** The composer offers *this* entity's skills and its mentions, so it needs the
@@ -225,6 +248,12 @@ const close = () => {
 /** A digit per field, so a form of five sections is walkable without the mouse.
     The same catalog the labels render, so a key and its hint cannot drift. */
 function onFieldKey(event) {
+  if (matchesShortcut('automation-create', event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (complete.value && !busy.value) submit()
+    return
+  }
   const target =
     (matchesShortcut('automation-name', event) && nameEl.value) ||
     (matchesShortcut('automation-entity', event) && comboEl.value?.querySelector('.pickbtn')) ||
@@ -305,7 +334,18 @@ onMounted(() =>
     >
       <header class="mo-head">
         <h2 id="automation-t">New automation</h2>
-        <p>A saved turn with a reason to start it.</p>
+        <p>
+          A saved turn with a reason to start it.
+          <button
+            class="samples-link"
+            type="button"
+            :aria-expanded="samplesOpen ? 'true' : 'false'"
+            aria-controls="automation-samples"
+            @click="samplesOpen = !samplesOpen"
+          >
+            {{ samplesOpen ? 'Hide the samples' : 'Load from a sample…' }}
+          </button>
+        </p>
         <button class="mo-x" type="button" aria-label="Close" @click="close">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -314,6 +354,27 @@ onMounted(() =>
       </header>
 
       <div class="mo-body">
+        <div v-if="samplesOpen" id="automation-samples" class="samples-panel">
+          <p class="samples-h">
+            Six starting points <span>· each is a prompt somebody already writes by hand</span>
+          </p>
+          <button
+            v-for="(sample, index) in SAMPLES"
+            :key="sample.name"
+            class="sample"
+            type="button"
+            @click="applySample(sample)"
+          >
+            <span class="sample-mk">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="sample-b">
+              <b>{{ sample.name }}</b>
+              <span>{{ sample.summary }}</span>
+              <span class="uses">{{ sample.uses }}</span>
+            </span>
+            <span class="sample-go">Use</span>
+          </button>
+        </div>
+
         <div v-if="failure" class="errbar" role="status">
           <div>
             <b>The automation was not written</b>
@@ -490,8 +551,14 @@ onMounted(() =>
       <footer class="mo-foot">
         <span class="why">{{ why }}</span>
         <button class="btn" type="button" :disabled="busy" @click="close">Cancel</button>
-        <button class="btn btn-primary" type="button" :disabled="!complete || busy" @click="submit">
-          {{ busy ? 'Creating…' : 'Create' }}
+        <button
+          class="btn btn-primary"
+          type="button"
+          :disabled="!complete || busy"
+          :title="`Create (${keys.create})`"
+          @click="submit"
+        >
+          {{ busy ? 'Creating…' : 'Create' }} <kbd class="btn-kbd">{{ keys.create }}</kbd>
         </button>
       </footer>
     </div>

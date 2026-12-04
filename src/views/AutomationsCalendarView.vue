@@ -17,6 +17,7 @@ import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import { clockOf, gap, monthDayOf, runsBetween } from '@/lib/schedule'
 import { automations, loadAutomations } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
@@ -97,6 +98,7 @@ onMounted(() => {
 
 <template>
   <div class="view detail-view automations-stage">
+    <GoalBackdrop variant="sky" />
     <div class="automations-page">
       <header class="page-head">
         <div>

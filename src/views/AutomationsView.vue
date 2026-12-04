@@ -15,9 +15,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationDialog from '@/components/automation/AutomationDialog.vue'
 import AutomationRow from '@/components/automation/AutomationRow.vue'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import NavIcon from '@/components/NavIcon.vue'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { outputWord, whenText } from '@/lib/schedule'
+import { SAMPLES } from '@/lib/automationSamples'
 import {
   automate,
   automations,
@@ -46,104 +47,6 @@ const filter = ref('all')
 const dialog = ref(false)
 const template = ref(null)
 const fresh = ref('')
-
-/* Six starting points, each a prompt somebody already writes by hand. `Use`
-   pre-fills the dialog and creates nothing: the form still has to be submitted,
-   which is what keeps a template a starting point rather than a side effect. The
-   entity is the one field a template cannot know — it names a job, not an entity
-   in this workspace. */
-const TEMPLATES = [
-  {
-    name: 'Morning brief',
-    entity: '',
-    icon: '📝',
-    output: 'artifact',
-    summary: 'Read the connectors that changed overnight and write the two-minute version.',
-    prompt:
-      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.md and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
-    trigger: {
-      kind: 'schedule',
-      time: { kind: 'at', time: '07:00' },
-      days: { kind: 'weekly', daysOfWeek: [1, 2, 3, 4, 5] },
-    },
-  },
-  {
-    name: 'Pull request triage',
-    entity: '',
-    icon: '🧠',
-    output: 'run_only',
-    summary: 'When a pull request opens, read the diff, label it, and say who should review it.',
-    prompt:
-      '1. Read the diff of the pull request named in the payload.\n2. Label it from what changed, not from the title.\n3. Name the person who last touched the files it changes.\n4. Answer in one comment; do not approve and do not request changes.',
-    trigger: { kind: 'webhook', events: ['pull_request.opened'] },
-  },
-  {
-    name: 'Release notes draft',
-    entity: '',
-    icon: '🚀',
-    output: 'artifact',
-    summary: "Collect everything merged since the last tag and write the notes in the changelog's voice.",
-    prompt:
-      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.md.\n4. Leave the version number to a person — that is the decision this run does not make.",
-    trigger: {
-      kind: 'schedule',
-      time: { kind: 'at', time: '16:30' },
-      days: { kind: 'weekly', daysOfWeek: [5] },
-    },
-  },
-  {
-    name: 'Stale entity sweep',
-    entity: '',
-    icon: '🫧',
-    output: 'run_only',
-    summary: 'Find entities nobody has opened in 30 days and list them, with what each one was for.',
-    prompt:
-      '1. Find the entities nobody has opened in 30 days.\n2. List each one with what it was for, in its own words.\n3. Do not edit, merge or delete anything — the list is the whole output.',
-    trigger: {
-      kind: 'schedule',
-      time: { kind: 'at', time: '18:00' },
-      days: { kind: 'every' },
-    },
-  },
-  {
-    name: 'Connector health report',
-    entity: '',
-    icon: '🔬',
-    output: 'artifact',
-    summary: 'Probe every connector and write the one that is failing, with the error it returns.',
-    prompt:
-      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.md.',
-    trigger: {
-      kind: 'schedule',
-      time: { kind: 'at', time: '06:00' },
-      days: { kind: 'every' },
-    },
-  },
-  {
-    name: 'Weekly ops digest',
-    entity: '',
-    icon: '⚙️',
-    output: 'run_only',
-    summary: "Summarise the week's runs, what failed, and how much each harness cost.",
-    prompt:
-      "1. Read this week's runs.\n2. Summarise what ran, what failed and how much each harness cost.\n3. Name the one automation whose failures would matter next week.\n4. Keep it under a screen.",
-    trigger: {
-      kind: 'schedule',
-      time: { kind: 'at', time: '09:00' },
-      days: { kind: 'weekly', daysOfWeek: [1] },
-    },
-  },
-].map((entry) => ({ ...entry, uses: templateUses(entry) }))
-
-/** The `uses` line is generated from the prefill, so a template cannot claim a
-    schedule it does not carry. */
-function templateUses(entry) {
-  const head =
-    entry.trigger.kind === 'webhook'
-      ? `Webhook · ${entry.trigger.events[0]}`
-      : `${whenText(entry.trigger).when} ${whenText(entry.trigger).time}`
-  return `${head} · ${outputWord(entry.output)}`
-}
 
 const counts = computed(() => statusCounts())
 const rows = computed(() =>
@@ -236,6 +139,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 <template>
   <div class="view detail-view automations-stage">
+    <!-- The same stage Goals stands on — one sky in the app, not a second one. It is
+         decoration: `aria-hidden`, no pointer events, every loop stops under
+         `prefers-reduced-motion`. -->
+    <GoalBackdrop variant="sky" />
     <div class="automations-page">
       <header class="page-head">
         <div>
@@ -320,7 +227,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           </div>
         </div>
         <div class="cxns">
-          <button v-for="(entry, index) in TEMPLATES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
+          <button v-for="(entry, index) in SAMPLES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
             <span class="cxn-mk">{{ String(index + 1).padStart(2, '0') }}</span>
             <span class="cxn-b">
               <b>{{ entry.name }}</b>

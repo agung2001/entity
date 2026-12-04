@@ -23,7 +23,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
+import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
@@ -128,7 +130,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="view detail-view automations-page automation-view">
+  <div class="view detail-view automations-stage automations-page automation-view">
+    <GoalBackdrop variant="sky" />
     <div class="entp-bar">
       <button
         class="back"
@@ -200,7 +203,7 @@ onMounted(() => {
         <header class="dhead">
           <div class="id">
             <div class="board-eyebrow">Automation <b aria-hidden="true">·</b> {{ record.trigger?.kind === 'webhook' ? 'on a webhook' : 'on a clock' }}</div>
-            <h1>{{ record.name }}</h1>
+            <h1><AutomationIcon :icon="record.icon" lg />{{ record.name }}</h1>
             <div class="sub">
               <span class="c-agent">
                 <span class="ent">
