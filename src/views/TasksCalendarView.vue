@@ -8,7 +8,9 @@
  * goal it happens to belong to; a goal's deadline stays a `due` chip, because a
  * deadline is not a task. The month is a place, so it stays in the address
  * (`?month=YYYY-MM`) and is validated against the closed set. The ≤760 agenda is
- * unchanged: a phone reads the same tasks by day.
+ * unchanged: a phone reads the same tasks by day, and a row there opens the same
+ * dialog the chip does — the agenda is the only reading of the month at that
+ * width, so a row that could not be opened made the month read-only.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -177,9 +179,11 @@ onMounted(() => {
                 :task="task"
                 :goal-title="parent?.title || ''"
                 compact
+                :editable="!readOnly(parent)"
                 :readonly="readOnly(parent)"
                 :readonly-owner="readOnly(parent) ? ownerName(parent) : ''"
                 @tick="tick({ task }, $event)"
+                @edit="editing = task"
               />
             </ul>
           </template>

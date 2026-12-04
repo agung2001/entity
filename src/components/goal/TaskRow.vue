@@ -10,7 +10,9 @@
  * A row is read, not edited in place: the title is the door to the task's own
  * dialog (`TaskEditDialog`), which is where priority, effort, entity, date and
  * source live. Editing a cell in a table made the table a form and every control
- * a second copy of the dialog.
+ * a second copy of the dialog. That door is `editable` + `edit` in both shapes —
+ * the table's and the agenda's `compact` one, because on a phone the agenda is
+ * the only reading of the month there is.
  *
  * Read-only is `aria-disabled`, never absent: whether a task is done is
  * information, not an action. `.tmenu` is absent from the DOM when it is, because
@@ -209,7 +211,25 @@ function hit() {
     </button>
 
     <template v-if="compact">
-      <span class="tx" :data-seq="number || undefined">
+      <!-- The agenda is the only reading of the month on a phone, so a compact
+           row's title is the same door a desktop row's is: the button exists
+           only when `editable`, because a control that can do nothing lies. -->
+      <button
+        v-if="editable"
+        class="tx"
+        type="button"
+        :title="task.title"
+        :data-seq="number || undefined"
+        :aria-label="`Edit “${task.title || 'this task'}”`"
+        @click="emit('edit')"
+      >
+        <b>{{ task.title || 'Untitled task' }}</b>
+        <span class="crumb">
+          <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>
+          <template v-if="goalTitle"> · {{ goalTitle }}</template>
+        </span>
+      </button>
+      <span v-else class="tx" :data-seq="number || undefined">
         <b>{{ task.title || 'Untitled task' }}</b>
         <span class="crumb">
           <span class="pri" :data-p="task.priority">{{ priorityWord(task.priority) }}</span>

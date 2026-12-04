@@ -113,6 +113,13 @@ function tokenOf(raw) {
   }
 }
 
+/** Pareto: the share of the gap one row closes, 0–100. `null` is "not set",
+    which is not 0 — a row nobody costed is not a row worth nothing. */
+function impactOf(value) {
+  const n = NUM(value)
+  return n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
+}
+
 /** The task's brief is a reference, never the document: the file lives on the
     artifact shelf, and the task keeps the id, the format and when it was made.
 
@@ -238,10 +245,7 @@ function taskOf(raw, { goalId = '', origin = '' } = {}) {
     /* Pareto: the share of the metric gap this row closes, 0–100. The plan is
        asked for a steep curve — a vital few carrying most of it — so an even
        spread is a finding, not a distribution. */
-    impact: (() => {
-      const n = NUM(raw.impact)
-      return n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
-    })(),
+    impact: impactOf(raw.impact),
     brief: briefOf(raw.brief),
   }
 }
@@ -830,7 +834,7 @@ function taskAdd({ workspace, task } = {}) {
 }
 
 /** Patch one loose task: the fields its own row dialog asks for. */
-function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done } = {}) {
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, impact, signal } = {}) {
   const document = readDocument(workspace)
   const at = document.tasks.findIndex((task) => task.id === String(id || ''))
   if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
@@ -846,6 +850,11 @@ function taskUpdate({ workspace, id, title, priority, date, entity, effort, toke
   if (date !== undefined) row.date = day(date)
   if (entity !== undefined) row.entity = text(entity, 200)
   if (effort !== undefined) row.effort = EFFORTS.includes(String(effort)) ? String(effort) : ''
+  /* A verb that rebuilds a row from its own argument list loses every field it
+     does not name: the dialog offers Impact (and, on a goal's row, the signal it
+     moves), so a loose task's patch has to carry both or Save drops them. */
+  if (signal !== undefined) row.signal = text(signal, 80)
+  if (impact !== undefined) row.impact = impactOf(impact)
   /* the row dialog carries the first attachment as its source; a loose task has
      no other way to keep one */
   if (token !== undefined) row.token = tokenOf(token)
