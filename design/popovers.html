@@ -533,7 +533,7 @@ h1.ds-h1 {
 }
 .pickbtn:hover:not(:disabled) { border-color: var(--muted); }
 .pickbtn .nm { flex: 1; text-align: left; }
-.pickbtn .car { color: var(--muted); font-size: var(--fs-meta); }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
 .search-kbd {
   flex: none;
   padding: 1px 4px;
@@ -868,7 +868,7 @@ h1.ds-h1 {
         <button class="pickbtn" type="button" aria-haspopup="listbox" aria-expanded="true">
           <span class="mark" style="width:16px;height:16px;font-size:9px">CL</span>
           <span class="nm">Claude Code</span>
-          <span class="car">▾</span>
+          <svg class="ch" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
         </button>
         <div style="margin-top:4px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r);box-shadow:0 18px 50px rgba(0,0,0,.12);padding:5px">
           <div style="display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:var(--r-xs);background:var(--surface);font-size:var(--fs-small)"><span class="mark" style="width:16px;height:16px;font-size:9px">CL</span>Claude Code</div>

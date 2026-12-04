@@ -34,6 +34,10 @@ Never invent a class: if the primitive you need is absent from `contract.json`,
 stop and say so. `npm test` runs `tests/unit/design-gallery.test.cjs` and fails
 on a class the contract does not define.
 
+In `contract.json`, `classes` is a class the app already defines and `proposed`
+is a shape this gallery recommends but the app does not have yet: argue with a
+proposal, never write it into a component.
+
 `design/` is documentation, not shipped code: it sits outside the Vite entry and
 outside the electron-builder `files` allow-list.
 

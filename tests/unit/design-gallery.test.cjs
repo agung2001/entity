@@ -1,8 +1,8 @@
 /**
- * The gallery is only useful if the class it teaches exists in the app: a page
- * that draws a class `contract.json` does not define is documentation for a
- * component nobody can write. It also refuses a page that reaches the network,
- * leaks a local path, or has lost the shape the spec requires.
+ * The gallery is only useful if the class it teaches exists in the app: a page that draws a class
+ * the contract does not define documents a component nobody can write, and a contract that lists
+ * a class no sheet defines sends an agent hunting for nothing. It also refuses a page that reaches
+ * the network, leaks a local path, or has lost the shape the spec requires.
  */
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -11,19 +11,52 @@ const path = require('node:path')
 
 const ROOT = path.join(__dirname, '..', '..')
 const DESIGN = path.join(ROOT, 'design')
-
 const PAGES = fs.readdirSync(DESIGN).filter((file) => file.endsWith('.html'))
 const read = (file) => fs.readFileSync(path.join(DESIGN, file), 'utf8')
+const { primitives } = JSON.parse(read('contract.json'))
+
+function walk(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name)
+    return entry.isDirectory() ? walk(full) : [full]
+  })
+}
+
+/* Every file the app can define a class in: sheets, components, main process. */
+const APP = [...walk(path.join(ROOT, 'src')), ...walk(path.join(ROOT, 'electron'))]
+  .filter((file) => /\.(css|vue|js|cjs)$/.test(file))
+  .map((file) => fs.readFileSync(file, 'utf8'))
+  .join('\n')
+const defines = (name) => new RegExp('\\.' + name.replace(/-/g, '\\-') + '(?![\\w-])').test(APP)
+const drawnIn = (file) =>
+  [...read(file).replace(/<pre[\s\S]*?<\/pre>/g, '').matchAll(/class="([^"]*)"/g)].flatMap(([, attr]) =>
+    attr.trim().split(/\s+/).filter(Boolean),
+  )
 
 test('the contract parses and every primitive is complete', () => {
-  const contract = JSON.parse(read('contract.json'))
-  for (const p of contract.primitives) {
+  for (const p of primitives) {
     for (const key of ['id', 'page', 'source', 'skeleton']) {
       assert.ok(typeof p[key] === 'string' && p[key].trim(), `${p.id}: empty ${key}`)
     }
     assert.ok(Array.isArray(p.states) && p.states.length, `${p.id}: states`)
-    assert.ok(Array.isArray(p.classes) && p.classes.length, `${p.id}: classes`)
+    assert.ok(Array.isArray(p.classes), `${p.id}: classes`)
     assert.ok(fs.existsSync(path.join(DESIGN, p.page)), `${p.id}: missing ${p.page}`)
+  }
+})
+
+test('every class the contract lists is one the app defines', () => {
+  for (const p of primitives) {
+    for (const name of p.classes) assert.ok(defines(name), `${p.id}: .${name} is in no sheet`)
+  }
+})
+
+test('the gallery teaches no class the contract does not define', () => {
+  for (const p of primitives) if (p.proposed) assert.ok(Array.isArray(p.proposed), `${p.id}: proposed`)
+  const known = new Set(primitives.flatMap((p) => [...p.classes, ...(p.proposed || [])]))
+  for (const file of PAGES) {
+    for (const token of drawnIn(file)) {
+      assert.ok(token.startsWith('ds-') || known.has(token), `${file}: .${token}`)
+    }
   }
 })
 
@@ -36,28 +69,12 @@ test('every page carries the shape the spec requires', () => {
   }
 })
 
-test('the gallery teaches no class the contract does not define', () => {
-  const contract = JSON.parse(read('contract.json'))
-  const known = new Set(contract.primitives.flatMap((p) => p.classes))
-  for (const file of PAGES) {
-    /* Snippets are escaped markup, not drawn — only real class attributes count. */
-    const html = read(file).replace(/<pre[\s\S]*?<\/pre>/g, '')
-    for (const [, attr] of html.matchAll(/class="([^"]*)"/g)) {
-      for (const token of attr.trim().split(/\s+/).filter(Boolean)) {
-        assert.ok(token.startsWith('ds-') || known.has(token), `${file}: .${token}`)
-      }
-    }
-  }
-})
-
 test('no page reaches the network or the author machine', () => {
   for (const file of PAGES) {
     const html = read(file)
     for (const [url] of html.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
       assert.match(url, /^https?:\/\/(www\.)?example\.(com|org|test)\b/, `${file}: ${url}`)
     }
-    for (const leak of ['/Users/', 'file://', '~/']) {
-      assert.ok(!html.includes(leak), `${file}: ${leak}`)
-    }
+    for (const leak of ['/Users/', 'file://', '~/']) assert.ok(!html.includes(leak), `${file}: ${leak}`)
   }
 })
