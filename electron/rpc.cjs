@@ -1063,6 +1063,9 @@ function createRpc({
     'run.cancel': (args) => runner.cancel(args),
     'run.list': (args) => runner.list(args),
     'run.latest': (args) => runner.latest(args),
+    /* One run's journal, replayed: the page's run dialog reads the same file the
+       history summarises, with the output and every stamped event. */
+    'run.read': (args) => runner.read(args),
 
     /* the machine as it exists, not as this workspace intends it */
     'ssh.hosts': () => localData.readSshHosts(),

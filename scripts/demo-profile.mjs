@@ -24,7 +24,7 @@
  */
 
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -940,6 +940,33 @@ function seedAutomations(workspaceId) {
   )
   /* the token file exists and is 0600, so `Copy` has something to read — and the
      token is invented, like everything else in this profile */
+  /* The brief the 07:00 run wrote, stamped *inside that run's window* — so the
+     page's Runs table has something in its `Wrote` column and the run dialog's
+     shelf section is a real page rather than an empty state. A run's artifacts are
+     derived from the shelf's clock (`src/lib/runlog.js`), which is exactly why the
+     demo has to give it one. */
+  const brief = DEMO_AUTOMATIONS.find((entry) => entry.id === 'aut_brief01')
+  if (brief?.lastRun?.at) {
+    const written = new Date(new Date(brief.lastRun.at).getTime() + 20_000)
+    const file = path.join(dir, 'artifacts', 'briefs', `${written.toISOString().slice(0, 10)}.md`)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(
+      file,
+      [
+        '# Morning brief',
+        '',
+        '**What moved.** Two connectors answered; the catalogue export is a day behind and said so.',
+        '',
+        '**What broke.** Nothing. The Shopify read timed out once and came back on the retry.',
+        '',
+        '**Needs a decision today.** The spring poster is still marked draft while the print deadline is Friday.',
+        '',
+        'Sources: `connectors/shopify` (read 06:12), `connectors/notion` (read 06:14), `Studio/catalogue`.',
+      ].join('\n') + '\n',
+    )
+    utimesSync(file, written, written)
+  }
+
   writeFileSync(
     path.join(dir, 'automations.tokens.json'),
     `${JSON.stringify({ schema: 1, tokens: { aut_triage1: 'whk_demo_not_a_real_token' } }, null, 2)}\n`,

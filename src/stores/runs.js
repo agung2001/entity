@@ -289,6 +289,12 @@ export async function startRun({ name, prompt, model = '' }) {
   }
 }
 
+/** One run's whole journal — the dialog's read. Nothing is cached: a run is read
+    when a person opens it, and a log can be long. */
+export async function readRun(runId, workspace = hub.workspace) {
+  return await call('run.read', { workspace, runId })
+}
+
 export async function cancelRun(runId) {
   runs.cancelling = runId
   try {

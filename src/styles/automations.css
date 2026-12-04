@@ -1315,6 +1315,181 @@
   color: var(--muted);
 }
 
+/* ── one run, opened ──────────────────────────────────────────────────── */
+.automation-dialog.run-dialog {
+  width: min(720px, 100% - 32px);
+  max-height: min(92vh, 880px);
+}
+.automation-dialog.run-dialog .mo-head p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automation-dialog .run-h-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-loading {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.automation-dialog .run-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.automation-dialog .run-facts dt {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automation-dialog .run-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.automation-dialog .run-facts dd.mono {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-sec {
+  margin: 0 0 16px;
+}
+.automation-dialog .run-sec h3 {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automation-dialog .run-prompt,
+.automation-dialog .run-out {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.automation-dialog .run-out-err {
+  border-color: color-mix(in oklab, var(--danger) 34%, var(--border));
+  color: var(--danger);
+}
+.automation-dialog .run-tl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.automation-dialog .run-tl-row {
+  display: grid;
+  grid-template-columns: 58px 58px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-tl-row:first-child {
+  border-top: 0;
+}
+.automation-dialog .run-tl-row[data-kind='exit'] {
+  background: var(--surface);
+}
+.automation-dialog .run-tl-row[data-kind='stderr'] {
+  color: var(--danger);
+}
+.automation-dialog .run-tl-at,
+.automation-dialog .run-tl-kind {
+  color: var(--muted);
+}
+.automation-dialog .run-tl-tx {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automation-dialog .run-wrote {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.automation-dialog .run-file {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.automation-dialog .run-wrote li:first-child .run-file {
+  border-top: 0;
+}
+.automation-dialog .run-file:hover {
+  background: var(--surface);
+}
+.automation-dialog .run-file-name {
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automation-dialog .run-file-meta {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automation-dialog .run-none,
+.automation-dialog .run-hint {
+  margin: 0;
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.automation-dialog .run-hint {
+  margin-top: 6px;
+}
+.automation-dialog .run-hint b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
 /* ── the narrow confirmation ──────────────────────────────────────────── */
 .automation-dialog.rotate-dialog {
   width: min(430px, 100% - 32px);
@@ -1557,7 +1732,7 @@
   border-top: 1px solid var(--border);
 }
 .automations-page .runs {
-  --rt: 132px minmax(0, 1fr) 72px;
+  --rt: 132px minmax(0, 1fr) 138px 72px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   overflow: hidden;
@@ -1580,13 +1755,35 @@
   color: var(--muted);
 }
 .automations-page .run-r {
+  /* a button: the row opens the run's own journal, so it is a control, not a
+     report line — same grammar, a real target */
+  width: 100%;
   min-height: 40px;
+  padding: 0 12px;
+  border: 0;
   border-top: 1px solid var(--border);
   background: var(--bg);
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
   transition: background 140ms ease;
+}
+.automations-page .run-r:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.automations-page .run-wrote-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent-ink);
+}
+.automations-page .run-wrote-cell em {
+  margin-left: 4px;
+  font-style: normal;
+  color: var(--muted);
 }
 .automations-page .run-r:hover {
   background: var(--surface);

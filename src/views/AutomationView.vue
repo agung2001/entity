@@ -27,12 +27,15 @@ import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
+import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
+import { artifactsInRun } from '@/lib/runlog'
+import { artifacts, loadArtifacts } from '@/stores/artifacts'
+import { cancelRun, loadRuns, readRun, runs, startRun } from '@/stores/runs'
 import {
   automationById,
   entityChoices,
@@ -81,6 +84,7 @@ const edit = ref({
 })
 const toastFor = ref(null)
 const stopping = ref(false)
+const openedRun = ref('')
 
 const status = computed(() => (record.value?.blocked ? 'blocked' : record.value?.status || ''))
 const statusWord = computed(
@@ -224,6 +228,7 @@ async function runNow() {
       await stampRun(id.value, answer.runId, workspace.value)
     }
     loadRuns(workspace.value).catch(() => {})
+    loadArtifacts(workspace.value).catch(() => {})
   } catch (problem) {
     failure.value = problem?.message || 'The run could not start.'
   } finally {
@@ -245,6 +250,16 @@ async function stop() {
   }
 }
 
+/** per run id: the artifacts the shelf says that run wrote (see `src/lib/runlog.js`) */
+const wroteByRun = computed(() => {
+  const map = new Map()
+  for (const run of history.value) map.set(run.id, artifactsInRun(run, artifacts.items))
+  return map
+})
+
+const openArtifact = (item) =>
+  router.push({ name: 'artifact', params: { workspace: workspace.value, id: item.id } })
+
 const modelChoices = computed(() => {
   const harness = hub.agents.find((entry) => entry.name === (editing.value ? edit.value.entity : record.value?.entity))?.harness
   return harnesses.models[harness]?.models || []
@@ -252,6 +267,7 @@ const modelChoices = computed(() => {
 
 onMounted(() => {
   loadFleet().catch(() => {})
+  loadArtifacts(workspace.value).catch(() => {})
   if (!runs.loaded || runs.workspace !== workspace.value) loadRuns(workspace.value).catch(() => {})
   if (!automationById(id.value)) loadAutomations(workspace.value)
 })
@@ -422,16 +438,18 @@ onMounted(() => {
               <div class="panel-b">
                 <div class="runs">
                   <div class="run-h">
-                    <span>Started</span><span>Result</span><span>Took</span>
+                    <span>Started</span><span>Result</span><span>Wrote</span><span>Took</span>
                   </div>
                   <div v-if="!history.length" class="runs-empty">
                     Nothing has run yet. `Run now` starts one, and a schedule starts one when it fires.
                   </div>
-                  <div
+                  <button
                     v-for="run in history"
                     :key="run.id"
                     class="run-r"
-                    :aria-label="`${stampOf(run.startedAt)}: ${run.status}`"
+                    type="button"
+                    :aria-label="`Open the run started ${stampOf(run.startedAt)}`"
+                    @click="openedRun = run.id"
                   >
                     <span>{{ run.startedAt ? stampOf(run.startedAt) : '—' }}</span>
                     <span class="why">
@@ -440,8 +458,15 @@ onMounted(() => {
                       </span>
                       <template v-if="run.error"> · {{ run.error }}</template>
                     </span>
+                    <span class="run-wrote-cell">
+                      <template v-if="wroteByRun.get(run.id)?.length">
+                        {{ wroteByRun.get(run.id)[0].name }}
+                        <em v-if="wroteByRun.get(run.id).length > 1">+{{ wroteByRun.get(run.id).length - 1 }}</em>
+                      </template>
+                      <template v-else>—</template>
+                    </span>
                     <span>{{ run.ms === null || run.ms === undefined ? '—' : duration(run.ms) }}</span>
-                  </div>
+                  </button>
                 </div>
               </div>
             </section>
@@ -602,6 +627,15 @@ onMounted(() => {
         </div>
       </template>
     </div>
+
+    <AutomationRunDialog
+      v-if="openedRun"
+      :run-id="openedRun"
+      :automation="record"
+      :workspace="workspace"
+      @open-artifact="openArtifact"
+      @close="openedRun = ''"
+    />
 
     <AutomationToast
       v-if="toastFor"

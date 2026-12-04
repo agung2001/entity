@@ -514,6 +514,86 @@ function createRunner({ emit = () => {} } = {}) {
       .sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
   }
 
+  /**
+   * One run's journal, replayed for the reader: the state line's facts, every
+   * output chunk in order, the exit, and the events with their own stamps. The
+   * page's run dialog draws this — it is the same file `readRunFile` summarises,
+   * read the other way round (all of it, not just the last line of each kind).
+   */
+  function read({ workspace, runId }) {
+    const id = String(runId || '')
+    /* a run id is a filename: refuse anything that could walk out of `runs/` */
+    if (!/^[A-Za-z0-9._-]{1,120}$/.test(id)) throw new Error('That is not a run id.')
+    const record = workspaces.open(workspace)
+    const file = path.join(record.path, 'runs', `${id}.jsonl`)
+    let text = ''
+    try {
+      text = fs.readFileSync(file, 'utf8')
+    } catch {
+      throw new Error('That run is not in this workspace.')
+    }
+    let meta = {}
+    let status = 'queued'
+    let exit = null
+    const events = []
+    const out = []
+    const err = []
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      let event
+      try {
+        event = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (event.kind === 'state') {
+        if (!meta.entity) meta = { ...meta, ...event.data }
+        if (event.data?.error) err.push(String(event.data.error))
+        status = event.data?.status || status
+      } else if (event.kind === 'exit') {
+        exit = event.data || {}
+        status = exit.code === 0 ? 'ok' : 'error'
+        if (exit.canceled) status = 'canceled'
+      } else if (event.kind === 'stdout') {
+        out.push(String(event.data || ''))
+      } else if (event.kind === 'stderr') {
+        err.push(String(event.data || ''))
+      }
+      if (event.kind) {
+        events.push({
+          seq: event.seq || events.length + 1,
+          at: event.at || '',
+          kind: event.kind,
+          /* the timeline shows an excerpt; the whole text is `stdout`/`stderr` */
+          text:
+            event.kind === 'state' || event.kind === 'exit'
+              ? ''
+              : String(event.data ?? '').slice(0, 400),
+          data: event.kind === 'state' || event.kind === 'exit' ? event.data : undefined,
+        })
+      }
+    }
+    return {
+      runId: id,
+      workspace: record.id,
+      entity: meta.entity || '',
+      harness: meta.harness || '',
+      dir: meta.dir || '',
+      prompt: meta.prompt || '',
+      skill: meta.skill || null,
+      mentions: meta.mentions || [],
+      status,
+      startedAt: meta.startedAt || '',
+      endedAt: exit?.endedAt || '',
+      exitCode: exit?.code ?? null,
+      ms: exit?.ms ?? null,
+      canceled: exit?.canceled === true,
+      stdout: out.join(''),
+      stderr: err.join(''),
+      events,
+    }
+  }
+
   /** entity name → its most recent run, for the table's state column. */
   function latest({ workspace }) {
     const map = {}
@@ -544,7 +624,7 @@ function createRunner({ emit = () => {} } = {}) {
     }
   }
 
-  return { start, cancel, list, latest, snapshot, closeAll, activeCount: () => active.size }
+  return { start, cancel, list, latest, read, snapshot, closeAll, activeCount: () => active.size }
 }
 
 module.exports = {
