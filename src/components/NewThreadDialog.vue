@@ -58,6 +58,12 @@ const dirOpen = ref(false)
    binary that is not installed there. */
 const scans = reactive({})
 
+/* Single is today's dialog. Team is a thread whose leader may dispatch: it asks
+   the same four pins, so only the roster and the rules below them are extra. */
+const tab = ref('single')
+const team = reactive({ members: [], check: '', rounds: 3, issue: '' })
+const MAX_MEMBERS = 4
+
 /* Escape is ignored while a provider call is in flight; the footer's Cancel is
    disabled for the same reason. */
 useDialogDismiss({
@@ -172,6 +178,11 @@ function reset() {
   form.dir = ''
   form.message = props.message || ''
   dirOpen.value = false
+  tab.value = 'single'
+  team.members = []
+  team.check = ''
+  team.rounds = 3
+  team.issue = ''
   error.value = ''
   loadHarnesses().catch(() => {})
   settleMachine()
@@ -324,17 +335,71 @@ function onKey(event) {
 onMounted(() => window.addEventListener('keydown', onKey, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
+function addMember() {
+  if (team.members.length >= MAX_MEMBERS) return
+  team.members.push({ name: '', role: 'worker', harness: form.harness, model: '' })
+}
+
+function removeMember(index) {
+  team.members.splice(index, 1)
+}
+
+/* A member's entity brings its own harness and model, exactly like the leader's;
+   the row stays editable for this team's override. */
+function pickMember(index, name) {
+  const member = team.members[index]
+  if (!member) return
+  const chosen = agentById(name)
+  member.name = name
+  member.harness = chosen?.harness || member.harness
+  member.model = chosen?.model || ''
+}
+
+/**
+ * The team pane's rules, refused with the store's own sentences so the dialog
+ * and `team-store` cannot disagree about what a team is.
+ */
+function teamRoster() {
+  const members = team.members.filter((member) => member.name).map((member) => ({ ...member }))
+  const refuse = (why) => {
+    error.value = why
+    return null
+  }
+  if (!members.length) return refuse('A team needs at least one member.')
+  if (members.length === 1 && members[0].name === form.entity) {
+    return refuse('A team of one is a single thread.')
+  }
+  const check = team.check.trim()
+  if (!check) return refuse('A team needs a check command the verdict can cite.')
+  if (remote.value) return refuse('A team thread runs on this machine.')
+  const workers = members.filter((member) => member.role === 'worker')
+  for (const member of members) {
+    if (member.role === 'worker' || !workers.length) continue
+    const same = workers.every(
+      (worker) => worker.harness === member.harness && worker.model === member.model,
+    )
+    if (same) {
+      return refuse(
+        `“${member.name}” runs the same model as every worker — same model, same opinion.`,
+      )
+    }
+  }
+  return { leader: form.entity, members, check, rounds: Number(team.rounds), issue: team.issue.trim() }
+}
+
 async function submit() {
   if (busy.value) return
   error.value = ''
   if (!form.entity) {
-    error.value = 'Pick an entity first.'
+    error.value = tab.value === 'team' ? 'Pick a leader first.' : 'Pick an entity first.'
     return
   }
   if (!machine.value) {
     error.value = 'Pick a machine for this chat.'
     return
   }
+  const roster = tab.value === 'team' ? teamRoster() : null
+  if (tab.value === 'team' && !roster) return
   busy.value = true
   try {
     const thread = await createThread({
@@ -343,6 +408,7 @@ async function submit() {
       harness: form.harness,
       model: form.model.trim(),
       dir: form.dir.trim(),
+      ...(roster ? { team: roster } : {}),
     })
     /* The thread is the chat page's to drive now; it takes the message and
        sends the first turn with the same composer the reader would use. */
@@ -376,9 +442,34 @@ async function submit() {
       </button>
     </div>
 
+    <div class="nt-tabs" role="tablist" aria-label="Single or team">
+      <button
+        type="button"
+        role="tab"
+        class="nt-tab"
+        :data-on="tab === 'single' ? '1' : '0'"
+        :aria-selected="tab === 'single' ? 'true' : 'false'"
+        :disabled="busy"
+        @click="tab = 'single'"
+      >
+        Single
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="nt-tab"
+        :data-on="tab === 'team' ? '1' : '0'"
+        :aria-selected="tab === 'team' ? 'true' : 'false'"
+        :disabled="busy"
+        @click="tab = 'team'"
+      >
+        Team
+      </button>
+    </div>
+
     <form ref="body" class="mo-body thread-body newthread-body" @submit.prevent="submit">
       <div class="fld">
-        <span class="lbl">Entity <kbd v-if="!busy" class="fld-key">{{ pickKeys.entity }}</kbd></span>
+        <span class="lbl">{{ tab === 'team' ? 'Leader' : 'Entity' }} <kbd v-if="!busy" class="fld-key">{{ pickKeys.entity }}</kbd></span>
         <PickMenu
           ref="entityPick"
           class="field-select"
@@ -486,7 +577,7 @@ async function submit() {
       </div>
 
       <button
-        v-if="!remote && !dirOpen"
+        v-if="!remote && !dirOpen && tab === 'single'"
         type="button"
         class="dir-toggle"
         :disabled="busy"
@@ -501,7 +592,7 @@ async function submit() {
         <em class="opt">optional</em>
       </button>
 
-      <div v-if="dirOpen && !remote" class="fld">
+      <div v-if="dirOpen && !remote && tab === 'single'" class="fld">
         <div class="dir-head">
           <span class="lbl">Base directory</span>
           <button type="button" class="dir-hide" :disabled="busy" @click="dirOpen = false; form.dir = ''">
@@ -551,6 +642,119 @@ async function submit() {
         </p>
       </div>
 
+      <template v-if="tab === 'team'">
+        <div class="fld">
+          <span class="lbl">Members <em class="opt">{{ team.members.length }}/{{ MAX_MEMBERS }}</em></span>
+          <div v-for="(member, index) in team.members" :key="index" class="nt-member">
+            <PickMenu
+              class="field-select nt-member-who"
+              head="Entity"
+              icons="entity"
+              :options="entityOptions"
+              :model-value="member.name"
+              :disabled="busy"
+              @update:model-value="pickMember(index, $event)"
+            />
+            <select
+              v-model="member.role"
+              class="acct-input nt-member-role"
+              aria-label="Role"
+              :disabled="busy"
+            >
+              <option value="worker">worker</option>
+              <option value="evaluator">evaluator</option>
+              <option value="both">both</option>
+            </select>
+            <PickMenu
+              class="field-select nt-member-harness"
+              head="Harness"
+              icons="harness"
+              :options="harnessOptions"
+              :model-value="member.harness"
+              :disabled="busy"
+              @update:model-value="member.harness = $event"
+            />
+            <ModelInput
+              class="nt-member-model"
+              :model-value="member.model"
+              :options="modelOptions"
+              :loading="modelLoading"
+              :disabled="busy"
+              label="Model"
+              placeholder="harness default"
+              @update:model-value="member.model = $event"
+            />
+            <button
+              type="button"
+              class="nt-member-x"
+              aria-label="Remove member"
+              :disabled="busy"
+              @click="removeMember(index)"
+            >
+              ×
+            </button>
+          </div>
+          <button
+            type="button"
+            class="btn nt-member-add"
+            :disabled="busy || team.members.length >= MAX_MEMBERS"
+            @click="addMember"
+          >
+            Add member
+          </button>
+          <p class="mnote">
+            A teammate gets one job per dispatch, headless: it cannot ask a question back.
+          </p>
+        </div>
+
+        <div class="fld">
+          <span class="lbl">Check <em class="opt">the verdict quotes its exit code</em></span>
+          <input
+            v-model="team.check"
+            type="text"
+            class="acct-input"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="npm run test:gate"
+            aria-label="Check command"
+            :disabled="busy"
+            @keydown.enter.prevent
+          />
+        </div>
+
+        <div class="fld">
+          <span class="lbl">Rounds</span>
+          <input
+            v-model.number="team.rounds"
+            type="number"
+            min="1"
+            max="3"
+            class="acct-input nt-rounds"
+            aria-label="Rounds"
+            :disabled="busy"
+            @keydown.enter.prevent
+          />
+          <p class="mnote">
+            {{ team.rounds }} rounds × 2 dispatches in a 90-minute turn ⇒ ≤{{ Math.floor(90 / Math.max(1, Number(team.rounds) || 3) / 2) }} min per dispatch.
+          </p>
+        </div>
+
+        <div class="fld">
+          <span class="lbl">Issue <em class="opt">optional</em></span>
+          <input
+            v-model="team.issue"
+            type="text"
+            class="acct-input"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="ENTITY-83"
+            aria-label="Issue"
+            :disabled="busy"
+            @keydown.enter.prevent
+          />
+        </div>
+      </template>
+
       <div v-if="message || form.message" class="fld nt-first">
         <span class="lbl">First message <em class="opt">sent when the thread starts</em></span>
         <textarea
@@ -575,3 +779,75 @@ async function submit() {
     </form>
   </div>
 </template>
+
+<style scoped>
+/* Only what is new here: the tab strip, a member row, and two short fields.
+   `.fld`, `.lbl`, `.mnote`, `.btn`, `.acct-input` and `.field-select` are the
+   shell's, so a team pane is not a second design of the same form. */
+.nt-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 18px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.nt-tab {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.nt-tab[data-on='1'] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.nt-tab:disabled {
+  cursor: default;
+}
+
+/* A member is one row of two lines: who and its role, then what runs it. */
+.nt-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 26px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.nt-member-who {
+  grid-area: 1 / 1;
+}
+.nt-member-role {
+  grid-area: 1 / 2;
+}
+.nt-member-x {
+  grid-area: 1 / 3;
+}
+.nt-member-harness {
+  grid-area: 2 / 1;
+}
+.nt-member-model {
+  grid-area: 2 / 2 / 2 / 4;
+}
+.nt-member-x {
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.nt-member-x:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.nt-member-add {
+  margin-bottom: 2px;
+}
+.nt-rounds {
+  width: 88px;
+}
+</style>
