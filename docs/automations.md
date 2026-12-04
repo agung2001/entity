@@ -1,0 +1,261 @@
+[← README](../README.md)
+
+# Automations
+
+An automation is **a saved turn with a reason to start it**. One entity, one prompt,
+and a trigger — a time on a clock, or a webhook the workspace receives. When it fires,
+the run it starts lands in the entity's own history, exactly where `Run now` would have
+put it: the same `<workspace>/runs/<runId>.jsonl` a conversation writes.
+
+It produces nothing new and it stores no output of its own. The record holds the
+*reason*, the run file holds what happened, and the shelf holds any page the prompt
+asked for. That is the whole feature, and everything below is a consequence of it.
+
+```mermaid
+flowchart LR
+  S["the saved turn<br/>entity · prompt · output"] --> T{"the reason<br/>to start it"}
+  T -->|"a clock"| N["next firing<br/>(derived, never stored)"]
+  T -->|"a webhook"| W["URL with a token<br/>+ delivery log"]
+  N --> R["run.start — the one turn path"]
+  W --> R
+  M["Run now"] --> R
+  R --> H["&lt;ws&gt;/runs/&lt;runId&gt;.jsonl"]
+  R --> L["last run cell<br/>ok · 41 s"]
+```
+
+## What it is not
+
+| not this | because |
+| --- | --- |
+| a cron editor | there is no field that accepts `*`. The trigger is a time and a set of days — the preview sentence's own input, so what you read is what was saved |
+| a second chat | a run is the entity's own turn; open it and you are reading the transcript that produced it |
+| a scheduler you configure elsewhere | one record, one trigger, one page. Nothing is disabled by pausing, so resuming restores the cadence instead of recomputing it |
+| a status you can fake | `blocked` is **derived** from the fleet's probes, never stored: a stored flag goes stale the moment a machine answers |
+
+## The dialog, and the three refusals
+
+The create dialog writes one record and nothing else. `Create` stays disabled until the
+record could actually fire, and the sentence under the dials is generated from them on
+every keystroke — `Runs every weekday at 07:00.` — so a schedule that reads wrong is
+visible before it exists.
+
+Three refusals are load-bearing, and each one says the second sentence a person needs:
+
+1. **No cron string.** `normaliseTrigger` answers `null` for a time it cannot read, a
+   weekly schedule with no day ticked, and an interval outside 1–24 h. `null` is a form
+   with a gap, not a record with a guess in it.
+2. **A malformed file is a read error, never a crash** — and never an empty list.
+   Answering `[]` would let the next `Create` replace every automation with the one just
+   written, so the read names the file and the line `JSON.parse` stopped on.
+3. **A run whose machine is not answering is `blocked`, not `active`.** The list ranks
+   `blocked` first, `Run now` becomes `Bind a machine`, and nothing in the file changed.
+
+## The record
+
+`<workspace>/automations.json` holds every record, `{ schema: 1, automations: [...] }`.
+One record is drawn in four places — the list, the month, the record page and the rail's
+count — and every write answers with the whole list, so the four cannot disagree.
+
+| key | what it is |
+| --- | --- |
+| `id`, `createdAt`, `createdBy` | `aut_…`, and who saved it |
+| `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
+| `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
+| `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
+| `output` | `run_only` or `artifact`. `artifact` adds the artifact rule to the turn's instructions — the member's prompt is never rewritten |
+| `icon` | an emoji; the five legacy `NavIcon` keys are still read |
+| `trigger` | the reason — see below |
+| `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
+| `machine` | `''` is this machine, an alias is the user's own ssh host |
+| `model` | `''` means the entity's own model; this only ever overrides one |
+| `lastRun` | `{ at, ok, ms, runId, exit }` — stamped when a run starts |
+| `deliveries` | the last five webhook requests, seven days at most |
+
+### The trigger
+
+| shape | written by | fires when |
+| --- | --- | --- |
+| `{ kind: 'schedule', time: { kind: 'at', time: 'HH:MM' }, days: { kind: 'every' } }` | the dialog | every day at that clock |
+| `… days: { kind: 'weekly', daysOfWeek: [1…0] }` | the dialog | on those weekdays, Monday-first, Sunday is `0` |
+| `{ kind: 'schedule', time: { kind: 'every', hours: 1…24 }, … }` | the file only | every N hours, anchored on the last run so pausing does not slide the cadence |
+| `{ kind: 'webhook', url, events: [...], tokenRef }` | the dialog | an event arrives: `pull_request.opened`, `pull_request.synchronize`, `pull_request.closed`, `issue.created`, `push` |
+
+An interval is **readable and not creatable**: the dialog's two dials only ever produce
+`{kind: 'at'}`. That is a ceiling, not a feature — the drawing's data carries an interval
+and a trigger line is a record's fact, not a control.
+
+`nextRuns` and `runsBetween` derive the next firings (and the month grid) from one
+trigger on every read. Nothing about a firing is stored: a saved next-run goes stale the
+moment the clock moves, and then the list lies about the one thing it is for.
+
+### The token
+
+The webhook URL is `https://<whk_…>@hooks.example.test/automations/<id>`. The secret
+never sits in `automations.json` and never rides on a read: it lives in
+`automations.tokens.json` with mode `0600`, and `tokenRef` names the entry. `Copy` asks
+for the full URL at click time — `automations.token` is the only verb that hands out a
+secret. `Rotate token…` mints a new one behind a confirmation, and every sender still holding
+the old URL starts getting 401.
+
+`hooks.example.test` can never be registered, so a URL printed in a screenshot cannot
+be a real endpoint.
+
+## The surfaces
+
+| surface | what it answers |
+| --- | --- |
+| **Automations** (`/<ws>/automations`) | every record: icon, name, entity, trigger, status, last run. Sorted `blocked → paused → active → archived`, then by the soonest firing. Filter by status, and six starting points while the list is empty |
+| **Month** (`/<ws>/automations/calendar`) | the same records as chips on a month grid — a projection of the trigger, never a second store |
+| **The record page** | the prompt (editor + source, saved through `automations.update`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header |
+| **The create dialog** | the five fields, the live preview sentence, the entity and model selectors, `Load from a sample` |
+| **The row menu** | `Run now` · `Pause`/`Resume` · `Archive`/`Restore` · `Delete…`, plus `Bind a machine` on a blocked row |
+| **The run dialog** | one run's timeline, its steps, and what it wrote to the shelf |
+
+A row is a link, not a button: it contains a menu button, and a button may not contain a
+button. The delete dialog names what goes (the record and its webhook token) and what
+stays (the runs it already started).
+
+## Files and verbs
+
+| path | what it holds |
+| --- | --- |
+| `<ws>/automations.json` | the records |
+| `<ws>/automations.tokens.json` | `{ schema: 1, tokens: { [id]: "whk_…" } }`, mode `0600` |
+| `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file |
+
+| verb | what it answers |
+| --- | --- |
+| `automations.read` | the whole list, `blocked` already derived from the probes |
+| `automations.create` | the whole list, after the record and (for a webhook) its token |
+| `automations.update` | the whole list — name, entity, prompt, model, output, machine, trigger |
+| `automations.status` | the whole list — `active`, `paused`, `archived` |
+| `automations.delete` | the whole list, minus the record and its token |
+| `automations.rotate` | the whole list, with a new token in the token file |
+| `automations.token` | the full URL, at click time |
+| `automations.ran` | the whole list, with `lastRun` stamped |
+
+Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
+name answers `conflict`, and a record that could not fire answers `invalid`. Each
+refusal ends with *Nothing was changed.*
+
+## Use cases
+
+The six starting points are the six jobs people already do by hand. Each one is a
+prompt, a trigger and an output — a *record*, not a template language.
+
+| # | automation | the job | trigger | output |
+| --- | --- | --- | --- | --- |
+| 01 | **Morning brief** | read what changed overnight and write the two-minute version | daily 07:00, weekdays | an artifact |
+| 02 | **Pull request triage** | on a new pull request: read the diff, label it, name the reviewer | webhook `pull_request.opened` | run only |
+| 03 | **Release notes draft** | collect what merged since the last tag, in the changelog's voice | Fridays 16:30 | an artifact |
+| 04 | **Stale entity sweep** | list the entities nobody has opened in 30 days, and what each was for | daily 18:00 | run only |
+| 05 | **Connector health report** | probe every connector, write the one that is failing | daily 06:00 | an artifact |
+| 06 | **Weekly ops digest** | the week's runs: what failed, what each harness cost | Mondays 09:00 | run only |
+
+Applying a sample fills the form and creates nothing: the entity stays empty, because a
+sample names a job and the workspace names who runs it. The contract for every one of
+them is the same four steps — **open it, press `Create`, then press `Run now` and read
+the run** — and the run's row is the proof.
+
+### 1 · Morning brief — *the clock, and an artifact you can open on the shelf*
+
+*For* the person who opens the app at 08:00 and wants the overnight read already done.
+The prompt names the three connectors it reads, the length (two minutes), where the page
+goes (`artifacts/briefs/<date>.html`) and what to write when nothing moved. **Output
+`artifact`** is what makes the last sentence possible: the artifact rule rides in the
+turn's instructions, and the run row links the page it wrote.
+
+Check it worked: the row's Trigger cell reads `Weekdays 07:00`, the record page's
+**Next firings** lists the next three weekday mornings, and after `Run now` the Last
+run cell reads `Today 08:0x` + `ok · 41 s`.
+
+### 2 · Pull request triage — *the webhook, and the log that proves it arrived*
+
+*For* a repository whose pull requests wait a day for a first look. The prompt answers in
+one comment, labels from the diff and never approves. **Output `run_only`** because the
+answer lives in the pull request, not on the shelf.
+
+Check it worked: the row's Trigger cell reads `Webhook` + `pull_request.opened`, `Copy`
+answers a `whk_…` URL, and the record page's **Deliveries** panel shows the first request
+as `200 · ran` — or as a 401, which is the whole reason the panel exists. A webhook that
+stopped working and a repository that stopped opening pull requests look identical
+without it.
+
+### 3 · Release notes draft — *a weekly clock with a human-shaped hole in it*
+
+*For* the release that ships on Friday and whose notes are written on Monday. The prompt
+collects what merged since the last tag, writes the notes in the changelog's voice, and
+**leaves the version number to a person** — the run does not make the last decision.
+Output `artifact`, at `artifacts/releases/<tag>.html`.
+
+Check it worked: the row reads `Fridays 16:30`, the month view puts four chips in the
+month and nothing on the weekend, and the run's shelf section names the file it wrote.
+
+### 4 · Stale entity sweep — *a read-only run, and the point of `run_only`*
+
+*For* a workspace with 40 entities and no idea which 12 are dead. The prompt finds the
+ones nobody opened in 30 days, lists each with what it was for, and **edits, merges and
+deletes nothing** — the list is the whole output.
+
+Check it worked: `Daily 18:00`, and a run whose steps are reads. `run_only` is not an
+apology for a missing artifact; it is the record saying *the answer is the transcript*.
+
+### 5 · Connector health report — *the schedule that finds the silent failure first*
+
+*For* a workspace whose connectors fail quietly. The prompt probes each installed
+connector, writes the failing one with the error it returns and the row that shows it,
+and writes one line when everything answers. Output `artifact`, daily at 06:00 — before
+anyone reads the brief that depends on those connectors.
+
+Check it worked: `Daily 06:00`, and a shelf page with one row per connector.
+
+### 6 · Weekly ops digest — *the automation that reads the other automations*
+
+*For* the person who wants to know what ran, what failed and what it cost, without
+opening five record pages. The prompt reads the week's runs, summarises them and names
+the one automation whose failures would matter next week. Output `run_only`, Mondays
+09:00 — sitting in the inbox the week starts with.
+
+Check it worked: `Mondays 09:00`, and a run whose timeline shows it reading run files.
+
+### 7 · The lifecycle — *what a record does after it exists*
+
+| verb | on the row | what it means |
+| --- | --- | --- |
+| **Run now** | row menu, record page header | the one turn path: `run.start`, then `automations.ran`. Blocked rows say `Bind a machine` instead |
+| **Pause / Resume** | row menu | `status` only. The trigger, the next firing and the history survive, so resuming restores the cadence rather than recomputing one from the click |
+| **Archive / Restore** | row menu | the record leaves `active` and is never deleted by it. `Delete` is the delete |
+| **Delete…** | row menu | the dialog names the record and what goes with it: the record and its webhook token. The runs it already started stay in the entity's history |
+| **Rotate token…** | record page, webhook section | a new token, behind a confirmation that types the name back; the old URL answers 401 within a minute |
+| **The prompt is editable** | record page | editor + source, saved through `automations.update`. The prompt *is* the design of the automation, so it is not a read-only `<pre>` |
+| **`/` and `@`** | the prompt field | a prompt is the composer, not a text area: `/` inserts a skill, `@` mentions an entity |
+
+## Current state
+
+What the surface actually does today, so nobody schedules a brief that never arrives:
+
+| capability | state |
+| --- | --- |
+| saving, editing, pausing, archiving, deleting a record | works — every write answers with the whole list |
+| `Run now`, both doors | works — a real turn through `run.start`, and the Last run cell is stamped |
+| the trigger model, the preview sentence, Next firings, the month grid | works — all derived from one trigger by `src/lib/schedule.js` |
+| webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
+| **a schedule firing on its own** | **not implemented** — nothing in the main process ticks a schedule; `Run now` is the only thing that starts a turn (ENTITY-93) |
+| **a webhook actually being received** | **not implemented** — there is no receiver and no `recordDelivery` caller, so the Deliveries panel is always empty (ENTITY-95) |
+| the `tz` on a schedule | stored and printed, but `nextRuns` reads the app's local zone (ENTITY-94) |
+| a record whose row is malformed on disk | the read drops it silently, and the next write deletes it from the file (ENTITY-96) |
+| switching a record from schedule to webhook | the URL is minted but no token is written, so `Copy` answers `missing` (ENTITY-97) |
+
+Until the two **not implemented** rows are closed, an automation is a **saved turn with a
+one-click start** — valuable on its own, and honest about the reason it is not yet a
+scheduler.
+
+## Ceilings
+
+- **No cron.** A time and a set of days, or an interval in whole hours.
+- **One trigger per record.** Two reasons to run are two automations.
+- **Names are unique**, case-insensitively: the rotate confirmation types the name back.
+- **Five deliveries, seven days.** The panel is a window on the recent past, not an audit
+  log; the run history is the record of what happened.
+- **A webhook's events cannot be emptied by an edit** — an empty list keeps the previous
+  one, so a sender that already holds the URL does not start failing silently.
