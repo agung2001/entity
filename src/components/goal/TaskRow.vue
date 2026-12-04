@@ -124,6 +124,12 @@ const due = computed(() => {
   const found = taskState(props.task)
   return { late: found === 'overdue', soon: found === 'soon', none: found === 'none' }
 })
+/* `day('')` is an em dash, which is right for a goal's missing deadline but
+   wrong for a task's date cell: §6 says the word, never `—`. */
+const dateLabel = computed(() => {
+  const value = props.dateIsTicked ? props.task.doneAt : props.task.date
+  return value ? day(value) : 'no date'
+})
 const locked = computed(() => props.task.locked === true)
 const number = computed(() => numberOf(props.task))
 const editable = computed(() => props.editable && !props.readonly && !locked.value)
@@ -271,7 +277,7 @@ function hit() {
       :data-late="due.late ? '1' : undefined"
       :data-soon="due.soon ? '1' : undefined"
       :data-none="due.none ? '1' : undefined"
-    >{{ day(dateIsTicked ? task.doneAt : task.date) }}</span>
+    >{{ dateLabel }}</span>
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
       <button

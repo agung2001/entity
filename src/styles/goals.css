@@ -452,6 +452,16 @@
 .goals-page .task[data-state='done'] .pri {
   opacity: 0.55;
 }
+/* A row ticked in place keeps the state its date gave it (`none`, `overdue`),
+   so the strike follows the session mark the page writes on the row. */
+.goals-page .task[data-ticked='1'] .tx {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+.goals-page .task[data-ticked='1'] .pri {
+  opacity: 0.55;
+}
 .goals-page .task[data-state='overdue'] {
   background: color-mix(in oklab, var(--danger-soft) 55%, var(--bg));
 }
