@@ -442,7 +442,8 @@ function geminiSpec(record, built, result, home) {
 
 /**
  * @param {{ record: object, harness: string,
- *           only?: string|null, home?: string }} args
+ *           only?: string|null, home?: string,
+ *           extra?: Record<string, object>|null }} args
  * @returns {{
  *   servers: string[],
  *   files: string[],
@@ -452,11 +453,16 @@ function geminiSpec(record, built, result, home) {
  *   cleanup: () => void,
  * }}
  */
-function materialise({ record, harness, only = null, home = os.homedir(), piVersion = null } = {}) {
+function materialise({ record, harness, only = null, home = os.homedir(), piVersion = null, extra = null } = {}) {
   const result = { servers: [], files: [], argv: [], env: {}, notes: [], cleanup: () => {} }
   if (!record) return result
 
-  const { servers, missing } = resolveServers(record, only)
+  /* `extra` is a server the caller brings itself (a team turn's own endpoint).
+     It merges before the per-harness shapes, so it gets the same treatment as
+     the workspace pool instead of a second configuration path. */
+  const resolved = resolveServers(record, only)
+  const servers = { ...resolved.servers, ...(extra || {}) }
+  const { missing } = resolved
   if (!missing.length && !Object.keys(servers).length) return result
 
   for (const name of missing) {

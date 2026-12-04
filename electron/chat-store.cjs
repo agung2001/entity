@@ -30,6 +30,7 @@ const artifacts = require('./artifact-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const auth = require('./auth-store.cjs')
 const platform = require('./platform-brief.cjs')
+const teamStore = require('./team-store.cjs')
 const turnTimeout = require('./turn-timeout-store.cjs')
 const { createParser } = require('./chat-transcript.cjs')
 const { digestSteps } = require('./mention-digest.cjs')
@@ -518,6 +519,9 @@ function normaliseThread(raw, record) {
     ...(raw.archivedAt && raw.archived ? { archivedAt: String(raw.archivedAt) } : {}),
     tags: normaliseTags(raw.tags),
     ...(spawned ? { spawnedFrom: spawned } : {}),
+    /* A team is fixed at creation, so a read copies it verbatim: an old thread
+       whose file no longer passes today's rules must still open. */
+    ...(raw.team ? { team: raw.team } : {}),
     createdAt: raw.createdAt || now(),
     updatedAt: raw.updatedAt || raw.createdAt || now(),
     messages: Array.isArray(raw.messages) ? raw.messages.map(normaliseMessage).filter(Boolean) : [],
@@ -788,6 +792,8 @@ function summarise(thread) {
     /* the rail labels the child and the parent counts its children from this,
        in the same list the window already subscribes to */
     spawnedFrom: thread.spawnedFrom || null,
+    /* a team thread is still one row; the roster lives in team.json */
+    team: thread.team || null,
     preview: previewOf(thread),
     /* A summary is a row, not the transcript: do not ship every thinking block
        and tool output through the history list. */
@@ -1019,12 +1025,16 @@ function spawnMentionSession(record, parent, mention) {
   return thread
 }
 
-function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false }) {
+function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team }) {
   const record = workspaces.open(workspace)
   const agent = checkEntity(workspace, entity)
   const chosenHarness = checkHarness(harness, agent)
   const chosenMachine = checkMachine(record, machine, chosenHarness)
   const baseDir = checkBaseDir(dir, chosenMachine)
+  /* A team turn hands the leader a loopback endpoint on this machine, so a
+     remote thread has no way to reach its own tools. */
+  if (team && chosenMachine !== 'local') throw new Error('A team thread runs on this machine.')
+  const chosenTeam = team ? teamStore.normaliseTeam(team) : null
   const thread = {
     schema: 1,
     id: newThreadId(),
@@ -1039,6 +1049,7 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     title: '',
     pinned: false,
     tags: [],
+    ...(chosenTeam ? { team: chosenTeam } : {}),
     createdAt: now(),
     updatedAt: now(),
     messages: [],
@@ -1046,6 +1057,12 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
   const intro = normaliseMessage(message)
   if (intro) thread.messages.push(intro)
   writeThread(record, thread)
+  /* The roster and the leader's own secret live beside the chats, not in them:
+     the token must never be part of a file a person shares. */
+  if (chosenTeam) {
+    teamStore.writeTeam(record, thread.id, chosenTeam)
+    teamStore.ensureToken(record, thread.id)
+  }
   return thread
 }
 
@@ -2078,7 +2095,7 @@ function connectorReceipt(mentioned) {
   }))
 }
 
-function runHarness(
+async function runHarness(
   entity,
   thread,
   prompt,
@@ -2087,6 +2104,18 @@ function runHarness(
   if (thread.machine !== 'local') {
     return runRemoteHarness(entity, thread, prompt, { onStart, onStep, mentions, attachments })
   }
+  /* A team leader's turn is handed Entity's own team tools: the loopback
+     listener is brought up before the harness spawns, and the entry goes
+     through `materialise` so every harness gets it in its own shape. A failure
+     here is the turn's error, not a silent turn without its tools. */
+  const teamExtra = thread.team
+    ? {
+        entity_team: await require('./mcp-server.cjs').teamEntry({
+          record: workspaces.open(thread.workspace),
+          threadId: thread.id,
+        }),
+      }
+    : null
   return new Promise((resolve) => {
     let dir
     try {
@@ -2129,11 +2158,26 @@ function runHarness(
         record,
         harness: thread.harness,
         only: mcpOnly || null,
+        ...(teamExtra ? { extra: teamExtra } : {}),
       })
       const instructions = platform.compose({
         record,
         entity,
-        extra: [artifacts.brief(thread.workspace), scopeLine(thread, dir)].filter(Boolean).join('\n\n'),
+        extra: [
+          artifacts.brief(thread.workspace),
+          scopeLine(thread, dir),
+          /* the leader's roster, cap and four rules: a team turn is a different
+             shape of turn, so the brief is not something it can infer */
+          teamExtra
+            ? teamStore.brief(thread.team, {
+                threadId: thread.id,
+                planPath: teamStore.planFile(record, thread.id),
+                verdictPath: teamStore.verdictFile(record, thread.id),
+              })
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         /* The turn is stopped by `deadlineTimer` below. Telling the harness how
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */

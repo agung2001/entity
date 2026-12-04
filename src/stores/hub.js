@@ -1121,6 +1121,7 @@ export async function createThread(overrides = {}) {
     harness,
     model,
     dir: String(overrides.dir || ''),
+    ...(overrides.team ? { team: overrides.team } : {}),
   })
   remember(thread)
   await refreshChatList()
