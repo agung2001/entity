@@ -1,9 +1,9 @@
 import { artifacts } from '@/stores/artifacts'
-import { openGoalCount } from '@/stores/goals'
+import { openGoalCount, openTaskCount } from '@/stores/goals'
 import { hub, liveSummaries } from '@/stores/hub'
 
 /**
- * The seven destinations, in order, for both the rail and the phone tab bar.
+ * The eight destinations, in order, for both the rail and the phone tab bar.
  *
  * One of them is a panel rather than a route: Artifacts opens the second tier
  * where it was opened from, so it carries `panel` instead of `name`. Entities
@@ -36,6 +36,15 @@ export const NAV = [
     count: () => openGoalCount(),
   },
   {
+    name: 'tasks',
+    view: 'tasks',
+    label: 'Tasks',
+    icon: 'task',
+    /* The workspace's open tasks — a goal's rows and the ones that stand alone.
+       0 until the store has read. */
+    count: () => openTaskCount(),
+  },
+  {
     name: 'workspace',
     view: 'configurations',
     label: 'Configurations',
@@ -47,10 +56,11 @@ export const NAV = [
   },
 ]
 
-/** Goals is one destination with four child routes: the index, one goal, the
-    create step, the backlog and the calendar. All five keep the rail cell
-    pressed — a goal page that released it would read as a different section. */
-const GOAL_ROUTES = new Set(['goals', 'goal', 'goal-new', 'goals-backlog', 'goals-calendar'])
+/** Tasks is its own destination with two child routes. */
+const TASK_ROUTES = new Set(['tasks', 'tasks-calendar'])
+
+/** Goals keeps the plan and the archive; the backlog and the calendar moved. */
+const GOAL_ROUTES = new Set(['goals', 'goal', 'goal-new', 'goals-archive'])
 
 /** Everything that belongs to the workspace settings drawer, not to a destination. */
 export const CONFIG_ROUTES = new Set([
@@ -93,6 +103,7 @@ export function isActive(item, route) {
   if (item.name === 'news') return route.name === 'news' || route.name === 'news-item'
   if (item.panel === 'artifacts') return route.name === 'artifact' || route.name === 'artifacts'
   if (item.name === 'goals') return GOAL_ROUTES.has(String(route.name || ''))
+  if (item.name === 'tasks') return TASK_ROUTES.has(String(route.name || ''))
   if (item.view === 'configurations') return CONFIG_ROUTES.has(String(route.name || ''))
   return route.name === item.name
 }

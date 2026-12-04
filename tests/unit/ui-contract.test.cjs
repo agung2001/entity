@@ -1476,7 +1476,7 @@ test('a task brief is an artifact, linked not embedded', () => {
      key is printed on the control it belongs to. */
   const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
   assert.match(catalog, /id: 'goal-chat'/, 'Chat has a catalog entry')
-  assert.match(catalog, /id: 'goal-task'[\s\S]{0,220}stored goal/, 'and Add a task covers the goal page too')
+  assert.match(catalog, /id: 'task-new'[\s\S]{0,220}Add a task dialog/, 'and Add a task covers the goal page too')
   assert.match(view, /const chatKey = shortcutLabel\('goal-chat'\)/, 'the page reads the key from the catalog')
   assert.match(view, /\+ Task<kbd class="add-kbd">\{\{ taskKey \}\}<\/kbd>/, 'the button prints its key')
   assert.match(view, /Chat<kbd class="add-kbd">\{\{ chatKey \}\}<\/kbd>/, 'and so does Chat')
@@ -1933,8 +1933,8 @@ test('every verb on step 2 has a shortcut and renders its hint', () => {
   const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
   const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
 
-  assert.match(catalog, /id: 'goal-task'/, 'Add a task is in the one catalog')
-  assert.match(create, /matchesShortcut\('goal-task'/, 'the add key is handled')
+  assert.match(catalog, /id: 'task-new'/, 'Add a task is in the one catalog')
+  assert.match(create, /matchesShortcut\('task-new'/, 'the add key is handled')
   assert.doesNotMatch(catalog, /id: 'goal-adjust'/, 'a removed verb leaves no dead key behind')
   assert.match(catalog, /id: 'goal-draft'/, 'create still has its key')
 })

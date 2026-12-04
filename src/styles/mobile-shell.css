@@ -2,10 +2,14 @@
  * The phone shell — one layout for everything ≤ 820 px.
  *
  * The rail does not disappear here, it changes shape: the icon strip becomes a
- * 52 px appbar, its seven destinations become the tab bar at the foot of the
- * window, and the second tier becomes a drawer over the page. Every layout rule
- * below is inside the one breakpoint, so a desktop window keeps the rail
- * exactly as `rail-two-tier.css` draws it.
+ * 52 px appbar, its destinations become the tab bar at the foot of the window,
+ * and the second tier becomes a drawer over the page. Every layout rule below is
+ * inside the one breakpoint, so a desktop window keeps the rail exactly as
+ * `rail-two-tier.css` draws it.
+ *
+ * Tasks took News's cell here (open question 3): still seven cells, one rule
+ * below hides the News tab. Eight cells would have meant shortening a label,
+ * which renames a destination.
  *
  * The first block is the exception that proves the rule: the *elements* this
  * file invents (the tab bar, the drawer's close button, the account sheet's
@@ -203,6 +207,12 @@
     max-width: 520px;
     height: var(--tabbar-h);
     margin: 0 auto;
+  }
+  /* News yields its cell to Tasks here: seven tracks, seven visible cells. The
+     cell is hidden, never renamed — `Artifacts` → `Files` would rewrite a
+     destination, and an eighth cell breaks the 360 px thumb glide. */
+  .tab-track > .tab[data-nav='news'] {
+    display: none;
   }
   .tab {
     position: relative;

@@ -1,9 +1,13 @@
 <script setup>
 /**
- * The phone tab bar — the seven destinations the rail carries on a desktop
- * window, in the thumb zone. Two of them (Entities, Artifacts) are panels, not
- * routes: tapping one opens its list in the drawer, the same way the rail opens
- * it beside the page.
+ * The phone tab bar — the destinations the rail carries on a desktop window, in
+ * the thumb zone. Two of them (Entities, Artifacts) are panels, not routes:
+ * tapping one opens its list in the drawer, the same way the rail opens it
+ * beside the page.
+ *
+ * Tasks took News's cell at ≤ 820 px (seven cells): News is hidden by one CSS
+ * rule on `data-nav`, not renamed and not an eighth cell. A destination is still
+ * reachable from a page's own links, and the rail above the breakpoint keeps it.
  */
 import { useRoute } from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
@@ -44,6 +48,7 @@ function openPanel(item) {
         <router-link
           v-if="item.name"
           class="tab"
+          :data-nav="item.view"
           :to="linkFor(item)"
           :aria-current="isActive(item) ? 'page' : undefined"
           @click="onTab(item, $event)"
@@ -61,6 +66,7 @@ function openPanel(item) {
           v-else
           class="tab"
           type="button"
+          :data-nav="item.view"
           :aria-current="isActive(item) ? 'page' : undefined"
           @click="openPanel(item)"
         >

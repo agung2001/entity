@@ -99,7 +99,7 @@ const selected = ref(new Set())
 const bulkMockup = ref(true)
 /* The two verbs in the plan card's head are shortcuts like every other control
    on this page — the key comes from the catalog, never from a literal. */
-const taskKey = shortcutLabel('goal-task')
+const taskKey = shortcutLabel('task-new')
 const chatKey = shortcutLabel('goal-chat')
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
@@ -730,7 +730,7 @@ function onKey(event) {
   const el = event.target
   if (el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"]')) return
   if (!editable.value) return
-  if (matchesShortcut('goal-task', event)) {
+  if (matchesShortcut('task-new', event)) {
     event.preventDefault()
     openAdd()
     return
