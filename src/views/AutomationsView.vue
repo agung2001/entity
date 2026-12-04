@@ -227,6 +227,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
               <button class="btn btn-primary" type="button" @click="openDialog()">New automation</button>
             </div>
           </div>
+
+          <!-- The six starting points belong to the one screen that has nothing on
+               it — this one. A workspace that already has rows reads them in the
+               dialog (`Load from a sample`), not as a second table under its own. -->
+          <div class="cxns">
+            <button v-for="(entry, index) in SAMPLES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
+              <span class="cxn-mk">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span class="cxn-b">
+                <b>{{ entry.name }}</b>
+                <span>{{ entry.summary }}</span>
+                <span class="uses">{{ entry.uses }}</span>
+              </span>
+              <span class="go">Use</span>
+            </button>
+          </div>
         </template>
 
         <template v-else>
@@ -274,26 +289,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           </p>
         </template>
 
-        <!-- The samples stay reachable once the first automation exists: a workspace
-             with one row has a page of empty stage under it, and the next step is one
-             of these six rather than nothing. They are the empty state's own list, so
-             the page and the dialog cannot disagree about what a starting point is. -->
-        <section v-if="!rows.length || total < 4" class="starting">
-          <p v-if="total" class="starting-h">
-            Starting points <span>· {{ SAMPLES.length }} saved turns — pick one and edit every word before it exists</span>
-          </p>
-          <div class="cxns">
-            <button v-for="(entry, index) in SAMPLES" :key="entry.name" class="cxn" type="button" @click="openDialog(entry)">
-              <span class="cxn-mk">{{ String(index + 1).padStart(2, '0') }}</span>
-              <span class="cxn-b">
-                <b>{{ entry.name }}</b>
-                <span>{{ entry.summary }}</span>
-                <span class="uses">{{ entry.uses }}</span>
-              </span>
-              <span class="go">Use</span>
-            </button>
-          </div>
-        </section>
       </template>
     </div>
 

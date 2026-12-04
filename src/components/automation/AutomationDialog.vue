@@ -334,18 +334,7 @@ onMounted(() =>
     >
       <header class="mo-head">
         <h2 id="automation-t">New automation</h2>
-        <p>
-          A saved turn with a reason to start it.
-          <button
-            class="samples-link"
-            type="button"
-            :aria-expanded="samplesOpen ? 'true' : 'false'"
-            aria-controls="automation-samples"
-            @click="samplesOpen = !samplesOpen"
-          >
-            {{ samplesOpen ? 'Hide the samples' : 'Load from a sample…' }}
-          </button>
-        </p>
+        <p>A saved turn with a reason to start it.</p>
         <button class="mo-x" type="button" aria-label="Close" @click="close">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -354,6 +343,24 @@ onMounted(() =>
       </header>
 
       <div class="mo-body">
+        <!-- A bar, not a sentence with a link glued to the end: the door to the six
+             starting points is a control with its own row, so the subtitle stays one
+             clean line and the affordance is where a person looks for one. -->
+        <div class="samples-bar">
+          <button
+            class="btn btn-sm"
+            type="button"
+            :aria-expanded="samplesOpen ? 'true' : 'false'"
+            aria-controls="automation-samples"
+            @click="samplesOpen = !samplesOpen"
+          >
+            {{ samplesOpen ? 'Hide the samples' : 'Load from a sample' }}
+          </button>
+          <span class="samples-bar-h">
+            Six saved turns — pick one and edit every word before it exists.
+          </span>
+        </div>
+
         <div v-if="samplesOpen" id="automation-samples" class="samples-panel">
           <p class="samples-h">
             Six starting points <span>· each is a prompt somebody already writes by hand</span>

@@ -446,22 +446,6 @@
   gap: 8px;
   margin-top: 14px;
 }
-.automations-page .starting {
-  margin-top: 18px;
-}
-.automations-page .starting-h {
-  margin: 0 0 8px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-.automations-page .starting-h span {
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--muted);
-}
 .automations-page .cxns {
   margin-top: 16px;
   border: 1px solid var(--border);
@@ -675,20 +659,21 @@
   font-size: var(--fs-micro);
   color: var(--muted);
 }
-.automation-dialog .samples-link {
-  margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-ink);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
+.automation-dialog .samples-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
-.automation-dialog .samples-link:hover {
-  color: var(--ink);
+.automation-dialog .samples-bar-h {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
 }
 /* In the flow, above the first field: a sample fills the form, so it belongs where
    the form begins — not in a menu, and not only on a page that has no rows yet. */
