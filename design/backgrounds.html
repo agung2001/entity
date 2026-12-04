@@ -1,0 +1,1273 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backgrounds — Entity design system</title>
+<meta name="description" content="The sign-in stage: a pixel desert of 34 stars, a stepped sun, a saucer hovering in eights, two mesas, a perspective floor, rising dust and two searchlights — eight CSS loops, all seeded.">
+<style>
+/* ══════════════════════════════════════════════════════════════════════
+   Entity design system — gallery shell.
+   The :root block below is copied verbatim from src/styles/tokens.css.
+   Nothing in it is invented. Do not "improve" a value here: if the app's
+   token changes, this file changes with it, or the gallery is lying.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f9f8f5;
+  --surface-2: #f3f1ec;
+  --ink: #0a0a0a;
+  --ink-2: #3d3f42;
+  --muted: #6b6e73;
+  --border: #e3e2dd;
+  --border-strong: #d3d1c9;
+  --accent: #f8b956;
+  --accent-soft: #ffeed1;
+  --accent-ink: #7a5005;
+  --on-accent: #2a2208;
+  --mk: var(--accent);
+  --mk-h: 78;
+  --danger: oklch(52% 0.19 27);
+  --danger-soft: oklch(96.5% 0.025 27);
+  --ok: oklch(58% 0.13 152);
+  --field-edge: #8a7a55;
+  --r-2xs: 2px;
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+  --font: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --fs-micro: 9px;
+  --fs-meta: 10px;
+  --fs-label: 11px;
+  --fs-secondary: 12px;
+  --fs-small: 13px;
+  --fs-body: 14.5px;
+  --fs-h6: 16px;
+  --fs-h5: 18px;
+  --fs-h4: 20px;
+  --fs-h3: 23px;
+  --fs-h2: 26px;
+  --fs-h1: 30px;
+  --rail: 228px;
+  --rail-bg: #f7f5ef;
+  --appbar-h: 52px;
+  --tabbar-h: 57px;
+  --skel: color-mix(in oklab, var(--muted) 34%, var(--surface));
+  --ok-ink: #277544;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #151411;
+  --surface: #1d1b17;
+  --surface-2: #27241e;
+  --ink: #f2eee4;
+  --ink-2: #c7c2b6;
+  --muted: #948d80;
+  --border: #33302a;
+  --border-strong: #4c463c;
+  --accent: #f8b956;
+  --accent-soft: #3a2e17;
+  --accent-ink: #ffd88a;
+  --on-accent: #171407;
+  --danger: oklch(70% 0.17 27);
+  --danger-soft: #331b18;
+  --ok: oklch(70% 0.13 152);
+  --field-edge: #827a6b;
+  --rail-bg: #191813;
+  --skel: color-mix(in oklab, var(--muted) 30%, var(--surface));
+  --ok-ink: #58b575;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* ══ layout ══════════════════════════════════════════════════════════ */
+.ds-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--appbar-h);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
+.ds-id span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ds-top-spacer { flex: 1; }
+
+.ds-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ds-toggle:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ds-toggle svg { width: 13px; height: 13px; }
+
+.ds-body { display: flex; align-items: flex-start; }
+
+.ds-nav {
+  position: sticky;
+  top: var(--appbar-h);
+  width: var(--rail);
+  flex: none;
+  height: calc(100vh - var(--appbar-h));
+  height: calc(100dvh - var(--appbar-h));
+  overflow: auto;
+  padding: 18px 12px 40px;
+  border-right: 1px solid var(--border);
+  background: var(--rail-bg);
+}
+.ds-nav-h {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px;
+  margin: 16px 0 6px;
+}
+.ds-nav-h:first-child { margin-top: 0; }
+.ds-nav a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ds-nav a:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); }
+.ds-nav a[aria-current='page'] {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ds-nav a i {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  width: 15px;
+  flex: none;
+}
+.ds-nav a[aria-current='page'] i { color: var(--accent-ink); }
+
+.ds-main {
+  flex: 1;
+  min-width: 0;
+  padding: 30px 34px 110px;
+  max-width: 1020px;
+}
+.ds-eyebrow {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+h1.ds-h1 {
+  font-family: var(--font);
+  font-size: var(--fs-h1);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  margin: 0 0 10px;
+}
+.ds-lede {
+  font-size: var(--fs-h6);
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 62ch;
+  margin: 0 0 22px;
+}
+
+/* ══ blocks ══════════════════════════════════════════════════════════ */
+.ds-sec {
+  border-top: 1px solid var(--border);
+  padding: 26px 0 8px;
+  margin-top: 26px;
+}
+.ds-sec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.ds-sec > h2 {
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  letter-spacing: -0.015em;
+  font-weight: 620;
+  margin: 0 0 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.ds-sec > h2 em {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.ds-sec > p { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; }
+
+.ds-stage {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 20px;
+  margin: 0 0 12px;
+}
+.ds-stage--bg { background: var(--bg); }
+.ds-stage--tight { padding: 14px; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ds-row--end { align-items: flex-end; }
+.ds-col { display: flex; flex-direction: column; gap: 10px; }
+.ds-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+.ds-cap {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.ds-note {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin: -4px 0 14px;
+  max-width: 68ch;
+}
+
+/* a labelled cell: the label is the state name, the box is the thing */
+.ds-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ds-cell > .ds-cap { margin: 0; }
+
+/* annotation marker referenced by the spec */
+.ds-n {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: 2px;
+  margin-left: 4px;
+  flex: none;
+}
+.ds-n--warn { background: var(--danger); color: #fff; }
+
+/* do / don't */
+.ds-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+.ds-pair > * { min-width: 0; }
+.ds-dodont > * { min-width: 0; max-width: 100%; }
+.ds-dodont {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  background: var(--bg);
+}
+.ds-dodont h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ds-do { border-color: color-mix(in oklab, var(--ok) 40%, var(--border)); }
+.ds-do h3 { color: var(--ok-ink); }
+.ds-dont { border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); }
+.ds-dont h3 { color: var(--danger); }
+.ds-dodont p { margin: 10px 0 0; font-size: var(--fs-small); color: var(--ink-2); }
+
+/* token table */
+.ds-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.ds-table th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 400;
+  padding: 0 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ds-table td {
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.ds-table tr:last-child td { border-bottom: 0; }
+.ds-table code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.ds-table td.ds-v { font-family: var(--mono); font-size: var(--fs-secondary); color: var(--ink-2); white-space: nowrap; }
+.ds-sw {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--r-2xs);
+  border: 1px solid color-mix(in oklab, var(--ink) 18%, transparent);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+
+/* code block */
+.ds-code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+  white-space: pre;
+  tab-size: 2;
+}
+.ds-code b { color: var(--ink); font-weight: 600; }
+
+/* callout */
+.ds-call {
+  display: flex;
+  gap: 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--border));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--bg));
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+.ds-call b { color: var(--ink); }
+.ds-call--stop {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  background: var(--danger-soft);
+}
+
+/* viewport frames */
+.ds-frames { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 12px; }
+.ds-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.ds-frame > .ds-cap {
+  margin: 0;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ds-frame-in { padding: 12px; }
+.ds-w360 { width: 360px; }
+.ds-w768 { width: 430px; }
+
+/* ══ the app's components, copied from src/styles ════════════════════ */
+
+/* context.css:70 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.btn:hover { background: var(--surface); border-color: var(--muted); }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 13px; height: 13px; flex: none; }
+.btn-primary {
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 78%, #000);
+  color: var(--on-accent);
+  font-family: var(--font);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: color-mix(in oklch, var(--accent) 90%, #000);
+  border-color: color-mix(in oklch, var(--accent) 82%, #000);
+}
+.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn-ink:hover {
+  background: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  border-color: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  color: var(--bg);
+}
+.btn-kbd {
+  margin-left: 2px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  line-height: 1.25;
+  opacity: 0.55;
+}
+
+/* machines-fleet.css:456 — the icon-only control */
+.ibtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ibtn:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ibtn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.ibtn svg { width: 13px; height: 13px; }
+
+/* forms.css:244 */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  width: 100%;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.input::placeholder { color: var(--muted); }
+.input:hover { border-color: var(--muted); }
+.input:focus { outline: none; border-color: var(--field-edge); background: var(--bg); }
+.input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.input--err { border-color: var(--danger); }
+.pickbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  width: 100%;
+}
+.pickbtn:hover:not(:disabled) { border-color: var(--muted); }
+.pickbtn .nm { flex: 1; text-align: left; }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
+.search-kbd {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.hint { font-size: var(--fs-secondary); color: var(--muted); }
+.hint--err { color: var(--danger); }
+
+/* cards.css:300 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  background: none;
+  border: 0;
+  padding: 0 9px 10px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+
+/* surfaces.css:1198 */
+.toast {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: var(--r-pill);
+  padding: 9px 15px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+.toast-action {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid color-mix(in oklab, var(--bg) 32%, transparent);
+  color: var(--accent);
+}
+
+/* surfaces.css:2 */
+.modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 28px 70px rgba(10, 10, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 430px;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .modal { box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55); }
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px 10px;
+}
+.modal-head h3 { margin: 0; font-size: var(--fs-h6); font-weight: 620; letter-spacing: -0.01em; }
+.modal-body { padding: 0 18px 14px; color: var(--ink-2); font-size: var(--fs-small); }
+.modal-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.scrim {
+  background: color-mix(in oklab, var(--ink) 26%, transparent);
+  border-radius: var(--r-md);
+  padding: 22px;
+  display: grid;
+  place-items: center;
+}
+
+/* account-harness.css:285 */
+.skel {
+  border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--skel) 25%, var(--surface-2) 37%, var(--skel) 63%);
+  background-size: 400% 100%;
+  animation: harness-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes harness-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* rows */
+.ds-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.ds-li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+  transition: background 0.12s ease;
+}
+.ds-li:last-child { border-bottom: 0; }
+.ds-li:hover { background: var(--surface); }
+.ds-li .nm { flex: 1; min-width: 0; }
+.ds-li .nm b { font-weight: 550; display: block; }
+.ds-li .nm span { font-size: var(--fs-secondary); color: var(--muted); display: block; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag--accent { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); color: var(--accent-ink); }
+.tag--ok { background: color-mix(in oklab, var(--ok) 12%, var(--bg)); border-color: color-mix(in oklab, var(--ok) 34%, var(--border)); color: var(--ok-ink); }
+.tag--danger { background: var(--danger-soft); border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); color: var(--danger); }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.mark--ink { background: var(--surface-2); color: var(--ink-2); }
+
+/* empty / error */
+.ds-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; text-align: center; }
+.ds-empty svg { width: 22px; height: 22px; color: var(--muted); }
+.ds-empty b { font-size: var(--fs-small); font-weight: 600; }
+.ds-empty span { font-size: var(--fs-secondary); color: var(--muted); max-width: 34ch; }
+
+/* rail demo */
+.ds-rail {
+  width: 228px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--rail-bg);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ds-rail .rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.ds-rail .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-rail .rrow[aria-selected='true'] { background: color-mix(in oklab, var(--ink) 9%, transparent); color: var(--ink); font-weight: 550; }
+.ds-rail .rgrp {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 9px 8px 4px;
+}
+
+/* ══ responsive ══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .ds-body { display: block; }
+  .ds-nav {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ds-nav-h { width: 100%; margin: 8px 0 2px; }
+  .ds-nav-h:first-child { margin-top: 0; }
+  .ds-main { padding: 20px 16px 90px; }
+  h1.ds-h1 { font-size: var(--fs-h2); }
+  .ds-pair { grid-template-columns: 1fr; }
+  .ds-w360 { width: 100%; max-width: 360px; }
+  .ds-w768 { width: 100%; }
+}
+/* A nowrap token cell cannot shrink; at phone width let it wrap instead of
+   widening the table past the viewport. */
+@media (max-width: 560px) {
+  .ds-table td.ds-v { white-space: normal; }
+  .ds-table code { font-size: var(--fs-small); }
+  .ds-frame { max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .ds-top { padding: 0 12px; gap: 8px; }
+  .ds-id span { display: none; }
+  .ds-main { padding: 16px 12px 80px; }
+  .ds-stage { padding: 12px; }
+  .ds-row { gap: 8px; }
+  .ds-table td, .ds-table th { padding-right: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* demo only: the Area 51 stage, copied from login.css between its "pixel sky"
+   and "Light desert version" markers — the app's own rules, all of them, and
+   nothing between them dropped. */
+/* pixel sky */
+.a51 {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.a51-stars,
+.a51-dust {
+  position: absolute;
+  inset: 0;
+}
+.a51-stars i,
+.a51-dust i {
+  position: absolute;
+  display: block;
+}
+.a51-stars i {
+  background: #ffe08a;
+  box-shadow: 0 0 5px rgba(255, 215, 110, 0.55);
+  animation: a51-twinkle 3s steps(2, end) infinite;
+}
+@keyframes a51-twinkle {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.95; }
+}
+.a51-sun {
+  position: absolute;
+  left: 23%;
+  top: 13%;
+  width: 92px;
+  height: 92px;
+  margin-left: -46px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe7a3 0 18%, #f6c445 19% 48%, transparent 49%);
+  opacity: 0.3;
+  filter: drop-shadow(0 0 26px rgba(246, 196, 69, 0.25));
+  animation: a51-sun 9s steps(9, end) infinite alternate;
+}
+@keyframes a51-sun {
+  from { transform: translateY(3px); opacity: 0.22; }
+  to { transform: translateY(-5px); opacity: 0.38; }
+}
+
+/* blocky saucer, hovering in steps */
+.a51-ufo {
+  position: absolute;
+  left: 76%;
+  top: 16%;
+  width: 112px;
+  height: 56px;
+  margin-left: -56px;
+  animation: a51-hover 5.2s steps(8, end) infinite;
+  filter: drop-shadow(0 0 18px rgba(246, 196, 69, 0.24));
+}
+.a51-dome {
+  position: absolute;
+  left: 38px;
+  top: 0;
+  width: 36px;
+  height: 19px;
+  border: 3px solid #f6c445;
+  border-bottom: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: rgba(246, 196, 69, 0.16);
+}
+.a51-dome::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  width: 7px;
+  height: 5px;
+  background: #ffe7a3;
+  box-shadow: 13px 1px 0 #ffe7a3;
+  opacity: 0.75;
+}
+.a51-saucer {
+  position: absolute;
+  left: 6px;
+  top: 17px;
+  width: 100px;
+  height: 10px;
+  background: #f6c445;
+  box-shadow:
+    -8px 3px 0 #f6c445,
+    8px 3px 0 #f6c445,
+    -8px 8px 0 #b57b20,
+    8px 8px 0 #b57b20,
+    0 8px 0 #b57b20;
+}
+.a51-light {
+  position: absolute;
+  top: 30px;
+  width: 5px;
+  height: 4px;
+  background: #fff3c4;
+  animation: a51-blink 1.4s steps(2, end) infinite;
+}
+.a51-light--1 { left: 28px; animation-delay: 0.1s; }
+.a51-light--2 { left: 53px; animation-delay: 0.55s; }
+.a51-light--3 { left: 78px; animation-delay: 1s; }
+@keyframes a51-hover {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, -5px); }
+  50% { transform: translate(2px, -7px); }
+  75% { transform: translate(4px, -3px); }
+}
+@keyframes a51-blink {
+  0%, 45% { opacity: 0.2; }
+  46%, 100% { opacity: 1; }
+}
+.a51-beam {
+  position: absolute;
+  left: 18px;
+  top: 34px;
+  width: 76px;
+  height: 180px;
+  clip-path: polygon(22% 0, 78% 0, 100% 100%, 0 100%);
+  background: linear-gradient(to bottom, rgba(246, 196, 69, 0.22), rgba(246, 196, 69, 0));
+  animation: a51-beam 4.6s steps(6, end) infinite;
+  transform-origin: 50% 0;
+}
+@keyframes a51-beam {
+  0%, 100% { opacity: 0.28; transform: scaleX(0.92); }
+  40% { opacity: 0.62; transform: scaleX(1.04); }
+  54% { opacity: 0.16; transform: scaleX(0.84); }
+  72% { opacity: 0.5; transform: scaleX(1); }
+}
+
+/* stepped mesas — the pixel edge is the point */
+.a51-ridge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.a51-ridge--far {
+  height: 34%;
+  background: #10150e;
+  clip-path: polygon(
+    0 100%, 0 62%, 4% 62%, 4% 54%, 8% 54%, 8% 60%, 13% 60%, 13% 46%,
+    17% 46%, 17% 58%, 23% 58%, 23% 50%, 29% 50%, 29% 34%, 33% 34%,
+    33% 54%, 39% 54%, 39% 45%, 45% 45%, 45% 27%, 49% 27%, 49% 48%,
+    55% 48%, 55% 40%, 61% 40%, 61% 55%, 67% 55%, 67% 46%, 73% 46%,
+    73% 32%, 77% 32%, 77% 52%, 83% 52%, 83% 45%, 88% 45%, 88% 58%,
+    94% 58%, 94% 49%, 100% 49%, 100% 100%
+  );
+}
+.a51-ridge--near {
+  height: 24%;
+  background: #080b07;
+  clip-path: polygon(
+    0 100%, 0 52%, 5% 52%, 5% 44%, 11% 44%, 11% 54%, 18% 54%, 18% 38%,
+    22% 38%, 22% 55%, 30% 55%, 30% 47%, 37% 47%, 37% 57%, 45% 57%,
+    45% 41%, 50% 41%, 50% 54%, 58% 54%, 58% 46%, 66% 46%, 66% 59%,
+    74% 59%, 74% 45%, 82% 45%, 82% 52%, 90% 52%, 90% 43%, 100% 43%,
+    100% 100%
+  );
+}
+.a51-grid {
+  position: absolute;
+  left: -18%;
+  right: -18%;
+  bottom: -8%;
+  height: 42%;
+  background-image:
+    linear-gradient(rgba(246, 196, 69, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(246, 196, 69, 0.16) 1px, transparent 1px);
+  background-size: 34px 22px;
+  transform: perspective(260px) rotateX(63deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, #000 8%, transparent 76%);
+  -webkit-mask-image: linear-gradient(to top, #000 8%, transparent 76%);
+  opacity: 0.6;
+  animation: a51-grid 7s linear infinite;
+  will-change: transform;
+}
+@keyframes a51-grid {
+  from { transform: perspective(260px) rotateX(63deg) translateY(0); }
+  to { transform: perspective(260px) rotateX(63deg) translateY(22px); }
+}
+.a51-dust i {
+  bottom: 16%;
+  width: 2px;
+  height: 2px;
+  background: #f6c445;
+  box-shadow: 0 0 4px rgba(246, 196, 69, 0.6);
+  animation: a51-rise 9s linear infinite;
+}
+@keyframes a51-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  18% { opacity: 0.7; }
+  100% { transform: translate(var(--drift), -46vh); opacity: 0; }
+}
+.a51-search {
+  position: absolute;
+  bottom: -3%;
+  width: 18%;
+  height: 68%;
+  background: linear-gradient(to top, rgba(246, 196, 69, 0.11), transparent);
+  clip-path: polygon(50% 100%, 0 0, 100% 0);
+  transform-origin: 50% 100%;
+}
+.a51-search--left {
+  left: 6%;
+  animation: a51-search-left 10s steps(12, end) infinite alternate;
+}
+.a51-search--right {
+  right: 6%;
+  animation: a51-search-right 12s steps(12, end) infinite alternate;
+}
+@keyframes a51-search-left {
+  from { transform: rotate(-19deg); opacity: 0.35; }
+  to { transform: rotate(9deg); opacity: 0.7; }
+}
+@keyframes a51-search-right {
+  from { transform: rotate(18deg); opacity: 0.3; }
+  to { transform: rotate(-7deg); opacity: 0.66; }
+}
+.a51-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 3px,
+    rgba(246, 196, 69, 0.022) 3px 4px
+  );
+}
+.a51 {
+  contain: layout paint;
+  pointer-events: none;
+}
+.a51-stamp {
+  position: absolute;
+  left: 24px;
+  bottom: 20px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(246, 196, 69, 0.34);
+  transform: rotate(-2deg);
+}
+
+@media (max-width: 700px) {
+  .a51-ufo {
+    top: 12%;
+    scale: 0.8;
+  }
+  .a51-sun {
+    top: 5%;
+  }
+  .a51-stamp {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .a51 *,
+  .a51 *::after {
+    animation: none !important;
+  }
+}
+
+/* demo only: the card the stage stands in. The app fixes the stage to the
+   viewport, because the auth screens are the viewport; here it is clipped by the
+   frame that documents it, which is the only difference from the sheet. */
+.ds-a51 { position: relative; overflow: hidden; height: 420px; border-radius: var(--r-md); background: #fff7db; }
+.ds-a51 .a51 { position: absolute; z-index: 0; }
+.ds-a51-card { position: absolute; z-index: 1; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(320px, 72%); padding: 16px 18px; border: 1px solid rgba(246, 196, 69, 0.26); border-radius: var(--r-lg); background: rgba(8, 11, 7, 0.92); color: #f6f2dd; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.58); }
+.ds-a51-card .ds-cap, .ds-a51-card .ds-note { color: #b9c1a8; }
+@media (max-width: 700px) { .ds-a51 { height: 340px; } }
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+</style>
+</head>
+<body>
+<header class="ds-top">
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
+  <div class="ds-top-spacer"></div>
+  <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
+  <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z"/><path d="M8 1.6v12.8" /></svg><span data-theme-label>Daylight</span>
+  </button>
+</header>
+<div class="ds-body">
+  <nav class="ds-nav" aria-label="Design system pages">
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html" aria-current="page"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
+  </nav>
+  <main class="ds-main">
+    <p class="ds-eyebrow">Entity · design system · 13</p>
+    <h1 class="ds-h1">Backgrounds</h1>
+    <p class="ds-lede">The sign-in screens stand on a pixel desert: 34 stars, a stepped sun, a saucer hovering in eights, two mesas, a perspective floor, dust rising and two searchlights. One component (<code>AreaStage</code>), one stylesheet (<code>login.css</code>), nothing but CSS: no canvas, no <code>requestAnimationFrame</code>, no random layout between visits.</p>
+
+<section class="ds-sec">
+  <h2>The stage <em>.a51</em></h2>
+  <p>One layer behind the auth card — fixed to the viewport on the auth screens, clipped by the frame below here. It is decoration and says so: <code>aria-hidden</code>, no focusable children, <code>pointer-events: none</code>, and <code>contain: layout paint</code> so a hundred animated pixels never cost the form a layout pass.</p>
+  <div class="ds-stage ds-stage--bg" style="padding:0">
+    <div class="ds-a51">
+      <div class="a51">
+      <div class="a51-stars">
+        <i style="left:48%;top:36%;width:1px;height:1px;animation-delay:0.31s;animation-duration:3.3s"></i>
+        <i style="left:85%;top:3%;width:1px;height:1px;animation-delay:0.62s;animation-duration:4.0s"></i>
+        <i style="left:22%;top:32%;width:1px;height:1px;animation-delay:0.93s;animation-duration:4.7s"></i>
+        <i style="left:59%;top:61%;width:2px;height:2px;animation-delay:1.24s;animation-duration:5.4s"></i>
+        <i style="left:96%;top:28%;width:1px;height:1px;animation-delay:1.55s;animation-duration:2.6s"></i>
+        <i style="left:33%;top:57%;width:1px;height:1px;animation-delay:1.86s;animation-duration:3.3s"></i>
+        <i style="left:70%;top:24%;width:1px;height:1px;animation-delay:2.17s;animation-duration:4.0s"></i>
+        <i style="left:7%;top:53%;width:2px;height:2px;animation-delay:2.48s;animation-duration:4.7s"></i>
+        <i style="left:44%;top:20%;width:3px;height:3px;animation-delay:2.79s;animation-duration:5.4s"></i>
+        <i style="left:81%;top:49%;width:1px;height:1px;animation-delay:3.10s;animation-duration:2.6s"></i>
+        <i style="left:18%;top:16%;width:1px;height:1px;animation-delay:0.00s;animation-duration:3.3s"></i>
+        <i style="left:55%;top:45%;width:2px;height:2px;animation-delay:0.31s;animation-duration:4.0s"></i>
+        <i style="left:92%;top:12%;width:1px;height:1px;animation-delay:0.62s;animation-duration:4.7s"></i>
+        <i style="left:29%;top:41%;width:1px;height:1px;animation-delay:0.93s;animation-duration:5.4s"></i>
+        <i style="left:66%;top:8%;width:1px;height:1px;animation-delay:1.24s;animation-duration:2.6s"></i>
+        <i style="left:3%;top:37%;width:2px;height:2px;animation-delay:1.55s;animation-duration:3.3s"></i>
+        <i style="left:40%;top:4%;width:1px;height:1px;animation-delay:1.86s;animation-duration:4.0s"></i>
+        <i style="left:77%;top:33%;width:3px;height:3px;animation-delay:2.17s;animation-duration:4.7s"></i>
+        <i style="left:14%;top:0%;width:1px;height:1px;animation-delay:2.48s;animation-duration:5.4s"></i>
+        <i style="left:51%;top:29%;width:2px;height:2px;animation-delay:2.79s;animation-duration:2.6s"></i>
+        <i style="left:88%;top:58%;width:1px;height:1px;animation-delay:3.10s;animation-duration:3.3s"></i>
+        <i style="left:25%;top:25%;width:1px;height:1px;animation-delay:0.00s;animation-duration:4.0s"></i>
+        <i style="left:62%;top:54%;width:1px;height:1px;animation-delay:0.31s;animation-duration:4.7s"></i>
+        <i style="left:99%;top:21%;width:2px;height:2px;animation-delay:0.62s;animation-duration:5.4s"></i>
+        <i style="left:36%;top:50%;width:1px;height:1px;animation-delay:0.93s;animation-duration:2.6s"></i>
+        <i style="left:73%;top:17%;width:1px;height:1px;animation-delay:1.24s;animation-duration:3.3s"></i>
+        <i style="left:10%;top:46%;width:3px;height:3px;animation-delay:1.55s;animation-duration:4.0s"></i>
+        <i style="left:47%;top:13%;width:2px;height:2px;animation-delay:1.86s;animation-duration:4.7s"></i>
+        <i style="left:84%;top:42%;width:1px;height:1px;animation-delay:2.17s;animation-duration:5.4s"></i>
+        <i style="left:21%;top:9%;width:1px;height:1px;animation-delay:2.48s;animation-duration:2.6s"></i>
+        <i style="left:58%;top:38%;width:1px;height:1px;animation-delay:2.79s;animation-duration:3.3s"></i>
+        <i style="left:95%;top:5%;width:2px;height:2px;animation-delay:3.10s;animation-duration:4.0s"></i>
+        <i style="left:32%;top:34%;width:1px;height:1px;animation-delay:0.00s;animation-duration:4.7s"></i>
+        <i style="left:69%;top:1%;width:1px;height:1px;animation-delay:0.31s;animation-duration:5.4s"></i>
+      </div>
+      <div class="a51-sun"></div>
+      <div class="a51-ufo">
+        <span class="a51-dome"></span><span class="a51-saucer"></span>
+        <span class="a51-light a51-light--1"></span><span class="a51-light a51-light--2"></span><span class="a51-light a51-light--3"></span>
+        <span class="a51-beam"></span>
+      </div>
+      <div class="a51-ridge a51-ridge--far"></div>
+      <div class="a51-grid"></div>
+      <div class="a51-ridge a51-ridge--near"></div>
+      <div class="a51-dust">
+        <i style="left:48%;--drift:13px;animation-delay:0.9s;animation-duration:8.5s"></i>
+        <i style="left:91%;--drift:-18px;animation-delay:1.8s;animation-duration:10.0s"></i>
+        <i style="left:34%;--drift:23px;animation-delay:2.7s;animation-duration:11.5s"></i>
+        <i style="left:77%;--drift:-28px;animation-delay:3.6s;animation-duration:13.0s"></i>
+        <i style="left:20%;--drift:8px;animation-delay:4.5s;animation-duration:14.5s"></i>
+        <i style="left:63%;--drift:-13px;animation-delay:5.4s;animation-duration:7.0s"></i>
+        <i style="left:6%;--drift:18px;animation-delay:6.3s;animation-duration:8.5s"></i>
+        <i style="left:49%;--drift:-23px;animation-delay:7.2s;animation-duration:10.0s"></i>
+        <i style="left:92%;--drift:28px;animation-delay:0s;animation-duration:11.5s"></i>
+        <i style="left:35%;--drift:-8px;animation-delay:0.9s;animation-duration:13.0s"></i>
+        <i style="left:78%;--drift:13px;animation-delay:1.8s;animation-duration:14.5s"></i>
+        <i style="left:21%;--drift:-18px;animation-delay:2.7s;animation-duration:7.0s"></i>
+      </div>
+      <div class="a51-search a51-search--left"></div>
+      <div class="a51-search a51-search--right"></div>
+      <div class="a51-scan"></div>
+      <span class="a51-stamp">Area 51 · local only</span>
+      </div>
+      <div class="ds-a51-card">
+        <p class="ds-cap" style="margin:0">the card stands here</p>
+        <p class="ds-note" style="margin:6px 0 0">Everything behind it is the stage: <code>.a51</code> covers the base (<code>#fff7db</code>, the daylight desert the auth screens declare) and the card floats above it.</p>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Layer</th><th>Class</th><th>What it draws</th></tr></thead>
+    <tbody>
+      <tr><td>Stars</td><td><code>.a51-stars</code> &gt; <code>i</code> × 34</td><td>1–3&nbsp;px squares, seeded placement, twinkling in two steps</td></tr>
+      <tr><td>Sun</td><td><code>.a51-sun</code></td><td>A 92&nbsp;px disc from two radial stops, breathing in nine steps</td></tr>
+      <tr><td>Saucer</td><td><code>.a51-ufo</code>, <code>.a51-dome</code>, <code>.a51-saucer</code></td><td>Blocky hull built from borders and box-shadows, three windows, one beam</td></tr>
+      <tr><td>Beam</td><td><code>.a51-beam</code></td><td>A clipped triangle of <code>--accent</code> gradients, pulsing</td></tr>
+      <tr><td>Mesas</td><td><code>.a51-ridge--far</code>, <code>--near</code></td><td>Two <code>clip-path</code> staircases — the pixel edge is the point</td></tr>
+      <tr><td>Floor</td><td><code>.a51-grid</code></td><td>A 34 × 22&nbsp;px grid in <code>perspective(260px) rotateX(63deg)</code>, scrolling toward the viewer</td></tr>
+      <tr><td>Dust</td><td><code>.a51-dust</code> &gt; <code>i</code> × 12</td><td>2&nbsp;px motes rising <code>-46vh</code> on their own drift</td></tr>
+      <tr><td>Searchlights</td><td><code>.a51-search--left</code>, <code>--right</code></td><td>Two clipped wedges sweeping in opposite directions</td></tr>
+      <tr><td>Scanlines</td><td><code>.a51-scan</code></td><td>A 4&nbsp;px repeating gradient at 2.2% — the CRT grain, never a visible stripe</td></tr>
+      <tr><td>Stamp</td><td><code>.a51-stamp</code></td><td>Mono micro, 0.2em, <code>-2deg</code>: “Area 51 · local only”</td></tr>
+    </tbody>
+  </table>
+  <p class="ds-note">The stage is mounted by <code>AreaStage.vue</code> on both auth screens — sign-in and the first-run wizard — so the two pages stand on one scene instead of keeping two copies of forty nodes.</p>
+</section>
+
+<section class="ds-sec">
+  <h2>What moves <em>eight animations</em></h2>
+  <p>Nothing is smooth except the two that must be: the floor and the dust travel linearly, everything else steps, because the scene is made of pixels and a subpixel edge would break it.</p>
+  <table class="ds-table">
+    <thead><tr><th>Layer</th><th>Animation</th><th>Why that shape</th></tr></thead>
+    <tbody>
+      <tr><td>Stars</td><td><code>a51-twinkle 3s steps(2, end) infinite</code>, delays <code>0–3.1s</code></td><td>A star is on or off; two frames is a twinkle, a fade is a glow</td></tr>
+      <tr><td>Sun</td><td><code>a51-sun 9s steps(9, end) infinite alternate</code></td><td>Nine steps over 3 → −5&nbsp;px: the sun bobs, it does not float</td></tr>
+      <tr><td>Saucer</td><td><code>a51-hover 5.2s steps(8, end) infinite</code></td><td>A four-keyframe wander, quantised to eight; the hull never deforms</td></tr>
+      <tr><td>Windows</td><td><code>a51-blink 1.4s steps(2, end)</code>, delays <code>.1 / .55 / 1s</code></td><td>Three lamps on different clocks — one loop for all three would read as a pattern</td></tr>
+      <tr><td>Beam</td><td><code>a51-beam 4.6s steps(6, end) infinite</code></td><td>Opacity 0.28 → 0.62 and a <code>scaleX</code> wobble, six steps</td></tr>
+      <tr><td>Floor</td><td><code>a51-grid 7s linear infinite</code></td><td>The one linear loop: a grid that stepped would judder its own perspective</td></tr>
+      <tr><td>Dust</td><td><code>a51-rise 9s linear infinite</code>, 7–14.5&nbsp;s per mote</td><td>Dust drifts and fades; each mote owns a <code>--drift</code> of ±8–28&nbsp;px</td></tr>
+      <tr><td>Searchlights</td><td><code>a51-search-left 10s</code> · <code>a51-search-right 12s</code>, <code>steps(12, end)</code></td><td>Different periods and opposite directions, so they never lock into a rhythm</td></tr>
+    </tbody>
+  </table>
+  <div class="ds-frames">
+    <div class="ds-frame" style="flex:1;min-width:260px">
+      <p class="ds-cap">The saucer, verbatim</p>
+      <div class="ds-frame-in" style="padding:14px">
+        <pre style="margin:0;font-family:var(--mono);font-size:var(--fs-meta);line-height:1.6;color:var(--ink-2)">@keyframes a51-hover {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, -5px); }
+  50% { transform: translate(2px, -7px); }
+  75% { transform: translate(4px, -3px); }
+}</pre>
+      </div>
+    </div>
+    <div class="ds-frame" style="flex:1;min-width:260px">
+      <p class="ds-cap">Seeded, so the sky is the same sky</p>
+      <div class="ds-frame-in" style="padding:14px">
+        <pre style="margin:0;font-family:var(--mono);font-size:var(--fs-meta);line-height:1.6;color:var(--ink-2)">const x = (n * 37 + 11) % 100
+const y = (n * 29 +  7) % 62
+const size = n % 9 === 0 ? 3 : n % 4 === 0 ? 2 : 1</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="ds-sec">
+  <h2>Do / don't</h2>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ One loop per layer, eight periods</h3>
+      <p>3, 9, 5.2, 1.4, 4.6, 7, 9, 10 and 12 seconds. The scene never repeats as a whole, so the eye stops finding the seam after a few seconds on the page.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ Random placement on mount</h3>
+      <p>Stars and dust are placed by a formula over their index. A sky that reshuffles on every reload is a sky that flickers every time the form re-renders.</p>
+    </div>
+  </div>
+  <div class="ds-call">
+    <div><b>Reduced motion stills the whole stage.</b> <code>.a51 * { animation: none !important }</code> under <code>prefers-reduced-motion</code>: the mesas, the floor, the sun and the stamp stay, because they are the drawing, not the motion. The hero's pixel field is a different object — a card-sized field with four layers, documented on <a href="headers.html">14 Top bar &amp; header</a>.</div>
+  </div>
+</section>
+
+  </main>
+</div>
+<script>(function(){
+  var K='entity-ds-theme';
+  var r=document.documentElement;
+  function apply(t){
+    r.setAttribute('data-theme',t);
+    var b=document.querySelector('[data-theme-toggle]');
+    if(b) b.setAttribute('aria-pressed', t==='dark' ? 'true':'false');
+    if(b) b.querySelector('[data-theme-label]').textContent = t==='dark' ? 'Dark' : 'Daylight';
+  }
+  var saved=null;
+  try{saved=localStorage.getItem(K);}catch(e){}
+  apply(saved==='dark'?'dark':'light');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-theme-toggle]');
+    if(!b)return;
+    var next=r.getAttribute('data-theme')==='dark'?'light':'dark';
+    apply(next);
+    try{localStorage.setItem(K,next);}catch(e){}
+  });
+})();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
+</body>
+</html>

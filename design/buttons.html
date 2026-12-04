@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buttons — Entity design system</title>
+<meta name="description" content="One primitive, four variants, two sizes. The canonical .btn has 305 uses in the app; the 27 bespoke class names beside it are debt. This page is the migration t">
+<style>
+/* ══════════════════════════════════════════════════════════════════════
+   Entity design system — gallery shell.
+   The :root block below is copied verbatim from src/styles/tokens.css.
+   Nothing in it is invented. Do not "improve" a value here: if the app's
+   token changes, this file changes with it, or the gallery is lying.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f9f8f5;
+  --surface-2: #f3f1ec;
+  --ink: #0a0a0a;
+  --ink-2: #3d3f42;
+  --muted: #6b6e73;
+  --border: #e3e2dd;
+  --border-strong: #d3d1c9;
+  --accent: #f8b956;
+  --accent-soft: #ffeed1;
+  --accent-ink: #7a5005;
+  --on-accent: #2a2208;
+  --mk: var(--accent);
+  --mk-h: 78;
+  --danger: oklch(52% 0.19 27);
+  --danger-soft: oklch(96.5% 0.025 27);
+  --ok: oklch(58% 0.13 152);
+  --field-edge: #8a7a55;
+  --r-2xs: 2px;
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+  --font: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --fs-micro: 9px;
+  --fs-meta: 10px;
+  --fs-label: 11px;
+  --fs-secondary: 12px;
+  --fs-small: 13px;
+  --fs-body: 14.5px;
+  --fs-h6: 16px;
+  --fs-h5: 18px;
+  --fs-h4: 20px;
+  --fs-h3: 23px;
+  --fs-h2: 26px;
+  --fs-h1: 30px;
+  --rail: 228px;
+  --rail-bg: #f7f5ef;
+  --appbar-h: 52px;
+  --tabbar-h: 57px;
+  --skel: color-mix(in oklab, var(--muted) 34%, var(--surface));
+  --ok-ink: #277544;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #151411;
+  --surface: #1d1b17;
+  --surface-2: #27241e;
+  --ink: #f2eee4;
+  --ink-2: #c7c2b6;
+  --muted: #948d80;
+  --border: #33302a;
+  --border-strong: #4c463c;
+  --accent: #f8b956;
+  --accent-soft: #3a2e17;
+  --accent-ink: #ffd88a;
+  --on-accent: #171407;
+  --danger: oklch(70% 0.17 27);
+  --danger-soft: #331b18;
+  --ok: oklch(70% 0.13 152);
+  --field-edge: #827a6b;
+  --rail-bg: #191813;
+  --skel: color-mix(in oklab, var(--muted) 30%, var(--surface));
+  --ok-ink: #58b575;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* ══ layout ══════════════════════════════════════════════════════════ */
+.ds-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--appbar-h);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
+.ds-id span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ds-top-spacer { flex: 1; }
+
+.ds-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ds-toggle:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ds-toggle svg { width: 13px; height: 13px; }
+
+.ds-body { display: flex; align-items: flex-start; }
+
+.ds-nav {
+  position: sticky;
+  top: var(--appbar-h);
+  width: var(--rail);
+  flex: none;
+  height: calc(100vh - var(--appbar-h));
+  height: calc(100dvh - var(--appbar-h));
+  overflow: auto;
+  padding: 18px 12px 40px;
+  border-right: 1px solid var(--border);
+  background: var(--rail-bg);
+}
+.ds-nav-h {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px;
+  margin: 16px 0 6px;
+}
+.ds-nav-h:first-child { margin-top: 0; }
+.ds-nav a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ds-nav a:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); }
+.ds-nav a[aria-current='page'] {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ds-nav a i {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  width: 15px;
+  flex: none;
+}
+.ds-nav a[aria-current='page'] i { color: var(--accent-ink); }
+
+.ds-main {
+  flex: 1;
+  min-width: 0;
+  padding: 30px 34px 110px;
+  max-width: 1020px;
+}
+.ds-eyebrow {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+h1.ds-h1 {
+  font-family: var(--font);
+  font-size: var(--fs-h1);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  margin: 0 0 10px;
+}
+.ds-lede {
+  font-size: var(--fs-h6);
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 62ch;
+  margin: 0 0 22px;
+}
+
+/* ══ blocks ══════════════════════════════════════════════════════════ */
+.ds-sec {
+  border-top: 1px solid var(--border);
+  padding: 26px 0 8px;
+  margin-top: 26px;
+}
+.ds-sec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.ds-sec > h2 {
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  letter-spacing: -0.015em;
+  font-weight: 620;
+  margin: 0 0 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.ds-sec > h2 em {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.ds-sec > p { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; }
+
+.ds-stage {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 20px;
+  margin: 0 0 12px;
+}
+.ds-stage--bg { background: var(--bg); }
+.ds-stage--tight { padding: 14px; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ds-row--end { align-items: flex-end; }
+.ds-col { display: flex; flex-direction: column; gap: 10px; }
+.ds-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+.ds-cap {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.ds-note {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin: -4px 0 14px;
+  max-width: 68ch;
+}
+
+/* a labelled cell: the label is the state name, the box is the thing */
+.ds-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ds-cell > .ds-cap { margin: 0; }
+
+/* annotation marker referenced by the spec */
+.ds-n {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: 2px;
+  margin-left: 4px;
+  flex: none;
+}
+.ds-n--warn { background: var(--danger); color: #fff; }
+
+/* do / don't */
+.ds-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+.ds-pair > * { min-width: 0; }
+.ds-dodont > * { min-width: 0; max-width: 100%; }
+.ds-dodont {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  background: var(--bg);
+}
+.ds-dodont h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ds-do { border-color: color-mix(in oklab, var(--ok) 40%, var(--border)); }
+.ds-do h3 { color: var(--ok-ink); }
+.ds-dont { border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); }
+.ds-dont h3 { color: var(--danger); }
+.ds-dodont p { margin: 10px 0 0; font-size: var(--fs-small); color: var(--ink-2); }
+
+/* token table */
+.ds-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.ds-table th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 400;
+  padding: 0 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ds-table td {
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.ds-table tr:last-child td { border-bottom: 0; }
+.ds-table code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.ds-table td.ds-v { font-family: var(--mono); font-size: var(--fs-secondary); color: var(--ink-2); white-space: nowrap; }
+.ds-sw {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--r-2xs);
+  border: 1px solid color-mix(in oklab, var(--ink) 18%, transparent);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+
+/* code block */
+.ds-code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+  white-space: pre;
+  tab-size: 2;
+}
+.ds-code b { color: var(--ink); font-weight: 600; }
+
+/* callout */
+.ds-call {
+  display: flex;
+  gap: 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--border));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--bg));
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+.ds-call b { color: var(--ink); }
+.ds-call--stop {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  background: var(--danger-soft);
+}
+
+/* viewport frames */
+.ds-frames { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 12px; }
+.ds-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.ds-frame > .ds-cap {
+  margin: 0;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ds-frame-in { padding: 12px; }
+.ds-w360 { width: 360px; }
+.ds-w768 { width: 430px; }
+
+/* ══ the app's components, copied from src/styles ════════════════════ */
+
+/* context.css:70 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.btn:hover { background: var(--surface); border-color: var(--muted); }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 13px; height: 13px; flex: none; }
+.btn-primary {
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 78%, #000);
+  color: var(--on-accent);
+  font-family: var(--font);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: color-mix(in oklch, var(--accent) 90%, #000);
+  border-color: color-mix(in oklch, var(--accent) 82%, #000);
+}
+.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn-ink:hover {
+  background: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  border-color: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  color: var(--bg);
+}
+.btn-kbd {
+  margin-left: 2px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  line-height: 1.25;
+  opacity: 0.55;
+}
+
+/* machines-fleet.css:456 — the icon-only control */
+.ibtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ibtn:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ibtn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.ibtn svg { width: 13px; height: 13px; }
+
+/* forms.css:244 */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  width: 100%;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.input::placeholder { color: var(--muted); }
+.input:hover { border-color: var(--muted); }
+.input:focus { outline: none; border-color: var(--field-edge); background: var(--bg); }
+.input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.input--err { border-color: var(--danger); }
+.pickbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  width: 100%;
+}
+.pickbtn:hover:not(:disabled) { border-color: var(--muted); }
+.pickbtn .nm { flex: 1; text-align: left; }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
+.search-kbd {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.hint { font-size: var(--fs-secondary); color: var(--muted); }
+.hint--err { color: var(--danger); }
+
+/* cards.css:300 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  background: none;
+  border: 0;
+  padding: 0 9px 10px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+
+/* surfaces.css:1198 */
+.toast {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: var(--r-pill);
+  padding: 9px 15px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+.toast-action {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid color-mix(in oklab, var(--bg) 32%, transparent);
+  color: var(--accent);
+}
+
+/* surfaces.css:2 */
+.modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 28px 70px rgba(10, 10, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 430px;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .modal { box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55); }
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px 10px;
+}
+.modal-head h3 { margin: 0; font-size: var(--fs-h6); font-weight: 620; letter-spacing: -0.01em; }
+.modal-body { padding: 0 18px 14px; color: var(--ink-2); font-size: var(--fs-small); }
+.modal-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.scrim {
+  background: color-mix(in oklab, var(--ink) 26%, transparent);
+  border-radius: var(--r-md);
+  padding: 22px;
+  display: grid;
+  place-items: center;
+}
+
+/* account-harness.css:285 */
+.skel {
+  border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--skel) 25%, var(--surface-2) 37%, var(--skel) 63%);
+  background-size: 400% 100%;
+  animation: harness-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes harness-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* rows */
+.ds-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.ds-li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+  transition: background 0.12s ease;
+}
+.ds-li:last-child { border-bottom: 0; }
+.ds-li:hover { background: var(--surface); }
+.ds-li .nm { flex: 1; min-width: 0; }
+.ds-li .nm b { font-weight: 550; display: block; }
+.ds-li .nm span { font-size: var(--fs-secondary); color: var(--muted); display: block; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag--accent { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); color: var(--accent-ink); }
+.tag--ok { background: color-mix(in oklab, var(--ok) 12%, var(--bg)); border-color: color-mix(in oklab, var(--ok) 34%, var(--border)); color: var(--ok-ink); }
+.tag--danger { background: var(--danger-soft); border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); color: var(--danger); }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.mark--ink { background: var(--surface-2); color: var(--ink-2); }
+
+/* empty / error */
+.ds-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; text-align: center; }
+.ds-empty svg { width: 22px; height: 22px; color: var(--muted); }
+.ds-empty b { font-size: var(--fs-small); font-weight: 600; }
+.ds-empty span { font-size: var(--fs-secondary); color: var(--muted); max-width: 34ch; }
+
+/* rail demo */
+.ds-rail {
+  width: 228px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--rail-bg);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ds-rail .rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.ds-rail .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-rail .rrow[aria-selected='true'] { background: color-mix(in oklab, var(--ink) 9%, transparent); color: var(--ink); font-weight: 550; }
+.ds-rail .rgrp {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 9px 8px 4px;
+}
+
+/* ══ responsive ══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .ds-body { display: block; }
+  .ds-nav {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ds-nav-h { width: 100%; margin: 8px 0 2px; }
+  .ds-nav-h:first-child { margin-top: 0; }
+  .ds-main { padding: 20px 16px 90px; }
+  h1.ds-h1 { font-size: var(--fs-h2); }
+  .ds-pair { grid-template-columns: 1fr; }
+  .ds-w360 { width: 100%; max-width: 360px; }
+  .ds-w768 { width: 100%; }
+}
+/* A nowrap token cell cannot shrink; at phone width let it wrap instead of
+   widening the table past the viewport. */
+@media (max-width: 560px) {
+  .ds-table td.ds-v { white-space: normal; }
+  .ds-table code { font-size: var(--fs-small); }
+  .ds-frame { max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .ds-top { padding: 0 12px; gap: 8px; }
+  .ds-id span { display: none; }
+  .ds-main { padding: 16px 12px 80px; }
+  .ds-stage { padding: 12px; }
+  .ds-row { gap: 8px; }
+  .ds-table td, .ds-table th { padding-right: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+</style>
+</head>
+<body>
+<header class="ds-top">
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
+  <div class="ds-top-spacer"></div>
+  <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
+  <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z"/><path d="M8 1.6v12.8" /></svg><span data-theme-label>Daylight</span>
+  </button>
+</header>
+<div class="ds-body">
+  <nav class="ds-nav" aria-label="Design system pages">
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html" aria-current="page"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
+  </nav>
+  <main class="ds-main">
+    <p class="ds-eyebrow">Entity · design system · 02</p>
+    <h1 class="ds-h1">Buttons</h1>
+    <p class="ds-lede">One primitive, four variants, two sizes. The canonical .btn has 305 uses in the app; the 27 bespoke class names beside it are debt. This page is the migration target.</p>
+
+<section class="ds-sec">
+  <h2>Anatomy <em>context.css:70</em></h2>
+  <p>A button is a box, an optional icon, a word, and an optional key chip. Nothing else goes inside it.</p>
+  <div class="ds-stage ds-stage--bg">
+    <div class="ds-row">
+      <button class="btn">Cancel</button>
+      <button class="btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New chat</button>
+      <button class="btn btn-primary">Save brief<span class="btn-kbd">⌘S</span></button>
+      <button class="btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-3.9"/><path d="M2.5 2.5v3h3"/></svg>Retry</button>
+    </div>
+  </div>
+  <pre class="ds-code">&lt;button class="<b>btn</b>"&gt;Cancel&lt;/button&gt;
+&lt;button class="<b>btn btn-primary</b>"&gt;Save brief&lt;span class="<b>btn-kbd</b>"&gt;⌘S&lt;/span&gt;&lt;/button&gt;</pre>
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Rule</th></tr></thead>
+    <tbody>
+      <tr><td>Height</td><td>34&nbsp;px. <code>.btn-sm</code> is 28&nbsp;px and exists for a row's trailing action only.</td></tr>
+      <tr><td>Padding</td><td><code>0 12px</code>; <code>.btn-sm</code> is <code>0 9px</code>.</td></tr>
+      <tr><td>Gap</td><td>7&nbsp;px between icon and word, and between word and key chip.</td></tr>
+      <tr><td>Edge</td><td><code>1px solid var(--border-strong)</code>; on hover <code>var(--muted)</code>.</td></tr>
+      <tr><td>Radius</td><td><code>--r-sm</code> (8). Not the pill — the pill is for a tag or a toast.</td></tr>
+      <tr><td>Type</td><td><code>--fs-small</code> (13), weight 500. The primary flips to <code>var(--font)</code> at weight 600.</td></tr>
+      <tr><td>Icon</td><td>13×13&nbsp;px, <code>flex: none</code>, stroke 1.5, <code>currentColor</code>. No icon is drawn larger to “balance” the label.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="ds-sec">
+  <h2>Variants <em>four, and the fourth is not a colour</em></h2>
+  <div class="ds-stage ds-stage--bg">
+    <div class="ds-row ds-row--end">
+      <div class="ds-cell"><p class="ds-cap">.btn · default</p><button class="btn">Discard</button><p class="ds-cap" style="margin:0">the resting action</p></div>
+      <div class="ds-cell"><p class="ds-cap">.btn-primary</p><button class="btn btn-primary">Save brief</button><p class="ds-cap" style="margin:0">one per surface</p></div>
+      <div class="ds-cell"><p class="ds-cap">.btn-ink</p><button class="btn btn-ink">Open editor</button><p class="ds-cap" style="margin:0">the commit of a screen</p></div>
+      <div class="ds-cell"><p class="ds-cap">.btn-ghost</p><button class="btn btn-ghost">Show all 12</button><p class="ds-cap" style="margin:0">a tertiary reveal</p></div>
+      <div class="ds-cell"><p class="ds-cap">.btn-danger</p><button class="btn btn-danger">Erase</button><p class="ds-cap" style="margin:0">destructive only</p></div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Variant</th><th>Fill / edge</th><th>Label</th><th>Use when</th></tr></thead>
+    <tbody>
+      <tr><td><code>.btn</code></td><td><code>--bg</code> / <code>--border-strong</code></td><td><code>--ink</code></td><td>Anything reversible. This is the default and it is not a demotion.</td></tr>
+      <tr><td><code>.btn-primary</code></td><td><code>--accent</code> / accent−22% black</td><td><code>--on-accent</code></td><td>The one thing the surface exists for. Two of these means neither is primary.</td></tr>
+      <tr><td><code>.btn-ink</code></td><td><code>--ink</code> / <code>--ink</code></td><td><code>--bg</code></td><td>A screen whose whole purpose is that one commit — an editor's Save.</td></tr>
+      <tr><td><code>.btn-ghost</code></td><td>transparent / transparent</td><td><code>--muted</code></td><td>Tertiary reveal next to a dense list. Gains an edge on hover so it stays findable.</td></tr>
+      <tr><td><code>.btn-danger</code></td><td><code>--bg</code> / danger−28%</td><td><code>--danger</code></td><td>Irreversible. Sits in a dialog's footer, never in a row's hover menu (that is a row menu item).</td></tr>
+    </tbody>
+  </table>
+  <p class="ds-note">The repo also declares <code>.btn-yellow</code> (<code>chrome.css:92</code>). It is a pre-token duplicate of <code>.btn-primary</code> with a hard-coded <code>#2b1d05</code> label. Its 3 uses should migrate to <code>.btn-primary</code>.</p>
+</section>
+
+<section class="ds-sec">
+  <h2>Every state, drawn</h2>
+  <p>Hover and active are shown pinned so they can be judged at rest. Focus is the real ring. Disabled is the real <code>.btn[disabled]</code>.</p>
+  <div class="ds-stage ds-stage--bg">
+    <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(128px,1fr))">
+      <div class="ds-cell"><p class="ds-cap">default</p><button class="btn" style="width:100%">Discard</button></div>
+      <div class="ds-cell"><p class="ds-cap">hover</p><button class="btn" style="width:100%;background:var(--surface);border-color:var(--muted)">Discard</button></div>
+      <div class="ds-cell"><p class="ds-cap">focus</p><button class="btn" style="width:100%;outline:2px solid var(--ink);outline-offset:2px">Discard</button></div>
+      <div class="ds-cell"><p class="ds-cap">active</p><button class="btn" style="width:100%;transform:translateY(1px)">Discard</button></div>
+      <div class="ds-cell"><p class="ds-cap">disabled</p><button class="btn" style="width:100%;opacity:.5;cursor:not-allowed" disabled>Discard</button></div>
+      <div class="ds-cell"><p class="ds-cap">loading</p><button class="btn btn-primary" style="width:100%;opacity:.5;cursor:progress" aria-busy="true">Saving…</button></div>
+    </div>
+  </div>
+  <p class="ds-note"><span class="ds-n">3</span> <b>Loading is a proposal.</b> The app has no <code>.btn[aria-busy]</code> today. The shape above — label changes to a present participle with an ellipsis, <code>opacity: .5</code>, <code>cursor: progress</code>, control stays in place and keeps its width — is what this page asks for. It does not add a spinner: a spinner inside a 34&nbsp;px button on a settings form is motion that carries nothing the label does not.</p>
+  <div class="ds-call">
+    <div><b>Disabled must stay readable.</b> <code>.btn[disabled]</code> is <code>opacity: 0.5</code> — 8.7:1 body ink becomes 3.6:1 on white, so a disabled label is large-text-only. Keep disabled labels at <code>--fs-small</code> and never at <code>--fs-label</code>, or they fall under 4.5:1.</div>
+  </div>
+</section>
+
+<section class="ds-sec">
+  <h2>Sizes</h2>
+  <div class="ds-stage ds-stage--bg">
+    <div class="ds-row ds-row--end">
+      <div class="ds-cell"><p class="ds-cap">.btn · 34</p><button class="btn">Save brief</button><p class="ds-cap" style="margin:0">default</p></div>
+      <div class="ds-cell"><p class="ds-cap">.btn-sm · 28</p><button class="btn btn-sm">Save</button><p class="ds-cap" style="margin:0">inside a row</p></div>
+      <div class="ds-cell"><p class="ds-cap">.ibtn · 28×28</p><button class="ibtn" aria-label="Delete run"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8h6l.5-8"/></svg></button><p class="ds-cap" style="margin:0">icon only</p></div>
+    </div>
+  </div>
+  <div class="ds-call ds-call--stop">
+    <div><b>28&nbsp;px is under the 44&nbsp;px touch minimum.</b> <code>.ibtn</code> and <code>.btn-sm</code> are desktop densities. On the phone shell they must be wrapped so the <i>hit area</i> is 44&nbsp;px while the drawn box stays 28&nbsp;px — the app does not currently do this consistently. Treat as open question 4, not as a licence to shrink a control on mobile.</div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Where</th><th>Size</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Page header</td><td>34 or <code>.btn-sm</code></td><td>One primary, rest <code>.btn</code>.</td></tr>
+      <tr><td>Dialog footer</td><td>34</td><td>Never <code>.btn-sm</code> — a dialog's verbs carry the most weight on screen.</td></tr>
+      <tr><td>Row trailing action</td><td><code>.ibtn</code> or <code>.btn-sm</code></td><td>Density. One action, never three.</td></tr>
+      <tr><td>Topbar</td><td>30</td><td><code>.topbar-new</code> is the one accepted off-scale height. Do not add a second.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="ds-sec">
+  <h2>The 27 bespoke families <em>migration table</em></h2>
+  <p>Three verdicts, and only one of them is “delete”. A name that is not a button is not debt — <code>.pickbtn</code> is a select's trigger, <code>.kbdbtn</code> is a hint chip.</p>
+  <table class="ds-table">
+    <thead><tr><th>Family</th><th>Verdict</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><code>.askbtn</code></td><td><span class="tag tag--accent">migrate</span></td><td>A submit in the ask rail → <code>.btn .btn-primary</code>.</td></tr>
+      <tr><td><code>.qa-btn</code>, <code>.qa-btn--ghost</code></td><td><span class="tag tag--accent">migrate</span></td><td>Quick-action pair → <code>.btn</code> + <code>.btn-ghost</code>. The <code>--ghost</code> modifier is exactly <code>.btn-ghost</code>.</td></tr>
+      <tr><td><code>.mk-btn</code>, <code>.mk-finder-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Finder verbs → <code>.btn</code>; the accent one → <code>.btn-primary</code>.</td></tr>
+      <tr><td><code>.bkp-btn</code>, <code>.bkp-btn</code> spinner</td><td><span class="tag tag--accent">migrate</span></td><td>Backup verbs → <code>.btn</code>. The spinner becomes the loading state above.</td></tr>
+      <tr><td><code>.step-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Wizard footer → <code>.btn</code> / <code>.btn-ink</code>.</td></tr>
+      <tr><td><code>.voice-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Record → <code>.btn</code> + <code>.ibtn</code> for the small one.</td></tr>
+      <tr><td><code>.undo-btn</code>, <code>.helpbtn</code>, <code>.destbtn</code></td><td><span class="tag tag--accent">migrate</span></td><td><code>.btn-sm</code>, <code>.btn-ghost</code>, <code>.btn</code>.</td></tr>
+      <tr><td><code>.dsh-linkbtn</code>, <code>.linkbtn</code>, <code>.empty-link</code></td><td><span class="tag">keep</span></td><td>These are links that read as text, not boxes. Merging them into <code>.btn</code> would draw a box around a word.</td></tr>
+      <tr><td><code>.pickbtn</code></td><td><span class="tag">keep</span></td><td>A select trigger owns a caret and a full width. It is a field, not a verb.</td></tr>
+      <tr><td><code>.kbdbtn</code>, <code>.search-kbd</code>, <code>.btn-kbd</code></td><td><span class="tag">keep</span></td><td>Key chips. Three names, one look — collapse the <i>values</i> onto <code>--r-xs</code> and <code>--fs-micro</code>, keep the classes.</td></tr>
+      <tr><td><code>.gc-icon-btn</code>, <code>.row-menu-btn</code>, <code>.mcard-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Icon-only → <code>.ibtn</code>. <code>.row-menu-btn</code> additionally gets <code>aria-haspopup</code> (see 05).</td></tr>
+      <tr><td><code>.rail-filter-btn</code>, <code>.rchat-filter-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Filter chips → one <code>.chip</code> (proposed on 03), not a button.</td></tr>
+      <tr><td><code>.entp-fact-btn</code>, <code>.harness-path-btn</code>, <code>.jrn-row-btn</code>, <code>.tmeta-btn</code>, <code>.mcpp-chip-btn</code>, <code>.ck-wkbtn</code>, <code>.mcard-btn</code></td><td><span class="tag tag--accent">migrate</span></td><td>Surface-local boxes → <code>.btn</code> / <code>.ibtn</code> / <code>.chip</code> by shape.</td></tr>
+      <tr><td><code>.btn-yellow</code></td><td><span class="tag tag--danger">delete</span></td><td>Duplicate of <code>.btn-primary</code> with a hard-coded label colour. 3 uses.</td></tr>
+    </tbody>
+  </table>
+  <p class="ds-note"><span class="ds-n">4</span> Migration order matters: <code>.btn-primary</code> first (it is the most-copied), then the icon-only families, then the rest. Doing it alphabetically means touching the same sheet three times.</p>
+</section>
+
+<section class="ds-sec">
+  <h2>Do / don't</h2>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ One primary</h3>
+      <div class="ds-row">
+        <button class="btn">Cancel</button>
+        <button class="btn btn-primary">Save brief</button>
+      </div>
+      <p>Cancel keeps the default edge. The accent belongs to the thing the dialog exists for.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ A verb for a noun</h3>
+      <div class="ds-row">
+        <button class="btn">Settings</button>
+        <button class="btn">Members</button>
+        <button class="btn">Billing</button>
+      </div>
+      <p>Three buttons in a row is a tab strip wearing the wrong clothes. See 08 Tabs.</p>
+    </div>
+  </div>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ Destructive is a dialog</h3>
+      <button class="btn btn-danger">Erase workspace…</button>
+      <p>The ellipsis promises a confirmation. The dialog's confirm button carries the scope's name.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ Destructive is a fill</h3>
+      <button class="btn" style="background:var(--danger);border-color:var(--danger);color:#fff">Erase</button>
+      <p>A solid red fill at rest is the loudest thing on the page for an action nobody has decided to take. <code>--danger</code> is a label colour and an edge, not a fill.</p>
+    </div>
+  </div>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ Say the verb</h3>
+      <button class="btn btn-primary">Archive thread</button>
+      <p>Same word in the button, the dialog title and the toast.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ Say OK</h3>
+      <button class="btn btn-primary">OK</button>
+      <p>“OK” is the one label that cannot be read at a glance and cannot be translated.</p>
+    </div>
+  </div>
+</section>
+
+  </main>
+</div>
+<script>(function(){
+  var K='entity-ds-theme';
+  var r=document.documentElement;
+  function apply(t){
+    r.setAttribute('data-theme',t);
+    var b=document.querySelector('[data-theme-toggle]');
+    if(b) b.setAttribute('aria-pressed', t==='dark' ? 'true':'false');
+    if(b) b.querySelector('[data-theme-label]').textContent = t==='dark' ? 'Dark' : 'Daylight';
+  }
+  var saved=null;
+  try{saved=localStorage.getItem(K);}catch(e){}
+  apply(saved==='dark'?'dark':'light');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-theme-toggle]');
+    if(!b)return;
+    var next=r.getAttribute('data-theme')==='dark'?'light':'dark';
+    apply(next);
+    try{localStorage.setItem(K,next);}catch(e){}
+  });
+})();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
+</body>
+</html>

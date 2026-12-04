@@ -21,6 +21,29 @@ The two rules that come up most often:
 `npm test` runs those two rules as a static contract
 (`tests/unit/ui-contract.test.cjs`) in addition to the unit tests.
 
+## Then read `design/` for shape
+
+[`design/index.html`](design/index.html) is the human map: a decision tree from
+"I need a control" to a class name, plus one page per family (buttons, forms,
+dialogs, popovers, tabs, rails, rows and tables, states, toasts, marks, motion,
+backgrounds, top bar and header, the composer, foundations). An agent writing a
+component reads `design/contract.json` for shape — 30 primitives, each with `when`,
+`classes`, `skeleton`, `tokens`, `states`, `dont` — and `DESIGN.md` for law. Do
+not open the browser for shape.
+
+Never invent a class: if the primitive you need is absent from `contract.json`,
+stop and say so. `npm test` runs `tests/unit/design-gallery.test.cjs` and fails
+on a class the contract does not define.
+
+In `contract.json`, `classes` is a class the app already defines and `proposed`
+is a shape this gallery recommends but the app does not have yet: argue with a
+proposal, never write it into a component.
+
+`design/` is documentation, not shipped code: it sits outside the Vite entry and
+outside the electron-builder `files` allow-list. `design/entity-mark.js` is the
+app's own mark renderer copied for the gallery's live logo; `npm test` fails when
+it drifts from `src/composables/entityMark.js`.
+
 ## The app in one paragraph
 
 Entity is a Vue 3 + Vite renderer inside an Electron shell. An **entity** is a

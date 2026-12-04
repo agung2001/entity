@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Empty, loading, error — Entity design system</title>
+<meta name="description" content="The happy path is the easy part. These four states are the design, and each one has one job: tell the member what is happening and what they can do about it.">
+<style>
+/* ══════════════════════════════════════════════════════════════════════
+   Entity design system — gallery shell.
+   The :root block below is copied verbatim from src/styles/tokens.css.
+   Nothing in it is invented. Do not "improve" a value here: if the app's
+   token changes, this file changes with it, or the gallery is lying.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f9f8f5;
+  --surface-2: #f3f1ec;
+  --ink: #0a0a0a;
+  --ink-2: #3d3f42;
+  --muted: #6b6e73;
+  --border: #e3e2dd;
+  --border-strong: #d3d1c9;
+  --accent: #f8b956;
+  --accent-soft: #ffeed1;
+  --accent-ink: #7a5005;
+  --on-accent: #2a2208;
+  --mk: var(--accent);
+  --mk-h: 78;
+  --danger: oklch(52% 0.19 27);
+  --danger-soft: oklch(96.5% 0.025 27);
+  --ok: oklch(58% 0.13 152);
+  --field-edge: #8a7a55;
+  --r-2xs: 2px;
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+  --font: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --fs-micro: 9px;
+  --fs-meta: 10px;
+  --fs-label: 11px;
+  --fs-secondary: 12px;
+  --fs-small: 13px;
+  --fs-body: 14.5px;
+  --fs-h6: 16px;
+  --fs-h5: 18px;
+  --fs-h4: 20px;
+  --fs-h3: 23px;
+  --fs-h2: 26px;
+  --fs-h1: 30px;
+  --rail: 228px;
+  --rail-bg: #f7f5ef;
+  --appbar-h: 52px;
+  --tabbar-h: 57px;
+  --skel: color-mix(in oklab, var(--muted) 34%, var(--surface));
+  --ok-ink: #277544;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #151411;
+  --surface: #1d1b17;
+  --surface-2: #27241e;
+  --ink: #f2eee4;
+  --ink-2: #c7c2b6;
+  --muted: #948d80;
+  --border: #33302a;
+  --border-strong: #4c463c;
+  --accent: #f8b956;
+  --accent-soft: #3a2e17;
+  --accent-ink: #ffd88a;
+  --on-accent: #171407;
+  --danger: oklch(70% 0.17 27);
+  --danger-soft: #331b18;
+  --ok: oklch(70% 0.13 152);
+  --field-edge: #827a6b;
+  --rail-bg: #191813;
+  --skel: color-mix(in oklab, var(--muted) 30%, var(--surface));
+  --ok-ink: #58b575;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* ══ layout ══════════════════════════════════════════════════════════ */
+.ds-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--appbar-h);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
+.ds-id span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ds-top-spacer { flex: 1; }
+
+.ds-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ds-toggle:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ds-toggle svg { width: 13px; height: 13px; }
+
+.ds-body { display: flex; align-items: flex-start; }
+
+.ds-nav {
+  position: sticky;
+  top: var(--appbar-h);
+  width: var(--rail);
+  flex: none;
+  height: calc(100vh - var(--appbar-h));
+  height: calc(100dvh - var(--appbar-h));
+  overflow: auto;
+  padding: 18px 12px 40px;
+  border-right: 1px solid var(--border);
+  background: var(--rail-bg);
+}
+.ds-nav-h {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px;
+  margin: 16px 0 6px;
+}
+.ds-nav-h:first-child { margin-top: 0; }
+.ds-nav a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ds-nav a:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); }
+.ds-nav a[aria-current='page'] {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ds-nav a i {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  width: 15px;
+  flex: none;
+}
+.ds-nav a[aria-current='page'] i { color: var(--accent-ink); }
+
+.ds-main {
+  flex: 1;
+  min-width: 0;
+  padding: 30px 34px 110px;
+  max-width: 1020px;
+}
+.ds-eyebrow {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+h1.ds-h1 {
+  font-family: var(--font);
+  font-size: var(--fs-h1);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  margin: 0 0 10px;
+}
+.ds-lede {
+  font-size: var(--fs-h6);
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 62ch;
+  margin: 0 0 22px;
+}
+
+/* ══ blocks ══════════════════════════════════════════════════════════ */
+.ds-sec {
+  border-top: 1px solid var(--border);
+  padding: 26px 0 8px;
+  margin-top: 26px;
+}
+.ds-sec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.ds-sec > h2 {
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  letter-spacing: -0.015em;
+  font-weight: 620;
+  margin: 0 0 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.ds-sec > h2 em {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.ds-sec > p { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; }
+
+.ds-stage {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 20px;
+  margin: 0 0 12px;
+}
+.ds-stage--bg { background: var(--bg); }
+.ds-stage--tight { padding: 14px; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ds-row--end { align-items: flex-end; }
+.ds-col { display: flex; flex-direction: column; gap: 10px; }
+.ds-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+.ds-cap {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.ds-note {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin: -4px 0 14px;
+  max-width: 68ch;
+}
+
+/* a labelled cell: the label is the state name, the box is the thing */
+.ds-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ds-cell > .ds-cap { margin: 0; }
+
+/* annotation marker referenced by the spec */
+.ds-n {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: 2px;
+  margin-left: 4px;
+  flex: none;
+}
+.ds-n--warn { background: var(--danger); color: #fff; }
+
+/* do / don't */
+.ds-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+.ds-pair > * { min-width: 0; }
+.ds-dodont > * { min-width: 0; max-width: 100%; }
+.ds-dodont {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  background: var(--bg);
+}
+.ds-dodont h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ds-do { border-color: color-mix(in oklab, var(--ok) 40%, var(--border)); }
+.ds-do h3 { color: var(--ok-ink); }
+.ds-dont { border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); }
+.ds-dont h3 { color: var(--danger); }
+.ds-dodont p { margin: 10px 0 0; font-size: var(--fs-small); color: var(--ink-2); }
+
+/* token table */
+.ds-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.ds-table th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 400;
+  padding: 0 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ds-table td {
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.ds-table tr:last-child td { border-bottom: 0; }
+.ds-table code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.ds-table td.ds-v { font-family: var(--mono); font-size: var(--fs-secondary); color: var(--ink-2); white-space: nowrap; }
+.ds-sw {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--r-2xs);
+  border: 1px solid color-mix(in oklab, var(--ink) 18%, transparent);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+
+/* code block */
+.ds-code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+  white-space: pre;
+  tab-size: 2;
+}
+.ds-code b { color: var(--ink); font-weight: 600; }
+
+/* callout */
+.ds-call {
+  display: flex;
+  gap: 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--border));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--bg));
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+.ds-call b { color: var(--ink); }
+.ds-call--stop {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  background: var(--danger-soft);
+}
+
+/* viewport frames */
+.ds-frames { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 12px; }
+.ds-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.ds-frame > .ds-cap {
+  margin: 0;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ds-frame-in { padding: 12px; }
+.ds-w360 { width: 360px; }
+.ds-w768 { width: 430px; }
+
+/* ══ the app's components, copied from src/styles ════════════════════ */
+
+/* context.css:70 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.btn:hover { background: var(--surface); border-color: var(--muted); }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 13px; height: 13px; flex: none; }
+.btn-primary {
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 78%, #000);
+  color: var(--on-accent);
+  font-family: var(--font);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: color-mix(in oklch, var(--accent) 90%, #000);
+  border-color: color-mix(in oklch, var(--accent) 82%, #000);
+}
+.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn-ink:hover {
+  background: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  border-color: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  color: var(--bg);
+}
+.btn-kbd {
+  margin-left: 2px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  line-height: 1.25;
+  opacity: 0.55;
+}
+
+/* machines-fleet.css:456 — the icon-only control */
+.ibtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ibtn:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ibtn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.ibtn svg { width: 13px; height: 13px; }
+
+/* forms.css:244 */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  width: 100%;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.input::placeholder { color: var(--muted); }
+.input:hover { border-color: var(--muted); }
+.input:focus { outline: none; border-color: var(--field-edge); background: var(--bg); }
+.input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.input--err { border-color: var(--danger); }
+.pickbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  width: 100%;
+}
+.pickbtn:hover:not(:disabled) { border-color: var(--muted); }
+.pickbtn .nm { flex: 1; text-align: left; }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
+.search-kbd {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.hint { font-size: var(--fs-secondary); color: var(--muted); }
+.hint--err { color: var(--danger); }
+
+/* cards.css:300 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  background: none;
+  border: 0;
+  padding: 0 9px 10px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+
+/* surfaces.css:1198 */
+.toast {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: var(--r-pill);
+  padding: 9px 15px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+.toast-action {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid color-mix(in oklab, var(--bg) 32%, transparent);
+  color: var(--accent);
+}
+
+/* surfaces.css:2 */
+.modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 28px 70px rgba(10, 10, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 430px;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .modal { box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55); }
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px 10px;
+}
+.modal-head h3 { margin: 0; font-size: var(--fs-h6); font-weight: 620; letter-spacing: -0.01em; }
+.modal-body { padding: 0 18px 14px; color: var(--ink-2); font-size: var(--fs-small); }
+.modal-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.scrim {
+  background: color-mix(in oklab, var(--ink) 26%, transparent);
+  border-radius: var(--r-md);
+  padding: 22px;
+  display: grid;
+  place-items: center;
+}
+
+/* account-harness.css:285 */
+.skel {
+  border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--skel) 25%, var(--surface-2) 37%, var(--skel) 63%);
+  background-size: 400% 100%;
+  animation: harness-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes harness-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* rows */
+.ds-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.ds-li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+  transition: background 0.12s ease;
+}
+.ds-li:last-child { border-bottom: 0; }
+.ds-li:hover { background: var(--surface); }
+.ds-li .nm { flex: 1; min-width: 0; }
+.ds-li .nm b { font-weight: 550; display: block; }
+.ds-li .nm span { font-size: var(--fs-secondary); color: var(--muted); display: block; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag--accent { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); color: var(--accent-ink); }
+.tag--ok { background: color-mix(in oklab, var(--ok) 12%, var(--bg)); border-color: color-mix(in oklab, var(--ok) 34%, var(--border)); color: var(--ok-ink); }
+.tag--danger { background: var(--danger-soft); border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); color: var(--danger); }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.mark--ink { background: var(--surface-2); color: var(--ink-2); }
+
+/* empty / error */
+.ds-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; text-align: center; }
+.ds-empty svg { width: 22px; height: 22px; color: var(--muted); }
+.ds-empty b { font-size: var(--fs-small); font-weight: 600; }
+.ds-empty span { font-size: var(--fs-secondary); color: var(--muted); max-width: 34ch; }
+
+/* rail demo */
+.ds-rail {
+  width: 228px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--rail-bg);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ds-rail .rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.ds-rail .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-rail .rrow[aria-selected='true'] { background: color-mix(in oklab, var(--ink) 9%, transparent); color: var(--ink); font-weight: 550; }
+.ds-rail .rgrp {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 9px 8px 4px;
+}
+
+/* ══ responsive ══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .ds-body { display: block; }
+  .ds-nav {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ds-nav-h { width: 100%; margin: 8px 0 2px; }
+  .ds-nav-h:first-child { margin-top: 0; }
+  .ds-main { padding: 20px 16px 90px; }
+  h1.ds-h1 { font-size: var(--fs-h2); }
+  .ds-pair { grid-template-columns: 1fr; }
+  .ds-w360 { width: 100%; max-width: 360px; }
+  .ds-w768 { width: 100%; }
+}
+/* A nowrap token cell cannot shrink; at phone width let it wrap instead of
+   widening the table past the viewport. */
+@media (max-width: 560px) {
+  .ds-table td.ds-v { white-space: normal; }
+  .ds-table code { font-size: var(--fs-small); }
+  .ds-frame { max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .ds-top { padding: 0 12px; gap: 8px; }
+  .ds-id span { display: none; }
+  .ds-main { padding: 16px 12px 80px; }
+  .ds-stage { padding: 12px; }
+  .ds-row { gap: 8px; }
+  .ds-table td, .ds-table th { padding-right: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+</style>
+</head>
+<body>
+<header class="ds-top">
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
+  <div class="ds-top-spacer"></div>
+  <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
+  <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z"/><path d="M8 1.6v12.8" /></svg><span data-theme-label>Daylight</span>
+  </button>
+</header>
+<div class="ds-body">
+  <nav class="ds-nav" aria-label="Design system pages">
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html" aria-current="page"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
+  </nav>
+  <main class="ds-main">
+    <p class="ds-eyebrow">Entity · design system · 09</p>
+    <h1 class="ds-h1">Empty, loading, error</h1>
+    <p class="ds-lede">The happy path is the easy part. These four states are the design, and each one has one job: tell the member what is happening and what they can do about it.</p>
+
+<section class="ds-sec">
+  <h2>Empty <em>two kinds, never confused</em></h2>
+  <p>A first-run empty invites. A filtered empty explains the filter. Same slot, different copy — and the difference is whether the list would be populated without the member's query.</p>
+  <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+    <div class="ds-stage ds-stage--bg">
+      <p class="ds-cap">first run · invites</p>
+      <div class="ds-list" style="min-height:132px;justify-content:center">
+        <div class="ds-empty">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4.5h12v7H2z"/><path d="M2 7h12"/></svg>
+          <b>No workspaces yet</b>
+          <span>A workspace holds your threads, artifacts and skills. The first one takes a name and a directory.</span>
+          <button class="btn btn-primary" style="margin-top:6px">New workspace</button>
+        </div>
+      </div>
+    </div>
+    <div class="ds-stage ds-stage--bg">
+      <p class="ds-cap">filtered · explains</p>
+      <div class="ds-list" style="min-height:132px;justify-content:center">
+        <div class="ds-empty">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 14 14"/></svg>
+          <b>No runs match “failed”</b>
+          <span>48 runs in this workspace, none of them failed.</span>
+          <button class="btn" style="margin-top:6px">Clear filter</button>
+        </div>
+      </div>
+    </div>
+    <div class="ds-stage ds-stage--bg">
+      <p class="ds-cap">permission · no verb</p>
+      <div class="ds-list" style="min-height:132px;justify-content:center">
+        <div class="ds-empty">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6" rx="1"/><path d="M5.8 7V5.2a2.2 2.2 0 0 1 4.4 0V7"/></svg>
+          <b>This workspace is read-only for you</b>
+          <span>Andi Pratama owns it. Ask them for write access to start a run.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Slot</th><th>Rule</th></tr></thead>
+    <tbody>
+      <tr><td>Icon</td><td>One 22&nbsp;px line glyph, 1.4 stroke, <code>--muted</code>. Never an illustration, never a coloured badge.</td></tr>
+      <tr><td>Title</td><td><code>--fs-small</code> weight 600. Names the state, not the object: “No runs match ‘failed’”, not “Runs”.</td></tr>
+      <tr><td>Body</td><td>One sentence, max 34ch, <code>--fs-secondary --muted</code>. Says what would fill it.</td></tr>
+      <tr><td>Action</td><td>At most one, and only if the member can actually complete it. Permission-empty usually has none.</td></tr>
+      <tr><td>Order</td><td>Icon, title, body, action. No action above the body — the sentence is the reason the button exists.</td></tr>
+    </tbody>
+  </table>
+  <p class="ds-note"><span class="ds-n">12</span> A permission-empty has no primary button. Offering “New workspace” to someone who cannot create one is a dead end the member only discovers after clicking.</p>
+</section>
+
+<section class="ds-sec">
+  <h2>Loading <em>a skeleton in the real shape</em></h2>
+  <p>The skeleton copies the geometry of what is arriving: same row height, same mark size, same bar heights. Nothing may move when the data lands.</p>
+  <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+    <div>
+      <p class="ds-cap">list</p>
+      <div class="ds-list">
+        <div class="ds-li"><div class="skel" style="width:26px;height:26px;border-radius:var(--r-sm)"></div><span class="nm"><div class="skel" style="height:9px;width:66%;margin-bottom:6px"></div><div class="skel" style="height:8px;width:38%"></div></span></div>
+        <div class="ds-li"><div class="skel" style="width:26px;height:26px;border-radius:var(--r-sm)"></div><span class="nm"><div class="skel" style="height:9px;width:54%;margin-bottom:6px"></div><div class="skel" style="height:8px;width:32%"></div></span></div>
+        <div class="ds-li"><div class="skel" style="width:26px;height:26px;border-radius:var(--r-sm)"></div><span class="nm"><div class="skel" style="height:9px;width:72%;margin-bottom:6px"></div><div class="skel" style="height:8px;width:44%"></div></span></div>
+      </div>
+    </div>
+    <div>
+      <p class="ds-cap">page heading + body</p>
+      <div class="ds-stage ds-stage--bg" style="padding:14px">
+        <div class="skel" style="height:14px;width:46%;margin-bottom:10px"></div>
+        <div class="skel" style="height:9px;width:88%;margin-bottom:7px"></div>
+        <div class="skel" style="height:9px;width:80%;margin-bottom:7px"></div>
+        <div class="skel" style="height:9px;width:62%"></div>
+      </div>
+    </div>
+    <div>
+      <p class="ds-cap">inline · a field's value</p>
+      <div class="field" style="max-width:200px"><label>Daemon</label><div class="skel" style="height:36px;border-radius:var(--r)"></div></div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Rule</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Fill</td><td><code>--skel</code> — <code>color-mix(in oklab, var(--muted) 34%, var(--surface))</code>. <code>--border</code> on <code>--surface</code> is 1.22:1 and reads as a blank card.</td></tr>
+      <tr><td>Shimmer</td><td><code>linear-gradient(90deg, --skel 25%, --surface-2 37%, --skel 63%)</code>, <code>400% 100%</code>, 1.4&nbsp;s ease-in-out infinite</td></tr>
+      <tr><td>Source</td><td><code>account-harness.css:285</code> — one shimmer, reused. Do not write a second.</td></tr>
+      <tr><td>Reduced motion</td><td>Shimmer off, static <code>--skel</code> fill. The block still holds the layout.</td></tr>
+      <tr><td>Delayed reveal</td><td>Under 200&nbsp;ms of loading, show nothing. A skeleton that flashes is worse than a beat of stillness.</td></tr>
+      <tr><td>Never</td><td>A centred spinner over an otherwise blank panel. It deletes the layout the member was reading.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="ds-sec">
+  <h2>Error <em>retryable vs fatal</em></h2>
+  <div class="ds-grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+    <div class="ds-stage ds-stage--bg">
+      <p class="ds-cap">retryable · the app can try again</p>
+      <div class="ds-list" style="min-height:140px;justify-content:center">
+        <div class="ds-empty">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.7-3.9"/><path d="M2.5 2.5v3h3"/></svg>
+          <b>Could not reach the daemon</b>
+          <span>It stopped responding 40 seconds ago. Retrying in 5…</span>
+          <button class="btn" style="margin-top:6px">Retry now</button>
+        </div>
+      </div>
+    </div>
+    <div class="ds-stage ds-stage--bg">
+      <p class="ds-cap">fatal · the member must change something</p>
+      <div class="ds-list" style="min-height:140px;justify-content:center">
+        <div class="ds-empty">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/><circle cx="8" cy="11.4" r=".6" fill="currentColor"/></svg>
+          <b>The model name was rejected</b>
+          <span>“claude-opus-4” is not available to this workspace. Pick another in Settings.</span>
+          <button class="btn" style="margin-top:6px">Open Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Rule</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>The title is the failure, the body is the cause</td><td>“Could not reach the daemon” / “It stopped responding 40 seconds ago.” Two sentences, two jobs.</td></tr>
+      <tr><td>Quote the offending value</td><td>“claude-opus-4” in quotes is what the member pastes into search. “Invalid model” is not.</td></tr>
+      <tr><td>One action, matching the state</td><td>Retryable gets Retry. Fatal gets the one place that fixes it. Fatal never gets Retry — it will fail identically.</td></tr>
+      <tr><td>Never a raw code</td><td>No <code>ECONNREFUSED</code>, no stack, no request id as the title. If a support path needs the id, it goes in a mono line under the body.</td></tr>
+      <tr><td>Automatic retry is visible</td><td>Countdown text, not a silent loop. A member staring at a still panel needs to know something is happening.</td></tr>
+    </tbody>
+  </table>
+  <div class="ds-call">
+    <div><b>A form error is not a state.</b> A rejected field is a <code>.hint--err</code> under that field (see 03). This page is for a whole surface that cannot render.</div>
+  </div>
+</section>
+
+<section class="ds-sec">
+  <h2>Do / don't</h2>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ Say what would fill it</h3>
+      <div class="ds-empty"><b>No artifacts yet</b><span>A file appears here when a chat turn writes one.</span></div>
+      <p>The member now knows the trigger, not just the absence.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ Say nothing</h3>
+      <div class="ds-empty"><b>No data</b></div>
+      <p>“No data” is a database talking to a member. It says neither what is missing nor what produces it.</p>
+    </div>
+  </div>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ Keep the frame</h3>
+      <div class="ds-stage ds-stage--bg" style="padding:12px"><div class="skel" style="height:9px;width:70%;margin-bottom:7px"></div><div class="skel" style="height:9px;width:52%"></div></div>
+      <p>The page does not jump when the answer arrives.</p>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ Replace the page with a spinner</h3>
+      <div class="ds-stage ds-stage--bg" style="padding:26px;display:grid;place-items:center"><div style="width:18px;height:18px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--muted)"></div></div>
+      <p>Everything the member had scrolled to is gone, and the 18&nbsp;px circle tells them nothing about what is coming back.</p>
+    </div>
+  </div>
+</section>
+
+  </main>
+</div>
+<script>(function(){
+  var K='entity-ds-theme';
+  var r=document.documentElement;
+  function apply(t){
+    r.setAttribute('data-theme',t);
+    var b=document.querySelector('[data-theme-toggle]');
+    if(b) b.setAttribute('aria-pressed', t==='dark' ? 'true':'false');
+    if(b) b.querySelector('[data-theme-label]').textContent = t==='dark' ? 'Dark' : 'Daylight';
+  }
+  var saved=null;
+  try{saved=localStorage.getItem(K);}catch(e){}
+  apply(saved==='dark'?'dark':'light');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-theme-toggle]');
+    if(!b)return;
+    var next=r.getAttribute('data-theme')==='dark'?'light':'dark';
+    apply(next);
+    try{localStorage.setItem(K,next);}catch(e){}
+  });
+})();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
+</body>
+</html>

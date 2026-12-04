@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Top bar &amp; header — Entity design system</title>
+<meta name="description" content="The app bar, the page bar and the header card: glass at the top, a 306 px subject card below it, and the only three things in the app that move without a click.">
+<style>
+/* ══════════════════════════════════════════════════════════════════════
+   Entity design system — gallery shell.
+   The :root block below is copied verbatim from src/styles/tokens.css.
+   Nothing in it is invented. Do not "improve" a value here: if the app's
+   token changes, this file changes with it, or the gallery is lying.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f9f8f5;
+  --surface-2: #f3f1ec;
+  --ink: #0a0a0a;
+  --ink-2: #3d3f42;
+  --muted: #6b6e73;
+  --border: #e3e2dd;
+  --border-strong: #d3d1c9;
+  --accent: #f8b956;
+  --accent-soft: #ffeed1;
+  --accent-ink: #7a5005;
+  --on-accent: #2a2208;
+  --mk: var(--accent);
+  --mk-h: 78;
+  --danger: oklch(52% 0.19 27);
+  --danger-soft: oklch(96.5% 0.025 27);
+  --ok: oklch(58% 0.13 152);
+  --field-edge: #8a7a55;
+  --r-2xs: 2px;
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+  --font: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial,
+    sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace;
+  --fs-micro: 9px;
+  --fs-meta: 10px;
+  --fs-label: 11px;
+  --fs-secondary: 12px;
+  --fs-small: 13px;
+  --fs-body: 14.5px;
+  --fs-h6: 16px;
+  --fs-h5: 18px;
+  --fs-h4: 20px;
+  --fs-h3: 23px;
+  --fs-h2: 26px;
+  --fs-h1: 30px;
+  --rail: 228px;
+  --rail-bg: #f7f5ef;
+  --appbar-h: 52px;
+  --tabbar-h: 57px;
+  --skel: color-mix(in oklab, var(--muted) 34%, var(--surface));
+  --ok-ink: #277544;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #151411;
+  --surface: #1d1b17;
+  --surface-2: #27241e;
+  --ink: #f2eee4;
+  --ink-2: #c7c2b6;
+  --muted: #948d80;
+  --border: #33302a;
+  --border-strong: #4c463c;
+  --accent: #f8b956;
+  --accent-soft: #3a2e17;
+  --accent-ink: #ffd88a;
+  --on-accent: #171407;
+  --danger: oklch(70% 0.17 27);
+  --danger-soft: #331b18;
+  --ok: oklch(70% 0.13 152);
+  --field-edge: #827a6b;
+  --rail-bg: #191813;
+  --skel: color-mix(in oklab, var(--muted) 30%, var(--surface));
+  --ok-ink: #58b575;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* ══ layout ══════════════════════════════════════════════════════════ */
+.ds-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--appbar-h);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklab, var(--bg) 88%, transparent);
+  backdrop-filter: blur(10px);
+}
+.ds-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ds-id b { font-size: var(--fs-secondary); letter-spacing: -0.01em; }
+.ds-id span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ds-top-spacer { flex: 1; }
+
+.ds-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ds-toggle:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ds-toggle svg { width: 13px; height: 13px; }
+
+.ds-body { display: flex; align-items: flex-start; }
+
+.ds-nav {
+  position: sticky;
+  top: var(--appbar-h);
+  width: var(--rail);
+  flex: none;
+  height: calc(100vh - var(--appbar-h));
+  height: calc(100dvh - var(--appbar-h));
+  overflow: auto;
+  padding: 18px 12px 40px;
+  border-right: 1px solid var(--border);
+  background: var(--rail-bg);
+}
+.ds-nav-h {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px;
+  margin: 16px 0 6px;
+}
+.ds-nav-h:first-child { margin-top: 0; }
+.ds-nav a {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ds-nav a:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); }
+.ds-nav a[aria-current='page'] {
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ds-nav a i {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  width: 15px;
+  flex: none;
+}
+.ds-nav a[aria-current='page'] i { color: var(--accent-ink); }
+
+.ds-main {
+  flex: 1;
+  min-width: 0;
+  padding: 30px 34px 110px;
+  max-width: 1020px;
+}
+.ds-eyebrow {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+h1.ds-h1 {
+  font-family: var(--font);
+  font-size: var(--fs-h1);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  margin: 0 0 10px;
+}
+.ds-lede {
+  font-size: var(--fs-h6);
+  line-height: 1.5;
+  color: var(--ink-2);
+  max-width: 62ch;
+  margin: 0 0 22px;
+}
+
+/* ══ blocks ══════════════════════════════════════════════════════════ */
+.ds-sec {
+  border-top: 1px solid var(--border);
+  padding: 26px 0 8px;
+  margin-top: 26px;
+}
+.ds-sec:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.ds-sec > h2 {
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  letter-spacing: -0.015em;
+  font-weight: 620;
+  margin: 0 0 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+.ds-sec > h2 em {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.ds-sec > p { margin: 0 0 14px; color: var(--ink-2); max-width: 68ch; }
+
+.ds-stage {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: 20px;
+  margin: 0 0 12px;
+}
+.ds-stage--bg { background: var(--bg); }
+.ds-stage--tight { padding: 14px; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ds-row--end { align-items: flex-end; }
+.ds-col { display: flex; flex-direction: column; gap: 10px; }
+.ds-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+.ds-cap {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.ds-note {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin: -4px 0 14px;
+  max-width: 68ch;
+}
+
+/* a labelled cell: the label is the state name, the box is the thing */
+.ds-cell { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ds-cell > .ds-cap { margin: 0; }
+
+/* annotation marker referenced by the spec */
+.ds-n {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1;
+  vertical-align: 2px;
+  margin-left: 4px;
+  flex: none;
+}
+.ds-n--warn { background: var(--danger); color: #fff; }
+
+/* do / don't */
+.ds-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+.ds-pair > * { min-width: 0; }
+.ds-dodont > * { min-width: 0; max-width: 100%; }
+.ds-dodont {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  background: var(--bg);
+}
+.ds-dodont h3 {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ds-do { border-color: color-mix(in oklab, var(--ok) 40%, var(--border)); }
+.ds-do h3 { color: var(--ok-ink); }
+.ds-dont { border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); }
+.ds-dont h3 { color: var(--danger); }
+.ds-dodont p { margin: 10px 0 0; font-size: var(--fs-small); color: var(--ink-2); }
+
+/* token table */
+.ds-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.ds-table th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 400;
+  padding: 0 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+.ds-table td {
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.ds-table tr:last-child td { border-bottom: 0; }
+.ds-table code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.ds-table td.ds-v { font-family: var(--mono); font-size: var(--fs-secondary); color: var(--ink-2); white-space: nowrap; }
+.ds-sw {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--r-2xs);
+  border: 1px solid color-mix(in oklab, var(--ink) 18%, transparent);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+
+/* code block */
+.ds-code {
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0 0 12px;
+  color: var(--ink-2);
+  white-space: pre;
+  tab-size: 2;
+}
+.ds-code b { color: var(--ink); font-weight: 600; }
+
+/* callout */
+.ds-call {
+  display: flex;
+  gap: 10px;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--border));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--bg));
+  border-radius: var(--r-sm);
+  padding: 12px 14px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  margin: 0 0 14px;
+}
+.ds-call b { color: var(--ink); }
+.ds-call--stop {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  background: var(--danger-soft);
+}
+
+/* viewport frames */
+.ds-frames { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin: 0 0 12px; }
+.ds-frame {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.ds-frame > .ds-cap {
+  margin: 0;
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.ds-frame-in { padding: 12px; }
+.ds-w360 { width: 360px; }
+.ds-w768 { width: 430px; }
+
+/* ══ the app's components, copied from src/styles ════════════════════ */
+
+/* context.css:70 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+.btn:hover { background: var(--surface); border-color: var(--muted); }
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 13px; height: 13px; flex: none; }
+.btn-primary {
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--accent) 78%, #000);
+  color: var(--on-accent);
+  font-family: var(--font);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: color-mix(in oklch, var(--accent) 90%, #000);
+  border-color: color-mix(in oklch, var(--accent) 82%, #000);
+}
+.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn-ink:hover {
+  background: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  border-color: color-mix(in oklab, var(--ink) 88%, var(--bg));
+  color: var(--bg);
+}
+.btn-kbd {
+  margin-left: 2px;
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  line-height: 1.25;
+  opacity: 0.55;
+}
+
+/* machines-fleet.css:456 — the icon-only control */
+.ibtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.ibtn:hover { background: var(--surface); border-color: var(--muted); color: var(--ink); }
+.ibtn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.ibtn svg { width: 13px; height: 13px; }
+
+/* forms.css:244 */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  width: 100%;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.input::placeholder { color: var(--muted); }
+.input:hover { border-color: var(--muted); }
+.input:focus { outline: none; border-color: var(--field-edge); background: var(--bg); }
+.input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.input--err { border-color: var(--danger); }
+.pickbtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  width: 100%;
+}
+.pickbtn:hover:not(:disabled) { border-color: var(--muted); }
+.pickbtn .nm { flex: 1; text-align: left; }
+.pickbtn .ch { width: 8px; height: 8px; flex: none; color: var(--muted); }
+.search-kbd {
+  flex: none;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.hint { font-size: var(--fs-secondary); color: var(--muted); }
+.hint--err { color: var(--danger); }
+
+/* cards.css:300 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  background: none;
+  border: 0;
+  padding: 0 9px 10px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+
+/* surfaces.css:1198 */
+.toast {
+  display: inline-block;
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: var(--r-pill);
+  padding: 9px 15px;
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  letter-spacing: 0.02em;
+}
+.toast-action {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid color-mix(in oklab, var(--bg) 32%, transparent);
+  color: var(--accent);
+}
+
+/* surfaces.css:2 */
+.modal {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 28px 70px rgba(10, 10, 10, 0.16);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 430px;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .modal { box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55); }
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px 10px;
+}
+.modal-head h3 { margin: 0; font-size: var(--fs-h6); font-weight: 620; letter-spacing: -0.01em; }
+.modal-body { padding: 0 18px 14px; color: var(--ink-2); font-size: var(--fs-small); }
+.modal-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.scrim {
+  background: color-mix(in oklab, var(--ink) 26%, transparent);
+  border-radius: var(--r-md);
+  padding: 22px;
+  display: grid;
+  place-items: center;
+}
+
+/* account-harness.css:285 */
+.skel {
+  border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--skel) 25%, var(--surface-2) 37%, var(--skel) 63%);
+  background-size: 400% 100%;
+  animation: harness-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes harness-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* rows */
+.ds-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.ds-li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+  transition: background 0.12s ease;
+}
+.ds-li:last-child { border-bottom: 0; }
+.ds-li:hover { background: var(--surface); }
+.ds-li .nm { flex: 1; min-width: 0; }
+.ds-li .nm b { font-weight: 550; display: block; }
+.ds-li .nm span { font-size: var(--fs-secondary); color: var(--muted); display: block; }
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tag--accent { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); color: var(--accent-ink); }
+.tag--ok { background: color-mix(in oklab, var(--ok) 12%, var(--bg)); border-color: color-mix(in oklab, var(--ok) 34%, var(--border)); color: var(--ok-ink); }
+.tag--danger { background: var(--danger-soft); border-color: color-mix(in oklab, var(--danger) 34%, var(--border)); color: var(--danger); }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.mark--ink { background: var(--surface-2); color: var(--ink-2); }
+
+/* empty / error */
+.ds-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 26px 16px; text-align: center; }
+.ds-empty svg { width: 22px; height: 22px; color: var(--muted); }
+.ds-empty b { font-size: var(--fs-small); font-weight: 600; }
+.ds-empty span { font-size: var(--fs-secondary); color: var(--muted); max-width: 34ch; }
+
+/* rail demo */
+.ds-rail {
+  width: 228px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--rail-bg);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ds-rail .rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.ds-rail .rrow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-rail .rrow[aria-selected='true'] { background: color-mix(in oklab, var(--ink) 9%, transparent); color: var(--ink); font-weight: 550; }
+.ds-rail .rgrp {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 9px 8px 4px;
+}
+
+/* ══ responsive ══════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .ds-body { display: block; }
+  .ds-nav {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 12px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ds-nav-h { width: 100%; margin: 8px 0 2px; }
+  .ds-nav-h:first-child { margin-top: 0; }
+  .ds-main { padding: 20px 16px 90px; }
+  h1.ds-h1 { font-size: var(--fs-h2); }
+  .ds-pair { grid-template-columns: 1fr; }
+  .ds-w360 { width: 100%; max-width: 360px; }
+  .ds-w768 { width: 100%; }
+}
+/* A nowrap token cell cannot shrink; at phone width let it wrap instead of
+   widening the table past the viewport. */
+@media (max-width: 560px) {
+  .ds-table td.ds-v { white-space: normal; }
+  .ds-table code { font-size: var(--fs-small); }
+  .ds-frame { max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .ds-top { padding: 0 12px; gap: 8px; }
+  .ds-id span { display: none; }
+  .ds-main { padding: 16px 12px 80px; }
+  .ds-stage { padding: 12px; }
+  .ds-row { gap: 8px; }
+  .ds-table td, .ds-table th { padding-right: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* demo only: the two bars and the header card, at the app's own values
+   (rail.css:145, directory.css:771, backdrops.css:124) */
+.topbar { height: 56px; flex: none; display: flex; align-items: center; gap: 16px; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid var(--border); background: var(--bg); position: relative; z-index: 30; }
+.crumbs { display: flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.crumbs span { color: inherit; }
+.crumbs span:hover { color: var(--ink); }
+.crumbs b { color: var(--ink); font-weight: 500; }
+.crumbs .sep { opacity: 0.55; }
+.crumbs .now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.kbdbtn { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-family: var(--mono); font-size: var(--fs-meta); letter-spacing: 0.05em; color: var(--muted); cursor: pointer; }
+.kbdbtn:hover { border-color: var(--muted); color: var(--ink); background: var(--surface); }
+.linkbtn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; font-family: var(--mono); font-size: var(--fs-meta); letter-spacing: 0.05em; color: var(--muted); cursor: pointer; }
+.linkbtn:hover { color: var(--ink); background: var(--surface); border-color: var(--border); }
+.linkbtn svg { width: 12px; height: 12px; }
+.entp-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 9px; width: 100%; height: 56px; padding: 0 28px; border-bottom: 1px solid color-mix(in oklab, var(--border) 55%, transparent); background: color-mix(in oklab, var(--bg) 68%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 30%, transparent); }
+.entp-bar .back { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px 0 7px; border: 1px solid transparent; border-radius: var(--r-sm); background: none; font-size: var(--fs-secondary); color: var(--ink-2); cursor: pointer; }
+.entp-bar .back:hover { background: var(--surface); border-color: var(--border); color: var(--ink); }
+.entp-bar .back svg { width: 12px; height: 12px; }
+.entp-crumb { font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.entp-bar .spacer { flex: 1; }
+.entp-actions { display: flex; align-items: center; gap: 7px; }
+.entp-actions .btn { height: 32px; }
+.entp-hero { position: relative; z-index: 2; isolation: isolate; padding: 22px 24px; overflow: visible; border: 1px solid color-mix(in oklab, var(--hero) 28%, #263022); border-radius: var(--r-lg); background: radial-gradient(85% 120% at 16% 0%, color-mix(in oklab, var(--hero) 14%, #0a0e09), transparent 66%), linear-gradient(120deg, #0a0d09, #0d120b 58%, #090b08); color: #f6f2dd; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.12); }
+.entp-hero::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background-image: linear-gradient(color-mix(in oklab, var(--hero) 22%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--hero) 22%, transparent) 1px, transparent 1px); background-size: 32px 32px; opacity: 0.12; }
+.entp-hero-inner { position: relative; z-index: 1; display: flex; align-items: stretch; gap: 26px; }
+.entp-idhead { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 16px; }
+.mk-btn { flex: none; width: 66px; height: 66px; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: var(--r-lg); background: rgba(255, 255, 255, 0.06); cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease; }
+.mk-btn:hover { background: rgba(255, 255, 255, 0.1); border-color: color-mix(in oklab, var(--hero) 55%, rgba(255, 255, 255, 0.25)); }
+.entp-title { min-width: 0; }
+.eyebrow { margin: 0 0 4px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.1em; text-transform: uppercase; color: color-mix(in oklab, var(--hero) 56%, #c5cfae); }
+.entp-title h1 { margin: 0 0 4px; font-size: var(--fs-h2); font-weight: 550; letter-spacing: -0.02em; color: #f7f3df; }
+.entp-desc { margin: 0 0 10px; font-size: var(--fs-small); color: #b9c1a8; }
+.entp-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.state { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.06em; text-transform: uppercase; color: #c9d2b7; }
+.state i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.state[data-s='live'] i { background: var(--hero); box-shadow: 0 0 0 3px color-mix(in oklab, var(--hero) 20%, transparent); }
+.entp-chip { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 6px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--r-xs); background: rgba(255, 255, 255, 0.05); font-family: var(--mono); font-size: var(--fs-micro); color: #b9c1a8; }
+.entp-xp { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--r-md); background: rgba(0, 0, 0, 0.22); }
+.entp-lv { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; width: 48px; min-height: 62px; border: 1px solid color-mix(in oklab, var(--hero) 32%, rgba(255, 255, 255, 0.14)); border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.28); }
+.entp-lv span { font-size: var(--fs-micro); letter-spacing: 0.16em; color: #9eaa8c; }
+.entp-lv b { margin-top: 2px; font-size: var(--fs-h3); font-weight: 500; line-height: 1; color: color-mix(in oklab, var(--hero) 58%, #fff); font-variant-numeric: tabular-nums; }
+.entp-xp-main { display: flex; flex-direction: column; gap: 5px; min-width: 148px; }
+.entp-xp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-family: var(--mono); font-size: var(--fs-micro); letter-spacing: 0.06em; text-transform: uppercase; color: #9eaa8c; }
+.entp-xp-head b { color: color-mix(in oklab, var(--hero) 58%, #fff); font-weight: 500; }
+.entp-xp-track { position: relative; height: 12px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: var(--r-xs); background: rgba(0, 0, 0, 0.36); }
+.entp-xp-track i { display: block; height: 100%; background: linear-gradient(90deg, color-mix(in oklab, var(--hero) 60%, #fff), var(--hero)); box-shadow: 0 0 10px color-mix(in oklab, var(--hero) 30%, transparent); transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.entp-xp-track::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 7px, rgba(0, 0, 0, 0.4) 7px 9px); }
+.entp-xp-foot { display: flex; justify-content: space-between; gap: 12px; font-family: var(--mono); font-size: var(--fs-micro); color: #9eaa8c; }
+/* the hero's own field, so the card moves exactly as it does in the app */
+.pxbg { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; contain: paint; color: var(--px, var(--hero)); }
+.pxbg-glow { position: absolute; inset: -20%; pointer-events: none; background: radial-gradient(55% 85% at 14% 0%, color-mix(in oklab, var(--px) 28%, transparent), transparent 64%), radial-gradient(42% 65% at 92% 100%, color-mix(in oklab, var(--px) 16%, transparent), transparent 70%); opacity: 0.9; }
+.pxbg-grid { position: absolute; left: -25%; right: -25%; bottom: -55%; height: 140%; background-image: linear-gradient(color-mix(in oklab, var(--px) 16%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--px) 16%, transparent) 1px, transparent 1px); background-size: 32px 32px; opacity: 0.42; transform-origin: 50% 100%; animation: pxbg-grid 12s linear infinite; will-change: transform; }
+@keyframes pxbg-grid { from { transform: perspective(220px) rotateX(58deg) translate3d(0, 0, 0); } to { transform: perspective(220px) rotateX(58deg) translate3d(0, 32px, 0); } }
+.pxbg-px { position: absolute; display: block; width: 2px; height: 2px; background: color-mix(in oklab, var(--px) 64%, white); opacity: 0; animation-name: pxbg-float; animation-timing-function: steps(6, end); animation-iteration-count: infinite; box-shadow: 0 0 6px color-mix(in oklab, var(--px) 45%, transparent); }
+@keyframes pxbg-float { 0% { transform: translate3d(0, 14px, 0); opacity: 0; } 16% { opacity: 0.7; } 78% { opacity: 0.3; } 100% { transform: translate3d(var(--dx), -90px, 0); opacity: 0; } }
+.pxbg-scan { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--px) 58%, white), transparent); opacity: 0.42; animation: pxbg-scan 7s linear infinite; }
+@keyframes pxbg-scan { from { transform: translate3d(0, -10px, 0); } to { transform: translate3d(0, 280px, 0); } }
+
+/* The live entity mark. The gallery runs the app's own renderer
+   (design/entity-mark.js ← src/composables/entityMark.js), so the logo in this
+   top bar is the real thing: a 9 × 9 voxel character breathing, blinking and
+   tracking, painted by one requestAnimationFrame loop. The slot is ds- prefixed
+   because it is gallery chrome; the SVG inside carries the app's classes
+   (.hd, .bd, .ey, .lid, .mood) and the app's fills (brand.css:7–90). */
+.ds-brand { position: relative; flex: none; display: block; width: 22px; height: 22px; align-self: center; }
+.ds-brand svg { display: block; width: 100%; height: 100%; }
+.ds-brand .bd { transform: scale(var(--sx, 1), var(--sy, 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .hd { transform: rotate(var(--tilt, 0deg)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ds-brand .ey { transform: translate(var(--ex, 0), var(--ey, 0)); }
+.ds-brand .fc { fill: var(--mk); }
+.ds-brand .hi { fill: color-mix(in oklab, var(--mk) 50%, white); }
+.ds-brand .sh { fill: color-mix(in oklab, var(--mk) 74%, oklch(46% 0.09 var(--mk-h))); }
+.ds-brand .dx1 { fill: color-mix(in oklab, var(--mk) 52%, oklch(34% 0.08 var(--mk-h))); }
+.ds-brand .dx2 { fill: color-mix(in oklab, var(--mk) 26%, oklch(26% 0.06 var(--mk-h))); }
+.ds-brand .eye { fill: var(--ink); }
+.ds-brand .glint { fill: var(--mk); }
+.ds-brand .lid { fill: var(--mk); transform: scaleY(var(--lida, 0)); transform-box: fill-box; transform-origin: 50% 0; }
+.ds-brand .lid.b { transform: scaleY(var(--lidb, 0)); }
+.ds-brand .mood { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 14px; height: 14px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--r-pill); pointer-events: none; }
+.ds-brand .mood:empty { display: none; }
+.ds-brand--sm { width: 18px; height: 18px; }
+.ds-brand--lg { width: 42px; height: 42px; }
+</style>
+</head>
+<body>
+<header class="ds-top">
+  <div class="ds-id"><span class="ds-brand" data-ds-brand aria-hidden="true"></span><b>Entity</b><span>design system</span></div>
+  <div class="ds-top-spacer"></div>
+  <a class="ds-toggle" href="index.html" style="text-decoration:none">Map</a>
+  <button class="ds-toggle" type="button" data-theme-toggle aria-pressed="false">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 1.6a6.4 6.4 0 1 0 0 12.8A6.4 6.4 0 0 0 8 1.6Z"/><path d="M8 1.6v12.8" /></svg><span data-theme-label>Daylight</span>
+  </button>
+</header>
+<div class="ds-body">
+  <nav class="ds-nav" aria-label="Design system pages">
+    <p class="ds-nav-h">Start</p><a href="index.html"><i>00</i>The map</a><p class="ds-nav-h">Foundations</p><a href="foundations.html"><i>01</i>Foundations</a><p class="ds-nav-h">Controls</p><a href="buttons.html"><i>02</i>Buttons</a><a href="forms.html"><i>03</i>Forms & fields</a><p class="ds-nav-h">Surfaces</p><a href="dialogs.html"><i>04</i>Dialogs</a><a href="popovers.html"><i>05</i>Popovers & menus</a><p class="ds-nav-h">Patterns</p><a href="rows-and-tables.html"><i>06</i>Rows & tables</a><a href="rails.html"><i>07</i>Rails</a><a href="tabs.html"><i>08</i>Tabs & view switching</a><a href="states.html"><i>09</i>Empty, loading, error</a><a href="toasts.html"><i>10</i>Toasts & inline notes</a><a href="marks.html"><i>11</i>Marks & identity</a><a href="motion.html"><i>12</i>Motion</a><a href="backgrounds.html"><i>13</i>Backgrounds</a><a href="headers.html" aria-current="page"><i>14</i>Top bar &amp; header</a><a href="composer.html"><i>15</i>The composer</a>
+  </nav>
+  <main class="ds-main">
+    <p class="ds-eyebrow">Entity · design system · 14</p>
+    <h1 class="ds-h1">Top bar &amp; header</h1>
+    <p class="ds-lede">Two bars, one card. The app's <code>.topbar</code> says where you are in the workspace; a detail page adds <code>.entp-bar</code> under it; the header card below that carries the subject, its state and its motion. Everything sticky is glass, and everything that moves is the card's own field.</p>
+
+<section class="ds-sec">
+  <h2>The app bar <em>.topbar</em></h2>
+  <p>One row, 56&nbsp;px: breadcrumbs on the left, tools on the right, nothing in the middle. It is the only bar that knows about the workspace as a whole.</p>
+  <div class="ds-stage ds-stage--bg" style="padding:0;overflow:hidden">
+    <div class="topbar">
+      <div class="crumbs">
+        <span>Studio Nusantara</span><span class="sep">/</span><span>Entities</span><span class="sep">/</span><b class="now">Andi Pratama</b>
+      </div>
+      <div class="tools">
+        <button class="kbdbtn" type="button"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.5 10.5L14 14" /></svg>Search <kbd>⌘K</kbd></button>
+        <button class="linkbtn" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9.6 3.2L5 8l4.6 4.8" /></svg>Library</button>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Height</td><td><code>56px</code>, <code>padding: 0 28px</code>, <code>justify-content: space-between</code></td><td>rail.css:145</td></tr>
+      <tr><td>Material</td><td><code>--bg</code> with a 1&nbsp;px <code>--border</code> under it; <code>z-index: 30</code> so a menu never slides over the page unseen</td><td>rail.css:145</td></tr>
+      <tr><td>Breadcrumbs</td><td><code>.crumbs</code>: mono <code>--fs-meta</code>, 0.06em, uppercase, <code>--muted</code>; the last one is <code>&lt;b&gt;</code> at <code>--ink</code></td><td>rail.css:158</td></tr>
+      <tr><td>Tools</td><td><code>.kbdbtn</code> 30&nbsp;px with a <code>&lt;kbd&gt;</code>, <code>.linkbtn</code> 30&nbsp;px without a border until hover</td><td>rail.css:180, 205</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="ds-sec">
+  <h2>The page bar <em>.entp-bar</em></h2>
+  <p>A detail page hangs a second row under the app bar: back, crumb, one filled action. Same gutter as the bar above it, and it sticks, so the way back never leaves the screen while the page scrolls.</p>
+  <div class="ds-stage ds-stage--bg" style="padding:0;overflow:hidden">
+    <div class="entp-bar">
+      <button class="back" type="button"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7.5 2.5L4 6l3.5 3.5" /></svg>Entities</button>
+      <span class="entp-crumb">Andi Pratama</span>
+      <span class="spacer"></span>
+      <div class="entp-actions">
+        <button class="btn btn-ink" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.2 3.6h11.6v7.2H8l-3.2 2.4v-2.4H2.2z" /></svg>Chat <kbd class="btn-kbd">⌥⇧N</kbd></button>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Position</td><td><code>position: sticky; top: 0; z-index: 3</code> — the second row owns the top edge once the page scrolls</td><td>directory.css:771</td></tr>
+      <tr><td>Glass</td><td><code>--bg</code> at 68%, <code>backdrop-filter: blur(16px) saturate(1.8)</code>, inset 1&nbsp;px white highlight</td><td>directory.css:783</td></tr>
+      <tr><td>Gutter</td><td><code>padding: 0 var(--view-pad)</code> — the bar's hairline spans the window, the text lines up with the bar above</td><td>—</td></tr>
+      <tr><td>Back</td><td>30&nbsp;px, transparent border, <code>--r-sm</code>; hover fills <code>--surface</code> and adds <code>--border</code></td><td>directory.css:789</td></tr>
+      <tr><td>Crumb</td><td>mono <code>--fs-micro</code>, 0.09em, uppercase, <code>--muted</code></td><td>directory.css:811</td></tr>
+      <tr><td>Action</td><td>One <code>.btn.btn-ink</code> at 32&nbsp;px, with the shortcut in <code>.btn-kbd</code></td><td>directory.css:821</td></tr>
+    </tbody>
+  </table>
+  <div class="ds-call">
+    <div><b>The second row shares the top bar's gutter, not the reading measure</b> (DESIGN.md:414). A bar inside the 1180&nbsp;px column stops 60&nbsp;px short of the window and shows a hairline that does not line up with the one above it.</div>
+  </div>
+</section>
+
+<section class="ds-sec">
+  <h2>The header card <em>.entp-hero</em></h2>
+  <p>The card is the page's identity: the mark, the name, the state, and one number that grows. It publishes <code>--hero</code>, so every mix inside it — paper, grid, chips, bar — comes from a single colour the page chose.</p>
+  <div class="ds-stage ds-stage--bg">
+    <section class="entp-hero" style="--hero: var(--accent)">
+      <div class="pxbg pxbg--hero" aria-hidden="true">
+        <span class="pxbg-glow"></span><span class="pxbg-grid"></span>
+        <i class="pxbg-px" style="left:14%;top:30%;width:3px;height:3px;--dx:6px;animation-delay:-1.4s;animation-duration:7.2s"></i>
+        <i class="pxbg-px" style="left:46%;top:74%;width:2px;height:2px;--dx:-9px;animation-delay:-3.8s;animation-duration:9.8s"></i>
+        <i class="pxbg-px" style="left:78%;top:42%;width:4px;height:4px;--dx:3px;animation-delay:-0.7s;animation-duration:6.6s"></i>
+        <span class="pxbg-scan"></span>
+      </div>
+      <div class="entp-hero-inner">
+        <header class="entp-idhead">
+          <button class="mk-btn entp-picker" type="button" aria-label="Change the mark"><span class="mark" style="width:42px;height:42px;font-size:14px">AP</span></button>
+          <div class="entp-title">
+            <p class="eyebrow">Entity · Studio Nusantara</p>
+            <h1>Andi Pratama</h1>
+            <p class="entp-desc">Keeps the account roster and the payouts sheet honest.</p>
+            <div class="entp-chips">
+              <span class="state" data-s="live"><i></i>live</span>
+              <span class="entp-chip"><svg class="harness-icon" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" /></svg>Claude Code</span>
+              <span class="entp-chip">claude-sonnet-4</span>
+              <span class="entp-chip">all 12 workspace skills</span>
+            </div>
+          </div>
+        </header>
+        <aside class="entp-xp" title="Every conversation and every turn earns experience.">
+          <div class="entp-lv"><span>LV</span><b>07</b></div>
+          <div class="entp-xp-main">
+            <div class="entp-xp-head"><span>Experience</span><b>64 / 100 XP</b></div>
+            <div class="entp-xp-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="64"><i style="width:64%"></i></div>
+            <div class="entp-xp-foot"><span>12 conversations</span><span>148 turns</span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>Part</th><th>Value</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Paper</td><td>Two gradients mixed from <code>--hero</code> over <code>#0a0d09 → #090b08</code>; ink <code>#f6f2dd</code></td><td>backdrops.css:124</td></tr>
+      <tr><td>Border</td><td><code>color-mix(in oklab, var(--hero) 28%, #263022)</code>, <code>--r-lg</code></td><td>backdrops.css:133</td></tr>
+      <tr><td>Grid</td><td><code>::before</code> 32&nbsp;px lines at <code>opacity: 0.12</code>, under the content and above the paper</td><td>backdrops.css:142</td></tr>
+      <tr><td>Mark picker</td><td>66×66, <code>--r-lg</code>, white 6% fill and 16% border — the only control in the card that changes the subject</td><td>directory.css:835</td></tr>
+      <tr><td>Chips</td><td><code>.state</code> dot + status, then <code>.entp-chip</code> for harness, model, skills — one line, ellipsised</td><td>backdrops.css:186</td></tr>
+      <tr><td>Level</td><td><code>.entp-lv</code> 48&nbsp;px, mono label over <code>--fs-h3</code> numeral in <code>--hero</code> 58% mix</td><td>backdrops.css:210</td></tr>
+      <tr><td>Track</td><td><code>.entp-xp-track</code> 12&nbsp;px, <code>--r-xs</code>, hatched <code>::after</code>; the fill is <code>--hero</code> → 60% white</td><td>backdrops.css:266</td></tr>
+    </tbody>
+  </table>
+  <p class="ds-note"><span class="ds-n">13</span> A custom property is not an inline style: a page that renders the cabinet must publish <code>style="--hero: var(--accent)"</code>, or every <code>color-mix(in oklab, var(--hero) …)</code> is invalid and the card falls back to a white rectangle (DESIGN.md:374).</p>
+</section>
+
+<section class="ds-sec">
+  <h2>What actually moves</h2>
+  <p>The card has no entrance animation. What moves is inside it: the pixel field, one progress fill, and the hover states of the two controls. Everything else is still on purpose — a header that assembles itself every visit is a header the member waits for.</p>
+  <div class="ds-pair">
+    <div class="ds-dodont ds-do">
+      <h3>✓ Motion that reports a change</h3>
+      <div class="ds-stage ds-stage--tight" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md)">
+        <p class="ds-cap" style="margin:0 0 6px">Experience fill · 0.45s</p>
+        <div style="height:12px;border:1px solid var(--border-strong);border-radius:var(--r-xs);background:color-mix(in oklab,var(--ink) 12%,transparent);overflow:hidden">
+          <div style="height:100%;width:64%;background:linear-gradient(90deg,var(--accent),color-mix(in oklab,var(--accent) 60%,#fff));transition:width .45s cubic-bezier(.2,.8,.2,1)"></div>
+        </div>
+        <p class="ds-note" style="margin:8px 0 0">The one transition in the card: <code>width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1)</code>. It fires when a turn lands, so it means something.</p>
+      </div>
+    </div>
+    <div class="ds-dodont ds-dont">
+      <h3>✗ A hero that fades in on every open</h3>
+      <div class="ds-stage ds-stage--tight" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md)">
+        <p class="ds-note" style="margin:0">A 300&nbsp;ms <code>opacity 0 → 1</code> on the card delays the name, the state and the button by the same 300&nbsp;ms, every single visit, and reads as a slow app rather than a fast one. The card is allowed to be instant.</p>
+      </div>
+    </div>
+  </div>
+  <table class="ds-table">
+    <thead><tr><th>What</th><th>How</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>The field</td><td><code>pxbg-grid 12s</code>, 18 <code>.pxbg-px</code> at 6–11&nbsp;s, <code>steps(6, end)</code>, one <code>pxbg-scan 7s</code></td><td>this page</td></tr>
+      <tr><td>The fill</td><td><code>transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1)</code></td><td>backdrops.css:283</td></tr>
+      <tr><td>The picker</td><td>background and border on hover, 0.14s — the mark itself animates on the shelf, not here</td><td>backdrops.css:167</td></tr>
+      <tr><td>The chips</td><td>No transition: a chip is a fact, and a glowing fact is a notification</td><td>—</td></tr>
+      <tr><td>Reduced motion</td><td>All durations collapse to 0.01&nbsp;ms; the card keeps its gradient and its numerals</td><td>§12 Motion</td></tr>
+    </tbody>
+  </table>
+</section>
+
+  </main>
+</div>
+<script>(function(){
+  var K='entity-ds-theme';
+  var r=document.documentElement;
+  function apply(t){
+    r.setAttribute('data-theme',t);
+    var b=document.querySelector('[data-theme-toggle]');
+    if(b) b.setAttribute('aria-pressed', t==='dark' ? 'true':'false');
+    if(b) b.querySelector('[data-theme-label]').textContent = t==='dark' ? 'Dark' : 'Daylight';
+  }
+  var saved=null;
+  try{saved=localStorage.getItem(K);}catch(e){}
+  apply(saved==='dark'?'dark':'light');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-theme-toggle]');
+    if(!b)return;
+    var next=r.getAttribute('data-theme')==='dark'?'light':'dark';
+    apply(next);
+    try{localStorage.setItem(K,next);}catch(e){}
+  });
+})();</script>
+<script src="entity-mark.js"></script>
+<script>(function(){var m=document.querySelector('[data-ds-brand]');if(m&&window.EntityMark)window.EntityMark.hydrateMark(m,{animate:true,badge:false});})();</script>
+</body>
+</html>
