@@ -79,6 +79,14 @@ function candidateDirs({ platform = process.platform, home = os.homedir(), env =
     const appData = env.APPDATA || ''
     const localAppData = env.LOCALAPPDATA || ''
     const profile = env.USERPROFILE || home
+    /* The Node.js installer writes `C:\Program Files\nodejs` into the machine
+       PATH in the registry, which a process started before it never sees — a
+       fresh install stayed invisible until restart. */
+    for (const key of ['ProgramFiles', 'ProgramFiles(x86)']) {
+      const root = String(env[key] || '').trim()
+      if (root) dirs.push(path.join(root, 'nodejs'))
+    }
+    if (localAppData) dirs.push(path.join(localAppData, 'Programs', 'nodejs'))
     if (appData) dirs.push(path.join(appData, 'npm'))
     if (localAppData) dirs.push(path.join(localAppData, 'pnpm'), path.join(localAppData, 'pnpm', 'bin'))
     dirs.push(path.join(profile, '.volta', 'bin'), path.join(profile, '.bun', 'bin'), ...pnpmDirs)
@@ -111,7 +119,7 @@ function ensureGuiPath({ platform = process.platform, home = os.homedir(), env =
     const id = platform === 'win32' ? value.toLowerCase() : value
     if (seen.has(id)) continue
     seen.add(id)
-    if (platform !== 'win32' && !fs.existsSync(value)) continue
+    if (!fs.existsSync(value)) continue
     kept.push(value)
   }
   const value = kept.join(path.delimiter)

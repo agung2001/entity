@@ -24,6 +24,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
+const { planSpawn } = require('./exec-plan.cjs')
 const harnesses = require('./harness-store.cjs')
 const { tilde } = require('./frontmatter.cjs')
 
@@ -305,13 +306,18 @@ function advance(job) {
 
   let child
   try {
-    child = spawn(step.file, step.args, {
+    /* On Windows `npm` is `npm.CMD`, which `spawn` cannot execute; `planSpawn`
+       names the real program the shim runs. `spawn` is still called here, so
+       `signal()` keeps killing the object it already holds. */
+    const plan = planSpawn(step.file, step.args, { env: process.env })
+    child = spawn(plan.command, plan.args, {
       cwd: HOME,
       env: process.env,
       shell: false,
       /* its own process group, so Cancel stops what the installer started too */
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
+      ...plan.options,
     })
   } catch (error) {
     return fail(job, step, 'unknown', String(error?.message || error))
