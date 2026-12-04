@@ -308,7 +308,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -374,11 +374,14 @@ function createRunner({ emit = () => {} } = {}) {
        platform brief, workspace context, then this entity's own body — so a
        chat turn and a run cannot tell the same agent different things. The
        artifact shelf is scope furniture and goes last. */
-    const instructions = platform.compose({
-      record,
-      entity,
-      extra: artifacts.brief(workspace),
-    })
+    const instructions = [
+      platform.compose({ record, entity, extra: artifacts.brief(workspace) }),
+      /* the caller's own sentence — an automation's output rule rides here, on the
+         instructions, never inside the member's prompt */
+      String(note || '').trim(),
+    ]
+      .filter(Boolean)
+      .join('\n\n')
     /* The entity's own model is the default; an automation may carry its own, and
        that override is the only field of the turn this feature is allowed to move. */
     const spec = invocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)

@@ -20,7 +20,7 @@ export const SAMPLES = [
     output: 'artifact',
     summary: 'Read the connectors that changed overnight and write the two-minute version.',
     prompt:
-      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.md and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
+      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.html and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '07:00' },
@@ -44,7 +44,7 @@ export const SAMPLES = [
     output: 'artifact',
     summary: "Collect everything merged since the last tag and write the notes in the changelog's voice.",
     prompt:
-      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.md.\n4. Leave the version number to a person — that is the decision this run does not make.",
+      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.html.\n4. Leave the version number to a person — that is the decision this run does not make.",
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '16:30' },
@@ -72,7 +72,7 @@ export const SAMPLES = [
     output: 'artifact',
     summary: 'Probe every connector and write the one that is failing, with the error it returns.',
     prompt:
-      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.md.',
+      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.html.',
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '06:00' },

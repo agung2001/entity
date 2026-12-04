@@ -13,6 +13,19 @@
  * which needs a watcher this feature does not have yet.
  */
 
+/**
+ * What an automation that writes is told, once, in the instructions it is given.
+ *
+ * A page an automation produces is read on the shelf, and the shelf renders Markdown
+ * as **source** (the brief rule, `DESIGN.md` → *A brief is HTML*). So a run that
+ * writes must write HTML, and this sentence is how the rule reaches the harness: it
+ * rides on the turn's own instruction block, not on the member's prompt, which stays
+ * theirs to edit. `output: 'run_only'` never carries it — a run that writes nothing is
+ * not told how to write.
+ */
+export const ARTIFACT_RULE =
+  'This is an automation run. If it produces a page, write it as **one self-contained HTML file** under the workspace\'s `artifacts/` folder (for example `artifacts/reports/2025-03-12.html`) — the shelf renders Markdown as source, so a `.md` page is unreadable there. One file per run, named so runs sort in order; do not rewrite an older run\'s page.'
+
 /** ±5 s of slack: a turn's last write can land after its exit line. */
 const SLACK_MS = 5_000
 

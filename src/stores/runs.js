@@ -262,13 +262,13 @@ function reconcileLive(workspaceId, list) {
  * its own model, and the runner uses it in place of the entity's. Everything else —
  * the harness, the instructions, the skills — stays the entity's.
  */
-export async function startRun({ name, prompt, model = '' }) {
+export async function startRun({ name, prompt, model = '', note = '' }) {
   if (!hub.workspace) throw new Error('No workspace is open.')
   if (runs.starting) throw new Error('A run is already starting.')
   runs.starting = true
   runs.error = ''
   try {
-    const result = await call('run.start', { workspace: hub.workspace, name, prompt, model })
+    const result = await call('run.start', { workspace: hub.workspace, name, prompt, model, note })
     const agent = hub.agents.find((a) => a.id === name)
     if (agent) agent.status = 'running'
     runs.live[result.runId] = {

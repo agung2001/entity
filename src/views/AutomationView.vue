@@ -28,12 +28,13 @@ import PickMenu from '@/components/PickMenu.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
+import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import { artifactsInRun } from '@/lib/runlog'
+import { ARTIFACT_RULE, artifactsInRun } from '@/lib/runlog'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, readRun, runs, startRun } from '@/stores/runs'
 import {
@@ -222,6 +223,7 @@ async function runNow() {
       name: record.value.entity,
       prompt: prompt.value,
       model: record.value.model || '',
+      note: record.value.output === 'artifact' ? ARTIFACT_RULE : '',
     })
     if (answer?.runId) {
       toastFor.value = answer.runId
@@ -443,14 +445,17 @@ onMounted(() => {
                   <div v-if="!history.length" class="runs-empty">
                     Nothing has run yet. `Run now` starts one, and a schedule starts one when it fires.
                   </div>
-                  <button
-                    v-for="run in history"
-                    :key="run.id"
-                    class="run-r"
-                    type="button"
-                    :aria-label="`Open the run started ${stampOf(run.startedAt)}`"
-                    @click="openedRun = run.id"
-                  >
+                  <!-- A row that opens a dialog is a button, so it cannot *contain* the
+                       artifact's button. The opener is a stretched layer under the row
+                       and the artifact is a real control above it: two targets, no
+                       nesting. -->
+                  <div v-for="run in history" :key="run.id" class="run-r">
+                    <button
+                      class="run-open"
+                      type="button"
+                      :aria-label="`Open the run started ${stampOf(run.startedAt)}`"
+                      @click="openedRun = run.id"
+                    ></button>
                     <span>{{ run.startedAt ? stampOf(run.startedAt) : '—' }}</span>
                     <span class="why">
                       <span class="state" :data-s="run.status === 'ok' ? 'ok' : run.status === 'running' ? 'live' : 'fail'">
@@ -460,13 +465,22 @@ onMounted(() => {
                     </span>
                     <span class="run-wrote-cell">
                       <template v-if="wroteByRun.get(run.id)?.length">
-                        {{ wroteByRun.get(run.id)[0].name }}
+                        <button
+                          class="run-art"
+                          type="button"
+                          :title="`Open ${wroteByRun.get(run.id)[0].name}`"
+                          :aria-label="`Open the artifact ${wroteByRun.get(run.id)[0].name}`"
+                          @click.stop="openArtifact(wroteByRun.get(run.id)[0])"
+                        >
+                          <ArtifactIcon :kind="wroteByRun.get(run.id)[0].kind" :ext="wroteByRun.get(run.id)[0].ext" />
+                          <span>{{ wroteByRun.get(run.id)[0].name }}</span>
+                        </button>
                         <em v-if="wroteByRun.get(run.id).length > 1">+{{ wroteByRun.get(run.id).length - 1 }}</em>
                       </template>
                       <template v-else>—</template>
                     </span>
                     <span>{{ run.ms === null || run.ms === undefined ? '—' : duration(run.ms) }}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
             </section>

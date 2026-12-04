@@ -19,6 +19,7 @@ import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import NavIcon from '@/components/NavIcon.vue'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { SAMPLES } from '@/lib/automationSamples'
+import { ARTIFACT_RULE } from '@/lib/runlog'
 import {
   automate,
   automations,
@@ -99,7 +100,12 @@ async function runNow(record) {
   try {
     /* the existing turn path, whole: it starts the process, records the live row
        and answers with the run id the log file is named after */
-    const answer = await startRun({ name: record.entity, prompt: record.prompt, model: record.model || '' })
+    const answer = await startRun({
+      name: record.entity,
+      prompt: record.prompt,
+      model: record.model || '',
+      note: record.output === 'artifact' ? ARTIFACT_RULE : '',
+    })
     if (answer?.runId) await stampRun(record.id, answer.runId, workspace.value)
     toast(`Run started — ${record.name}`)
   } catch (problem) {

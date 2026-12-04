@@ -788,7 +788,7 @@ const DEMO_AUTOMATIONS = [
     createdBy: 'Sam Rivers',
     createdAt: daysAgoDate(48),
     prompt:
-      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.md and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
+      '1. Read every connector that changed since the last run.\n2. Write a two-minute brief: what moved, what broke, what needs a decision today.\n3. Save it as artifacts/briefs/<date>.html and link the three source rows underneath.\n4. If nothing moved, write one line saying so — do not pad it.',
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '07:00' },
@@ -948,20 +948,24 @@ function seedAutomations(workspaceId) {
   const brief = DEMO_AUTOMATIONS.find((entry) => entry.id === 'aut_brief01')
   if (brief?.lastRun?.at) {
     const written = new Date(new Date(brief.lastRun.at).getTime() + 20_000)
-    const file = path.join(dir, 'artifacts', 'briefs', `${written.toISOString().slice(0, 10)}.md`)
+    /* An automation's page is HTML: the shelf renders Markdown as source, and a
+       brief nobody can read on the shelf is a file, not a page. */
+    const file = path.join(dir, 'artifacts', 'briefs', `${written.toISOString().slice(0, 10)}.html`)
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(
       file,
       [
-        '# Morning brief',
-        '',
-        '**What moved.** Two connectors answered; the catalogue export is a day behind and said so.',
-        '',
-        '**What broke.** Nothing. The Shopify read timed out once and came back on the retry.',
-        '',
-        '**Needs a decision today.** The spring poster is still marked draft while the print deadline is Friday.',
-        '',
-        'Sources: `connectors/shopify` (read 06:12), `connectors/notion` (read 06:14), `Studio/catalogue`.',
+        '<!doctype html>',
+        '<html lang="en"><head><meta charset="utf-8"><title>Morning brief — 4 December</title>',
+        '<style>body{font:16px/1.6 system-ui;max-width:44rem;margin:3rem auto;padding:0 1.2rem;color:#1b1a17}',
+        'h1{font-size:1.6rem;margin:0 0 1.2rem}h2{font-size:.75rem;letter-spacing:.09em;text-transform:uppercase;color:#6b6e73;margin:1.6rem 0 .3rem}',
+        'p{margin:0 0 .6rem}code{font-family:ui-monospace,monospace;font-size:.85em}</style></head><body>',
+        '<h1>Morning brief</h1>',
+        '<h2>What moved</h2><p>Two connectors answered; the catalogue export is a day behind and said so.</p>',
+        '<h2>What broke</h2><p>Nothing. The Shopify read timed out once and came back on the retry.</p>',
+        '<h2>Needs a decision today</h2><p>The spring poster is still marked draft while the print deadline is Friday.</p>',
+        '<h2>Sources</h2><p><code>connectors/shopify</code> read 06:12 · <code>connectors/notion</code> read 06:14 · <code>Studio/catalogue</code></p>',
+        '</body></html>',
       ].join('\n') + '\n',
     )
     utimesSync(file, written, written)
