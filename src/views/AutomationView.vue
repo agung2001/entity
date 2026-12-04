@@ -23,6 +23,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
+import ModelInput from '@/components/ModelInput.vue'
+import PickMenu from '@/components/PickMenu.vue'
+import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
@@ -30,11 +33,31 @@ import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
-import { automationById, firingsOf, loadAutomations, setAutomationStatus, stampRun } from '@/stores/automations'
+import {
+  automationById,
+  entityChoices,
+  firingsOf,
+  loadAutomations,
+  setAutomationStatus,
+  stampRun,
+  updateAutomation,
+} from '@/stores/automations'
 import { colorById, markFor } from '@/composables/entityMark'
-import { loadFleet } from '@/stores/fleet'
+import { loadFleet, machineChoices } from '@/stores/fleet'
+import { harnesses, loadModels } from '@/stores/harnesses'
 import { hub, toast } from '@/stores/hub'
-import { clockOf, duration, gap, monthDayOf, outputWord, previewSentence, stampOf } from '@/lib/schedule'
+import {
+  clockOf,
+  DEFAULT_TIME,
+  duration,
+  gap,
+  monthDayOf,
+  outputWord,
+  previewSentence,
+  stampOf,
+  WEBHOOK_EVENTS,
+  WEEKDAYS,
+} from '@/lib/schedule'
 
 const route = useRoute()
 const router = useRouter()
@@ -44,6 +67,18 @@ const record = computed(() => automationById(id.value))
 
 const failure = ref('')
 const starting = ref(false)
+const editing = ref(false)
+const saving = ref(false)
+const edit = ref({
+  name: '',
+  entity: '',
+  model: '',
+  output: 'run_only',
+  machine: 'local',
+  time: DEFAULT_TIME,
+  days: [],
+  events: [],
+})
 const toastFor = ref(null)
 const stopping = ref(false)
 
@@ -91,6 +126,80 @@ const scheduleMeta = computed(() => {
   return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
 })
 
+/** `''` is "this machine" on the record and `local` is how the fleet names it. */
+const machineOptions = computed(() =>
+  (machineChoices.value || []).map((entry) => ({
+    id: entry.remote ? entry.id : 'local',
+    label: entry.label,
+    meta: entry.meta,
+  })),
+)
+
+function startEdit() {
+  const current = record.value
+  if (!current) return
+  const trigger = current.trigger || {}
+  const weekly = trigger.days?.kind === 'weekly'
+  edit.value = {
+    name: current.name,
+    entity: current.entity,
+    model: current.model || '',
+    output: current.output,
+    machine: current.machine || 'local',
+    time: trigger.time?.kind === 'at' ? trigger.time.time : DEFAULT_TIME,
+    days: weekly ? [...trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n),
+    events: [...(trigger.events || [])],
+  }
+  editing.value = true
+  loadModels(hub.agents.find((entry) => entry.name === current.entity)?.harness || '').catch(() => {})
+}
+
+const cancelEdit = () => (editing.value = false)
+
+/** One write for the whole record: the page's edit never half-lands. */
+async function saveEdit() {
+  if (!record.value) return
+  saving.value = true
+  failure.value = ''
+  try {
+    const schedule = {
+      kind: 'schedule',
+      time: { kind: 'at', time: edit.value.time },
+      days:
+        edit.value.days.length === 7
+          ? { kind: 'every' }
+          : { kind: 'weekly', daysOfWeek: [...edit.value.days] },
+      tz: record.value.trigger?.tz || '',
+    }
+    await updateAutomation(
+      id.value,
+      {
+        name: edit.value.name,
+        entity: edit.value.entity,
+        model: edit.value.model,
+        output: edit.value.output,
+        machine: edit.value.machine === 'local' ? '' : edit.value.machine,
+        trigger:
+          record.value.trigger?.kind === 'webhook'
+            ? { ...record.value.trigger, events: [...edit.value.events] }
+            : schedule,
+      },
+      workspace.value,
+    )
+    editing.value = false
+  } catch (problem) {
+    failure.value = problem?.message || 'Those changes were not saved.'
+  } finally {
+    saving.value = false
+  }
+}
+
+function toggleEvent(event) {
+  edit.value.events = edit.value.events.includes(event)
+    ? edit.value.events.filter((entry) => entry !== event)
+    : [...edit.value.events, event]
+}
+
 async function setStatus(next) {
   failure.value = ''
   try {
@@ -105,7 +214,11 @@ async function runNow() {
   starting.value = true
   failure.value = ''
   try {
-    const answer = await startRun({ name: record.value.entity, prompt: prompt.value })
+    const answer = await startRun({
+      name: record.value.entity,
+      prompt: prompt.value,
+      model: record.value.model || '',
+    })
     if (answer?.runId) {
       toastFor.value = answer.runId
       await stampRun(id.value, answer.runId, workspace.value)
@@ -131,6 +244,11 @@ async function stop() {
     toastFor.value = null
   }
 }
+
+const modelChoices = computed(() => {
+  const harness = hub.agents.find((entry) => entry.name === (editing.value ? edit.value.entity : record.value?.entity))?.harness
+  return harnesses.models[harness]?.models || []
+})
 
 onMounted(() => {
   loadFleet().catch(() => {})
@@ -331,8 +449,71 @@ onMounted(() => {
 
           <div class="dcol">
             <section class="panel">
-              <div class="panel-h"><span class="t">Properties</span></div>
-              <div class="panel-b">
+              <div class="panel-h">
+                <span class="t">Properties</span>
+                <button v-if="!editing && !readOnly" class="lnk" type="button" @click="startEdit">Edit</button>
+                <span v-else-if="editing" class="sm">editing · one save</span>
+              </div>
+              <div v-if="editing" class="panel-b pedit">
+                <p class="pf">
+                  <label for="auto-edit-name">Name</label>
+                  <input id="auto-edit-name" v-model="edit.name" class="acct-input" type="text" maxlength="96" />
+                </p>
+                <div class="pf">
+                  <span>Entity</span>
+                  <PickMenu v-model="edit.entity" class="field-select" head="Entity" icons="entity" :options="entityChoices" />
+                </div>
+                <div class="pf">
+                  <span>Model</span>
+                  <ModelInput v-model="edit.model" :options="modelChoices" label="Model" />
+                  <!-- the override is the one field of the turn an automation owns; the
+                       harness and its instructions stay the entity's -->
+                  <span class="pf-h">Empty means the entity's own model.</span>
+                </div>
+                <div class="pf">
+                  <span>Output</span>
+                  <div class="seg" role="group" aria-label="Output">
+                    <button type="button" :aria-pressed="edit.output === 'run_only' ? 'true' : 'false'" @click="edit.output = 'run_only'">Run only</button>
+                    <button type="button" :aria-pressed="edit.output === 'artifact' ? 'true' : 'false'" @click="edit.output = 'artifact'">Write an artifact</button>
+                  </div>
+                </div>
+                <div class="pf">
+                  <span>Machine</span>
+                  <PickMenu v-model="edit.machine" class="field-select" head="Machine" icons="machine" :options="machineOptions" />
+                  <span class="pf-h">This machine, or an ssh host from your fleet.</span>
+                </div>
+                <div class="pf">
+                  <span>Trigger</span>
+                  <template v-if="record.trigger?.kind === 'webhook'">
+                    <div class="events" role="group" aria-label="Webhook events">
+                      <button
+                        v-for="event in WEBHOOK_EVENTS"
+                        :key="event"
+                        class="ev"
+                        type="button"
+                        :aria-pressed="edit.events.includes(event) ? 'true' : 'false'"
+                        @click="toggleEvent(event)"
+                      >
+                        <span v-if="edit.events.includes(event)" aria-hidden="true">✓</span>{{ event }}
+                      </button>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <ScheduleEditor
+                      :model-value="{ time: edit.time, days: edit.days }"
+                      @update:model-value="edit.time = $event.time; edit.days = $event.days"
+                    />
+                  </template>
+                </div>
+                <p v-if="failure" class="pf-err">{{ failure }}</p>
+                <div class="pf-foot">
+                  <button class="btn btn-sm" type="button" :disabled="saving" @click="cancelEdit">Cancel</button>
+                  <button class="btn btn-sm btn-primary" type="button" :disabled="saving" @click="saveEdit">
+                    {{ saving ? 'Saving…' : 'Save' }}
+                  </button>
+                </div>
+              </div>
+              <div v-else class="panel-b">
                 <dl class="props">
                   <div class="prop"><dt>Status</dt><dd><span class="tag" :data-st="status">{{ statusWord }}</span></dd></div>
                   <div class="prop">
@@ -346,6 +527,7 @@ onMounted(() => {
                       </span>
                     </dd>
                   </div>
+                  <div class="prop"><dt>Model</dt><dd class="mono">{{ record.model || 'the entity\'s own' }}</dd></div>
                   <div class="prop"><dt>Machine</dt><dd class="mono">{{ record.machine || 'this machine' }}</dd></div>
                   <div class="prop"><dt>Output</dt><dd>{{ outputWord(record.output) }}</dd></div>
                   <div class="prop">

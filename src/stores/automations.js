@@ -18,6 +18,8 @@
  */
 import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
+import { computed } from 'vue'
+import { moodGlyph, markFor } from '@/composables/entityMark'
 import { nextRuns } from '@/lib/schedule'
 import { fleet } from '@/stores/fleet'
 import { hub } from '@/stores/hub'
@@ -40,6 +42,21 @@ export const resetAutomations = () => {
 
 /** The rail's number: every automation in the workspace, 0 until a read lands. */
 export const automationCount = () => (automations.loaded ? automations.items.length : 0)
+
+/**
+ * The entity field's rows, built the way New goal builds its "Planned by" list: the
+ * mark, the name, the harness, and the entity's mood emoji as the row's glyph. One
+ * list for the dialog and for the page's own edit, so the two selectors cannot
+ * diverge into two ideas of what an entity is.
+ */
+export const entityChoices = computed(() =>
+  (hub.agents || []).map((entry) => ({
+    id: entry.id || entry.name,
+    label: entry.name,
+    meta: entry.harnessLabel,
+    glyph: moodGlyph(markFor(hub.workspace, entry.id || entry.name, entry.mark).mood),
+  })),
+)
 
 /** `blocked` is the machine's answer, not a field on disk. */
 const blockedFor = (record) => {
@@ -122,6 +139,10 @@ export const setAutomationStatus = (id, status, workspace) =>
   write('automations.status', { id, status }, workspace)
 
 export const rotateWebhook = (id, workspace) => write('automations.rotate', { id }, workspace)
+
+/** The page's own edit — name, entity, model override, output, machine, trigger. */
+export const updateAutomation = (id, patch, workspace) =>
+  write('automations.update', { id, patch }, workspace)
 
 /** `Copy`: the full URL is built in main at click time and never sits in the DOM. */
 export async function webhookUrl(id, workspace = hub.workspace) {

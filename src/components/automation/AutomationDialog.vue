@@ -24,10 +24,10 @@ import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { moodGlyph, markFor } from '@/composables/entityMark'
 import { SAMPLES } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
+import { entityChoices } from '@/stores/automations'
 import { hub } from '@/stores/hub'
 
 const props = defineProps({
@@ -105,16 +105,8 @@ const complete = computed(
     (form.kind === 'webhook' || canFire(scheduleTrigger.value)),
 )
 
-/* The goal's own options, field for field: the mark, the name, the harness, and the
-   entity's mood emoji as the row's glyph — so the two dropdowns are one dropdown. */
-const entities = computed(() =>
-  (hub.agents || []).map((entry) => ({
-    id: entry.id || entry.name,
-    label: entry.name,
-    meta: entry.harnessLabel,
-    glyph: moodGlyph(markFor(hub.workspace, entry.id || entry.name, entry.mark).mood),
-  })),
-)
+/* The goal's own options, field for field — one list, shared with the page's edit. */
+const entities = entityChoices
 
 /* The roster can land after the dialog opens; the default fills in then, and only
    while nobody has picked anything. */

@@ -163,6 +163,7 @@ function recordOf(raw) {
     status: STATUSES.includes(String(raw.status)) ? String(raw.status) : 'active',
     /* '' is this machine; an alias is the user's own ssh host. */
     machine: text(raw.machine, 120),
+    model: text(raw.model, 120),
     lastRun: lastRunOf(raw.lastRun),
     deliveries: (Array.isArray(raw.deliveries) ? raw.deliveries : []).map(deliveryOf).filter(Boolean).slice(-MAX_DELIVERIES),
     createdBy: text(raw.createdBy, 200),
@@ -312,6 +313,9 @@ function create({ workspace, automation, probes } = {}) {
     trigger,
     status: 'active',
     machine: text(automation?.machine, 120),
+    /* '' means "the entity's own model", which is the honest default: the harness
+       and the model belong to the entity, and an automation only overrides the one. */
+    model: text(automation?.model, 120),
     lastRun: null,
     deliveries: [],
     createdBy: text(automation?.createdBy, 200),
@@ -325,6 +329,61 @@ function create({ workspace, automation, probes } = {}) {
     record.trigger = { ...trigger, url: urlOf(id), tokenRef: `${TOKEN_FILE}#${id}` }
   }
   writeRecords(workspace, [...records, record])
+  return read({ workspace, probes })
+}
+
+/**
+ * Everything a person can change after the fact, in one write: the name, the entity
+ * it runs as, the model it overrides, the output, the machine it needs, and the
+ * trigger itself. The dialog still creates; this is the page's own edit, and it
+ * answers with the whole list like every other write here.
+ *
+ * A refusal names the field: a duplicate name is the same refusal `create` gives,
+ * because the rotate confirmation asks a person to type that name.
+ */
+function update({ workspace, id, patch, probes } = {}) {
+  const records = readRecords(workspace)
+  const at = records.findIndex((entry) => entry.id === String(id || ''))
+  if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
+  const record = { ...records[at] }
+
+  if (patch?.name !== undefined) {
+    const name = text(patch.name, NAME_MAX)
+    if (!name) throw refusal('An automation needs a name.', 'invalid')
+    if (records.some((entry, index) => index !== at && entry.name.toLowerCase() === name.toLowerCase())) {
+      throw refusal(`An automation called “${name}” already exists.`, 'conflict')
+    }
+    record.name = name
+  }
+  if (patch?.entity !== undefined) {
+    const entity = text(patch.entity, 200)
+    if (!entity) throw refusal('An automation needs an entity to run as.', 'invalid')
+    record.entity = entity
+  }
+  if (patch?.model !== undefined) record.model = text(patch.model, 120)
+  if (patch?.output !== undefined) {
+    if (!OUTPUTS.includes(String(patch.output))) throw refusal('That is not an output this automation can write.', 'invalid')
+    record.output = String(patch.output)
+  }
+  if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
+  if (patch?.trigger !== undefined) {
+    const trigger = triggerOf(patch.trigger)
+    if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
+    /* a webhook keeps its token and URL: editing the events list must not mint a
+       second URL, which would break every sender that already holds the first */
+    const token = record.trigger?.kind === 'webhook' ? record.trigger : null
+    record.trigger =
+      trigger.kind === 'webhook'
+        ? {
+            ...trigger,
+            url: token?.url || urlOf(record.id),
+            tokenRef: token?.tokenRef || `${TOKEN_FILE}#${record.id}`,
+            events: trigger.events.length ? trigger.events : token?.events || [],
+          }
+        : trigger
+  }
+  records[at] = record
+  writeRecords(workspace, records)
   return read({ workspace, probes })
 }
 
@@ -432,6 +491,7 @@ module.exports = {
   WEBHOOK_EVENTS,
   read,
   create,
+  update,
   setStatus,
   rotate,
   token,

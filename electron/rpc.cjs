@@ -507,6 +507,9 @@ function createRpc({
        secret is built here, at click time, and never rides on a read. */
     'automations.read': (args) => automationsStore.read(args),
     'automations.create': (args) => automationsStore.create(args),
+    /* The page's own edit: name, entity, model override, output, machine, trigger.
+       The dialog still owns "new"; this owns "already exists". */
+    'automations.update': (args) => automationsStore.update(args),
     'automations.status': (args) => automationsStore.setStatus(args),
     'automations.rotate': (args) => automationsStore.rotate(args),
     'automations.token': (args) => automationsStore.token(args),

@@ -99,7 +99,7 @@ async function runNow(record) {
   try {
     /* the existing turn path, whole: it starts the process, records the live row
        and answers with the run id the log file is named after */
-    const answer = await startRun({ name: record.entity, prompt: record.prompt })
+    const answer = await startRun({ name: record.entity, prompt: record.prompt, model: record.model || '' })
     if (answer?.runId) await stampRun(record.id, answer.runId, workspace.value)
     toast(`Run started — ${record.name}`)
   } catch (problem) {

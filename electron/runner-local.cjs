@@ -308,7 +308,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt }) {
+  async function start({ workspace, name, prompt, model = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -379,7 +379,9 @@ function createRunner({ emit = () => {} } = {}) {
       entity,
       extra: artifacts.brief(workspace),
     })
-    const spec = invocation(entity.harness, instructions, mentioned.text, entity.model, run.mcp)
+    /* The entity's own model is the default; an automation may carry its own, and
+       that override is the only field of the turn this feature is allowed to move. */
+    const spec = invocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)
     spec.cmd = harnesses.binary(entity.harness) || spec.cmd
     locks.set(key, runId)
     active.set(runId, run)

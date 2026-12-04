@@ -20,6 +20,13 @@
 .view.detail-view.automations-stage {
   position: relative;
   min-height: 100%;
+  /* `flow-root`, for one measured reason: the page wrapper's `margin-top: 20px`
+     (the shell's reading-measure rule) used to *collapse through* this element —
+     its own top margin is zero and it has no border or padding up there — so the
+     whole stage slid 20 px down and a 20 px strip of the scroller's background
+     showed above the sky. A block formatting context keeps the margin inside,
+     which is what the goals stage gets for free from its sticky sub-nav. */
+  display: flow-root;
 }
 .view.detail-view.automations-stage > .goals-sky {
   position: absolute;
@@ -1033,22 +1040,26 @@
 }
 
 /* ── the two dials ────────────────────────────────────────────────────── */
-.automation-dialog .sched {
+/* `ScheduleEditor`'s own root owns its look, not the dialog that first mounted it:
+   the page's edit draws the same component, and a schedule that is styled in one
+   host and bare in the other is two schedules. Prefixed with `.sched` so the
+   generic `.time`, `.days` and `.day` names stay this component's. */
+.sched {
   margin-top: 10px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface);
 }
-.automation-dialog .sched-row {
+.sched-row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.automation-dialog .sched-row + .sched-row {
+.sched-row + .sched-row {
   margin-top: 10px;
 }
-.automation-dialog .sched-lab {
+.sched-lab {
   width: 42px;
   flex: none;
   font-family: var(--mono);
@@ -1057,12 +1068,12 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.automation-dialog .time {
+.sched .time {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.automation-dialog .time input {
+.sched .time input {
   width: 46px;
   height: 32px;
   padding: 0 6px;
@@ -1074,26 +1085,26 @@
   font-size: var(--fs-small);
   text-align: center;
 }
-.automation-dialog .time input:focus {
+.sched .time input:focus {
   outline: none;
   border-color: var(--ink);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-.automation-dialog .time .sep {
+.sched .time .sep {
   color: var(--muted);
 }
-.automation-dialog .time .tz {
+.sched .time .tz {
   margin-left: 6px;
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--muted);
 }
-.automation-dialog .days {
+.sched .days {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
-.automation-dialog .day {
+.sched .day {
   width: 34px;
   height: 28px;
   padding: 0;
@@ -1105,15 +1116,15 @@
   font-size: var(--fs-micro);
   cursor: pointer;
 }
-.automation-dialog .day:hover {
+.sched .day:hover {
   border-color: var(--border-strong);
 }
-.automation-dialog .day[aria-pressed='true'] {
+.sched .day[aria-pressed='true'] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--bg);
 }
-.automation-dialog .preview {
+.sched .preview {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -1121,23 +1132,23 @@
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
-.automation-dialog .preview svg {
+.sched .preview svg {
   width: 13px;
   height: 13px;
   flex: none;
   margin-top: 2px;
   color: var(--accent-ink);
 }
-.automation-dialog .preview p {
+.sched .preview p {
   margin: 0;
   font-size: var(--fs-secondary);
   color: var(--ink-2);
 }
-.automation-dialog .preview p b {
+.sched .preview p b {
   color: var(--ink);
   font-weight: 500;
 }
-.automation-dialog .preview .next {
+.sched .preview .next {
   display: block;
   margin-top: 3px;
   font-family: var(--mono);
@@ -1502,6 +1513,49 @@
    word eight times and pushed the two columns that differ into the margins. The
    head and the rows are the list's grammar — `.ahead` over `.arow` — so the log
    reads as part of this page rather than a table inside a panel. */
+/* the edit form: one column of labelled controls, in the panel it replaces */
+.automations-page .pedit .pf {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 12px;
+}
+.automations-page .pedit .pf > span,
+.automations-page .pedit .pf > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .pedit .pf-h {
+  font-size: var(--fs-micro);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.automations-page .pedit .acct-input {
+  width: 100%;
+  height: 36px;
+}
+.automations-page .pedit .sched {
+  margin-top: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.automations-page .pedit .pf-err {
+  margin: 0 0 10px;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.automations-page .pedit .pf-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
 .automations-page .runs {
   --rt: 132px minmax(0, 1fr) 72px;
   border: 1px solid var(--border);
