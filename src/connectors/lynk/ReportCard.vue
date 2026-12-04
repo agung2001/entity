@@ -80,7 +80,7 @@ watch(
         <span class="lb">Drive folder</span>
         <button
           type="button"
-          class="field"
+          class="cxn-field"
           data-role="select"
           :aria-label="lynkConfig.folderName ? `Drive folder: ${lynkConfig.folderName}` : 'Choose a Drive folder'"
           @click="openFolderPicker"

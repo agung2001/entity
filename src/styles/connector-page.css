@@ -4401,8 +4401,11 @@ table.dsh-tbl {
   color: var(--muted);
 }
 /* One select in a card full of static rows: it is a button, because what it opens
-   is a dialog, and a `<select>` cannot show a Drive folder's id under its name. */
-.field {
+   is a dialog, and a `<select>` cannot show a Drive folder's id under its name.
+   `cxn-field`, not `field`: `.field` is the auth sheets' label + input + note
+   block (login.css:86), and one sheet's generic name on another surface's box is
+   how the wizard's first field became a 34px bordered row. */
+.cxn-field {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4419,28 +4422,28 @@ table.dsh-tbl {
   cursor: pointer;
   transition: border-color 0.16s ease;
 }
-.field:hover {
+.cxn-field:hover {
   border-color: var(--muted);
 }
-.field:focus-visible {
+.cxn-field:focus-visible {
   outline: 2px solid var(--field-edge);
   outline-offset: 2px;
 }
-.field .val {
+.cxn-field .val {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.field .tail {
+.cxn-field .tail {
   flex: none;
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--muted);
   white-space: nowrap;
 }
-.field .chev {
+.cxn-field .chev {
   flex: none;
   color: var(--muted);
 }
