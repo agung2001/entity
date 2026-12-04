@@ -174,12 +174,12 @@
       "page": "rails.html",
       "source": "src/styles/rail-two-tier.css:460, 476, 627, chat-history.css:610",
       "when": "the app's left column: the destinations, then the current section's own list",
-      "classes": ["rail", "rail-t1", "rail-t1-head", "rail-t1-spacer", "rail-nav", "rail-ico", "rail-badge", "rail-t2", "rail-t2-head", "rail-t2-title", "rail-t2-count", "rail-t2-add", "rail-t2-body", "rail-t2-row", "rail-t2-empty", "rail-t2-link", "rail-resize", "user", "avatar", "mark"],
+      "classes": ["rail", "rail-t1", "rail-t1-head", "rail-t1-spacer", "rail-nav", "rail-group", "rail-ico", "rail-badge", "rail-t1-sep", "tab-track", "tab-group", "tab-sep", "tab", "tab-lb", "tab-lb-full", "tab-lb-short", "tab-n", "rail-t2", "rail-t2-head", "rail-t2-title", "rail-t2-count", "rail-t2-add", "rail-t2-body", "rail-t2-row", "rail-t2-empty", "rail-t2-link", "rail-resize", "user", "avatar", "mark"],
       "skeleton": "<aside class=\"rail\"><div class=\"rail-t1\"><nav class=\"rail-nav\"><a class=\"rail-ico\" aria-label=\"Chat\">…<span class=\"rail-badge\">48</span></a></nav></div><div class=\"rail-t2\"><header class=\"rail-t2-head\"><h2>Chat</h2><span class=\"rail-t2-count\">48</span></header><div class=\"rail-t2-body\"><div class=\"rail-t2-row\" aria-current=\"page\">…</div></div></div><button class=\"rail-resize\" role=\"separator\"></button></aside>",
       "tokens": ["--rail-bg", "--surface", "--surface-2", "--border", "--ink", "--muted"],
       "geometry": { "tier1": "64px", "tier2": "var(--rail-w, 236px), 190–360", "resize": "7px strip", "head": "56px", "row": "7px 8px, --r-sm" },
-      "states": ["tier one only (collapsed)", "tier two open", "current row", "empty", "resizing", "drawer (≤820)"],
-      "dont": ["a single 228px column with the destinations and the list in it", "a second rail beside the first", "an accent fill on the current destination"],
+      "states": ["tier one only (collapsed)", "tier two open", "current row", "empty", "resizing", "grouped (three bands)", "drawer (≤820)", "tab bar as one horizontal scroller (≤820)"],
+      "dont": ["a single 228px column with the destinations and the list in it", "a second rail beside the first", "an accent fill on the current destination", "a phone tab bar that squeezes nine destinations and hides one"],
       "law": "DESIGN.md:368 — prose gets a rail, an inventory gets the band"
     },
     {

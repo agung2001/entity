@@ -4,7 +4,21 @@ import { openGoalCount, openTaskCount } from '@/stores/goals'
 import { hub, liveSummaries } from '@/stores/hub'
 
 /**
- * The eight destinations, in order, for both the rail and the phone tab bar.
+ * Three groups, in the order a day runs: the room you are in, the work with a
+ * date on it, then the shelves and the settings. The rail draws a hairline between
+ * them; the phone's tab bar carries the same three groups into one horizontal
+ * scroller, so a destination is reached by a swipe instead of being squeezed into
+ * a cell too narrow to read. Grouping is part of `NAV` rather than a second list,
+ * because a row's group and its label must not be able to disagree.
+ */
+export const NAV_GROUPS = [
+  { id: 'work', label: 'Work' },
+  { id: 'plan', label: 'Plan' },
+  { id: 'more', label: 'More' },
+]
+
+/**
+ * The nine destinations, in order, for both the rail and the phone tab bar.
  *
  * One of them is a panel rather than a route: Artifacts opens the second tier
  * where it was opened from, so it carries `panel` instead of `name`. Entities
@@ -13,28 +27,36 @@ import { hub, liveSummaries } from '@/stores/hub'
  * links.
  */
 export const NAV = [
-  { name: 'overview', view: 'overview', label: 'Overview', icon: 'grid' },
-  { name: 'entities', view: 'entities', label: 'Entities', icon: 'agent', count: () => hub.agents.length },
+  { name: 'overview', view: 'overview', label: 'Overview', icon: 'grid', group: 'work' },
+  { name: 'chat', view: 'chat', label: 'Chat', icon: 'chat', group: 'work', count: () => liveSummaries().length },
+  { name: 'entities', view: 'entities', label: 'Entities', icon: 'agent', group: 'work', count: () => hub.agents.length },
   {
     panel: 'artifacts',
     view: 'artifacts',
     label: 'Artifacts',
     icon: 'artifact',
+    group: 'work',
     count: () => artifacts.items.length,
   },
-  { name: 'chat', view: 'chat', label: 'Chat', icon: 'chat', count: () => liveSummaries().length },
-  /* News is a destination, not a setting: a member reads it and never adds a
-     feed here — a feed is a connector, created on the Connectors surface. So it
-     carries no count and no route in CONFIG_ROUTES. */
-  { name: 'news', view: 'news', label: 'News', icon: 'news' },
   {
     name: 'goals',
     view: 'goals',
     label: 'Goals',
     icon: 'goal',
+    group: 'plan',
     /* The only count in the rail that counts *goals*: a met one keeps its row
        until it is archived, and 0 until the store has read (§2.7). */
     count: () => openGoalCount(),
+  },
+  {
+    name: 'tasks',
+    view: 'tasks',
+    label: 'Tasks',
+    icon: 'task',
+    group: 'plan',
+    /* The workspace's open tasks — a goal's rows and the ones that stand alone.
+       0 until the store has read. */
+    count: () => openTaskCount(),
   },
   /* Automations is a destination and not a settings tab: a thing that fires at
      07:00 has a state, a history and a failure the member has to see, and a state
@@ -45,32 +67,32 @@ export const NAV = [
     name: 'automations',
     view: 'automations',
     label: 'Automations',
-    /* Eight cells share a 360 px thumb bar at 45 px each; `Automations` there is
-       an ellipsis and nothing else. The short word is the tab bar's alone. */
+    /* The phone's cell is 62 px and the track scrolls; `Automations` there is
+       still an ellipsis, so the short word is the tab bar's alone. */
     short: 'Auto',
     icon: 'clock',
+    group: 'plan',
     count: () => automationCount(),
   },
-  {
-    name: 'tasks',
-    view: 'tasks',
-    label: 'Tasks',
-    icon: 'task',
-    /* The workspace's open tasks — a goal's rows and the ones that stand alone.
-       0 until the store has read. */
-    count: () => openTaskCount(),
-  },
+  /* News is a destination, not a setting: a member reads it and never adds a
+     feed here — a feed is a connector, created on the Connectors surface. So it
+     carries no count and no route in CONFIG_ROUTES. */
+  { name: 'news', view: 'news', label: 'News', icon: 'news', group: 'more' },
   {
     name: 'workspace',
     view: 'configurations',
     label: 'Configurations',
-    /* Seven cells share a 360 px thumb bar at 51 px each; `Configurations`
-       there is an ellipsis and nothing else. The short word is the tab
-       bar's alone. */
+    /* `Configurations` still spends its 62 px cell on the ellipsis, so the thumb
+       bar says `Config`. */
     short: 'Config',
     icon: 'sliders',
+    group: 'more',
   },
 ]
+
+/** `NAV` cut into its groups, in the order `NAV_GROUPS` declares. */
+export const navGroups = () =>
+  NAV_GROUPS.map((group) => ({ ...group, items: NAV.filter((item) => item.group === group.id) }))
 
 /** Tasks is its own destination with two child routes. */
 const TASK_ROUTES = new Set(['tasks', 'tasks-calendar'])

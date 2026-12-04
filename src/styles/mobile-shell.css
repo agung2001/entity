@@ -7,9 +7,10 @@
  * inside the one breakpoint, so a desktop window keeps the rail exactly as
  * `rail-two-tier.css` draws it.
  *
- * Tasks took News's cell here (open question 3): still seven cells, one rule
- * below hides the News tab. Eight cells would have meant shortening a label,
- * which renames a destination.
+ * The tab bar is a horizontal scroller: nine destinations cannot share a 320 px
+ * bar without a 35 px cell and an ellipsis for every label, so the bar keeps a
+ * readable cell and a swipe reaches the rest. No destination is hidden at this
+ * breakpoint.
  *
  * The first block is the exception that proves the rule: the *elements* this
  * file invents (the tab bar, the drawer's close button, the account sheet's
@@ -184,10 +185,10 @@
     flex: 1;
   }
 
-  /* ── 3. the tab bar ────────────────────────────────────────────────────
-     Seven destinations, thumb height, the same labels and counts the rail
-     shows. The inner track is capped so a tablet does not stretch the icons
-     to opposite edges of the window. */
+  /* ── 3. the tab bar ─────────────────────────────────────────────────────
+     Nine destinations, thumb height, the same labels and counts the rail shows.
+     The track is a horizontal scroller: a swipe is the honest answer to nine
+     cells on a 320 px bar, and the groups keep the same order as the rail. */
   .tabbar {
     display: block;
     position: fixed;
@@ -201,34 +202,49 @@
     border-top: 1px solid var(--border);
   }
   .tab-track {
-    display: grid;
-    /* Eight cells on the phone, out of nine destinations: Automations and Tasks
-       both joined the rail, and News yields its cell here (the rule below), so
-       the track stays eight and a 360 thumb bar keeps 45 px a cell — 1 px over
-       the 44 px floor. `max-width` below is unchanged, so a tablet gets 65 px
-       cells instead of stretching the icons to the window's edges. The visible
-       count and `NAV` change together. */
-    grid-template-columns: repeat(8, 1fr);
+    display: flex;
+    align-items: stretch;
     width: 100%;
-    max-width: 520px;
+    /* A tablet fits all nine 62 px cells; beyond that the track stays centred
+       rather than stretching the icons to the window's edges. */
+    max-width: 720px;
     height: var(--tabbar-h);
     margin: 0 auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
   }
-  /* News yields its cell to Tasks here: seven tracks, seven visible cells. The
-     cell is hidden, never renamed — `Artifacts` → `Files` would rewrite a
-     destination, and an eighth cell breaks the 360 px thumb glide. */
-  .tab-track > .tab[data-nav='news'] {
+  .tab-track::-webkit-scrollbar {
     display: none;
+  }
+  /* One band per `NAV_GROUPS`: the hairline is the only thing between them, so
+     Work → Plan → More reads even while the track is mid-swipe. */
+  .tab-group {
+    display: flex;
+    flex: none;
+    align-items: stretch;
+  }
+  .tab-sep {
+    flex: none;
+    align-self: center;
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+    background: var(--border);
   }
   .tab {
     position: relative;
     display: flex;
+    flex: 0 0 62px;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 0;
+    width: 62px;
     height: 100%;
+    scroll-snap-align: center;
     border: 0;
     background: none;
     color: var(--muted);
@@ -248,10 +264,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Seven slots at 51 px: `Configurations` spends its whole width on the
-     ellipsis, and `Goals` (25 px) clears it. While the tab bar exists the
-     destination says the short word; above this breakpoint the rail says the
-     full one. */
+  /* A 62 px cell: `Configurations` still spends its width on the ellipsis, and
+     `Goals` clears it. While the tab bar exists the destination says the short
+     word; above this breakpoint the rail says the full one. */
   .tab-lb-full {
     display: none;
   }

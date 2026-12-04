@@ -7,13 +7,17 @@ import RailContext from '@/components/RailContext.vue'
 import UpdateBadge from '@/components/UpdateBadge.vue'
 import { ensureChats, hub, initials, roleById, signOut } from '@/stores/hub'
 import { isEditable } from '@/lib/dom'
-import { NAV, isActive as isActiveNav, linkFor } from '@/lib/nav'
+import { isActive as isActiveNav, linkFor, navGroups } from '@/lib/nav'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { gravatarUrl } from '@/lib/gravatar'
 import { themeMode, toggleTheme } from '@/lib/theme'
 
 const route = useRoute()
 const router = useRouter()
+/* The destinations in their three groups. Grouping changes the rail's rhythm
+   (one hairline between groups) and the phone's tab bar (one scroller, three
+   bands), never the destination list itself. */
+const groups = computed(() => navGroups())
 
 /* The phone appbar, the drawer and the account sheet only exist at ≤ 820 px.
    One media query, matched in script as well as in CSS, so the same markup can
@@ -352,33 +356,38 @@ function leave() {
       </span>
 
       <nav v-if="!onWorkspaces" class="rail-nav" aria-label="Workspace">
-        <template v-for="item in NAV" :key="item.view">
-          <router-link
-            v-if="item.name"
-            class="rail-ico"
-            :to="linkFor(item)"
-            :aria-current="isActive(item) ? 'page' : undefined"
-            :aria-label="item.label"
-            :data-tip="item.label"
-            data-sfx="nav"
-            @click="onNavClick(item, $event)"
-          >
-            <NavIcon :name="item.icon" />
-            <span v-if="item.count && item.count()" class="rail-badge">{{ item.count() }}</span>
-          </router-link>
-          <button
-            v-else
-            class="rail-ico"
-            type="button"
-            :aria-current="isActive(item) ? 'page' : undefined"
-            :aria-label="item.label"
-            :data-tip="item.label"
-            data-sfx="nav"
-            @click="onPanelClick(item)"
-          >
-            <NavIcon :name="item.icon" />
-            <span v-if="item.count && item.count()" class="rail-badge">{{ item.count() }}</span>
-          </button>
+        <template v-for="(group, groupIndex) in groups" :key="group.id">
+          <span v-if="groupIndex" class="rail-t1-sep" aria-hidden="true"></span>
+          <div class="rail-group" role="group" :aria-label="group.label">
+            <template v-for="item in group.items" :key="item.view">
+              <router-link
+                v-if="item.name"
+                class="rail-ico"
+                :to="linkFor(item)"
+                :aria-current="isActive(item) ? 'page' : undefined"
+                :aria-label="item.label"
+                :data-tip="item.label"
+                data-sfx="nav"
+                @click="onNavClick(item, $event)"
+              >
+                <NavIcon :name="item.icon" />
+                <span v-if="item.count && item.count()" class="rail-badge">{{ item.count() }}</span>
+              </router-link>
+              <button
+                v-else
+                class="rail-ico"
+                type="button"
+                :aria-current="isActive(item) ? 'page' : undefined"
+                :aria-label="item.label"
+                :data-tip="item.label"
+                data-sfx="nav"
+                @click="onPanelClick(item)"
+              >
+                <NavIcon :name="item.icon" />
+                <span v-if="item.count && item.count()" class="rail-badge">{{ item.count() }}</span>
+              </button>
+            </template>
+          </div>
         </template>
       </nav>
 

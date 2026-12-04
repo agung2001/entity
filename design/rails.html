@@ -781,6 +781,8 @@ h1.ds-h1 {
 .rail-t1-head { display: grid; place-items: center; width: 100%; height: 56px; }
 .rail-t1-spacer { flex: 1; }
 .rail-nav { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+.rail-t1-sep { width: 26px; height: 1px; flex: none; margin: 7px 0; background: var(--border); }
 .rail-ico { position: relative; width: 42px; height: 38px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--r); background: none; color: var(--muted); cursor: pointer; }
 .rail-ico[aria-current='page'] { background: color-mix(in oklab, var(--ink) 8%, transparent); border-color: var(--border); color: var(--ink); }
 .rail-badge { position: absolute; top: 3px; right: 4px; font-family: var(--mono); font-size: var(--fs-micro); line-height: 1; color: var(--muted); }
@@ -861,14 +863,21 @@ h1.ds-h1 {
   <h2>Tier one <em>64 px · the destinations</em></h2>
   <p>Every destination the app has, as one icon, at a fixed width. Tier one never grows and never scrolls sideways: what changes with the section is tier two. The mark at its head is the way back to all workspaces.</p>
   <div class="ds-stage" style="padding:0;overflow:hidden">
-    <div class="rail" style="height:330px">
+    <div class="rail" style="height:380px">
       <div class="rail-t1">
         <div class="rail-t1-head"><span class="mark" style="width:24px;height:24px;font-size:9px">EN</span></div>
         <nav class="rail-nav" aria-label="Workspace">
-          <button class="rail-ico" type="button" aria-current="page" aria-label="Overview"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">OV</span></button>
-          <button class="rail-ico" type="button" aria-label="Chat"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">CH</span><span class="rail-badge">48</span></button>
-          <button class="rail-ico" type="button" aria-label="Entities"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">EN</span><span class="rail-badge">6</span></button>
-          <button class="rail-ico" type="button" aria-label="Artifacts"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">AR</span><span class="rail-badge">12</span></button>
+          <div class="rail-group" role="group" aria-label="Work">
+            <button class="rail-ico" type="button" aria-current="page" aria-label="Overview"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">OV</span></button>
+            <button class="rail-ico" type="button" aria-label="Chat"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">CH</span><span class="rail-badge">48</span></button>
+            <button class="rail-ico" type="button" aria-label="Entities"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">EN</span><span class="rail-badge">6</span></button>
+            <button class="rail-ico" type="button" aria-label="Artifacts"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">AR</span><span class="rail-badge">12</span></button>
+          </div>
+          <span class="rail-t1-sep" aria-hidden="true"></span>
+          <div class="rail-group" role="group" aria-label="Plan">
+            <button class="rail-ico" type="button" aria-label="Goals"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">GO</span></button>
+            <button class="rail-ico" type="button" aria-label="Tasks"><span class="mark mark--ink" style="width:16px;height:16px;font-size:7px">TA</span></button>
+          </div>
         </nav>
         <div class="rail-t1-spacer"></div>
         <button class="rail-ico" type="button" aria-label="Switch theme"><span style="font-size:12px">◐</span></button>
@@ -898,6 +907,7 @@ h1.ds-h1 {
       <tr><td>Icon</td><td>42×38, <code>--r</code>, transparent border, <code>--muted</code></td><td>rail-two-tier.css:522</td></tr>
       <tr><td>Current destination</td><td>ink wash + <code>--border</code>; the icon goes to <code>--ink</code>, never to the accent</td><td>—</td></tr>
       <tr><td>Count</td><td><code>.rail-badge</code>: mono <code>--fs-micro</code>, top-right of the icon, <code>--muted</code></td><td>rail-two-tier.css:572</td></tr>
+      <tr><td>Groups</td><td><code>.rail-group</code> per band, one <code>.rail-t1-sep</code> between; the phone's <code>.tab-track</code> is one horizontal scroller and each band is a <code>.tab-group</code></td><td><code>src/lib/nav.js</code> (<code>NAV_GROUPS</code>)</td></tr>
       <tr><td>Foot</td><td>Theme toggle and the account row, pinned below the spacer — the only two controls that are not destinations</td><td>AppRail.vue</td></tr>
     </tbody>
   </table>
