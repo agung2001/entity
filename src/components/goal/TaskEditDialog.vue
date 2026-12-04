@@ -25,6 +25,8 @@ const props = defineProps({
   /* a stored goal writes on save, and its task can carry a brief; a draft does
      neither, so the field and the copy match where the task lives */
   stored: { type: Boolean, default: false },
+  /* a surface that does not host a task brief hides the field and its button */
+  briefable: { type: Boolean, default: true },
   /* the goal's signals — what this row claims to move. Empty on a goal with
      none, which is why the field hides rather than asking a question nobody can
      answer yet. */
@@ -247,7 +249,7 @@ function save() {
           <input id="taskedit-date" v-model="date" type="date" />
         </div>
 
-        <div v-if="stored" class="fld-solo brief-field">
+        <div v-if="stored && briefable" class="fld-solo brief-field">
           <span class="fld-head">Brief</span>
           <div class="brief-link-row">
             <span class="brief-state" :data-on="task?.brief ? '1' : undefined">
@@ -266,7 +268,9 @@ function save() {
         <span class="galfoot-why">{{
           canSave
             ? stored
-              ? 'Saved to the goal when you press Save task.'
+              ? task?.goalId
+                ? 'Saved to the goal when you press Save task.'
+                : 'Saved when you press Save task.'
               : 'Changes stay in this draft until you create the goal.'
             : 'A task needs a title.'
         }}</span>

@@ -830,7 +830,7 @@ function taskAdd({ workspace, task } = {}) {
 }
 
 /** Patch one loose task: the fields its own row dialog asks for. */
-function taskUpdate({ workspace, id, title, priority, date, entity, effort, done } = {}) {
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done } = {}) {
   const document = readDocument(workspace)
   const at = document.tasks.findIndex((task) => task.id === String(id || ''))
   if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
@@ -846,6 +846,9 @@ function taskUpdate({ workspace, id, title, priority, date, entity, effort, done
   if (date !== undefined) row.date = day(date)
   if (entity !== undefined) row.entity = text(entity, 200)
   if (effort !== undefined) row.effort = EFFORTS.includes(String(effort)) ? String(effort) : ''
+  /* the row dialog carries the first attachment as its source; a loose task has
+     no other way to keep one */
+  if (token !== undefined) row.token = tokenOf(token)
   if (done !== undefined) stampDone(row, done === true)
   document.tasks[at] = row
   return writeDocument(workspace, document)

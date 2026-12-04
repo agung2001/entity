@@ -25,6 +25,10 @@ const props = defineProps({
   task: { type: Object, required: true },
   editable: { type: Boolean, default: false },
   readonly: { type: Boolean, default: false },
+  /** who owns the row when it is read-only, so the disabled tick can say so */
+  readonlyOwner: { type: String, default: '' },
+  /** a task's brief is not every surface's business; Tasks turns it off */
+  allowBrief: { type: Boolean, default: true },
   /** the backlog's extra Goal column */
   showGoal: { type: Boolean, default: false },
   goalTitle: { type: String, default: '' },
@@ -127,7 +131,11 @@ const tickLabel = computed(() => {
       locked.value ? '' : ' — kept when you draft again'
     }`
   }
-  if (props.readonly) return `${props.task.title || 'This task'} — read only`
+  if (props.readonly) {
+    return props.readonlyOwner
+      ? `Only ${props.readonlyOwner} can tick this`
+      : `${props.task.title || 'This task'} — read only`
+  }
   return `Mark “${props.task.title || 'this task'}” ${props.task.done ? 'not done' : 'done'}`
 })
 
@@ -231,14 +239,23 @@ function hit() {
           <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
         </svg>
         {{ task.title || 'Untitled task' }}
+        <!-- read-only is information, not an absent control: the row still says
+             why the tick cannot move -->
+        <span
+          v-if="readonly"
+          class="ro"
+          :title="readonlyOwner ? `Only ${readonlyOwner} can tick this` : 'Read only'"
+        >read only</span>
       </span>
+
+      <!-- Goal before Entity: the two columns the table's head names in that
+           order, and the one row shape the tasks page reads. -->
+      <span v-if="showGoal" class="gl" :title="goalTitle" :data-none="goalTitle ? undefined : '1'">{{ goalTitle || 'no goal' }}</span>
 
       <span v-if="showEntity" class="te" :title="task.entity || 'No entity assigned'">
         <EntityMark v-if="task.entity" mini animate :entity="task.entity" />
         <span class="l">{{ task.entity || '—' }}</span>
       </span>
-
-      <span v-if="showGoal" class="gl" :title="goalTitle">{{ goalTitle }}</span>
 
       <span v-if="showSource" class="tk">
         <span v-if="task.token?.label" class="tok" :data-kind="task.token.kind" :title="task.token.label">
@@ -256,7 +273,7 @@ function hit() {
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
       <button
-        v-if="task.brief"
+        v-if="task.brief && allowBrief"
         class="tbrief-btn"
         type="button"
         :title="`Open the brief for “${task.title || 'this task'}”`"
@@ -311,7 +328,7 @@ function hit() {
              dialog (free), writing is a harness turn. A row with a brief gets
              both; a row without gets the one that makes a document. -->
         <button
-          v-if="!compact && !readonly"
+          v-if="!compact && !readonly && allowBrief"
           type="button"
           role="menuitem"
           @click="menuOpen = false; task.brief ? emit('brief') : emit('write-brief')"
@@ -319,7 +336,7 @@ function hit() {
           {{ task.brief ? 'Open brief' : 'Write a brief' }}
         </button>
         <button
-          v-if="!compact && !readonly && task.brief"
+          v-if="!compact && !readonly && allowBrief && task.brief"
           type="button"
           role="menuitem"
           @click="menuOpen = false; emit('write-brief')"
