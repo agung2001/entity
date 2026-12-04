@@ -311,11 +311,25 @@ export const SHORTCUT_GROUPS = [
         browser: ['mod', 'enter'],
       },
       {
-        id: 'goal-task',
+        id: 'task-new',
         label: 'Add a task',
-        desc: 'On a drafted plan or a stored goal: open the Add a task dialog.',
+        desc: 'Anywhere in Tasks: open the Add a task dialog.',
         desktop: ['mod', 'shift', 'T'],
         browser: ['alt', 'shift', 'T'],
+      },
+      {
+        id: 'task-title',
+        label: 'Put the caret in the task',
+        desc: 'On Add a task: focus the composer.',
+        desktop: ['alt', 'shift', '1'],
+        browser: ['alt', 'shift', '1'],
+      },
+      {
+        id: 'task-entity',
+        label: 'Assign the task',
+        desc: 'On Add a task: open the entity picker.',
+        desktop: ['alt', 'shift', '2'],
+        browser: ['alt', 'shift', '2'],
       },
       {
         id: 'goal-chat',

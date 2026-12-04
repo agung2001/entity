@@ -153,7 +153,7 @@ function setScope(mode) {
 }
 
 const draftKey = shortcutLabel('goal-draft')
-const taskKey = shortcutLabel('goal-task')
+const taskKey = shortcutLabel('task-new')
 const elapsedLabel = computed(() => {
   const seconds = Math.max(0, Math.round(draftElapsed.value / 1000))
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -486,7 +486,7 @@ function onKey(event) {
     runStep()
     return
   }
-  if (step.value === 2 && matchesShortcut('goal-task', event)) {
+  if (step.value === 2 && matchesShortcut('task-new', event)) {
     event.preventDefault()
     addTask()
     return

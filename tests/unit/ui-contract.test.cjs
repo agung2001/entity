@@ -1289,10 +1289,10 @@ test('the goal page is the report step 2 ended on', () => {
   assert.doesNotMatch(view, /tgroup|v-for="group in groups"/, 'no priority sections with a second add button')
   assert.equal((view.match(/class="add"/g) || []).length, 1, 'one + Task, in the plan header')
   assert.match(view, /DraftShape/, 'the shape is the same shape')
-  assert.match(view, /DraftCalendar/, 'and the plan reads by month or week')
+  assert.doesNotMatch(view, /planView === 'calendar'/, 'the calendar left the goal page for Tasks')
   assert.match(view, /TaskEditDialog/, 'the row opens the full editor step 2 offers')
   assert.match(view, /TaskDialog/, 'and + Task is the composer, not a blank row')
-  assert.match(view, /planView === 'calendar'/, 'the list/calendar reading is the same control')
+  assert.match(view, /Open in Tasks/, 'the plan links out to the destination its rows live in')
 })
 
 test('deleting a goal is archived-only, confirmed, and named', () => {
@@ -1406,7 +1406,7 @@ test('a new goal arrives dressed, dated, and with its briefs', () => {
   assert.match(create, /planBrief: planBrief\.value/, 'the plan brief is sent with the create')
   assert.match(create, /taskBriefs: taskBriefs\.value/, 'and the per-task choice')
   assert.match(view, /const \{ planBrief, taskBriefs, \.\.\.goal \} = payload/, 'neither is stored on the goal')
-  assert.match(view, /query: runs \? \{ briefs: runs \} : \{\}/, 'the page is told which runs to make')
+  assert.match(view, /if \(runs\) query\.briefs = runs/, 'the page is told which runs to make')
   assert.match(goalPage, /async function startBriefRun/, 'one turn per task, in order')
   assert.match(goalPage, /const run = briefRun\.value/, 'mutating the proxy, so a finished run is visible')
   assert.match(goalPage, /event\.kind !== 'goal\.brief'/, 'the log comes from the turn')
@@ -1476,7 +1476,7 @@ test('a task brief is an artifact, linked not embedded', () => {
      key is printed on the control it belongs to. */
   const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
   assert.match(catalog, /id: 'goal-chat'/, 'Chat has a catalog entry')
-  assert.match(catalog, /id: 'goal-task'[\s\S]{0,220}stored goal/, 'and Add a task covers the goal page too')
+  assert.match(catalog, /id: 'task-new'[\s\S]{0,220}Add a task dialog/, 'and Add a task covers the goal page too')
   assert.match(view, /const chatKey = shortcutLabel\('goal-chat'\)/, 'the page reads the key from the catalog')
   assert.match(view, /\+ Task<kbd class="add-kbd">\{\{ taskKey \}\}<\/kbd>/, 'the button prints its key')
   assert.match(view, /Chat<kbd class="add-kbd">\{\{ chatKey \}\}<\/kbd>/, 'and so does Chat')
@@ -1933,8 +1933,8 @@ test('every verb on step 2 has a shortcut and renders its hint', () => {
   const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
   const create = fs.readFileSync(path.join(SRC, 'components', 'goal', 'GoalCreate.vue'), 'utf8')
 
-  assert.match(catalog, /id: 'goal-task'/, 'Add a task is in the one catalog')
-  assert.match(create, /matchesShortcut\('goal-task'/, 'the add key is handled')
+  assert.match(catalog, /id: 'task-new'/, 'Add a task is in the one catalog')
+  assert.match(create, /matchesShortcut\('task-new'/, 'the add key is handled')
   assert.doesNotMatch(catalog, /id: 'goal-adjust'/, 'a removed verb leaves no dead key behind')
   assert.match(catalog, /id: 'goal-draft'/, 'create still has its key')
 })
