@@ -1289,10 +1289,10 @@ test('the goal page is the report step 2 ended on', () => {
   assert.doesNotMatch(view, /tgroup|v-for="group in groups"/, 'no priority sections with a second add button')
   assert.equal((view.match(/class="add"/g) || []).length, 1, 'one + Task, in the plan header')
   assert.match(view, /DraftShape/, 'the shape is the same shape')
-  assert.match(view, /DraftCalendar/, 'and the plan reads by month or week')
+  assert.doesNotMatch(view, /planView === 'calendar'/, 'the calendar left the goal page for Tasks')
   assert.match(view, /TaskEditDialog/, 'the row opens the full editor step 2 offers')
   assert.match(view, /TaskDialog/, 'and + Task is the composer, not a blank row')
-  assert.match(view, /planView === 'calendar'/, 'the list/calendar reading is the same control')
+  assert.match(view, /Open in Tasks/, 'the plan links out to the destination its rows live in')
 })
 
 test('deleting a goal is archived-only, confirmed, and named', () => {
@@ -1406,7 +1406,7 @@ test('a new goal arrives dressed, dated, and with its briefs', () => {
   assert.match(create, /planBrief: planBrief\.value/, 'the plan brief is sent with the create')
   assert.match(create, /taskBriefs: taskBriefs\.value/, 'and the per-task choice')
   assert.match(view, /const \{ planBrief, taskBriefs, \.\.\.goal \} = payload/, 'neither is stored on the goal')
-  assert.match(view, /query: runs \? \{ briefs: runs \} : \{\}/, 'the page is told which runs to make')
+  assert.match(view, /if \(runs\) query\.briefs = runs/, 'the page is told which runs to make')
   assert.match(goalPage, /async function startBriefRun/, 'one turn per task, in order')
   assert.match(goalPage, /const run = briefRun\.value/, 'mutating the proxy, so a finished run is visible')
   assert.match(goalPage, /event\.kind !== 'goal\.brief'/, 'the log comes from the turn')

@@ -31,13 +31,18 @@ async function save(payload) {
     workspace.value,
   )
   /* `?briefs=plan,tasks` is the promise the goal page honours: one turn for the
-     plan, then the per-task run only if it was asked for. Both flags are removed
-     before the runs start, so a reload never spends them twice. */
+     plan, then the per-task run only if it was asked for. `?added=N` is the other
+     promise — the plan's rows now live in Tasks, and the goal page prints one
+     receipt for them. All three flags are removed before they are used, so a
+     reload never spends or repeats them. */
   const runs = [planBrief ? 'plan' : '', taskBriefs ? 'tasks' : ''].filter(Boolean).join(',')
+  const query = {}
+  if (runs) query.briefs = runs
+  if (answer.goal.tasks?.length) query.added = String(answer.goal.tasks.length)
   await router.push({
     name: 'goal',
     params: { workspace: workspace.value, id: answer.goal.id },
-    query: runs ? { briefs: runs } : {},
+    query,
   })
 }
 

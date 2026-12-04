@@ -15,7 +15,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactHtmlPreview from '@/components/ArtifactHtmlPreview.vue'
-import DraftCalendar from '@/components/goal/DraftCalendar.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
 import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalBar from '@/components/goal/GoalBar.vue'
@@ -33,7 +32,7 @@ import TaskRow from '@/components/goal/TaskRow.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { ago, hub, openArtifactPreview } from '@/stores/hub'
 import { markFor, moodGlyph } from '@/composables/entityMark'
-import { dialogDepth } from '@/composables/useDialog'
+import { dialogDepth, useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { BRIEF_PARALLEL, GOAL_LEVELS, applyOps, barOf, blankTask, connectorsOf, countsOf, day, effortWord, levelOf, levelWord, nextSeq, numberOf, priorityWord } from '@/lib/goals'
@@ -64,8 +63,8 @@ const titleDraft = ref('')
 const titleInput = ref(null)
 /* the stored picture, fetched only when the backdrop is the image */
 const imageData = ref('')
-/* the plan is read the way step 2 reads it: a table or a calendar */
-const planView = ref('list')
+/* the receipt a create leaves behind: shown once, above the plan it wrote */
+const receipt = ref(0)
 const taskOpen = ref(false)
 const editingTask = ref(null)
 const briefTarget = ref(null)
@@ -110,6 +109,24 @@ const archived = computed(() => Boolean(goal.value?.archivedAt))
 const editable = computed(() => Boolean(goal.value) && !readOnly.value)
 const counts = computed(() => countsOf(goal.value))
 const bar = computed(() => barOf(goal.value))
+
+/* The plan's rows live in Tasks now; the goal keeps the plan, one receipt and
+   this link out. `Open in Tasks` lands on the filtered table. */
+const tasksLink = computed(() => ({
+  name: 'tasks',
+  params: { workspace: workspace.value },
+  ...(goal.value?.id ? { query: { goal: goal.value.id } } : {}),
+}))
+
+/* The receipt is a surface a person can dismiss, so Escape closes it too — the
+   same function the × calls. */
+useDialogDismiss({
+  active: () => receipt.value > 0,
+  close: () => {
+    receipt.value = 0
+  },
+})
+
 /** The plan in the order it was planned.
  *
  * The rows carry `#1…` numbers and the drawer, the chat and the brief all name a
@@ -172,15 +189,18 @@ const statCells = computed(() => [
 
 onMounted(async () => {
   if (!goals.loaded || goals.workspace !== workspace.value) await loadGoals(workspace.value)
-  /* The create page hands over `?briefs=plan,tasks`: one turn for the whole plan,
-     then — only if it was asked for — the per-task run. The flag is removed
-     before either starts, so a reload does not spend the turns twice. A direct
-     URL waits for the goal list, because the flag is a promise the page has to
-     honour. */
+  /* The create page hands over `?briefs=plan,tasks` and `?added=N`: one turn for
+     the whole plan, the per-task run only if it was asked for, and one receipt
+     saying the plan now lives in Tasks. Both flags are removed before they are
+     used, so a reload never spends or repeats them. A direct URL waits for the
+     goal list, because the flags are promises the page has to honour. */
+  const added = Number(route.query.added || 0)
   const asked = String(route.query.briefs || '')
-  if (asked && goal.value) {
+  if ((added > 0 || asked) && goal.value) {
+    if (Number.isFinite(added) && added > 0) receipt.value = Math.floor(added)
     const runs = asked.split(',').map((entry) => entry.trim()).filter(Boolean)
     const query = { ...route.query }
+    delete query.added
     delete query.briefs
     router.replace({ name: 'goal', params: { workspace: workspace.value, id: goal.value.id }, query })
     await nextTick()
@@ -1071,23 +1091,32 @@ async function archive() {
           </div>
         </section>
 
+        <div v-if="receipt" class="notebar receipt-bar" role="status">
+          <NavIcon name="task" />
+          <p>
+            <b>{{ plural(receipt, 'task') }} {{ receipt === 1 ? 'was' : 'were' }} added to Tasks.</b>
+            They outlive this goal: archiving it drops the goal link and keeps the tasks.
+            <router-link class="lnk" :to="tasksLink">Open in Tasks →</router-link>
+          </p>
+          <button class="x" type="button" aria-label="Dismiss" @click="receipt = 0">
+            <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M2 2l8 8M10 2l-8 8" />
+            </svg>
+          </button>
+        </div>
+
         <section class="panel draft-plan goal-plan">
           <div class="dph">
             <h2>The tasks</h2>
             <span class="c">{{ plural(counts.all, 'task') }}</span>
-            <span class="pview" role="tablist" aria-label="How to read the plan">
-              <button type="button" role="tab" :aria-selected="planView === 'list' ? 'true' : 'false'" @click="planView = 'list'">List</button>
-              <button type="button" role="tab" :aria-selected="planView === 'calendar' ? 'true' : 'false'" @click="planView = 'calendar'">Calendar</button>
-            </span>
+            <router-link class="tasks-link" :to="tasksLink">Open in Tasks →</router-link>
             <span class="sp"></span>
             <button v-if="editable" class="add" type="button" :disabled="busy" @click="openAdd">
               + Task<kbd class="add-kbd">{{ taskKey }}</kbd>
             </button>
           </div>
 
-          <DraftCalendar v-if="planView === 'calendar'" :tasks="goal.tasks" :deadline="goal.deadline" />
-
-          <div v-else-if="counts.all" class="dtable">
+          <div v-if="counts.all" class="dtable">
             <div class="dhead">
               <span class="dh-pick">
                 <input

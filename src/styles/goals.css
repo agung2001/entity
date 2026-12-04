@@ -959,6 +959,29 @@
 .goals-page .restored-bar {
   margin: 0 0 18px;
 }
+/* the one receipt a create leaves: the plan's rows are Tasks now, and the strip
+   says so once, above the plan, with the way there */
+.goals-page .receipt-bar {
+  align-items: center;
+  margin: 0 0 18px;
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+  background: var(--accent-soft);
+}
+.goals-page .receipt-bar p {
+  flex: 1;
+  min-width: 0;
+  color: var(--accent-ink);
+}
+.goals-page .receipt-bar p b {
+  color: var(--accent-ink);
+}
+.goals-page .receipt-bar .lnk {
+  margin-left: 4px;
+  color: var(--accent-ink);
+  font-size: var(--fs-meta);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .goals-page .restored-bar .lnk {
   margin-left: 4px;
   padding: 0;
@@ -1369,6 +1392,17 @@
 .goals-page .dph .sp {
   flex: 1;
 }
+.goals-page .dph .tasks-link {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.goals-page .dph .tasks-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
 .goals-page .dph .add {
   height: 22px;
   padding: 0 8px;
@@ -1773,6 +1807,7 @@
   width: 100%;
   border: 0;
   border-left: 2px solid var(--border-strong);
+  font-family: inherit;
   text-align: left;
   cursor: pointer;
 }

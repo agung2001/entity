@@ -60,9 +60,13 @@ const state = computed(() => (String(route.query.state || '') === 'done' ? 'done
 watch(
   () => route.query,
   (query) => {
-    /* Back, a pasted link and a redirect all change the address, not the refs */
-    search.value = String(query.q || '')
-    goalFilter.value = String(query.goal || '')
+    /* Back, a pasted link and a redirect all change the address, not the refs.
+       Compare before assigning: `setSearch` trims what it writes, and copying
+       that back would eat the space between two words as they are typed. */
+    const q = String(query.q || '')
+    if (q !== search.value.trim()) search.value = q
+    const goal = String(query.goal || '')
+    if (goal !== goalFilter.value) goalFilter.value = goal
   },
   { deep: true },
 )
