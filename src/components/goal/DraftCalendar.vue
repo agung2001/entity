@@ -20,8 +20,11 @@ const props = defineProps({
   deadline: { type: String, default: '' },
   /* the page's month, when the month belongs in the address */
   month: { type: String, default: '' },
+  /* On the tasks page a chip is about a task: it opens the row's own dialog
+     rather than the goal the task happens to belong to. */
+  chipDialog: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:month'])
+const emit = defineEmits(['update:month', 'open-task'])
 
 const tasks = computed(() => (props.entries.length ? props.entries.map((entry) => entry.task) : props.tasks))
 const goalByTask = computed(() => new Map(props.entries.map((entry) => [entry.task.id, entry.goal])))
@@ -186,8 +189,20 @@ const heading = computed(() =>
             :key="task.id"
             class="dcal-chipwrap"
           >
+            <button
+              v-if="chipDialog"
+              class="dcal-chip"
+              type="button"
+              :data-p="task.priority"
+              :data-done="task.done ? '1' : undefined"
+              @mouseenter="showTip(task, $event)"
+              @mouseleave="hideTip"
+              @focus="showTip(task, $event)"
+              @blur="hideTip"
+              @click="emit('open-task', task)"
+            >{{ task.title }}</button>
             <router-link
-              v-if="goalOf(task)"
+              v-else-if="goalOf(task)"
               class="dcal-chip"
               :data-p="task.priority"
               :data-done="task.done ? '1' : undefined"

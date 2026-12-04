@@ -8,13 +8,14 @@
  * The footer names the plan the task joins, so this reads as an edit to that
  * plan and not as a blank form floating over it.
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { day } from '@/lib/goals'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -43,6 +44,15 @@ const attachments = ref([])
 const enhanceOpen = ref(false)
 const dialogEl = ref(null)
 const composer = ref(null)
+/* the picker is opened by `task-entity` from anywhere in the dialog, and the
+   field label prints the same key, so the hint cannot drift from the handler */
+const picker = ref(null)
+/* The control that opened the dialog takes the focus back when it closes; a
+   dialog that strands focus on the page behind is a second click to get back. */
+const opener = ref(null)
+const titleKey = shortcutLabel('task-title')
+const entityKey = shortcutLabel('task-entity')
+const addKey = shortcutLabel('send')
 
 const pickedName = computed(
   () => props.entityOptions.find((option) => option.id === picked.value)?.label || '',
@@ -50,8 +60,24 @@ const pickedName = computed(
 
 useDialogDismiss({
   active: () => props.open,
-  close: () => emit('close'),
+  close: () => close(),
 })
+
+/** The one close the scrim, the × and Escape call. */
+function close() {
+  emit('close')
+}
+
+function restoreFocus() {
+  const target = opener.value
+  opener.value = null
+  if (!target || typeof target.focus !== 'function') return
+  const give = () => {
+    if (target.isConnected) target.focus()
+  }
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(give)
+  else give()
+}
 
 /* Opening does not put a focus ring on the composer: the box should look exactly
    like step 1's until somebody clicks into it. The dialog itself takes focus, so
@@ -66,8 +92,45 @@ async function resetDialog() {
   dialogEl.value?.focus?.()
 }
 
-onMounted(resetDialog)
-watch(() => props.open, (open) => open && resetDialog())
+onMounted(() => {
+  if (props.open) {
+    opener.value = document.activeElement
+    resetDialog()
+  }
+})
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      opener.value = document.activeElement
+      resetDialog()
+      return
+    }
+    restoreFocus()
+  },
+)
+
+/**
+ * The dialog's own two keys. The page's handler returns as soon as any surface
+ * is open, so a hint printed on a field inside the dialog is this dialog's
+ * promise — it answers it here, before anything else. The composer's send key
+ * (`addKey`, from the catalog) already submits through `submit`.
+ */
+function onKey(event) {
+  if (!props.open) return
+  if (matchesShortcut('task-title', event)) {
+    event.preventDefault()
+    composer.value?.focus?.()
+    return
+  }
+  if (matchesShortcut('task-entity', event)) {
+    event.preventDefault()
+    picker.value?.toggle?.()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 function useExample(example) {
   text.value = example
@@ -88,7 +151,7 @@ function submit() {
 
 <template>
   <Teleport v-if="open" to="body">
-    <div class="scrim scrim-dialog" data-open="1" @click="emit('close')" />
+    <div class="scrim scrim-dialog" data-open="1" @click="close" />
     <div
       ref="dialogEl"
       class="modal taskdlg"
@@ -101,10 +164,10 @@ function submit() {
       <div class="mo-head">
         <h2 id="taskdlg-t">Add a task</h2>
         <p class="tasklede">
-          One job, said plainly. It joins the plan as it is — nothing else is re-dated, and no planning
+          One job, said plainly. It joins Tasks as it is — nothing else is re-dated, and no planning
           turn is spent.
         </p>
-        <button class="x mo-x" type="button" aria-label="Close" @click="emit('close')">
+        <button class="x mo-x" type="button" aria-label="Close" @click="close">
           <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <path d="M2 2l8 8M10 2l-8 8" />
           </svg>
@@ -113,7 +176,7 @@ function submit() {
 
       <div class="mo-body goals-page">
         <div class="tasklbl-row">
-          <label class="tasklbl" for="taskdlg-input">The task</label>
+          <label class="tasklbl" for="taskdlg-input">The task <kbd class="fld-key">{{ titleKey }}</kbd></label>
           <button
             class="task-enh"
             type="button"
@@ -154,8 +217,9 @@ function submit() {
 
         <div class="taskwho">
           <div class="taskwho-fld">
-            <label class="tasklbl">Assign to</label>
+            <label class="tasklbl">Assign to <kbd class="fld-key">{{ entityKey }}</kbd></label>
             <PickMenu
+              ref="picker"
               class="field-select"
               head="Entity"
               icons="entity"
@@ -172,14 +236,19 @@ function submit() {
         <span class="taskctx">
           <EntityMark v-if="pickedName" mini :entity="pickedName" />
           <span>
-            for <b>{{ pickedName || 'the planner to choose' }}</b>
-            <template v-if="planSize"> · joins {{ planSize }} {{ planSize === 1 ? 'task' : 'tasks' }}</template>
-            <template v-if="deadline"> · due {{ day(deadline) }}</template>
+            <template v-if="pickedName">for <b>{{ pickedName }}</b></template>
+            <template v-if="planSize">
+              <template v-if="pickedName"> · </template>joins {{ planSize }} {{ planSize === 1 ? 'task' : 'tasks' }}
+            </template>
+            <template v-if="deadline">
+              <template v-if="pickedName || planSize"> · </template>due {{ day(deadline) }}
+            </template>
+            <template v-if="!pickedName && !planSize && !deadline">for this workspace</template>
           </span>
         </span>
-        <button class="btn" type="button" @click="emit('close')">Cancel</button>
+        <button class="btn" type="button" @click="close">Cancel</button>
         <button class="btn btn-primary" type="button" :disabled="!text.trim()" @click="submit">
-          Add task
+          Add task<span class="btn-kbd">{{ addKey }}</span>
         </button>
       </div>
     </div>

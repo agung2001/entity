@@ -25,6 +25,12 @@ const props = defineProps({
   task: { type: Object, required: true },
   editable: { type: Boolean, default: false },
   readonly: { type: Boolean, default: false },
+  /** who owns the row when it is read-only, so the disabled tick can say so */
+  readonlyOwner: { type: String, default: '' },
+  /** the Done reading prints the day the row was ticked, not its due date */
+  dateIsTicked: { type: Boolean, default: false },
+  /** a task's brief is not every surface's business; Tasks turns it off */
+  allowBrief: { type: Boolean, default: true },
   /** the backlog's extra Goal column */
   showGoal: { type: Boolean, default: false },
   goalTitle: { type: String, default: '' },
@@ -118,6 +124,12 @@ const due = computed(() => {
   const found = taskState(props.task)
   return { late: found === 'overdue', soon: found === 'soon', none: found === 'none' }
 })
+/* `day('')` is an em dash, which is right for a goal's missing deadline but
+   wrong for a task's date cell: §6 says the word, never `—`. */
+const dateLabel = computed(() => {
+  const value = props.dateIsTicked ? props.task.doneAt : props.task.date
+  return value ? day(value) : 'no date'
+})
 const locked = computed(() => props.task.locked === true)
 const number = computed(() => numberOf(props.task))
 const editable = computed(() => props.editable && !props.readonly && !locked.value)
@@ -127,7 +139,11 @@ const tickLabel = computed(() => {
       locked.value ? '' : ' — kept when you draft again'
     }`
   }
-  if (props.readonly) return `${props.task.title || 'This task'} — read only`
+  if (props.readonly) {
+    return props.readonlyOwner
+      ? `Only ${props.readonlyOwner} can tick this`
+      : `${props.task.title || 'This task'} — read only`
+  }
   return `Mark “${props.task.title || 'this task'}” ${props.task.done ? 'not done' : 'done'}`
 })
 
@@ -231,14 +247,23 @@ function hit() {
           <rect x="2.2" y="5.3" width="7.6" height="5" rx="1" />
         </svg>
         {{ task.title || 'Untitled task' }}
+        <!-- read-only is information, not an absent control: the row still says
+             why the tick cannot move -->
+        <span
+          v-if="readonly"
+          class="ro"
+          :title="readonlyOwner ? `Only ${readonlyOwner} can tick this` : 'Read only'"
+        >read only</span>
       </span>
+
+      <!-- Goal before Entity: the two columns the table's head names in that
+           order, and the one row shape the tasks page reads. -->
+      <span v-if="showGoal" class="gl" :title="goalTitle" :data-none="goalTitle ? undefined : '1'">{{ goalTitle || 'no goal' }}</span>
 
       <span v-if="showEntity" class="te" :title="task.entity || 'No entity assigned'">
         <EntityMark v-if="task.entity" mini animate :entity="task.entity" />
         <span class="l">{{ task.entity || '—' }}</span>
       </span>
-
-      <span v-if="showGoal" class="gl" :title="goalTitle">{{ goalTitle }}</span>
 
       <span v-if="showSource" class="tk">
         <span v-if="task.token?.label" class="tok" :data-kind="task.token.kind" :title="task.token.label">
@@ -252,11 +277,11 @@ function hit() {
       :data-late="due.late ? '1' : undefined"
       :data-soon="due.soon ? '1' : undefined"
       :data-none="due.none ? '1' : undefined"
-    >{{ day(task.date) }}</span>
+    >{{ dateLabel }}</span>
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
       <button
-        v-if="task.brief"
+        v-if="task.brief && allowBrief"
         class="tbrief-btn"
         type="button"
         :title="`Open the brief for “${task.title || 'this task'}”`"
@@ -311,7 +336,7 @@ function hit() {
              dialog (free), writing is a harness turn. A row with a brief gets
              both; a row without gets the one that makes a document. -->
         <button
-          v-if="!compact && !readonly"
+          v-if="!compact && !readonly && allowBrief"
           type="button"
           role="menuitem"
           @click="menuOpen = false; task.brief ? emit('brief') : emit('write-brief')"
@@ -319,7 +344,7 @@ function hit() {
           {{ task.brief ? 'Open brief' : 'Write a brief' }}
         </button>
         <button
-          v-if="!compact && !readonly && task.brief"
+          v-if="!compact && !readonly && allowBrief && task.brief"
           type="button"
           role="menuitem"
           @click="menuOpen = false; emit('write-brief')"

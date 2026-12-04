@@ -452,6 +452,16 @@
 .goals-page .task[data-state='done'] .pri {
   opacity: 0.55;
 }
+/* A row ticked in place keeps the state its date gave it (`none`, `overdue`),
+   so the strike follows the session mark the page writes on the row. */
+.goals-page .task[data-ticked='1'] .tx {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+.goals-page .task[data-ticked='1'] .pri {
+  opacity: 0.55;
+}
 .goals-page .task[data-state='overdue'] {
   background: color-mix(in oklab, var(--danger-soft) 55%, var(--bg));
 }
@@ -604,6 +614,18 @@
   padding: 0 6px;
   font-size: var(--fs-micro);
 }
+/* read-only is information, not an absent control: the row still says why the
+   tick cannot move, in the same mono micro the tokens speak */
+.goals-page .task .ro {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  white-space: nowrap;
+}
 .goals-page .tk-input {
   width: 100%;
   max-width: 150px;
@@ -622,6 +644,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* a task with no goal says so as a fact, not an error tone */
+.goals-page .gl[data-none='1'] {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
 }
 
 /* A date is mono and never wraps; the three ways it can be wrong carry a glyph
@@ -940,6 +968,29 @@
 }
 .goals-page .restored-bar {
   margin: 0 0 18px;
+}
+/* the one receipt a create leaves: the plan's rows are Tasks now, and the strip
+   says so once, above the plan, with the way there */
+.goals-page .receipt-bar {
+  align-items: center;
+  margin: 0 0 18px;
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+  background: var(--accent-soft);
+}
+.goals-page .receipt-bar p {
+  flex: 1;
+  min-width: 0;
+  color: var(--accent-ink);
+}
+.goals-page .receipt-bar p b {
+  color: var(--accent-ink);
+}
+.goals-page .receipt-bar .lnk {
+  margin-left: 4px;
+  color: var(--accent-ink);
+  font-size: var(--fs-meta);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .goals-page .restored-bar .lnk {
   margin-left: 4px;
@@ -1351,6 +1402,17 @@
 .goals-page .dph .sp {
   flex: 1;
 }
+.goals-page .dph .tasks-link {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.goals-page .dph .tasks-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
 .goals-page .dph .add {
   height: 22px;
   padding: 0 8px;
@@ -1748,6 +1810,16 @@
 }
 .goals-page .dcal-chip[data-p='minor'] {
   border-left-color: var(--muted);
+}
+/* a chip that opens the task rather than the goal is a button, painted by the
+   same rule above — one chip, two destinations */
+.goals-page button.dcal-chip {
+  width: 100%;
+  border: 0;
+  border-left: 2px solid var(--border-strong);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .goals-page .dcal-more {
   font-family: var(--mono);
@@ -2565,6 +2637,81 @@
   gap: 8px;
   flex-wrap: wrap;
   margin: 0 0 12px;
+}
+/* the strip above the table: one field and Enter, not a form. It pays its own
+   40 px and never sits inside `.bt`, so a reader meets it before the groups. */
+.goals-page .qadd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0 0 12px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--muted);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.goals-page .qadd[data-focus='1'] {
+  border-color: var(--field-edge);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 30%, transparent);
+}
+.goals-page .qadd .plus {
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: 1;
+  color: var(--muted);
+}
+.goals-page .qadd input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+  color: var(--ink);
+  outline: none;
+}
+.goals-page .qadd input::placeholder {
+  color: var(--muted);
+}
+.goals-page .qadd-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* a phone keeps the field and the key: the two selectors are the row dialog's
+   job there, and three chips in a 360 px strip leave no field */
+@media (max-width: 640px) {
+  .goals-page .qadd-hint[data-hint='priority'],
+  .goals-page .qadd-hint[data-hint='goal'] {
+    display: none;
+  }
+}
+/* the footer's session strip: how many ticks are still undoable on this visit */
+.goals-page .bt-foot .tick-strip {
+  white-space: nowrap;
+}
+.goals-page .bt-foot .lnk {
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }
 .goals-page .tok {
   display: inline-flex;

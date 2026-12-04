@@ -23,9 +23,9 @@ const NewsView = () => import('@/views/NewsView.vue')
 const GoalsView = () => import('@/views/GoalsView.vue')
 const GoalView = () => import('@/views/GoalView.vue')
 const GoalCreateView = () => import('@/views/GoalCreateView.vue')
-const GoalsBacklogView = () => import('@/views/GoalsBacklogView.vue')
 const GoalsArchiveView = () => import('@/views/GoalsArchiveView.vue')
-const GoalsCalendarView = () => import('@/views/GoalsCalendarView.vue')
+const TasksBacklogView = () => import('@/views/TasksBacklogView.vue')
+const TasksCalendarView = () => import('@/views/TasksCalendarView.vue')
 const NewsItemView = () => import('@/views/NewsItemView.vue')
 const MachineDetailView = () => import('@/views/MachineDetailView.vue')
 const AccountView = () => import('@/views/AccountView.vue')
@@ -184,26 +184,52 @@ const router = createRouter({
           meta: { crumb: 'news', title: 'News · entity', rail: false },
         },
         {
-          /* Goals is one destination with five addresses: the index, one goal,
-             the create step, the backlog and the calendar. All five carry
-             `rail: false` for the same reason News does — the `.subnav` inside
-             the page is the second tier, and the shell must not draw another. */
+          /* Goals is one destination with four addresses: the index, one goal,
+             the create step and the archive. All four carry `rail: false` for
+             the same reason News does — the `.subnav` inside the page is the
+             second tier, and the shell must not draw another. The backlog and
+             the calendar moved to Tasks. */
           path: ':workspace/goals',
           name: 'goals',
           component: GoalsView,
           meta: { crumb: 'goals', title: 'Goals · entity', rail: false },
         },
         {
+          /* Backlog and Calendar left Goals: they are Tasks now. The old paths
+             stay as redirects so a saved link lands, and the route names stay
+             so a `{ name: 'goals-backlog' }` in older code still resolves. */
           path: ':workspace/goals/backlog',
           name: 'goals-backlog',
-          component: GoalsBacklogView,
-          meta: { crumb: 'goals', title: 'Backlog · entity', rail: false },
+          redirect: (to) => ({
+            name: 'tasks',
+            params: { workspace: to.params.workspace },
+            query: to.query,
+          }),
         },
         {
           path: ':workspace/goals/calendar',
           name: 'goals-calendar',
-          component: GoalsCalendarView,
-          meta: { crumb: 'goals', title: 'Calendar · entity', rail: false },
+          redirect: (to) => ({
+            name: 'tasks-calendar',
+            params: { workspace: to.params.workspace },
+            query: to.query,
+          }),
+        },
+        {
+          /* Tasks is a destination of its own: the backlog and the calendar are
+             its two pages, and the goal pages keep only the plan. `rail: false`
+             for the same reason Goals carries it — the page draws its own
+             sub-nav, and the shell must not draw a second tier. */
+          path: ':workspace/tasks',
+          name: 'tasks',
+          component: TasksBacklogView,
+          meta: { crumb: 'tasks', title: 'Tasks · entity', rail: false },
+        },
+        {
+          path: ':workspace/tasks/calendar',
+          name: 'tasks-calendar',
+          component: TasksCalendarView,
+          meta: { crumb: 'tasks', title: 'Tasks · entity', rail: false },
         },
         {
           /* The archive is a page, not a hidden state: an archived goal has to be
