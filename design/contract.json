@@ -45,7 +45,7 @@
       "page": "forms.html",
       "source": "src/styles/forms.css:248",
       "when": "one choice from 3–12 known options inside a form",
-      "classes": ["pickbtn", "pickmenu", "field-select", "pick-glyph", "mark"],
+      "classes": ["pickbtn", "pickmenu", "field-select", "pick-glyph", "mark", "nm", "car"],
       "skeleton": "<button class=\"pickbtn\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"mark\">CL</span><span class=\"nm\">Claude Code</span><span class=\"car\">▾</span></button>",
       "tokens": ["--r", "--border-strong", "--muted", "--bg"],
       "geometry": { "height": "36px", "width": "100%", "menuWidth": "matches trigger" },
@@ -255,6 +255,7 @@
       "skeleton": "<div class=\"scrim-dialog\"></div>",
       "tokens": ["--ink"],
       "geometry": { "dialog": "color-mix(--ink 26%, transparent)", "drawer": "lighter base .scrim" },
+      "states": ["closed", "open"],
       "dont": ["one scrim for both ranks", "a blurred backdrop"]
     },
     {
@@ -265,6 +266,7 @@
       "classes": [":focus-visible"],
       "skeleton": "outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-xs)",
       "tokens": ["--ink", "--r-xs"],
+      "states": ["default", "focus-visible"],
       "dont": ["outline: none without a replacement", "the accent as a focus ring", "a ring that is also the selection halo"]
     }
   ],
