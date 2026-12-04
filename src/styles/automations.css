@@ -1,0 +1,2313 @@
+/* Automations — the eighth destination.
+   Every value resolves to a declaration in `tokens.css`, so no colour, radius or
+   type step is introduced by this feature. Two scopes, deliberately:
+
+   - `.automations-page` is the page: the list, the month, the automation's own
+     page and their three shared states.
+   - `.automation-dialog` is the composer, because `.hint`, `.fld`, `.err` and
+     `.kinds` already belong to other sheets (`.hint` there is a filter pill, not
+     a sentence under a field) and a rule that repaints a shared class from here
+     would move somebody else's page.
+
+   The grid is the point of the list: `.ahead` and `.arow` both read `--at`, so a
+   column cannot drift between the head and a row. Seven tracks, because the
+   leading icon column is a track of its own and not part of the name. */
+
+/* ── the stage ────────────────────────────────────────────────────────── */
+/* The goals stage's own rule, mirrored: the sky is a child of the view and fills
+   it, and the page above it is opaque to nothing but its own content. The detail
+   page is itself `.automations-page`, so the bar and the wrap are lifted instead. */
+.view.detail-view.automations-stage {
+  position: relative;
+  min-height: 100%;
+  /* `flow-root`, for one measured reason: the page wrapper's `margin-top: 20px`
+     (the shell's reading-measure rule) used to *collapse through* this element —
+     its own top margin is zero and it has no border or padding up there — so the
+     whole stage slid 20 px down and a 20 px strip of the scroller's background
+     showed above the sky. A block formatting context keeps the margin inside,
+     which is what the goals stage gets for free from its sticky sub-nav. */
+  display: flow-root;
+}
+.view.detail-view.automations-stage > .goals-sky {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  margin: 0;
+  z-index: 0;
+}
+.view.detail-view.automations-stage > .automations-page,
+.view.detail-view.automations-stage > .entp-bar,
+.view.detail-view.automations-stage > .dwrap {
+  position: relative;
+  z-index: 1;
+}
+/* The header arrives once, then stays still: a page whose title keeps moving is a
+   page you cannot read, and motion under a sticky glass bar is the app's answer to
+   "alive" — the sky already drifts behind it. */
+.automations-page .page-head {
+  animation: automation-head-in 220ms ease-out both;
+}
+@keyframes automation-head-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ── the page and its head ────────────────────────────────────────────── */
+.automations-page {
+  display: grid;
+  gap: 0;
+  /* a containing block, so nothing on this page measures itself against the
+     window by accident (the draft's toast bug, §2.9) */
+  position: relative;
+}
+.automations-page .board-eyebrow {
+  margin: 0 0 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .board-eyebrow b {
+  font-weight: 400;
+  padding: 0 2px;
+}
+/* Over the stage's sky, not on a white card: `--muted` on the brightest part of
+   the gradient is 4.3:1, and this copy is the page's only explanation. `--ink-2`
+   is the app's secondary ink and clears 8:1 on the same bed. */
+.automations-page .page-sub {
+  margin: 4px 0 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  max-width: 68ch;
+}
+.automations-page .page-sub b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.automations-page .head-actions {
+  flex-wrap: wrap;
+}
+.automations-page .ctx-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.automations-page .ctx-note b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.automations-page .grow-r {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── the list you scan ────────────────────────────────────────────────── */
+.automations-page .alist {
+  --at: 26px minmax(0, 1fr) 150px 190px 104px 108px 26px;
+}
+.automations-page .ahead,
+.automations-page .arow {
+  display: grid;
+  grid-template-columns: var(--at);
+  align-items: center;
+  gap: 12px;
+}
+.automations-page .ahead {
+  padding: 7px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .arows {
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--r) var(--r);
+  overflow: hidden;
+  background: var(--bg);
+}
+.automations-page .arow {
+  /* pinned, never derived: a skeleton is measured against this, and a 38 px
+     skeleton against a 59 px row makes the whole table jump when the read lands */
+  min-height: 59px;
+  padding: 11px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background 140ms ease;
+}
+.automations-page .arow:first-child {
+  border-top: 0;
+}
+.automations-page .arow:hover {
+  background: var(--surface);
+}
+.automations-page .arow[aria-disabled='true'] .ico {
+  opacity: 0.6;
+}
+/* "the dialog closes first, then the row inserts at its sorted position" */
+.automations-page .arow.is-new {
+  animation: arow-in 180ms ease-out both;
+}
+@keyframes arow-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* ── one icon per automation, in a tile ───────────────────────────────── */
+.automations-page .ico {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  color: var(--ink-2);
+}
+.automations-page .ico svg {
+  width: 13px;
+  height: 13px;
+}
+.automations-page .ico--lg {
+  width: 26px;
+  height: 26px;
+}
+.automations-page .ico--lg svg {
+  width: 15px;
+  height: 15px;
+}
+.automations-page .ico--xs {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-2xs);
+}
+.automations-page .ico--xs svg {
+  width: 10px;
+  height: 10px;
+}
+/* A glyph is an SVG; an emoji is type. Both sit in the same 22 px tile. */
+.automations-page .ico-em {
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+.automations-page .ico--xs .ico-em {
+  font-size: var(--fs-meta);
+}
+.automations-page .ico--lg .ico-em {
+  font-size: var(--fs-body);
+}
+
+/* ── the row's cells ──────────────────────────────────────────────────── */
+.automations-page .nm {
+  min-width: 0;
+}
+.automations-page .nm b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .nm span {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .ent .mark {
+  /* a face at the size the table gives it: 24 px, mood badge included (§2.11) */
+  width: 24px;
+  height: 24px;
+}
+.automations-page .ent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.automations-page .ent-nm {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .c-trg {
+  min-width: 0;
+}
+.automations-page .trg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.automations-page .trg svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--muted);
+}
+.automations-page .trg .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .trg .t b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.automations-page .trg .t em {
+  font-style: normal;
+  color: var(--muted);
+}
+.automations-page .c-last {
+  min-width: 0;
+}
+.automations-page .c-last .when {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.automations-page .c-last .when em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  color: var(--muted);
+}
+.automations-page .c-last .state {
+  display: inline-flex;
+}
+
+/* ── a status chip: a word first, a colour second ─────────────────────── */
+.automations-page .tag,
+.automation-dialog .tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border-radius: var(--r-xs);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.automations-page .tag[data-st='active'],
+.automation-dialog .tag[data-st='active'] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.automations-page .tag[data-st='paused'],
+.automation-dialog .tag[data-st='paused'] {
+  color: var(--ink-2);
+  background: var(--surface-2);
+}
+.automations-page .tag[data-st='blocked'],
+.automation-dialog .tag[data-st='blocked'] {
+  color: var(--danger);
+  background: var(--surface);
+  /* the dashed edge is the second signal: it survives a monochrome print, and
+     62 % is the lightest danger mix that clears 3:1 against this surface */
+  border: 1px dashed color-mix(in oklab, var(--danger) 62%, var(--border-strong));
+}
+.automations-page .tag[data-st='archived'],
+.automation-dialog .tag[data-st='archived'] {
+  color: var(--muted);
+  background: transparent;
+}
+
+/* ── the row's menu ───────────────────────────────────────────────────── */
+.automations-page .tmenu {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease;
+  position: relative;
+}
+/* a 26 px box drawn, a 42 px target felt (§6.3) */
+.automations-page .tmenu::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.automations-page .arow:hover .tmenu,
+.automations-page .arow:focus-within .tmenu,
+.automations-page .tmenu[aria-expanded='true'] {
+  opacity: 1;
+}
+.automations-page .tmenu:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.tmenu-pop[data-for='automation'] {
+  position: fixed;
+  z-index: 110;
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--ink) 14%, transparent);
+}
+.tmenu-pop[data-for='automation'] button {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+.tmenu-pop[data-for='automation'] button:hover,
+.tmenu-pop[data-for='automation'] button:focus-visible {
+  background: var(--surface-2);
+}
+.tmenu-pop[data-for='automation'] button + button {
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.tmenu-pop[data-for='automation'] button[data-tone='danger'] {
+  color: var(--danger);
+}
+
+/* ── loading, empty, refused ──────────────────────────────────────────── */
+.automations-page .skel {
+  display: block;
+  border-radius: var(--r-xs);
+  background: var(--skel);
+  animation: skel-pulse 1400ms ease-in-out infinite;
+}
+@keyframes skel-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.automations-page .blank {
+  padding: 30px 22px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  text-align: center;
+}
+.automations-page .blank svg {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+.automations-page .blank h3 {
+  margin: 10px 0 6px;
+  font-size: var(--fs-h6);
+  font-weight: 600;
+}
+.automations-page .blank p {
+  margin: 0 auto;
+  max-width: 58ch;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.automations-page .blank .row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.automations-page .cxns {
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.automations-page .cxn {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.automations-page .cxn:first-child {
+  border-top: 0;
+}
+.automations-page .cxn:hover {
+  background: var(--surface);
+}
+.automations-page .cxn-mk {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automations-page .cxn-b {
+  min-width: 0;
+  flex: 1;
+}
+.automations-page .cxn-b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automations-page .cxn-b span {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automations-page .cxn-b .uses {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+/* It cannot be a `<button>`: `.cxn` is one, and a button inside a button is the
+   nesting bug DESIGN.md names. So it is a span drawn as the affordance it means —
+   a pill that lights up when the row it belongs to is hovered. */
+.automations-page .cxn .go {
+  flex: none;
+  align-self: center;
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-2);
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.automations-page .cxn:hover .go,
+.automations-page .cxn:focus-visible .go {
+  border-color: var(--field-edge);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.automations-page .errbar,
+.automation-dialog .errbar {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 34%, var(--bg));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+}
+.automations-page .errbar svg,
+.automation-dialog .errbar svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 3px;
+  color: var(--danger);
+}
+.automations-page .errbar b,
+.automation-dialog .errbar b {
+  font-size: var(--fs-small);
+  color: var(--danger);
+}
+.automations-page .errbar p,
+.automation-dialog .errbar p {
+  margin: 2px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.automations-page .err-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.automations-page .notebar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.automations-page .notebar svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ink-2);
+}
+.automations-page .notebar p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.automations-page .notebar b {
+  color: var(--ink);
+}
+.automations-page .notebar .grow-r {
+  margin-left: auto;
+}
+.automations-page .pempty {
+  margin: 0;
+  padding: 22px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--fs-small);
+  color: var(--muted);
+  text-align: center;
+}
+.automations-page .pempty b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* ── the dialog: one surface, two branches ────────────────────────────── */
+.automation-dialog {
+  width: min(620px, 100% - 32px);
+  max-height: min(92vh, 900px);
+}
+.automation-dialog .mo-head {
+  padding: 18px 18px 0;
+}
+.automation-dialog .mo-head h2 {
+  margin: 0;
+  font-size: var(--fs-h5);
+  font-weight: 600;
+}
+.automation-dialog .mo-head p {
+  margin: 4px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automation-dialog .mo-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.automation-dialog .mo-x:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.automation-dialog .mo-body {
+  padding: 16px 18px;
+  overflow: auto;
+}
+.automation-dialog .mo-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.automation-dialog .mo-foot .why {
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automation-dialog .samples-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.automation-dialog .samples-bar-h {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* In the flow, above the first field: a sample fills the form, so it belongs where
+   the form begins — not in a menu, and not only on a page that has no rows yet. */
+.automation-dialog .samples-panel {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.automation-dialog .samples-h {
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automation-dialog .samples-h span {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.automation-dialog .sample {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.automation-dialog .sample:first-of-type {
+  border-top: 0;
+}
+.automation-dialog .sample:hover {
+  background: var(--surface-2);
+}
+.automation-dialog .sample-mk {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .sample-b {
+  min-width: 0;
+  flex: 1;
+}
+.automation-dialog .sample-b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automation-dialog .sample-b span {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automation-dialog .sample-b .uses {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .sample-go {
+  flex: none;
+  align-self: center;
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-2);
+}
+.automation-dialog .sample:hover .sample-go {
+  border-color: var(--field-edge);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.automation-dialog .fld {
+  margin-bottom: 14px;
+}
+/* the label line carries the row's icon picker, so the five glyphs cost no field */
+.automation-dialog .fld-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+.automation-dialog .fld-head > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automation-dialog .fld-head > label b {
+  color: var(--danger);
+  font-weight: 400;
+}
+/* One tile, and a popover that holds the emoji drawer. The tile shows the emoji the
+   row will wear; the drawer is `EmojiDrawer`, the same component the entity page
+   opens, so "cat" finds the same cat in both places. */
+.automation-dialog .iconpick {
+  position: relative;
+  display: flex;
+}
+.automation-dialog .iconpick-b {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  cursor: pointer;
+}
+.automation-dialog .iconpick-b:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.automation-dialog .iconpick-b[aria-expanded='true'] {
+  border-color: var(--field-edge);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.automation-dialog .iconpick .ico {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  color: var(--ink-2);
+}
+.automation-dialog .iconpick .ico-em {
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+/* In the flow, not over it: a popover here covered the Name input, and two rounded
+   fields a pixel apart read as two inputs. The panel sits under its own field, the
+   way the entity page's drawer sits inside its mark popover. */
+.automation-dialog .iconpick-panel {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.automation-dialog .iconpick-h {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automation-dialog .iconpick-h span {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+/* `.modal input[type="text"]` is the wizard's field grammar and it applies to every
+   text input inside a dialog — including the drawer's search, which then drew a
+   second border inside its own label: one field with two outlines is the "double
+   input" this rule removes. The search is a search, not a field. */
+.automation-dialog .mk-find input[type='text'] {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  height: auto;
+  padding: 0;
+}
+.automation-dialog .iconpick-panel .mk-finder {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  max-height: 240px;
+  overflow: auto;
+}
+.webhook-section {
+  display: block;
+  margin-top: 10px;
+}
+.webhook-section .events-fld {
+  margin: 14px 0 0;
+}
+.webhook-section .rotate-open {
+  margin: 0 4px;
+}
+.automation-dialog .fld > label {
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automation-dialog .fld > label b {
+  color: var(--danger);
+  font-weight: 400;
+}
+.automation-dialog .fld .acct-input {
+  width: 100%;
+}
+/* The composer is portable because the host pays for its box: the border, the focus
+   ring and the error edge are this dialog's, the `/` and `@` menu are the composer's. */
+.automation-dialog .cm {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.automation-dialog .cm:hover {
+  border-color: var(--field-edge);
+}
+.automation-dialog .cm:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.automation-dialog .cm[data-state='error'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+/* The same box as the goal's sentence field, to the pixel: same padding, same
+   64 px floor, same reading size, same hint row inside the frame. Only the box is
+   copied — the `/` menu, the tokens and the growth are the composer's. */
+.automation-dialog .cm-composer {
+  padding: 8px 10px 6px;
+}
+.automation-dialog .cm-composer .slash-compose {
+  width: 100%;
+}
+.automation-dialog .cm-composer .slash-input {
+  min-height: 64px;
+  padding: 0;
+  font-size: var(--fs-small);
+}
+.automation-dialog .cm-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  row-gap: 4px;
+  flex-wrap: wrap;
+  min-height: 30px;
+  padding: 0 10px 6px;
+}
+.automation-dialog .cm-hint {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automation-dialog .cm-hint.danger {
+  color: var(--danger);
+}
+.automation-dialog textarea.acct-input {
+  height: auto;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  resize: vertical;
+}
+.automation-dialog .acct-input[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.automation-dialog .hint,
+.webhook-section .hint {
+  display: block;
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.automation-dialog .hint b,
+.webhook-section .hint b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.automation-dialog .err {
+  display: block;
+  margin-top: 5px;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+/* The entity field is `PickMenu` with `class="field-select"` — the goal dialog's
+   "Planned by", unchanged: one border, the full width, the mark at 16 px. */
+.automation-dialog .field-select .pickbtn[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.automation-dialog .kinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.automation-dialog .kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+.automation-dialog .kind svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.automation-dialog .kind:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.automation-dialog .kind[aria-pressed='true'] {
+  border-color: var(--field-edge);
+  background: var(--surface);
+}
+.automation-dialog .kind[aria-pressed='true'] svg {
+  color: var(--ink);
+}
+
+/* ── the two dials ────────────────────────────────────────────────────── */
+/* `ScheduleEditor`'s own root owns its look, not the dialog that first mounted it:
+   the page's edit draws the same component, and a schedule that is styled in one
+   host and bare in the other is two schedules. Prefixed with `.sched` so the
+   generic `.time`, `.days` and `.day` names stay this component's. */
+.sched {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sched-row + .sched-row {
+  margin-top: 10px;
+}
+.sched-lab {
+  width: 42px;
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sched .time {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sched .time input {
+  width: 46px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+.sched .time input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.sched .time .sep {
+  color: var(--muted);
+}
+.sched .time .tz {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.sched .days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sched .day {
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.sched .day:hover {
+  border-color: var(--border-strong);
+}
+.sched .day[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.sched .preview {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.sched .preview svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-ink);
+}
+.sched .preview p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.sched .preview p b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.sched .preview .next {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* ── output, two cards ────────────────────────────────────────────────── */
+.automation-dialog .radios {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.automation-dialog .radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.automation-dialog .radio:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.automation-dialog .radio[aria-checked='true'] {
+  border-color: var(--field-edge);
+  background: var(--surface);
+}
+.automation-dialog .radio .dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  margin-top: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.automation-dialog .radio[aria-checked='true'] .dot {
+  border-color: var(--ink);
+  background: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+.automation-dialog .radio .tx b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automation-dialog .radio .tx span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ── the webhook branch ───────────────────────────────────────────────── */
+.webhook-section .hook {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.webhook-section .hook code {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.webhook-section .hook code b {
+  color: var(--accent-ink);
+  font-weight: 400;
+}
+.webhook-section .events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.webhook-section .ev {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.webhook-section .ev[aria-pressed='true'] {
+  border-color: var(--field-edge);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* ── deliveries: five columns, the row grammar again ──────────────────── */
+/* Four tracks, not five: a delivery has four facts and no menu — the drawing's
+   fifth column held a `⋯` with nothing behind it. The widths are the page's
+   right column (406 px), not the dialog's 620: 74 + 88 + 92 + gaps overflowed a
+   panel that narrow, which is what made the columns collide. */
+.automation-dialog .dl,
+.automations-page .dl {
+  --dt: 58px minmax(0, 1fr) 58px 96px;
+  /* `.dl` is cards.css's definition list — an 88px/1fr grid. This is the row
+     grammar instead, so the block itself is not a grid: its head and rows are. */
+  display: block;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.automation-dialog .dl-h,
+.automation-dialog .dl-r,
+.automations-page .dl-h,
+.automations-page .dl-r {
+  display: grid;
+  grid-template-columns: var(--dt);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+}
+.automation-dialog .dl-h,
+.automations-page .dl-h {
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automation-dialog .dl-r,
+.automations-page .dl-r {
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .dl-r .ev-n,
+.automations-page .dl-r .ev-n {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automation-dialog .dl-empty,
+.automations-page .dl-empty {
+  padding: 10px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+/* ── one run, opened ──────────────────────────────────────────────────── */
+/* The thread's timeline frame (`.td`), one run wide: same head, same Gantt, same
+   outline and pane, same foot. A run is the same question about the same kind of
+   process, so it wears the same clothes. */
+.run-td {
+  width: min(980px, 96vw);
+  height: min(760px, 92vh);
+  max-height: min(92vh, 760px);
+}
+.run-td .td-id h2 .td-sub {
+  color: var(--muted);
+}
+.run-shelf {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.run-shelf header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.run-shelf h3 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.run-shelf h3 span {
+  margin-left: 4px;
+  color: var(--muted);
+}
+.run-shelf header p {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.run-shelf header p b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.run-shelf .run-wrote {
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-shelf .run-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.run-shelf li:first-child .run-file {
+  border-top: 0;
+}
+.run-shelf .run-file:hover {
+  background: var(--surface);
+}
+.run-shelf .run-file svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ink-2);
+}
+.run-shelf .run-file-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-shelf .run-file-meta {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automation-dialog.run-dialog .mo-head p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automation-dialog .run-h-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-loading {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.automation-dialog .run-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.automation-dialog .run-facts dt {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automation-dialog .run-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.automation-dialog .run-facts dd.mono {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-sec {
+  margin: 0 0 16px;
+}
+.automation-dialog .run-sec h3 {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automation-dialog .run-prompt,
+.automation-dialog .run-out {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.automation-dialog .run-out-err {
+  border-color: color-mix(in oklab, var(--danger) 34%, var(--border));
+  color: var(--danger);
+}
+.automation-dialog .run-tl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.automation-dialog .run-tl-row {
+  display: grid;
+  grid-template-columns: 58px 58px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automation-dialog .run-tl-row:first-child {
+  border-top: 0;
+}
+.automation-dialog .run-tl-row[data-kind='exit'] {
+  background: var(--surface);
+}
+.automation-dialog .run-tl-row[data-kind='stderr'] {
+  color: var(--danger);
+}
+.automation-dialog .run-tl-at,
+.automation-dialog .run-tl-kind {
+  color: var(--muted);
+}
+.automation-dialog .run-tl-tx {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── the narrow confirmation ──────────────────────────────────────────── */
+.automation-dialog.rotate-dialog {
+  width: min(430px, 100% - 32px);
+}
+.automation-dialog.rotate-dialog .mo-foot .btn-danger[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── the automation's own page ────────────────────────────────────────── */
+/* The entity page's hero, reused whole: its dark band, its pixel field, its
+   `--hero` hue, its chips. Only the face is this page's — the automation's own
+   emoji tile, standing where the entity's mark picker stands. */
+.automations-page .automation-hero {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+.automations-page .automation-face {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: var(--fs-h3);
+  line-height: 1;
+}
+.automations-page .automation-face .ico {
+  border: 0;
+  background: none;
+  width: auto;
+  height: auto;
+}
+.automations-page .automation-face .ico-em {
+  /* an emoji carries its own padding, so it takes the biggest ladder step to sit
+     with the weight of the entity page's 44 px mark in the same 52 px slot */
+  font-size: var(--fs-h1);
+}
+.automations-page .automation-hero .entp-title h1 {
+  overflow-wrap: anywhere;
+}
+.automations-page .automation-hero .entp-chips .mark {
+  width: 16px;
+  height: 16px;
+}
+:root:not([data-theme='dark']) .automations-page .automation-face {
+  background: color-mix(in oklab, #fff 72%, transparent);
+  border-color: color-mix(in oklab, var(--hero) 26%, var(--border));
+}
+.automations-page.automation-view {
+  /* the containing block the toast measures itself against */
+  position: relative;
+}
+.automations-page .entp-bar .ttl {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .dwrap {
+  padding: 22px 0 60px;
+}
+.automations-page .dgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.automations-page .dcol {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.automations-page .panel {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  overflow: hidden;
+}
+.automations-page .panel-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.automations-page .panel-h .t {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automations-page .panel-h .sm {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .panel-b {
+  padding: 12px;
+}
+.automations-page .prompt {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.6;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+}
+.automations-page .trgrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.automations-page .trgrow:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.automations-page .trgrow .mk2 {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  color: var(--ink-2);
+}
+.automations-page .trgrow .mk2 svg {
+  width: 12px;
+  height: 12px;
+}
+.automations-page .trgrow .b {
+  min-width: 0;
+  flex: 1;
+}
+.automations-page .trgrow .b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automations-page .trgrow .b span {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .props {
+  margin: 0;
+}
+.automations-page .prop {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+.automations-page .prop:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.automations-page .prop dt {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .prop dd {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.automations-page .prop dd.mono {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+/* Three tracks, because a run has three facts a reader uses: when it started,
+   what it did, and how long it took. The trigger column is gone: on an
+   automation's own page every run was started the same way, so it printed the same
+   word eight times and pushed the two columns that differ into the margins. The
+   head and the rows are the list's grammar — `.ahead` over `.arow` — so the log
+   reads as part of this page rather than a table inside a panel. */
+/* the edit form: one column of labelled controls, in the panel it replaces */
+.automations-page .pedit .pf {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 12px;
+}
+.automations-page .pedit .pf > span,
+.automations-page .pedit .pf > label {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .pedit .pf-h {
+  font-size: var(--fs-micro);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.automations-page .pedit .acct-input {
+  width: 100%;
+  height: 36px;
+}
+.automations-page .pedit .sched {
+  margin-top: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.automations-page .pedit .pf-err {
+  margin: 0 0 10px;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.automations-page .pedit .pf-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.automations-page .runs {
+  --rt: 132px minmax(0, 1fr) 138px 72px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.automations-page .run-h,
+.automations-page .run-r {
+  display: grid;
+  grid-template-columns: var(--rt);
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+}
+.automations-page .run-h {
+  height: 28px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .run-r {
+  /* the row is a box with two controls in it: a stretched opener for the run, and a
+     real button for the artifact it wrote. A button may not contain a button, and a
+     row that contains one cannot be one either. */
+  position: relative;
+  min-height: 40px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  transition: background 140ms ease;
+}
+.automations-page .run-r:hover {
+  background: var(--surface);
+}
+.automations-page .run-open {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.automations-page .run-open:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.automations-page .run-r > span {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.automations-page .run-wrote-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  pointer-events: auto;
+}
+.automations-page .run-art {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.automations-page .run-art svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.automations-page .run-art span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .run-art:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.automations-page .run-wrote-cell em {
+  margin-left: 2px;
+  font-style: normal;
+  color: var(--muted);
+}
+.automations-page .run-r:hover {
+  background: var(--surface);
+}
+.automations-page .run-r .why {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .run-r > :last-child {
+  justify-self: end;
+}
+.automations-page .runs-empty {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.automations-page .lnk {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  text-align: left;
+  cursor: pointer;
+}
+.automations-page .lnk:hover {
+  text-decoration: underline;
+}
+.automations-page .danger-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── the answer to Run now ────────────────────────────────────────────── */
+/* `position: fixed` **and** teleported: the box this toast means is the corner of
+   the window you are looking at, and the page under it is a scroller. Two traps,
+   both paid for here — an absolute toast inside the page parks itself at the
+   bottom of 3000 px of content, and a toast that is a child of `.detail-view`
+   inherits that rule's reading measure (it measured 1180 × 67 instead of 352). */
+.automation-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: min(352px, 100% - 44px);
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  box-shadow: 0 20px 46px -20px rgba(10, 10, 10, 0.44);
+  animation: toast-in 160ms ease-out both;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.automation-toast .tb {
+  min-width: 0;
+  flex: 1;
+}
+.automation-toast b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automation-toast p {
+  margin: 3px 0 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ── the month ────────────────────────────────────────────────────────── */
+.automations-page .calbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.automations-page .calnav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.automations-page .calnav button[aria-label] {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.automations-page .calnav button[aria-label]:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.automations-page .calnav .mo {
+  min-width: 132px;
+  padding: 0 4px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.automations-page .cal {
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+  background: var(--bg);
+}
+.automations-page .cal-h,
+.automations-page .cal-g {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.automations-page .cal-h {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.automations-page .cal-h span {
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.automations-page .cday {
+  min-height: 104px;
+  padding: 6px 7px 7px;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  min-width: 0;
+}
+.automations-page .cday:nth-child(7n + 1) {
+  border-left: 0;
+}
+.automations-page .cday:nth-child(-n + 7) {
+  border-top: 0;
+}
+.automations-page .cday.is-out {
+  background: var(--surface);
+}
+.automations-page .cday.is-today {
+  background: color-mix(in oklab, var(--accent) 12%, var(--bg));
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.automations-page .dnum {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink);
+}
+.automations-page .cday.is-out .dnum {
+  color: var(--muted);
+}
+.automations-page .cday.is-today .dnum b {
+  font-weight: 600;
+}
+.automations-page .dnum .wk {
+  margin-left: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.automations-page .cev {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 3px;
+  border-radius: var(--r-2xs);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: var(--fs-micro);
+  min-width: 0;
+}
+.automations-page .cev:hover {
+  background: var(--surface-2);
+}
+.automations-page .cev .cn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* state is weight and lightness first, colour second; blocked is the one place
+   colour carries meaning, and it is red *text*, not a red dot */
+.automations-page .cev.is-up .cn {
+  color: var(--ink);
+  font-weight: 500;
+}
+.automations-page .cev.is-blocked .cn {
+  color: var(--danger);
+}
+.automations-page .cmore {
+  margin-top: 2px;
+  padding: 2px 3px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.automations-page .cmore:hover {
+  color: var(--ink);
+}
+.automations-page .clegend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .clegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.automations-page .clegend i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-2xs);
+}
+
+/* the agenda: the same records, rotated, below 720 */
+.automations-page .agenda {
+  display: none;
+}
+.automations-page .aday {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+.automations-page .aday:first-child {
+  border-top: 0;
+}
+.automations-page .aday-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .aday-h b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.automations-page .aev {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-radius: var(--r-xs);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: var(--fs-small);
+}
+.automations-page .aev:hover {
+  background: var(--surface);
+}
+.automations-page .aev .at {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  width: 40px;
+  flex: none;
+}
+.automations-page .aev .an {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 1180: the entity keeps its face and loses its word ───────────────── */
+@media (max-width: 1180px) {
+  .automations-page .alist {
+    --at: 26px minmax(0, 1fr) 26px 150px 104px 108px 26px;
+  }
+  .automations-page .ent-nm {
+    display: none;
+  }
+  .automations-page .dgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .automations-page .cday {
+    min-height: 92px;
+  }
+}
+
+/* ── 820: no header row at all, not a header hidden ───────────────────── */
+@media (max-width: 820px) {
+  .automations-page .ahead {
+    display: none;
+  }
+  /* the head is deleted, not hidden, so the list becomes the whole sheet and the
+     icon tile keeps its own column — it is the leading 26 px, not part of the
+     name (§6.1) */
+  .automations-page .alist {
+    --at: 26px minmax(0, 1fr) 150px 104px 26px;
+  }
+  .automations-page .arows {
+    border-top: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .automations-page .c-agent,
+  .automations-page .c-last {
+    display: none;
+  }
+  .automations-page .page-head {
+    margin-bottom: 18px;
+  }
+}
+
+/* ── 720: the month becomes an agenda ────────────────────────────────── */
+@media (max-width: 720px) {
+  .automations-page .cal {
+    border: 0;
+    background: none;
+  }
+  .automations-page .cal-h,
+  .automations-page .cal-g {
+    display: none;
+  }
+  .automations-page .agenda {
+    display: block;
+  }
+  /* the legend describes the grid — a bed for today and a muted "outside" — and
+     neither of those exists in the agenda */
+  .automations-page .clegend {
+    display: none;
+  }
+  .automations-page .calbar {
+    align-items: flex-start;
+  }
+  .automations-page .calnav .mo {
+    min-width: 0;
+    flex: 1;
+    text-align: center;
+  }
+}
+
+/* ── 600: two lines a row, and the icon keeps its column ──────────────── */
+@media (max-width: 600px) {
+  .automations-page .alist {
+    --at: minmax(0, 1fr) 26px;
+  }
+  .automations-page .arow {
+    grid-template-columns: 26px minmax(0, 1fr) 26px;
+    grid-template-areas:
+      'ico nm st'
+      'ico trg st';
+    row-gap: 2px;
+  }
+  .automations-page .arow .ico {
+    grid-area: ico;
+  }
+  .automations-page .arow .nm {
+    grid-area: nm;
+  }
+  .automations-page .arow .c-trg {
+    grid-area: trg;
+  }
+  .automations-page .arow .c-st {
+    grid-area: st;
+    justify-self: end;
+  }
+  /* the row is the link, and the actions belong on the page it opens */
+  .automations-page .arow .tmenu {
+    display: none;
+  }
+  /* Two lines, not three: the sub-line's `writes an artifact · run by …` is the
+     first thing a 332 px row can afford to lose, and the trigger is the last —
+     it is what the row is scanned for (§6.1). */
+  .automations-page .arow .nm > span {
+    display: none;
+  }
+  .automations-page .arow .c-trg {
+    margin-top: 2px;
+  }
+  .automations-page .head-actions {
+    width: 100%;
+  }
+  .automations-page .automations-seg {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .automation-dialog {
+    width: min(100% - 20px, 620px);
+  }
+  .automations-page .dhead {
+    flex-direction: column;
+  }
+  .automations-page .tdmenu::after {
+    inset: -11px;
+  }
+}
+
+/* ── 400: the phone keeps its padding and its labels ──────────────────── */
+@media (max-width: 400px) {
+  .automations-page .arow {
+    padding: 11px 10px;
+  }
+  .automations-page .dl {
+    --dt: 64px minmax(0, 1fr) 64px;
+  }
+  .automations-page .dl-h .c-lat,
+  .automations-page .dl-r .c-lat {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .automations-page .arow,
+  .automations-page .tmenu,
+  .automation-dialog .kind,
+  .automation-dialog .radio,
+  .automation-dialog .day {
+    transition-duration: 1ms;
+  }
+  .automations-page .skel {
+    animation: none;
+  }
+  .automations-page .arow.is-new,
+  .automations-page .page-head,
+  .automation-toast {
+    animation: none;
+  }
+}

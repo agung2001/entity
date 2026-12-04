@@ -1,10 +1,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import EmojiDrawer from '@/components/EmojiDrawer.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import {
   COLORS,
-  EMOJI_GROUPS,
   MOODS,
   SHAPES,
   colorById,
@@ -16,7 +16,6 @@ import {
   setMark,
   shapeById,
 } from '@/composables/entityMark'
-import { matchesQuery } from '@/composables/search'
 import { hub } from '@/stores/hub'
 
 /**
@@ -34,10 +33,8 @@ const props = defineProps({
 
 const open = ref(false)
 const drawerOpen = ref(false)
-const query = ref('')
-const group = ref('all')
 const root = ref(null)
-const searchInput = ref(null)
+const drawer = ref(null)
 const wheel = ref(null)
 const dragging = ref(false)
 const wheelHue = ref(78)
@@ -91,18 +88,6 @@ watch(
   { immediate: true },
 )
 
-const groups = computed(() => [
-  { id: 'all', label: 'All' },
-  ...EMOJI_GROUPS.map((item) => ({ id: item.id, label: item.label })),
-])
-
-const results = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  return EMOJI_GROUPS.filter((item) => group.value === 'all' || item.id === group.value)
-    .flatMap((item) => item.items.map((emoji) => ({ ...emoji, groupLabel: item.label })))
-    .filter((emoji) => !q || emoji.glyph === q || matchesQuery(`${emoji.name} ${emoji.keywords}`, q))
-})
-
 function toggle() {
   open.value = !open.value
   if (!open.value) drawerOpen.value = false
@@ -112,7 +97,7 @@ async function toggleFinder() {
   drawerOpen.value = !drawerOpen.value
   if (drawerOpen.value) {
     await nextTick()
-    searchInput.value?.focus()
+    drawer.value?.focus?.()
   }
 }
 
@@ -292,69 +277,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         </button>
       </div>
 
-      <div v-if="drawerOpen" id="mkfinder" class="mk-finder">
-        <label class="mk-find">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.6" />
-            <path d="M10.5 10.5L14 14" />
-          </svg>
-          <input
-            ref="searchInput"
-            v-model="query"
-            type="text"
-            placeholder="Find an emoji — cat, rocket, brain…"
-            spellcheck="false"
-            aria-label="Find an emoji"
-          />
-          <button
-            v-if="query"
-            class="mk-clear"
-            type="button"
-            aria-label="Clear the emoji search"
-            @click="query = ''"
-          >
-            <svg width="10" height="10" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M2 2l8 8M10 2l-8 8" />
-            </svg>
-          </button>
-        </label>
-
-        <div class="mk-cats" role="group" aria-label="Emoji groups">
-          <button
-            v-for="g in groups"
-            :key="g.id"
-            class="mk-cat"
-            type="button"
-            :aria-pressed="group === g.id ? 'true' : 'false'"
-            @click="group = g.id"
-          >
-            {{ g.label }}
-          </button>
-        </div>
-
-        <div
-          v-if="results.length"
-          class="mk-emoji-grid"
-          role="radiogroup"
-          aria-label="Emoji"
-          @keydown="arrowNav($event, '.mk-emoji')"
-        >
-          <button
-            v-for="item in results"
-            :key="item.glyph"
-            class="mk-emoji"
-            type="button"
-            role="radio"
-            :aria-checked="activeGlyph === item.glyph ? 'true' : 'false'"
-            :aria-label="item.name"
-            :title="`${item.name} · ${item.groupLabel}`"
-            @click="chooseEmoji(item)"
-          >
-            {{ item.glyph }}
-          </button>
-        </div>
-        <p v-else class="mk-none">No emoji matches “{{ query }}”. Try a mood, an animal or a tool.</p>
-      </div>
+      <EmojiDrawer
+        v-if="drawerOpen"
+        id="mkfinder"
+        ref="drawer"
+        label="Entity mark"
+        :model-value="activeGlyph"
+        @pick="chooseEmoji"
+      />
 
       <p class="lbl">Colour</p>
       <div class="mk-sw" role="radiogroup" aria-label="Colour" @keydown="arrowNav($event, '.mk-dot')">

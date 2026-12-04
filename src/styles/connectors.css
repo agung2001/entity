@@ -134,7 +134,12 @@
 }
 
 /* A filter segment, not a tab: the counts stay visible and both scopes are one
-   list's two halves. */
+   list's two halves.
+
+   It carries two kinds of item, and the difference is real: a `<button>` switches
+   a *filter* over one list (`aria-pressed`), an `<a>` switches the *address*
+   (`aria-current="page"`). Same material, so a reader does not have to learn two
+   controls to move between two views of the same records. */
 .seg {
   display: inline-flex;
   align-items: center;
@@ -145,7 +150,8 @@
   background: var(--surface);
   flex: 0 0 auto;
 }
-.seg button {
+.seg button,
+.seg a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -159,12 +165,20 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.seg button[aria-pressed='true'] {
+.seg button[aria-pressed='true'],
+.seg a[aria-current='page'] {
   background: var(--bg);
   color: var(--ink);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
 }
-.seg button .n {
+.seg a {
+  text-decoration: none;
+}
+.seg a:hover {
+  color: var(--ink);
+}
+.seg button .n,
+.seg a .n {
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--muted);

@@ -257,13 +257,18 @@ function reconcileLive(workspaceId, list) {
   }
 }
 
-export async function startRun({ name, prompt }) {
+/**
+ * `model` is the one field a run may take from the caller: an automation can carry
+ * its own model, and the runner uses it in place of the entity's. Everything else —
+ * the harness, the instructions, the skills — stays the entity's.
+ */
+export async function startRun({ name, prompt, model = '', note = '' }) {
   if (!hub.workspace) throw new Error('No workspace is open.')
   if (runs.starting) throw new Error('A run is already starting.')
   runs.starting = true
   runs.error = ''
   try {
-    const result = await call('run.start', { workspace: hub.workspace, name, prompt })
+    const result = await call('run.start', { workspace: hub.workspace, name, prompt, model, note })
     const agent = hub.agents.find((a) => a.id === name)
     if (agent) agent.status = 'running'
     runs.live[result.runId] = {
@@ -282,6 +287,12 @@ export async function startRun({ name, prompt }) {
   } finally {
     runs.starting = false
   }
+}
+
+/** One run's whole journal — the dialog's read. Nothing is cached: a run is read
+    when a person opens it, and a log can be long. */
+export async function readRun(runId, workspace = hub.workspace) {
+  return await call('run.read', { workspace, runId })
 }
 
 export async function cancelRun(runId) {

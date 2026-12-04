@@ -1698,6 +1698,38 @@ tokens and time per keystroke. It is not the answer:
   owns the question; the host owns the write.
 
 
+## A row may not be a button, and a skeleton's height is pinned
+
+Three classes of bug, all paid for once in the automations draft and all cheaper to
+recognise than to rediscover.
+
+- **A row that contains a control is a link, not a button.** `.arow` was a
+  `<button>` with a `.tmenu` button inside it. Chrome parses a nested button by
+  *hoisting* the inner one out, so the DOM written is not the DOM rendered: the
+  row's click target silently shrank and the menu became the row's sibling. A link
+  may contain a button; a button may not.
+- **A skeleton's height is pinned, never derived.** `padding: 11px 12px` and
+  nothing else gave a 59 px row and a **38 px** skeleton, because a skeleton has
+  one bar where a row has two lines — the table jumped when the read landed, which
+  is the one thing a skeleton exists to prevent. `min-height` is on the row and
+  the skeleton is measured against it.
+- **`position: absolute` needs the ancestor you mean, and "the page" is not a
+  box.** A toast with `right: 22px; bottom: 22px` inside a `static` `.main`
+  measured the whole window instead of a corner. Two fixes, both now the rule:
+  give the surface a positioned ancestor, and when the box you mean is the corner
+  of the window *while the page scrolls under it*, `position: fixed` names that box
+  outright rather than hoping an ancestor agrees.
+
+**A shared class name is a shared stylesheet.** The delivery log is a `.dl`, and
+`cards.css` already owns `.dl` as a two-column definition list — so its `display:
+grid` and `88px 1fr` template quietly re-laid the panel out and every column
+collided. Scoping a name (`.automations-page .dl`) does not win against another
+sheet's *layout* declarations when they do not compete; declare the display you
+mean, or pick a name. The same trap one level down: `.trgrow .b span` is a
+two-line cell rule, so a hint nested inside `.b` inherited `display: block` and the
+mono micro voice. A block with its own typography is a *sibling* of the cell, not a
+child of it.
+
 ## Common mistakes
 
 | Symptom | Rule | Where it is enforced |
@@ -1900,6 +1932,14 @@ tokens and time per keystroke. It is not the answer:
 | Delegated runs start before the person can see them | The message is sent, the reads resolve, and the runs wait: one hold per turn with Run/Cancel, and Stop, Esc and the expiry settle it the same way | `DelegationHold.vue`, `mention-ref.cjs` (`hold`), `npm test` (`chat-cancel`) |
 | A held plan can only be approved or thrown away, so a wrong count costs the whole message | The plan is a form and the revision travels on the Run: `chat.delegate` accepts `{ action: 'run', count, instruction, rows }`, and `applyPlanRevision` applies it once before any harness exists (`ponytail:` names the per-keystroke write as the upgrade path). The shortcut is the form's own window listener, not a second one in `ChatView` | `DelegationHold.vue`, `mention-ref.cjs` (`applyPlanRevision`), `npm test` (`mention-ref`, "Run starts the words and the count the card showed") |
 | A cancelled plan paints the thread as failed | A settled plan is not a harness failure: keep the Retry row, and keep `failed` off the summary | `chat-store.cjs` (`summarise`) |
+| A drawer inside a dialog draws a second border around its own search field, and the panel covers the field above it | Two causes, one symptom: `.modal input[type="text"]` is the wizard's field grammar and applies to **every** text input in a dialog (a search inside a drawer is not a field — reset its border, padding and ring), and a wide panel anchored to a small trigger lands on the next field, where two rounded edges read as two inputs. Expand the panel **in the flow**, under its own field, the way the entity page's emoji drawer does | `AutomationDialog` (`.mk-find input[type='text']`, `.iconpick-panel`) |
+| A field that takes a prompt is a plain `<textarea>`, so `/` skills and `@` mentions are typed blind | A prompt is the app's composer, not a text area: `SlashComposer` with `:show-send="false"`, and the **host** supplies the frame (border, focus ring, error edge) — a second emoji library or a second `/` menu is a second idea of what "cat" finds | `AutomationDialog` (`.cm` frame), `GoalFields` (the same box); `EmojiDrawer` is the one drawer the entity page and the automation share |
+| The six starting points live in the empty state, so they vanish the moment the first row exists | A sample is a starting point, not onboarding: one list (`src/lib/automationSamples.js`) with two doors — the empty state, and a `Load from a sample…` button inside the create dialog, where it is reachable on day two | `AutomationsView`, `AutomationDialog`, `npm run build` |
+| A log table has a column that prints the same word on every row | That is not a column: on an automation's page every run was started the same way, and `schedule` × 8 squeezed the two columns that differ into the margins. Keep the facts a reader compares — when, what it did, how long — and use the list's own head/row grammar so the log reads as part of the page | `AutomationView` (`.runs`, `--rt: 132px 1fr 72px`) |
+| A 20 px strip of the scroller's background shows above a full-bleed stage, and every element on the page measures 20 px lower than its container | A child's top margin collapses **through** a parent that has no padding, border or in-flow first child — the shell gives the page wrapper `margin-top: 20px`, so the stage itself slid down and the sky (inset 0) started below it. `display: flow-root` on the stage keeps the margin inside; the goals stage gets the same for free from its sticky sub-nav | `src/styles/automations.css` (`.view.detail-view.automations-stage`) |
+| An automation writes a `.md` page nobody can read on the shelf | A page a run produces is **HTML**, and the rule reaches the harness in the turn's *instructions* (`ARTIFACT_RULE`) — never by rewriting the member's prompt, which stays theirs. `output: 'run_only'` is not told how to write | `src/lib/runlog.js` (`ARTIFACT_RULE`), `runner-local.start({ note })`, `npm run build` |
+| A run row's artifact is a filename you cannot click, and the row that opens the run cannot also contain that button | One row, two controls: a stretched `<button>` for the run and a real artifact button above it — a button may not contain a button, and neither may a row that is one | `AutomationView` (`.run-open`, `.run-art`), `npm run build` |
+| A page has two views of one set of records and only the secondary one can reach the other | The switch sits in the same corner on **both** views, as links (`aria-current="page"`), not as buttons inside the view that happens to be secondary — a toggle only the calendar carries is a calendar you can leave and a list you cannot | `AutomationsView` / `AutomationsCalendarView` (`.seg` with `.seg a`), walked at 1440 and 360 |
 | A breadcrumb in the meta line renders zero-width | The header's meta track is ~157px; put the crumb on its own line above the title and clip it | `tests/e2e/full/20-spawn-session.spec.js` |
 | A thread title is one character per line on a phone | A hidden grid item keeps its track's `minmax` floor: size the middle track from the box (`auto` + `width: clamp()`), not from a fixed minimum | `ChatView` header |
 | The renderer names the path the main process opens | `thread.pathAction` re-derives the metadata and accepts only a member of it | `electron/rpc.cjs` |

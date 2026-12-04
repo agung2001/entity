@@ -1,4 +1,5 @@
 import { artifacts } from '@/stores/artifacts'
+import { automationCount } from '@/stores/automations'
 import { openGoalCount, openTaskCount } from '@/stores/goals'
 import { hub, liveSummaries } from '@/stores/hub'
 
@@ -35,6 +36,21 @@ export const NAV = [
        until it is archived, and 0 until the store has read (§2.7). */
     count: () => openGoalCount(),
   },
+  /* Automations is a destination and not a settings tab: a thing that fires at
+     07:00 has a state, a history and a failure the member has to see, and a state
+     you have to go into settings to see is a state nobody sees. The count is every
+     automation in the workspace — Goals already counts its open rows, so the two
+     numbers are the same kind of number. */
+  {
+    name: 'automations',
+    view: 'automations',
+    label: 'Automations',
+    /* Eight cells share a 360 px thumb bar at 45 px each; `Automations` there is
+       an ellipsis and nothing else. The short word is the tab bar's alone. */
+    short: 'Auto',
+    icon: 'clock',
+    count: () => automationCount(),
+  },
   {
     name: 'tasks',
     view: 'tasks',
@@ -61,6 +77,11 @@ const TASK_ROUTES = new Set(['tasks', 'tasks-calendar'])
 
 /** Goals keeps the plan and the archive; the backlog and the calendar moved. */
 const GOAL_ROUTES = new Set(['goals', 'goal', 'goal-new', 'goals-archive'])
+
+/** Automations is one destination with three addresses: the list, one automation
+    and the month. All three keep the rail cell pressed — the month is the list
+    transposed, not a different section. */
+export const AUTOMATION_ROUTES = new Set(['automations', 'automation', 'automations-calendar'])
 
 /** Everything that belongs to the workspace settings drawer, not to a destination. */
 export const CONFIG_ROUTES = new Set([
@@ -103,6 +124,7 @@ export function isActive(item, route) {
   if (item.name === 'news') return route.name === 'news' || route.name === 'news-item'
   if (item.panel === 'artifacts') return route.name === 'artifact' || route.name === 'artifacts'
   if (item.name === 'goals') return GOAL_ROUTES.has(String(route.name || ''))
+  if (item.name === 'automations') return AUTOMATION_ROUTES.has(String(route.name || ''))
   if (item.name === 'tasks') return TASK_ROUTES.has(String(route.name || ''))
   if (item.view === 'configurations') return CONFIG_ROUTES.has(String(route.name || ''))
   return route.name === item.name

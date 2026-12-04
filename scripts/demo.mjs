@@ -328,6 +328,11 @@ const ROUTES = {
   activity: (workspace) => `/${workspace}/settings?tab=activity`,
   artifacts: (workspace) => `/${workspace}/artifacts/spring-poster.png`,
   sound: () => '/account/sound',
+  /* The three automation surfaces: the list you scan, the page you read and the
+     month the list transposes. The id is the one `demo-profile.mjs` seeds. */
+  automations: (workspace) => `/${workspace}/automations`,
+  automation: (workspace) => `/${workspace}/automations/aut_brief01`,
+  'automations-calendar': (workspace) => `/${workspace}/automations/calendar`,
 }
 
 /* One still per connector page — `docs/connectors/<id>.md` each embeds its own. */

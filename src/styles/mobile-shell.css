@@ -202,7 +202,13 @@
   }
   .tab-track {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    /* Eight cells on the phone, out of nine destinations: Automations and Tasks
+       both joined the rail, and News yields its cell here (the rule below), so
+       the track stays eight and a 360 thumb bar keeps 45 px a cell — 1 px over
+       the 44 px floor. `max-width` below is unchanged, so a tablet gets 65 px
+       cells instead of stretching the icons to the window's edges. The visible
+       count and `NAV` change together. */
+    grid-template-columns: repeat(8, 1fr);
     width: 100%;
     max-width: 520px;
     height: var(--tabbar-h);

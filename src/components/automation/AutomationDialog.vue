@@ -1,0 +1,565 @@
+<script setup>
+/**
+ * New automation — one dialog, two branches (§2.3).
+ *
+ * The five fields are the whole object: a name, the entity the turn runs as, the
+ * prompt that turn is sent, a reason to start it, and where the answer goes. The
+ * reason is the only interesting one, and it is two dials plus a generated
+ * sentence — never a cron field.
+ *
+ * `Esc`, the scrim and `.mo-x` all call the same `close()`, through the one
+ * dismiss stack (`useDialogDismiss`); the picker inside pushes its own entry, so
+ * one `Esc` closes the menu and the next closes the dialog. The form is not live:
+ * nothing exists until `Create`, which is what the foot says.
+ *
+ * The entity field is the app's own picker (`PickMenu` with `icons="entity"`), not
+ * a second one written here: an entity is a face everywhere, and a native select
+ * or a bespoke menu would be a second identity for the same row.
+ */
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import EmojiDrawer from '@/components/EmojiDrawer.vue'
+import PickMenu from '@/components/PickMenu.vue'
+import SlashComposer from '@/components/SlashComposer.vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
+import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
+import WebhookSection from '@/components/automation/WebhookSection.vue'
+import { useDialogDismiss } from '@/composables/useDialog'
+import { SAMPLES } from '@/lib/automationSamples'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
+import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
+import { entityChoices } from '@/stores/automations'
+import { hub } from '@/stores/hub'
+
+const props = defineProps({
+  workspace: { type: String, default: '' },
+  /** a starting point from the empty state — prefill, never create */
+  template: { type: Object, default: null },
+  /** names already in use: the rotate confirmation asks a person to type one */
+  taken: { type: Array, default: () => [] },
+  /** the write, owned by the page so it can close this surface first (§F3). A
+      function prop rather than an event: the dialog has to *await* it to know
+      whether the form was refused, and `emit` returns nothing. */
+  create: { type: Function, required: true },
+})
+const emit = defineEmits(['close', 'created'])
+
+const seed = props.template
+const allDays = WEEKDAYS.map((day) => day.n)
+const seedDays = seed?.trigger?.days?.kind === 'weekly' ? [...seed.trigger.days.daysOfWeek] : allDays
+
+/* The first entity is the default, the way New goal opens on `entities[0]`: a form
+   that starts empty asks a question the workspace has usually already answered. */
+const firstEntity = () => String(hub.agents?.[0]?.name || '')
+
+const form = reactive({
+  name: seed?.name || '',
+  entity: seed?.entity || firstEntity(),
+  prompt: seed?.prompt || '',
+  output: seed?.output || 'run_only',
+  icon: seed?.icon || '📝',
+  kind: seed?.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
+  schedule: {
+    time: seed?.trigger?.time?.kind === 'at' ? seed.trigger.time.time : DEFAULT_TIME,
+    days: seedDays,
+  },
+  events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
+})
+
+const errors = reactive({ name: '', entity: '', prompt: '', time: '' })
+const failure = ref('')
+const busy = ref(false)
+const touched = ref(false)
+const nameEl = ref(null)
+const comboEl = ref(null)
+const sheet = ref(null)
+const iconOpen = ref(false)
+const samplesOpen = ref(false)
+const iconDrawer = ref(null)
+const iconButton = ref(null)
+
+const name = computed(() => form.name.trim())
+const duplicate = computed(
+  () => Boolean(name.value) && props.taken.some((entry) => String(entry).toLowerCase() === name.value.toLowerCase()),
+)
+const scheduleTrigger = computed(() => ({
+  kind: 'schedule',
+  time: { kind: 'at', time: form.schedule.time },
+  days:
+    form.schedule.days.length === 7
+      ? { kind: 'every' }
+      : { kind: 'weekly', daysOfWeek: [...form.schedule.days] },
+  tz: timeZoneName(),
+}))
+const trigger = computed(() =>
+  form.kind === 'webhook'
+    ? { kind: 'webhook', events: [...form.events] }
+    : scheduleTrigger.value,
+)
+
+const nameOk = computed(() => Boolean(name.value) && name.value.length <= NAME_MAX && !duplicate.value)
+const complete = computed(
+  () =>
+    nameOk.value &&
+    Boolean(form.entity) &&
+    Boolean(form.prompt.trim()) &&
+    (form.kind === 'webhook' || canFire(scheduleTrigger.value)),
+)
+
+/* The goal's own options, field for field — one list, shared with the page's edit. */
+const entities = entityChoices
+
+/* The roster can land after the dialog opens; the default fills in then, and only
+   while nobody has picked anything. */
+watch(
+  () => (hub.agents || []).length,
+  () => {
+    if (!form.entity) form.entity = firstEntity()
+  },
+)
+
+/** One key per field, from the catalog — the goal page's contract, kept here. */
+const keys = {
+  name: shortcutLabel('automation-name'),
+  entity: shortcutLabel('automation-entity'),
+  prompt: shortcutLabel('automation-prompt'),
+  time: shortcutLabel('automation-time'),
+  days: shortcutLabel('automation-days'),
+  output: shortcutLabel('automation-output'),
+  create: shortcutLabel('automation-create'),
+}
+
+/** A sample fills the five fields; the entity is the one it leaves alone, because a
+    sample names a job and this workspace names who runs it. */
+function applySample(sample) {
+  form.name = sample.name
+  form.prompt = sample.prompt
+  form.output = sample.output
+  form.icon = sample.icon
+  form.kind = sample.trigger.kind === 'webhook' ? 'webhook' : 'schedule'
+  if (sample.trigger.kind === 'webhook') {
+    form.events = [...sample.trigger.events]
+  } else {
+    form.schedule.time = sample.trigger.time.time
+    form.schedule.days =
+      sample.trigger.days.kind === 'weekly' ? [...sample.trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n)
+  }
+  samplesOpen.value = false
+  nextTick(() => nameEl.value?.focus())
+  if (touched.value) validate()
+}
+
+/** The composer offers *this* entity's skills and its mentions, so it needs the
+    row, not a name. An entity still unpicked gets `{}` and an empty `/` menu. */
+const agent = computed(() => hub.agents.find((entry) => entry.name === form.entity) || {})
+
+function validate() {
+  errors.name = !name.value
+    ? 'Give it a name — it is what the rotate confirmation asks a person to type.'
+    : duplicate.value
+      ? `An automation called “${name.value}” already exists. Two of them would make that check meaningless.`
+      : name.value.length > NAME_MAX
+        ? `A name is ${NAME_MAX} characters at most.`
+        : ''
+  errors.entity = form.entity ? '' : 'Pick the entity this turn runs as.'
+  errors.prompt = form.prompt.trim() ? '' : 'Write the prompt — it is the whole turn.'
+  errors.time = form.kind === 'webhook' || canFire(scheduleTrigger.value) ? '' : 'Pick a time it can fire at.'
+  return !errors.name && !errors.entity && !errors.prompt && !errors.time
+}
+
+function firstInvalid() {
+  if (errors.name) return nameEl.value
+  if (errors.entity) return comboEl.value?.querySelector('.pickbtn')
+  if (errors.prompt) return document.querySelector('.automation-dialog .slash-input')
+  if (errors.time) return document.querySelector('.automation-dialog .time input')
+  return null
+}
+
+/** A dirty form is still one `Esc` — nothing is written, and the foot says so in
+    words rather than leaving the member to guess. */
+/** `blur` does not bubble, so the composer's own edits are where a touched form
+    re-checks: a gap you have just filled stops shouting before you submit. */
+function onPrompt(value) {
+  form.prompt = value
+  if (touched.value) validate()
+}
+
+const dirty = computed(() => {
+  if (!seed) return Boolean(name.value || form.entity || form.prompt.trim())
+  return (
+    name.value !== seed.name ||
+    form.entity !== seed.entity ||
+    form.prompt !== seed.prompt ||
+    form.schedule.time !== (seed.trigger?.time?.time || DEFAULT_TIME)
+  )
+})
+const why = computed(() =>
+  dirty.value ? 'Esc closes and nothing is kept · Create writes it' : 'Esc cancels · nothing exists until Create',
+)
+
+async function submit() {
+  touched.value = true
+  failure.value = ''
+  if (!validate()) {
+    nextTick(() => firstInvalid()?.focus())
+    return
+  }
+  busy.value = true
+  try {
+    /* the parent owns the write, so it can close this surface before the row
+       settles into its sorted position (§F3) */
+    const answer = await props.create({
+      name: name.value,
+      entity: form.entity,
+      prompt: form.prompt,
+      output: form.output,
+      icon: form.icon,
+      trigger: trigger.value,
+      createdBy: hub.session?.name || '',
+    })
+    const created = (answer?.automations || []).find((row) => row.name === name.value) || null
+    emit('created', created)
+  } catch (problem) {
+    /* A refused write keeps the dialog open and puts the message where the form
+       is, never in the foot: the foot is a promise, not a place to report. */
+    failure.value = problem?.message || 'The automation was not written.'
+  } finally {
+    busy.value = false
+  }
+}
+
+const close = () => {
+  if (!busy.value) emit('close')
+}
+
+/**
+ * The focus trap. `Tab` wraps inside the sheet instead of walking out into the page
+ * behind it: twenty controls and a scrim is exactly the case where a stray `Tab`
+ * lands on a button nobody can see. The ends are enough — the browser keeps the
+ * order in between, and the picker's own menu is a separate surface on top.
+ */
+/** A digit per field, so a form of five sections is walkable without the mouse.
+    The same catalog the labels render, so a key and its hint cannot drift. */
+function onFieldKey(event) {
+  if (matchesShortcut('automation-create', event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (complete.value && !busy.value) submit()
+    return
+  }
+  const target =
+    (matchesShortcut('automation-name', event) && nameEl.value) ||
+    (matchesShortcut('automation-entity', event) && comboEl.value?.querySelector('.pickbtn')) ||
+    (matchesShortcut('automation-prompt', event) && sheet.value?.querySelector('.slash-input')) ||
+    (matchesShortcut('automation-time', event) && form.kind === 'schedule' && sheet.value?.querySelector('.time input')) ||
+    (matchesShortcut('automation-days', event) && form.kind === 'schedule' && sheet.value?.querySelector('.day')) ||
+    (matchesShortcut('automation-output', event) && sheet.value?.querySelector('.radio[aria-checked="true"]')) ||
+    null
+  if (!target) return
+  event.preventDefault()
+  event.stopPropagation()
+  target.focus?.()
+}
+
+function onTab(event) {
+  if (event.key !== 'Tab' || !sheet.value) return
+  const items = [...sheet.value.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((el) => el.offsetParent !== null)
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  }
+}
+
+useDialogDismiss({ active: () => true, close, guard: () => busy.value })
+
+/* The emoji drawer is its own surface: one Esc closes the drawer, the next closes
+   the dialog — the same order the entity picker keeps. */
+useDialogDismiss({
+  active: () => iconOpen.value,
+  close: () => {
+    iconOpen.value = false
+    iconButton.value?.focus?.()
+  },
+})
+
+function toggleIcons() {
+  iconOpen.value = !iconOpen.value
+  if (iconOpen.value) nextTick(() => iconDrawer.value?.focus?.())
+}
+
+function chooseIcon(item) {
+  form.icon = item?.glyph || form.icon
+  iconOpen.value = false
+}
+
+/** A record written before the emoji picker holds a `NavIcon` key; the tile still
+    knows how to draw it, and the button says what it is. */
+const iconLabel = computed(() => (form.icon === 'news' ? 'Icon' : `Icon ${form.icon}`))
+
+onMounted(() =>
+  nextTick(() => {
+    if (seed?.name) comboEl.value?.querySelector('.pickbtn')?.focus()
+    else nameEl.value?.focus()
+  }),
+)
+</script>
+
+<template>
+  <Teleport to="body">
+    <div class="scrim scrim-dialog" data-open="1" @click="close" />
+    <div
+      ref="sheet"
+      class="modal automation-dialog"
+      data-open="1"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="automation-t"
+      @keydown="onTab"
+      @keydown.capture="onFieldKey"
+    >
+      <header class="mo-head">
+        <h2 id="automation-t">New automation</h2>
+        <p>A saved turn with a reason to start it.</p>
+        <button class="mo-x" type="button" aria-label="Close" @click="close">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="mo-body">
+        <!-- A bar, not a sentence with a link glued to the end: the door to the six
+             starting points is a control with its own row, so the subtitle stays one
+             clean line and the affordance is where a person looks for one. -->
+        <div class="samples-bar">
+          <button
+            class="btn btn-sm"
+            type="button"
+            :aria-expanded="samplesOpen ? 'true' : 'false'"
+            aria-controls="automation-samples"
+            @click="samplesOpen = !samplesOpen"
+          >
+            {{ samplesOpen ? 'Hide the samples' : 'Load from a sample' }}
+          </button>
+          <span class="samples-bar-h">
+            Six saved turns — pick one and edit every word before it exists.
+          </span>
+        </div>
+
+        <div v-if="samplesOpen" id="automation-samples" class="samples-panel">
+          <p class="samples-h">
+            Six starting points <span>· each is a prompt somebody already writes by hand</span>
+          </p>
+          <button
+            v-for="(sample, index) in SAMPLES"
+            :key="sample.name"
+            class="sample"
+            type="button"
+            @click="applySample(sample)"
+          >
+            <span class="sample-mk">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="sample-b">
+              <b>{{ sample.name }}</b>
+              <span>{{ sample.summary }}</span>
+              <span class="uses">{{ sample.uses }}</span>
+            </span>
+            <span class="sample-go">Use</span>
+          </button>
+        </div>
+
+        <div v-if="failure" class="errbar" role="status">
+          <div>
+            <b>The automation was not written</b>
+            <p>{{ failure }}</p>
+          </div>
+        </div>
+
+        <div class="fld">
+          <div class="fld-head">
+            <label for="automation-name">Name <b>*</b> <kbd class="fld-key">{{ keys.name }}</kbd></label>
+            <!-- One emoji, chosen from the app's own drawer. It replaces a strip of
+                 five fixed glyphs: the automation's icon is a face you recognise,
+                 and the library behind it is the one the entity page already opens. -->
+            <button
+              ref="iconButton"
+              class="iconpick-b"
+              type="button"
+              :aria-expanded="iconOpen ? 'true' : 'false'"
+              aria-controls="automation-icon"
+              :aria-label="iconLabel"
+              :title="'Row icon — the emoji drawer'"
+              @click="toggleIcons"
+            >
+              <AutomationIcon :icon="form.icon" />
+            </button>
+          </div>
+          <input
+            id="automation-name"
+            ref="nameEl"
+            v-model="form.name"
+            class="acct-input"
+            type="text"
+            autocomplete="off"
+            :maxlength="NAME_MAX"
+            :aria-invalid="touched && errors.name ? 'true' : undefined"
+            @blur="touched && validate()"
+          />
+          <span v-if="touched && errors.name" class="err">{{ errors.name }}</span>
+          <span v-else class="hint">
+            The row's first line. Changes freely; the runs it already made keep their ids.
+          </span>
+
+          <!-- The drawer expands **in the flow**, under its field, the way the entity
+               page's does. A popover here would sit exactly on the Name input — two
+               rounded fields a pixel apart read as two inputs, which is what it looked
+               like before. -->
+          <div v-if="iconOpen" id="automation-icon" class="iconpick-panel">
+            <p class="iconpick-h">
+              Row icon <span>· the emoji the list, the month and the agenda draw</span>
+            </p>
+            <EmojiDrawer
+              ref="iconDrawer"
+              label="Automation icon"
+              :model-value="form.icon"
+              @pick="chooseIcon"
+            />
+          </div>
+        </div>
+
+        <div ref="comboEl" class="fld">
+          <label>Entity <b>*</b> <kbd class="fld-key">{{ keys.entity }}</kbd></label>
+          <!-- `field-select` is the app's searchable select (the goal's "Planned by"):
+               the same component, the same border, the same full width. -->
+          <PickMenu
+            v-model="form.entity"
+            class="field-select"
+            head="Entity"
+            icons="entity"
+            :options="entities"
+            :invalid="touched && Boolean(errors.entity)"
+          />
+          <span v-if="touched && errors.entity" class="err">{{ errors.entity }}</span>
+          <span v-else class="hint">
+            The turn runs in this entity's own directory, with its own instructions.
+          </span>
+        </div>
+
+        <div class="fld">
+          <label for="automation-prompt">Prompt <b>*</b> <kbd class="fld-key">{{ keys.prompt }}</kbd></label>
+          <!-- The thread composer, not a textarea: `/` inserts this entity's skill and
+               `@` a mention, and both survive into the run — `runner.start` resolves
+               them before a run id is spent. The box is the host's job (§DESIGN). -->
+          <div class="cm cm-composer" :data-state="touched && errors.prompt ? 'error' : undefined">
+            <SlashComposer
+              id="automation-prompt"
+              :agent="agent"
+              :draft="form.prompt"
+              :show-send="false"
+              :show-attach="false"
+              :show-enhance="false"
+              machine="local"
+              base-dir=""
+              label="Automation prompt — / for a skill, @ to mention"
+              placeholder="What this turn should do, in order — / skills · @ mentions"
+              @update:draft="onPrompt"
+            />
+            <div class="cm-acts">
+              <span class="cm-hint" :class="{ danger: touched && errors.prompt }">
+                {{
+                  touched && errors.prompt
+                    ? errors.prompt
+                    : 'Sent as the turn’s first message — / skills and @ mentions become tokens in it.'
+                }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="fld">
+          <label>
+            Starts on <b>*</b>
+            <kbd v-if="form.kind === 'schedule'" class="fld-key">{{ keys.time }}</kbd>
+            <kbd v-if="form.kind === 'schedule'" class="fld-key">{{ keys.days }}</kbd>
+          </label>
+          <div class="kinds" role="group" aria-label="Trigger kind">
+            <button class="kind" type="button" :aria-pressed="form.kind === 'schedule' ? 'true' : 'false'" @click="form.kind = 'schedule'">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.6" />
+                <path d="M8 4.9V8l2.2 1.6" />
+              </svg>
+              A schedule
+            </button>
+            <button class="kind" type="button" :aria-pressed="form.kind === 'webhook' ? 'true' : 'false'" @click="form.kind = 'webhook'">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                <path d="M6.2 4.4L3 7.6l3.2 3.2M9.8 4.4L13 7.6l-3.2 3.2" />
+              </svg>
+              A webhook
+            </button>
+          </div>
+
+          <ScheduleEditor v-if="form.kind === 'schedule'" v-model="form.schedule" />
+          <WebhookSection
+            v-else
+            v-model:events="form.events"
+            :automation="null"
+            :workspace="workspace"
+          />
+          <span v-if="touched && errors.time" class="err">{{ errors.time }}</span>
+        </div>
+
+        <div class="fld">
+          <label>Output <kbd class="fld-key">{{ keys.output }}</kbd></label>
+          <div class="radios" role="radiogroup" aria-label="Output">
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.output === 'run_only' ? 'true' : 'false'"
+              @click="form.output = 'run_only'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Run only</b>
+                <span>The run row lands in the entity's history and nowhere else.</span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.output === 'artifact' ? 'true' : 'false'"
+              @click="form.output = 'artifact'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Write an artifact</b>
+                <span>The prompt says where. The run row links to the file it wrote.</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="mo-foot">
+        <span class="why">{{ why }}</span>
+        <button class="btn" type="button" :disabled="busy" @click="close">Cancel</button>
+        <button
+          class="btn btn-primary"
+          type="button"
+          :disabled="!complete || busy"
+          :title="`Create (${keys.create})`"
+          @click="submit"
+        >
+          {{ busy ? 'Creating…' : 'Create' }} <kbd class="btn-kbd">{{ keys.create }}</kbd>
+        </button>
+      </footer>
+    </div>
+  </Teleport>
+</template>

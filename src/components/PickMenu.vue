@@ -22,6 +22,8 @@ const props = defineProps({
   icons: { type: String, default: '' },
   /** locked once a thread has started; the context is history at that point */
   disabled: { type: Boolean, default: false },
+  /** the field this picker stands in for was refused: the edge the form uses */
+  invalid: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -188,6 +190,7 @@ onBeforeUnmount(() => {
       type="button"
       aria-haspopup="listbox"
       :aria-expanded="open ? 'true' : 'false'"
+      :aria-invalid="invalid ? 'true' : undefined"
       :disabled="disabled"
       :title="disabled ? 'This thread has started — its context is locked' : `${head}`"
       :aria-label="`${head}: ${current ? current.label : 'all'}${

@@ -253,6 +253,9 @@ const SECTION_TITLES = {
   /* all four goals routes carry `crumb: 'goals'`, so the detail and create
      steps land here too */
   goals: 'Goals',
+  /* all three automations routes carry `crumb: 'automations'`, so the month and
+     one automation's page land here too */
+  automations: 'Automations',
   /* both Tasks pages carry `crumb: 'tasks'` */
   tasks: 'Tasks',
   account: 'Account',

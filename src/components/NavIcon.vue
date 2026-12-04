@@ -47,6 +47,10 @@ defineProps({ name: { type: String, default: 'pulse' } })
     <circle cx="8" cy="8" r="2.2" />
     <circle cx="8" cy="8" r="0.7" fill="currentColor" stroke="none" />
   </svg>
+  <svg v-else-if="name === 'clock'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+    <circle cx="8" cy="8" r="5.6" />
+    <path d="M8 4.9V8l2.2 1.6" />
+  </svg>
   <!-- the task mark: a rounded square with a tick, the same 16-box family as
        goal, grid and news. No second pixel language for a checkbox. -->
   <svg v-else-if="name === 'task'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">

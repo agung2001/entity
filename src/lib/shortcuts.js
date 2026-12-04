@@ -344,6 +344,79 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    id: 'automations',
+    label: 'On the automations pages',
+    items: [
+      {
+        id: 'new-automation',
+        label: 'New automation',
+        desc: 'On the automations list: open the dialog. Nothing is created until Create.',
+        /* `⌘N` is the new-thread key everywhere else in the app. The automations
+           page takes it in a capture-phase listener before the shell's generic
+           handler runs, so one key cannot open two dialogs; the browser variant
+           is the same pair `new-thread` uses there, taken the same way. */
+        desktop: ['mod', 'N'],
+        browser: ['alt', 'shift', 'N'],
+      },
+      {
+        id: 'automation-name',
+        label: 'Focus the name',
+        desc: 'In the New automation dialog: put the caret in the name field.',
+        /* One digit per section, exactly the goal page's digits — those surfaces
+           are never mounted together, so the same key means "the first field of
+           this form" in both. Digits match on `event.code`, so a macOS dead-key
+           character cannot break them. */
+        desktop: ['alt', 'shift', '1'],
+        browser: ['alt', 'shift', '1'],
+      },
+      {
+        id: 'automation-entity',
+        label: 'Choose the entity',
+        desc: 'In the New automation dialog: focus the Entity select (Enter opens it).',
+        desktop: ['alt', 'shift', '2'],
+        browser: ['alt', 'shift', '2'],
+      },
+      {
+        id: 'automation-prompt',
+        label: 'Focus the prompt',
+        desc: 'In the New automation dialog: put the caret in the prompt composer, where / and @ work.',
+        desktop: ['alt', 'shift', '3'],
+        browser: ['alt', 'shift', '3'],
+      },
+      {
+        id: 'automation-time',
+        label: 'Focus the time',
+        desc: 'In the New automation dialog, on the schedule branch: put the caret in the hour.',
+        desktop: ['alt', 'shift', '4'],
+        browser: ['alt', 'shift', '4'],
+      },
+      {
+        id: 'automation-days',
+        label: 'Focus the days',
+        desc: 'In the New automation dialog, on the schedule branch: move to the day pills; arrows walk them.',
+        desktop: ['alt', 'shift', '5'],
+        browser: ['alt', 'shift', '5'],
+      },
+      {
+        id: 'automation-output',
+        label: 'Focus the output',
+        desc: 'In the New automation dialog: move to the chosen output card.',
+        desktop: ['alt', 'shift', '6'],
+        browser: ['alt', 'shift', '6'],
+      },
+      {
+        id: 'automation-create',
+        label: 'Create the automation',
+        desc: 'In the New automation dialog: write it, once every required field is filled. Nothing exists until this fires.',
+        /* The dialog's own primary, on the app's "commit this box" pair — `send` in a
+           thread, `start-thread` in the New thread dialog, `goal-draft` on New goal.
+           One surface at a time, and this one is never mounted with those. */
+        desktop: ['mod', 'enter'],
+        browser: ['mod', 'enter'],
+      },
+    ],
+  },
+  {
     id: 'connector',
     label: 'On a connector page',
     items: [
