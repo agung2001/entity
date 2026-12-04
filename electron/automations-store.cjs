@@ -34,7 +34,11 @@ const FILE = 'automations.json'
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
 const OUTPUTS = ['run_only', 'artifact']
+/* The five glyph keys a record written before the emoji picker may hold. They are
+   read, never written: `iconOf` keeps the one the file carries and defaults a new
+   record to an emoji, so no migration has to run for an old file to be drawn. */
 const ICONS = ['news', 'agent', 'artifact', 'grid', 'mcp']
+const DEFAULT_ICON = '📝'
 const WEBHOOK_EVENTS = [
   'pull_request.opened',
   'pull_request.synchronize',
@@ -100,6 +104,18 @@ function triggerOf(raw) {
   }
 }
 
+/**
+ * One glyph. An emoji is what the picker writes; a legacy `NavIcon` key is kept as
+ * it is so the tile can still draw it; anything else falls back to the default
+ * rather than a blank 22 px square.
+ */
+function iconOf(value) {
+  const icon = text(value, 16)
+  if (!icon) return DEFAULT_ICON
+  if (ICONS.includes(icon)) return icon
+  return /\p{Extended_Pictographic}/u.test(icon) ? icon : DEFAULT_ICON
+}
+
 const urlOf = (id) => `https://${HOOK_HOST}/automations/${String(id).replace(/^aut_/, '')}`
 
 /** A delivery is a request that arrived; it is a row in the panel, not a run. */
@@ -142,7 +158,7 @@ function recordOf(raw) {
     entity: text(raw.entity, 200),
     prompt: text(raw.prompt, 20_000),
     output: OUTPUTS.includes(String(raw.output)) ? String(raw.output) : 'run_only',
-    icon: ICONS.includes(String(raw.icon)) ? String(raw.icon) : 'news',
+    icon: iconOf(raw.icon),
     trigger,
     status: STATUSES.includes(String(raw.status)) ? String(raw.status) : 'active',
     /* '' is this machine; an alias is the user's own ssh host. */
@@ -292,7 +308,7 @@ function create({ workspace, automation, probes } = {}) {
     entity,
     prompt,
     output: OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only',
-    icon: ICONS.includes(String(automation?.icon)) ? String(automation.icon) : 'news',
+    icon: iconOf(automation?.icon),
     trigger,
     status: 'active',
     machine: text(automation?.machine, 120),

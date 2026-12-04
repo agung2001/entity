@@ -20,7 +20,7 @@
  * red text, not a dot, so it survives a monochrome print and a protanope.
  */
 import { computed } from 'vue'
-import NavIcon from '@/components/NavIcon.vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import { clockOf, monthLabel, runsBetween } from '@/lib/schedule'
 
 const props = defineProps({
@@ -117,7 +117,7 @@ const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= pro
             :to="linkTo(entry.record)"
             :title="`${clockOf(entry.when)} — ${entry.record.name}`"
           >
-            <span class="ico ico--xs" aria-hidden="true"><NavIcon :name="entry.record.icon" /></span>
+            <AutomationIcon :icon="entry.record.icon" xs />
             <span class="cn">{{ entry.record.name }}</span>
           </router-link>
           <span

@@ -16,7 +16,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue'
-import NavIcon from '@/components/NavIcon.vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import { clockOf, gap, monthDayOf, runsBetween } from '@/lib/schedule'
 import { automations, loadAutomations } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
@@ -171,7 +171,7 @@ onMounted(() => {
               :title="`${clockOf(entry.when)} — ${entry.record.name}`"
             >
               <span class="at">{{ clockOf(entry.when) }}</span>
-              <span class="ico ico--xs" aria-hidden="true"><NavIcon :name="entry.record.icon" /></span>
+              <AutomationIcon :icon="entry.record.icon" xs />
               <span class="an">{{ entry.record.name }}</span>
               <span class="tag" :data-st="entry.record.blocked ? 'blocked' : 'active'">
                 {{ entry.record.blocked ? 'Blocked' : 'Active' }}

@@ -156,6 +156,17 @@
   width: 10px;
   height: 10px;
 }
+/* A glyph is an SVG; an emoji is type. Both sit in the same 22 px tile. */
+.automations-page .ico-em {
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+.automations-page .ico--xs .ico-em {
+  font-size: var(--fs-meta);
+}
+.automations-page .ico--lg .ico-em {
+  font-size: var(--fs-body);
+}
 
 /* ── the row's cells ──────────────────────────────────────────────────── */
 .automations-page .nm {
@@ -458,14 +469,28 @@
   font-size: var(--fs-micro);
   color: var(--ink-2);
 }
+/* It cannot be a `<button>`: `.cxn` is one, and a button inside a button is the
+   nesting bug DESIGN.md names. So it is a span drawn as the affordance it means —
+   a pill that lights up when the row it belongs to is hovered. */
 .automations-page .cxn .go {
   flex: none;
   align-self: center;
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
   font-family: var(--mono);
   font-size: var(--fs-micro);
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--accent-ink);
+  color: var(--ink-2);
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.automations-page .cxn:hover .go,
+.automations-page .cxn:focus-visible .go {
+  border-color: var(--field-edge);
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .automations-page .errbar,
 .automation-dialog .errbar {
@@ -619,34 +644,64 @@
   color: var(--danger);
   font-weight: 400;
 }
+/* One tile, and a popover that holds the emoji drawer. The tile shows the emoji the
+   row will wear; the drawer is `EmojiDrawer`, the same component the entity page
+   opens, so "cat" finds the same cat in both places. */
 .automation-dialog .iconpick {
+  position: relative;
   display: flex;
-  gap: 3px;
 }
 .automation-dialog .iconpick-b {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: var(--bg);
-  color: var(--ink-2);
   cursor: pointer;
-}
-.automation-dialog .iconpick-b svg {
-  width: 13px;
-  height: 13px;
 }
 .automation-dialog .iconpick-b:hover {
   border-color: var(--border-strong);
   background: var(--surface);
 }
-.automation-dialog .iconpick-b[aria-pressed='true'] {
+.automation-dialog .iconpick-b[aria-expanded='true'] {
   border-color: var(--field-edge);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.automation-dialog .iconpick .ico {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  color: var(--ink-2);
+}
+.automation-dialog .iconpick .ico-em {
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+.automation-dialog .iconpick-pop {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 3;
+  width: min(320px, calc(100vw - 60px));
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  box-shadow: 0 12px 30px color-mix(in oklab, var(--ink) 16%, transparent);
+}
+.automation-dialog .iconpick-pop .mk-finder {
+  margin: 0;
+  border: 0;
+  border-radius: var(--r);
 }
 .webhook-section {
   display: block;
@@ -673,6 +728,40 @@
 }
 .automation-dialog .fld .acct-input {
   width: 100%;
+}
+/* The composer is portable because the host pays for its box: the border, the focus
+   ring and the error edge are this dialog's, the `/` and `@` menu are the composer's. */
+.automation-dialog .cm {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.automation-dialog .cm:hover {
+  border-color: var(--field-edge);
+}
+.automation-dialog .cm:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.automation-dialog .cm[data-state='error'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.automation-dialog .cm-composer {
+  padding: 8px 10px 6px;
+}
+.automation-dialog .cm-composer .slash-compose {
+  width: 100%;
+}
+.automation-dialog .cm-composer .slash-input {
+  min-height: 104px;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
 }
 .automation-dialog textarea.acct-input {
   height: auto;
@@ -709,36 +798,9 @@
   font-size: var(--fs-secondary);
   color: var(--danger);
 }
-/* The entity is the app's own picker, so the trigger is the field: one border,
-   the shipped input grammar. */
-/* The picker's trigger *is* the field here, so it takes the field's width and the
-   field's border — the app's input grammar, not a second look. */
-.automation-dialog .combo .pickwrap {
-  display: flex;
-  width: 100%;
-}
-.automation-dialog .combo .pickbtn {
-  width: 100%;
-  justify-content: flex-start;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r);
-  background: var(--bg);
-  color: var(--ink);
-  font-size: var(--fs-small);
-}
-.automation-dialog .combo .pickbtn .nm {
-  flex: 1;
-  text-align: left;
-}
-.automation-dialog .combo .pickbtn .ch {
-  margin-left: auto;
-}
-.automation-dialog .combo .pickbtn:hover {
-  border-color: var(--muted);
-}
-.automation-dialog .combo .pickbtn[aria-invalid='true'] {
+/* The entity field is `PickMenu` with `class="field-select"` — the goal dialog's
+   "Planned by", unchanged: one border, the full width, the mark at 16 px. */
+.automation-dialog .field-select .pickbtn[aria-invalid='true'] {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px var(--danger-soft);
 }

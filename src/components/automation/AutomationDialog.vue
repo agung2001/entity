@@ -17,12 +17,14 @@
  * or a bespoke menu would be a second identity for the same row.
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import NavIcon from '@/components/NavIcon.vue'
+import EmojiDrawer from '@/components/EmojiDrawer.vue'
 import PickMenu from '@/components/PickMenu.vue'
+import SlashComposer from '@/components/SlashComposer.vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { canFire, DEFAULT_TIME, ICONS, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
+import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 import { hub } from '@/stores/hub'
 
 const props = defineProps({
@@ -47,7 +49,7 @@ const form = reactive({
   entity: seed?.entity || '',
   prompt: seed?.prompt || '',
   output: seed?.output || 'run_only',
-  icon: seed?.icon || 'news',
+  icon: seed?.icon || '📝',
   kind: seed?.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
   schedule: {
     time: seed?.trigger?.time?.kind === 'at' ? seed.trigger.time.time : DEFAULT_TIME,
@@ -63,6 +65,9 @@ const touched = ref(false)
 const nameEl = ref(null)
 const comboEl = ref(null)
 const sheet = ref(null)
+const iconOpen = ref(false)
+const iconDrawer = ref(null)
+const iconButton = ref(null)
 
 const name = computed(() => form.name.trim())
 const duplicate = computed(
@@ -100,6 +105,10 @@ const entities = computed(() =>
   })),
 )
 
+/** The composer offers *this* entity's skills and its mentions, so it needs the
+    row, not a name. An entity still unpicked gets `{}` and an empty `/` menu. */
+const agent = computed(() => hub.agents.find((entry) => entry.name === form.entity) || {})
+
 function validate() {
   errors.name = !name.value
     ? 'Give it a name — it is what the rotate confirmation asks a person to type.'
@@ -117,13 +126,20 @@ function validate() {
 function firstInvalid() {
   if (errors.name) return nameEl.value
   if (errors.entity) return comboEl.value?.querySelector('.pickbtn')
-  if (errors.prompt) return document.getElementById('automation-prompt')
+  if (errors.prompt) return document.querySelector('.automation-dialog .slash-input')
   if (errors.time) return document.querySelector('.automation-dialog .time input')
   return null
 }
 
 /** A dirty form is still one `Esc` — nothing is written, and the foot says so in
     words rather than leaving the member to guess. */
+/** `blur` does not bubble, so the composer's own edits are where a touched form
+    re-checks: a gap you have just filled stops shouting before you submit. */
+function onPrompt(value) {
+  form.prompt = value
+  if (touched.value) validate()
+}
+
 const dirty = computed(() => {
   if (!seed) return Boolean(name.value || form.entity || form.prompt.trim())
   return (
@@ -197,6 +213,30 @@ function onTab(event) {
 
 useDialogDismiss({ active: () => true, close, guard: () => busy.value })
 
+/* The emoji drawer is its own surface: one Esc closes the drawer, the next closes
+   the dialog — the same order the entity picker keeps. */
+useDialogDismiss({
+  active: () => iconOpen.value,
+  close: () => {
+    iconOpen.value = false
+    iconButton.value?.focus?.()
+  },
+})
+
+function toggleIcons() {
+  iconOpen.value = !iconOpen.value
+  if (iconOpen.value) nextTick(() => iconDrawer.value?.focus?.())
+}
+
+function chooseIcon(item) {
+  form.icon = item?.glyph || form.icon
+  iconOpen.value = false
+}
+
+/** A record written before the emoji picker holds a `NavIcon` key; the tile still
+    knows how to draw it, and the button says what it is. */
+const iconLabel = computed(() => (form.icon === 'news' ? 'Icon' : `Icon ${form.icon}`))
+
 onMounted(() =>
   nextTick(() => {
     if (seed?.name) comboEl.value?.querySelector('.pickbtn')?.focus()
@@ -238,19 +278,30 @@ onMounted(() =>
         <div class="fld">
           <div class="fld-head">
             <label for="automation-name">Name <b>*</b></label>
-            <div class="iconpick" role="group" aria-label="Row icon">
+            <!-- One emoji, chosen from the app's own drawer. It replaces a strip of
+                 five fixed glyphs: the automation's icon is a face you recognise,
+                 and the library behind it is the one the entity page already opens. -->
+            <div class="iconpick">
               <button
-                v-for="glyph in ICONS"
-                :key="glyph"
+                ref="iconButton"
                 class="iconpick-b"
                 type="button"
-                :aria-pressed="form.icon === glyph ? 'true' : 'false'"
-                :aria-label="`Icon ${glyph}`"
-                :title="glyph"
-                @click="form.icon = glyph"
+                :aria-expanded="iconOpen ? 'true' : 'false'"
+                aria-controls="automation-icon"
+                :aria-label="iconLabel"
+                :title="'Row icon — the emoji drawer'"
+                @click="toggleIcons"
               >
-                <NavIcon :name="glyph" />
+                <AutomationIcon :icon="form.icon" />
               </button>
+              <div v-if="iconOpen" id="automation-icon" class="iconpick-pop">
+                <EmojiDrawer
+                  ref="iconDrawer"
+                  label="Automation icon"
+                  :model-value="form.icon"
+                  @pick="chooseIcon"
+                />
+              </div>
             </div>
           </div>
           <input
@@ -270,10 +321,13 @@ onMounted(() =>
           </span>
         </div>
 
-        <div ref="comboEl" class="fld combo">
+        <div ref="comboEl" class="fld">
           <label>Entity <b>*</b></label>
+          <!-- `field-select` is the app's searchable select (the goal's "Planned by"):
+               the same component, the same border, the same full width. -->
           <PickMenu
             v-model="form.entity"
+            class="field-select"
             head="Entity"
             icons="entity"
             :options="entities"
@@ -287,16 +341,26 @@ onMounted(() =>
 
         <div class="fld">
           <label for="automation-prompt">Prompt <b>*</b></label>
-          <textarea
-            id="automation-prompt"
-            v-model="form.prompt"
-            class="acct-input"
-            rows="6"
-            :aria-invalid="touched && errors.prompt ? 'true' : undefined"
-            @blur="touched && validate()"
-          ></textarea>
-          <span v-if="touched && errors.prompt" class="err">{{ errors.prompt }}</span>
-          <span v-else class="hint">
+          <!-- The thread composer, not a textarea: `/` inserts this entity's skill and
+               `@` a mention, and both survive into the run — `runner.start` resolves
+               them before a run id is spent. The box is the host's job (§DESIGN). -->
+          <div class="cm cm-composer" :data-state="touched && errors.prompt ? 'error' : undefined">
+            <SlashComposer
+              id="automation-prompt"
+              :agent="agent"
+              :draft="form.prompt"
+              :show-send="false"
+              :show-attach="false"
+              :show-enhance="false"
+              machine="local"
+              base-dir=""
+              label="Automation prompt — / for a skill, @ to mention"
+              placeholder="What this turn should do, in order — / skills · @ mentions"
+              @update:draft="onPrompt"
+            />
+          </div>
+          <span v-if="touched && errors.prompt" class="err" aria-live="polite">{{ errors.prompt }}</span>
+          <span v-if="!errors.prompt || !touched" class="hint">
             Sent as the turn's first message. It has no memory of the last run except the files it wrote,
             which is why step 1 says <b>since the last run</b>.
           </span>

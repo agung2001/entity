@@ -13,8 +13,8 @@
  * the moment a machine came back.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import NavIcon from '@/components/NavIcon.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { lastRunText, monthDayOf, outputWord, triggerLine } from '@/lib/schedule'
 
@@ -125,7 +125,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     :aria-label="rowLabel"
     :aria-disabled="archived ? 'true' : undefined"
   >
-    <span class="ico" aria-hidden="true"><NavIcon :name="automation.icon" /></span>
+    <AutomationIcon :icon="automation.icon" />
     <span class="nm">
       <b :title="automation.name">{{ automation.name }}</b>
       <span>{{ subtitle }}</span>

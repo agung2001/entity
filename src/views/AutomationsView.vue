@@ -56,7 +56,7 @@ const TEMPLATES = [
   {
     name: 'Morning brief',
     entity: '',
-    icon: 'news',
+    icon: '📝',
     output: 'artifact',
     summary: 'Read the connectors that changed overnight and write the two-minute version.',
     prompt:
@@ -70,7 +70,7 @@ const TEMPLATES = [
   {
     name: 'Pull request triage',
     entity: '',
-    icon: 'agent',
+    icon: '🧠',
     output: 'run_only',
     summary: 'When a pull request opens, read the diff, label it, and say who should review it.',
     prompt:
@@ -80,7 +80,7 @@ const TEMPLATES = [
   {
     name: 'Release notes draft',
     entity: '',
-    icon: 'artifact',
+    icon: '🚀',
     output: 'artifact',
     summary: "Collect everything merged since the last tag and write the notes in the changelog's voice.",
     prompt:
@@ -94,7 +94,7 @@ const TEMPLATES = [
   {
     name: 'Stale entity sweep',
     entity: '',
-    icon: 'grid',
+    icon: '🫧',
     output: 'run_only',
     summary: 'Find entities nobody has opened in 30 days and list them, with what each one was for.',
     prompt:
@@ -108,7 +108,7 @@ const TEMPLATES = [
   {
     name: 'Connector health report',
     entity: '',
-    icon: 'mcp',
+    icon: '🔬',
     output: 'artifact',
     summary: 'Probe every connector and write the one that is failing, with the error it returns.',
     prompt:
@@ -122,7 +122,7 @@ const TEMPLATES = [
   {
     name: 'Weekly ops digest',
     entity: '',
-    icon: 'artifact',
+    icon: '⚙️',
     output: 'run_only',
     summary: "Summarise the week's runs, what failed, and how much each harness cost.",
     prompt:
