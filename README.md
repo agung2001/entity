@@ -336,6 +336,7 @@ Full command list, ports, test packs and release builds:
 | [Onboarding](docs/onboarding.md) | the first run: three steps, the silent owner account, and the return launch |
 | [Workspaces and entities](docs/workspaces.md) | the folder tree, the entity file, Learning, chat retention, moving in from another tool |
 | [Goals](docs/goals.md) | the four steps — the sentence, the plan, the briefs, the chat — signals and metrics, `GOAL.js` and Refresh, ten worked use cases |
+| [Automations](docs/automations.md) | a saved turn with a reason to start it: the record, the trigger model, the surfaces, the token, seven worked use cases, and what fires today |
 | [Conversations](docs/conversations.md) | transcripts, timeline, mentions, delegation sessions and fan-out, base directories, usage and activity |
 | [Skills](docs/skills.md) | how `/project:`, `/workspace:` and `/<harness>:` resolve, attach versus link |
 | [Connectors](docs/connectors.md) | one roster, three kinds, the connector page, accounts and the consent round-trip, tiers, mentions |
