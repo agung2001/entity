@@ -1,0 +1,195 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, expect, readProfile } from '../fixtures.js'
+import { callRpc } from '../helpers/rpc.js'
+
+/**
+ * Automations — the use cases `docs/automations.md` documents, driven in a browser.
+ *
+ * The unit pack (`tests/unit/automation-usecases.test.cjs`) proves the record and
+ * the trigger model. This one proves the three things only a browser can: the
+ * dialog's generated sentence, the row's own words, and `Run now` starting a real
+ * turn — the one path a schedule or a webhook would use when either exists.
+ *
+ * The profile is disposable and every test starts from an empty list, so a case
+ * that leaves a row behind is a failure and not a seed for the next one.
+ */
+const EMPTY = 'No automations yet'
+
+async function reset(p) {
+  const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
+  for (const row of automations) {
+    await callRpc(p, 'automations.delete', { workspace: p.workspace, id: row.id })
+  }
+}
+
+async function openList(page, p) {
+  await page.goto(`/${p.workspace}/automations`)
+  await expect(page.getByRole('heading', { name: 'Automations', level: 1 })).toBeVisible()
+  await expect(page.locator('.alist, .blank').first()).toBeVisible({ timeout: 20_000 })
+}
+
+const row = (page, name) => page.locator('.arow', { hasText: name })
+
+test.describe('automations', () => {
+  test.beforeEach(async () => {
+    await reset(readProfile())
+  })
+
+  test('a starting point becomes a row, and the row says the sentence the dialog promised', async ({ page }) => {
+    const p = readProfile()
+    await openList(page, p)
+
+    /* Use case 01 — the empty state is the first lesson, and it offers all six. */
+    await expect(page.locator('.blank h3')).toHaveText(EMPTY)
+    await expect(page.locator('.cxns .cxn')).toHaveCount(6)
+
+    await page.locator('.cxn', { hasText: 'Morning brief' }).click()
+
+    const dialog = page.locator('.automation-dialog')
+    await expect(dialog).toBeVisible()
+    /* The dialog's one generated sentence — there is no cron field, so this line
+       *is* the trigger a person is saving. */
+    await expect(dialog.locator('.preview')).toContainText('Runs every weekday at 07:00.')
+    await expect(dialog.locator('.preview .next')).toContainText('Next two ·')
+
+    /* A sample names a job, never who runs it: the entity is the one field it
+       leaves alone, so the record cannot exist until a person picks one. */
+    await dialog.locator('.field-select .pickbtn').click()
+    await page.locator('.pickmenu .pickopt', { hasText: 'chief-of-staff' }).click()
+    await expect(dialog.locator('.field-select .pickbtn')).toContainText('chief-of-staff')
+
+    await dialog.getByRole('button', { name: /^Create/ }).click()
+    await expect(dialog).toBeHidden({ timeout: 20_000 })
+    await expect(page.locator('.arow')).toHaveCount(1)
+
+    /* The row's four facts, in the row's own words. */
+    await expect(row(page, 'Morning brief').locator('.c-agent')).toContainText('chief-of-staff')
+    await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('Weekdays')
+    await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('07:00')
+    await expect(row(page, 'Morning brief').locator('.c-st')).toContainText('Active')
+
+    /* And the record on disk is the one the screen drew — not a second idea of it. */
+    const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
+    expect(automations).toHaveLength(1)
+    expect(automations[0]).toMatchObject({
+      name: 'Morning brief',
+      entity: 'chief-of-staff',
+      output: 'artifact',
+      status: 'active',
+      trigger: {
+        kind: 'schedule',
+        time: { kind: 'at', time: '07:00' },
+        days: { kind: 'weekly', daysOfWeek: [1, 2, 3, 4, 5] },
+      },
+    })
+
+    /* Use case 03's shape — the month is the list transposed, not a second store. */
+    await page.getByRole('link', { name: 'Month' }).click()
+    /* At 1440 the month is the grid (`.cev`); `.aev` is the agenda it collapses
+       into below 720, which is not on this screen. */
+    const chip = page.locator('.cev', { hasText: 'Morning brief' }).first()
+    await expect(chip).toBeVisible({ timeout: 20_000 })
+    await expect(chip).toHaveAttribute('title', /^07:00/)
+  })
+
+  test('the record page derives the next firings, and Run now starts a real turn', async ({ page }) => {
+    const p = readProfile()
+    await callRpc(p, 'automations.create', {
+      workspace: p.workspace,
+      automation: {
+        name: 'Stale entity sweep',
+        entity: 'chief-of-staff',
+        prompt: 'List the entities nobody has opened in 30 days.',
+        output: 'run_only',
+        trigger: { kind: 'schedule', time: { kind: 'at', time: '18:00' }, days: { kind: 'every' } },
+      },
+    })
+
+    await openList(page, p)
+    await expect(row(page, 'Stale entity sweep').locator('.c-last')).toContainText('never ran')
+    await row(page, 'Stale entity sweep').click()
+
+    /* The record page's panels: the sentence, the derived firings, the log. */
+    await expect(page.locator('.panel-h .t', { hasText: 'Triggers' })).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.panel', { hasText: 'Triggers' }).locator('.trgrow').first()).toContainText(
+      'Runs every day at 18:00.',
+    )
+    /* The panel asks for three and the model answers three: a daily clock has
+       firings to spare, a weekly one may not. */
+    const firings = page.locator('.panel', { hasText: 'Next firings' }).locator('.trgrow')
+    await expect(firings).toHaveCount(3)
+    await expect(firings.first()).toContainText('18:00')
+
+    /* The one turn path a schedule would use. The stub harness answers, so this is
+       a real spawn and a real run file — not a mocked click. */
+    await page.getByRole('button', { name: 'Run now' }).click()
+    /* The receipt is the row in Runs below the button — the run is a real turn, so
+       this waits on the log rather than on a message that comes and goes. */
+    await expect(page.locator('.runs .run-r').first()).toBeVisible({ timeout: 90_000 })
+
+    await expect
+      .poll(
+        async () => (await callRpc(p, 'automations.read', { workspace: p.workspace })).automations[0]?.lastRun?.at,
+        { timeout: 30_000 },
+      )
+      .toBeTruthy()
+
+    const runs = path.join(p.workspacePath, 'runs')
+    const files = fs.existsSync(runs) ? fs.readdirSync(runs).filter((name) => name.endsWith('.jsonl')) : []
+    expect(files.length, 'the run landed in the entity’s own history').toBeGreaterThan(0)
+
+    await openList(page, p)
+    await expect(row(page, 'Stale entity sweep').locator('.c-last')).not.toContainText('never ran')
+  })
+
+  test('a webhook says so in its row, pauses without losing its trigger, and loses its token with the record', async ({
+    page,
+  }) => {
+    const p = readProfile()
+    const answer = await callRpc(p, 'automations.create', {
+      workspace: p.workspace,
+      automation: {
+        name: 'Pull request triage',
+        entity: 'chief-of-staff',
+        prompt: 'Read the diff, label it, name the reviewer.',
+        output: 'run_only',
+        trigger: { kind: 'webhook', events: ['pull_request.opened'] },
+      },
+    })
+    const id = answer.automations[0].id
+    const tokenFile = path.join(p.workspacePath, 'automations.tokens.json')
+    const tokens = () => JSON.parse(fs.readFileSync(tokenFile, 'utf8')).tokens
+
+    await openList(page, p)
+    await expect(row(page, 'Pull request triage').locator('.c-trg')).toContainText('Webhook')
+    await expect(row(page, 'Pull request triage').locator('.c-trg')).toContainText('pull_request.opened')
+    expect(tokens()[id], 'a webhook is saved with its token').toMatch(/^whk_/)
+
+    /* Pause is one word on the record; the reason to run is untouched. */
+    const menu = (name) => page.getByRole('button', { name: `Actions for ${name}` })
+    await menu('Pull request triage').click()
+    await page.getByRole('menuitem', { name: 'Pause' }).click()
+    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Paused')
+    const paused = (await callRpc(p, 'automations.read', { workspace: p.workspace })).automations[0]
+    expect(paused.trigger.kind).toBe('webhook')
+    expect(paused.trigger.events).toEqual(['pull_request.opened'])
+
+    await menu('Pull request triage').click()
+    await page.getByRole('menuitem', { name: 'Resume' }).click()
+    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Active')
+
+    /* Delete asks on the record's own words, then removes the record and the token
+       a sender still holds. */
+    await menu('Pull request triage').click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const confirm = page.getByRole('button', { name: 'Delete automation' })
+    await expect(confirm).toBeVisible()
+    await confirm.click()
+
+    await expect(page.locator('.arow')).toHaveCount(0)
+    await expect(page.locator('.blank h3')).toHaveText(EMPTY, { timeout: 20_000 })
+    expect((await callRpc(p, 'automations.read', { workspace: p.workspace })).automations).toHaveLength(0)
+    expect(tokens()[id], 'the old URL has nothing to reach').toBeUndefined()
+  })
+})
