@@ -353,12 +353,9 @@ async function remove(row) {
         <div>
           <div class="board-eyebrow">
             Tasks <b aria-hidden="true">·</b>
-            <template v-if="goals.loaded">
-              {{ totals.open }} open
-              <template v-if="totals.late"><b aria-hidden="true">·</b> {{ totals.late }} late</template>
-              <template v-if="totals.undated"><b aria-hidden="true">·</b> {{ totals.undated }} no date</template>
-            </template>
-            <template v-else>reading</template>
+            {{ goals.loaded ? `${totals.open} open` : 'reading' }}
+            <template v-if="goals.loaded && totals.late"><b aria-hidden="true">·</b> {{ totals.late }} late</template>
+            <template v-if="goals.loaded && totals.undated"><b aria-hidden="true">·</b> {{ totals.undated }} no date</template>
           </div>
           <h1>Tasks</h1>
           <p class="page-sub">
@@ -499,6 +496,7 @@ async function remove(row) {
                 show-entity
                 :show-source="false"
                 :allow-brief="false"
+                :date-is-ticked="state === 'done'"
                 :goal-title="parent?.title || ''"
                 :editable="!readOnly(parent)"
                 :readonly="readOnly(parent)"

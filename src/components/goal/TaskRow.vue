@@ -27,6 +27,8 @@ const props = defineProps({
   readonly: { type: Boolean, default: false },
   /** who owns the row when it is read-only, so the disabled tick can say so */
   readonlyOwner: { type: String, default: '' },
+  /** the Done reading prints the day the row was ticked, not its due date */
+  dateIsTicked: { type: Boolean, default: false },
   /** a task's brief is not every surface's business; Tasks turns it off */
   allowBrief: { type: Boolean, default: true },
   /** the backlog's extra Goal column */
@@ -269,7 +271,7 @@ function hit() {
       :data-late="due.late ? '1' : undefined"
       :data-soon="due.soon ? '1' : undefined"
       :data-none="due.none ? '1' : undefined"
-    >{{ day(task.date) }}</span>
+    >{{ day(dateIsTicked ? task.doneAt : task.date) }}</span>
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
       <button

@@ -115,7 +115,8 @@ const bar = computed(() => barOf(goal.value))
 const tasksLink = computed(() => ({
   name: 'tasks',
   params: { workspace: workspace.value },
-  ...(goal.value?.id ? { query: { goal: goal.value.id } } : {}),
+  /* an archived goal's rows read as goal-less, so the filter would find nothing */
+  ...(goal.value?.id && !archived.value ? { query: { goal: goal.value.id } } : {}),
 }))
 
 /* The receipt is a surface a person can dismiss, so Escape closes it too — the
