@@ -344,6 +344,52 @@ export const SHORTCUT_GROUPS = [
         desktop: ['mod', 'N'],
         browser: ['alt', 'shift', 'N'],
       },
+      {
+        id: 'automation-name',
+        label: 'Focus the name',
+        desc: 'In the New automation dialog: put the caret in the name field.',
+        /* One digit per section, exactly the goal page's digits — those surfaces
+           are never mounted together, so the same key means "the first field of
+           this form" in both. Digits match on `event.code`, so a macOS dead-key
+           character cannot break them. */
+        desktop: ['alt', 'shift', '1'],
+        browser: ['alt', 'shift', '1'],
+      },
+      {
+        id: 'automation-entity',
+        label: 'Choose the entity',
+        desc: 'In the New automation dialog: focus the Entity select (Enter opens it).',
+        desktop: ['alt', 'shift', '2'],
+        browser: ['alt', 'shift', '2'],
+      },
+      {
+        id: 'automation-prompt',
+        label: 'Focus the prompt',
+        desc: 'In the New automation dialog: put the caret in the prompt composer, where / and @ work.',
+        desktop: ['alt', 'shift', '3'],
+        browser: ['alt', 'shift', '3'],
+      },
+      {
+        id: 'automation-time',
+        label: 'Focus the time',
+        desc: 'In the New automation dialog, on the schedule branch: put the caret in the hour.',
+        desktop: ['alt', 'shift', '4'],
+        browser: ['alt', 'shift', '4'],
+      },
+      {
+        id: 'automation-days',
+        label: 'Focus the days',
+        desc: 'In the New automation dialog, on the schedule branch: move to the day pills; arrows walk them.',
+        desktop: ['alt', 'shift', '5'],
+        browser: ['alt', 'shift', '5'],
+      },
+      {
+        id: 'automation-output',
+        label: 'Focus the output',
+        desc: 'In the New automation dialog: move to the chosen output card.',
+        desktop: ['alt', 'shift', '6'],
+        browser: ['alt', 'shift', '6'],
+      },
     ],
   },
   {

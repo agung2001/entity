@@ -16,7 +16,7 @@
  * a second one written here: an entity is a face everywhere, and a native select
  * or a bespoke menu would be a second identity for the same row.
  */
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import EmojiDrawer from '@/components/EmojiDrawer.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
@@ -24,6 +24,8 @@ import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
+import { moodGlyph, markFor } from '@/composables/entityMark'
+import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 import { hub } from '@/stores/hub'
 
@@ -44,9 +46,13 @@ const seed = props.template
 const allDays = WEEKDAYS.map((day) => day.n)
 const seedDays = seed?.trigger?.days?.kind === 'weekly' ? [...seed.trigger.days.daysOfWeek] : allDays
 
+/* The first entity is the default, the way New goal opens on `entities[0]`: a form
+   that starts empty asks a question the workspace has usually already answered. */
+const firstEntity = () => String(hub.agents?.[0]?.name || '')
+
 const form = reactive({
   name: seed?.name || '',
-  entity: seed?.entity || '',
+  entity: seed?.entity || firstEntity(),
   prompt: seed?.prompt || '',
   output: seed?.output || 'run_only',
   icon: seed?.icon || '📝',
@@ -97,13 +103,35 @@ const complete = computed(
     (form.kind === 'webhook' || canFire(scheduleTrigger.value)),
 )
 
+/* The goal's own options, field for field: the mark, the name, the harness, and the
+   entity's mood emoji as the row's glyph — so the two dropdowns are one dropdown. */
 const entities = computed(() =>
-  (hub.agents || []).map((agent) => ({
-    id: agent.name,
-    label: agent.name,
-    meta: agent.harnessLabel || agent.runtime || '',
+  (hub.agents || []).map((entry) => ({
+    id: entry.id || entry.name,
+    label: entry.name,
+    meta: entry.harnessLabel,
+    glyph: moodGlyph(markFor(hub.workspace, entry.id || entry.name, entry.mark).mood),
   })),
 )
+
+/* The roster can land after the dialog opens; the default fills in then, and only
+   while nobody has picked anything. */
+watch(
+  () => (hub.agents || []).length,
+  () => {
+    if (!form.entity) form.entity = firstEntity()
+  },
+)
+
+/** One key per field, from the catalog — the goal page's contract, kept here. */
+const keys = {
+  name: shortcutLabel('automation-name'),
+  entity: shortcutLabel('automation-entity'),
+  prompt: shortcutLabel('automation-prompt'),
+  time: shortcutLabel('automation-time'),
+  days: shortcutLabel('automation-days'),
+  output: shortcutLabel('automation-output'),
+}
 
 /** The composer offers *this* entity's skills and its mentions, so it needs the
     row, not a name. An entity still unpicked gets `{}` and an empty `/` menu. */
@@ -194,6 +222,23 @@ const close = () => {
  * lands on a button nobody can see. The ends are enough — the browser keeps the
  * order in between, and the picker's own menu is a separate surface on top.
  */
+/** A digit per field, so a form of five sections is walkable without the mouse.
+    The same catalog the labels render, so a key and its hint cannot drift. */
+function onFieldKey(event) {
+  const target =
+    (matchesShortcut('automation-name', event) && nameEl.value) ||
+    (matchesShortcut('automation-entity', event) && comboEl.value?.querySelector('.pickbtn')) ||
+    (matchesShortcut('automation-prompt', event) && sheet.value?.querySelector('.slash-input')) ||
+    (matchesShortcut('automation-time', event) && form.kind === 'schedule' && sheet.value?.querySelector('.time input')) ||
+    (matchesShortcut('automation-days', event) && form.kind === 'schedule' && sheet.value?.querySelector('.day')) ||
+    (matchesShortcut('automation-output', event) && sheet.value?.querySelector('.radio[aria-checked="true"]')) ||
+    null
+  if (!target) return
+  event.preventDefault()
+  event.stopPropagation()
+  target.focus?.()
+}
+
 function onTab(event) {
   if (event.key !== 'Tab' || !sheet.value) return
   const items = [...sheet.value.querySelectorAll(
@@ -256,6 +301,7 @@ onMounted(() =>
       aria-modal="true"
       aria-labelledby="automation-t"
       @keydown="onTab"
+      @keydown.capture="onFieldKey"
     >
       <header class="mo-head">
         <h2 id="automation-t">New automation</h2>
@@ -277,32 +323,22 @@ onMounted(() =>
 
         <div class="fld">
           <div class="fld-head">
-            <label for="automation-name">Name <b>*</b></label>
+            <label for="automation-name">Name <b>*</b> <kbd class="fld-key">{{ keys.name }}</kbd></label>
             <!-- One emoji, chosen from the app's own drawer. It replaces a strip of
                  five fixed glyphs: the automation's icon is a face you recognise,
                  and the library behind it is the one the entity page already opens. -->
-            <div class="iconpick">
-              <button
-                ref="iconButton"
-                class="iconpick-b"
-                type="button"
-                :aria-expanded="iconOpen ? 'true' : 'false'"
-                aria-controls="automation-icon"
-                :aria-label="iconLabel"
-                :title="'Row icon — the emoji drawer'"
-                @click="toggleIcons"
-              >
-                <AutomationIcon :icon="form.icon" />
-              </button>
-              <div v-if="iconOpen" id="automation-icon" class="iconpick-pop">
-                <EmojiDrawer
-                  ref="iconDrawer"
-                  label="Automation icon"
-                  :model-value="form.icon"
-                  @pick="chooseIcon"
-                />
-              </div>
-            </div>
+            <button
+              ref="iconButton"
+              class="iconpick-b"
+              type="button"
+              :aria-expanded="iconOpen ? 'true' : 'false'"
+              aria-controls="automation-icon"
+              :aria-label="iconLabel"
+              :title="'Row icon — the emoji drawer'"
+              @click="toggleIcons"
+            >
+              <AutomationIcon :icon="form.icon" />
+            </button>
           </div>
           <input
             id="automation-name"
@@ -319,10 +355,26 @@ onMounted(() =>
           <span v-else class="hint">
             The row's first line. Changes freely; the runs it already made keep their ids.
           </span>
+
+          <!-- The drawer expands **in the flow**, under its field, the way the entity
+               page's does. A popover here would sit exactly on the Name input — two
+               rounded fields a pixel apart read as two inputs, which is what it looked
+               like before. -->
+          <div v-if="iconOpen" id="automation-icon" class="iconpick-panel">
+            <p class="iconpick-h">
+              Row icon <span>· the emoji the list, the month and the agenda draw</span>
+            </p>
+            <EmojiDrawer
+              ref="iconDrawer"
+              label="Automation icon"
+              :model-value="form.icon"
+              @pick="chooseIcon"
+            />
+          </div>
         </div>
 
         <div ref="comboEl" class="fld">
-          <label>Entity <b>*</b></label>
+          <label>Entity <b>*</b> <kbd class="fld-key">{{ keys.entity }}</kbd></label>
           <!-- `field-select` is the app's searchable select (the goal's "Planned by"):
                the same component, the same border, the same full width. -->
           <PickMenu
@@ -340,7 +392,7 @@ onMounted(() =>
         </div>
 
         <div class="fld">
-          <label for="automation-prompt">Prompt <b>*</b></label>
+          <label for="automation-prompt">Prompt <b>*</b> <kbd class="fld-key">{{ keys.prompt }}</kbd></label>
           <!-- The thread composer, not a textarea: `/` inserts this entity's skill and
                `@` a mention, and both survive into the run — `runner.start` resolves
                them before a run id is spent. The box is the host's job (§DESIGN). -->
@@ -358,16 +410,24 @@ onMounted(() =>
               placeholder="What this turn should do, in order — / skills · @ mentions"
               @update:draft="onPrompt"
             />
+            <div class="cm-acts">
+              <span class="cm-hint" :class="{ danger: touched && errors.prompt }">
+                {{
+                  touched && errors.prompt
+                    ? errors.prompt
+                    : 'Sent as the turn’s first message — / skills and @ mentions become tokens in it.'
+                }}
+              </span>
+            </div>
           </div>
-          <span v-if="touched && errors.prompt" class="err" aria-live="polite">{{ errors.prompt }}</span>
-          <span v-if="!errors.prompt || !touched" class="hint">
-            Sent as the turn's first message. It has no memory of the last run except the files it wrote,
-            which is why step 1 says <b>since the last run</b>.
-          </span>
         </div>
 
         <div class="fld">
-          <label>Starts on <b>*</b></label>
+          <label>
+            Starts on <b>*</b>
+            <kbd v-if="form.kind === 'schedule'" class="fld-key">{{ keys.time }}</kbd>
+            <kbd v-if="form.kind === 'schedule'" class="fld-key">{{ keys.days }}</kbd>
+          </label>
           <div class="kinds" role="group" aria-label="Trigger kind">
             <button class="kind" type="button" :aria-pressed="form.kind === 'schedule' ? 'true' : 'false'" @click="form.kind = 'schedule'">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
@@ -395,7 +455,7 @@ onMounted(() =>
         </div>
 
         <div class="fld">
-          <label>Output</label>
+          <label>Output <kbd class="fld-key">{{ keys.output }}</kbd></label>
           <div class="radios" role="radiogroup" aria-label="Output">
             <button
               class="radio"

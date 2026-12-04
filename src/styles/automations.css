@@ -654,8 +654,8 @@
 .automation-dialog .iconpick-b {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
@@ -685,23 +685,48 @@
   font-size: var(--fs-small);
   line-height: 1;
 }
-.automation-dialog .iconpick-pop {
-  position: absolute;
-  top: 34px;
-  right: 0;
-  z-index: 3;
-  width: min(320px, calc(100vw - 60px));
-  max-height: 300px;
-  overflow: auto;
-  border: 1px solid var(--border-strong);
+/* In the flow, not over it: a popover here covered the Name input, and two rounded
+   fields a pixel apart read as two inputs. The panel sits under its own field, the
+   way the entity page's drawer sits inside its mark popover. */
+.automation-dialog .iconpick-panel {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
   border-radius: var(--r);
-  background: var(--bg);
-  box-shadow: 0 12px 30px color-mix(in oklab, var(--ink) 16%, transparent);
+  background: var(--surface);
 }
-.automation-dialog .iconpick-pop .mk-finder {
+.automation-dialog .iconpick-h {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.automation-dialog .iconpick-h span {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+/* `.modal input[type="text"]` is the wizard's field grammar and it applies to every
+   text input inside a dialog — including the drawer's search, which then drew a
+   second border inside its own label: one field with two outlines is the "double
+   input" this rule removes. The search is a search, not a field. */
+.automation-dialog .mk-find input[type='text'] {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  height: auto;
+  padding: 0;
+}
+.automation-dialog .iconpick-panel .mk-finder {
   margin: 0;
   border: 0;
-  border-radius: var(--r);
+  padding: 0;
+  background: none;
+  max-height: 240px;
+  overflow: auto;
 }
 .webhook-section {
   display: block;
@@ -750,6 +775,9 @@
   border-color: var(--danger);
   box-shadow: 0 0 0 3px var(--danger-soft);
 }
+/* The same box as the goal's sentence field, to the pixel: same padding, same
+   64 px floor, same reading size, same hint row inside the frame. Only the box is
+   copied — the `/` menu, the tokens and the growth are the composer's. */
 .automation-dialog .cm-composer {
   padding: 8px 10px 6px;
 }
@@ -757,11 +785,26 @@
   width: 100%;
 }
 .automation-dialog .cm-composer .slash-input {
-  min-height: 104px;
+  min-height: 64px;
   padding: 0;
+  font-size: var(--fs-small);
+}
+.automation-dialog .cm-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  row-gap: 4px;
+  flex-wrap: wrap;
+  min-height: 30px;
+  padding: 0 10px 6px;
+}
+.automation-dialog .cm-hint {
   font-family: var(--mono);
-  font-size: var(--fs-secondary);
-  line-height: 1.55;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automation-dialog .cm-hint.danger {
+  color: var(--danger);
 }
 .automation-dialog textarea.acct-input {
   height: auto;
