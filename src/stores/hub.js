@@ -337,6 +337,10 @@ export const hub = reactive({
     drafts: {},
     summaries: [],
     threads: {},
+    /* threadId → { team, plan, verdict }: what a team thread has on disk. Read
+       when the thread opens and again when a turn settles, because the leader
+       writes the plan and the verdict inside the turn. */
+    teams: {},
     active: '',
     /* The thread a `chat.read` is in flight for. A conversation not yet in
        memory has nothing to paint, so the view says it is opening instead of
@@ -915,6 +919,14 @@ export const visibleThreads = () => {
 }
 
 export const activeThread = () => hub.chat.threads[hub.chat.active] || null
+
+/** The team a thread carries, and what it has produced; null for a single one. */
+export async function loadTeamState(id) {
+  if (!id) return null
+  const state = await call('chat.team', { workspace: hub.workspace, id })
+  if (state) hub.chat.teams = { ...hub.chat.teams, [id]: state }
+  return state
+}
 
 export const threadContext = () => {
   const thread = activeThread()

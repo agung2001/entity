@@ -998,6 +998,8 @@ function createRpc({
       return rows
     },
     'chat.read': ({ workspace, id }) => chats.read({ workspace, id }),
+    /* a team thread's roster, plan and verdict — read, never cached */
+    'chat.team': (args) => chats.teamState(args),
     'chat.create': (args) => chats.create(args),
     'chat.update': (args) => chats.update(args),
     'chat.rename': (args) => chats.rename(args),

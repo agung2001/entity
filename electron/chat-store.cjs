@@ -908,6 +908,23 @@ function read({ workspace, id }) {
   return thread && canAccess(thread) ? attachArtifactsByTurn(thread) : null
 }
 
+/**
+ * What a team thread has on disk right now: the roster, its plan and its
+ * verdict. A single thread answers null, so the window has one question to ask
+ * and one answer to paint — the roster alone would say "team" on a turn where
+ * nobody was dispatched.
+ */
+function teamState({ workspace, id }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread?.team || !canAccess(thread)) return null
+  return {
+    team: thread.team,
+    plan: teamStore.readPlan(record, id),
+    verdict: teamStore.readVerdict(record, id),
+  }
+}
+
 /** An optional working directory, only for runs on this machine. */
 function checkBaseDir(dir, machine) {
   const value = String(dir || '').trim()
@@ -3149,6 +3166,7 @@ module.exports = {
   setIdentityResolver,
   list,
   read,
+  teamState,
   /** Legacy transcripts, once per workspace; exported for the tests. */
   compactLegacy,
   compactLegacySoon,

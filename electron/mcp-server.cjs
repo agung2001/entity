@@ -141,7 +141,7 @@ const TOOL_DEFS = [
     name: 'team_plan',
     title: 'Write the team plan',
     description:
-      'A team leader records this turn\'s plan before dispatching anyone: the rounds, who does which job, and the check.',
+      'Call this FIRST in a team turn, before any other action: the rounds, who does which job, and the check. The leader does none of the work itself.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -175,7 +175,7 @@ const TOOL_DEFS = [
     name: 'ask_teammate',
     title: 'Ask a teammate',
     description:
-      'Give one team member a job and wait for the answer. Calls in one message run in parallel.',
+      'Give one team member the job and wait for its answer. This is the only way work gets done in a team turn; calls in one message run in parallel.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -190,7 +190,8 @@ const TOOL_DEFS = [
   {
     name: 'team_verdict',
     title: 'Record the verdict',
-    description: 'Finish the turn: what the check actually did, and what is next.',
+    description:
+      'Finish every team turn with this: what the check actually did, what failed, and what is next.',
     inputSchema: {
       type: 'object',
       properties: {

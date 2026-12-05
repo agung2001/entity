@@ -53,6 +53,7 @@ import {
   isSending,
   isStopping,
   liveTags,
+  loadTeamState,
   machineById,
   markSettled,
   parentOf,
@@ -181,6 +182,13 @@ const draft = computed({
 const messageList = ref(null)
 const headRef = ref(null)
 const headSpace = ref(76)
+/* A team thread's roster, plan and verdict; null on a single thread. */
+const teamInfo = computed(() => hub.chat.teams[hub.chat.active] || null)
+const teamVerdict = computed(() => {
+  const verdict = teamInfo.value?.verdict
+  if (!verdict) return 'no verdict'
+  return verdict.pass ? 'check passed' : 'check failed'
+})
 let headObserver = null
 const dockWrap = ref(null)
 /* How much of the transcript the floating dock covers. It is measured rather
@@ -1195,6 +1203,8 @@ function onLiveEvent(event) {
        the bytes may be a file the thread already showed, so the read cache goes
        with the list */
     refreshArtifacts().catch(() => {})
+    /* the leader writes its plan and its verdict inside the turn */
+    if (hub.chat.threads[id]?.team) loadTeamState(id).catch(() => {})
     /* and a pinned run may have parked a cross-workspace copy or an
        instruction rewrite for approval */
     loadPendingClone()
@@ -1333,6 +1343,9 @@ function syncThreadUrl(previous = '') {
 watch(() => hub.chat.active, (id, previous) => {
   attachments.value = []
   syncThreadUrl(previous || '')
+  /* A team's plan and verdict are files the leader writes during a turn, so the
+     band reads them every time the thread comes back on screen. */
+  if (id && hub.chat.threads[id]?.team) loadTeamState(id).catch(() => {})
 })
 
 watch(
@@ -1567,6 +1580,32 @@ watch(
                 <span>Metadata</span>
                 <kbd class="trace-kbd">{{ metadataShortcut }}</kbd>
               </button>
+            </div>
+
+            <!-- A team thread says so in the bar: who leads, who is on the
+                 roster, and whether the leader has actually written a plan and
+                 a verdict. The bar is measured, so this row grows the header and
+                 the transcript follows it. -->
+            <div v-if="teamInfo" class="cp-team" role="note">
+              <span class="cp-team-title">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                  <circle cx="5.4" cy="5.6" r="2.2" />
+                  <circle cx="11" cy="7" r="1.7" />
+                  <path d="M1.8 13c.5-2.2 1.9-3.4 3.6-3.4s3.1 1.2 3.6 3.4M9.4 12.4c.3-1.5 1.2-2.3 2.4-2.3s2.1.8 2.4 2.3" />
+                </svg>
+                Team
+              </span>
+              <span class="cp-team-lead">{{ teamInfo.team.leader }} leads</span>
+              <span class="cp-team-roster">
+                <span v-for="member in teamInfo.team.members" :key="member.name" class="tag">
+                  {{ member.name }} · {{ member.role }}
+                </span>
+              </span>
+              <span class="cp-team-state" :data-plan="teamInfo.plan ? '1' : '0'">
+                {{ teamInfo.plan ? `plan · ${teamInfo.plan.rounds} round${teamInfo.plan.rounds === 1 ? '' : 's'}` : 'no plan yet' }}
+                <span class="cp-team-sep" aria-hidden="true">·</span>
+                {{ teamVerdict }}
+              </span>
             </div>
           </header>
 
