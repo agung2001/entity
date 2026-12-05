@@ -323,3 +323,77 @@ test('the bands cover every age, and a band never straddles two thresholds', () 
   /* a thread older than the last tick is still counted, not dropped */
   assert.equal(state.bands[13].from, 540)
 })
+
+test('③ is asked only about the threads its own line can reach', () => {
+  const { workspace } = workspaceWith([
+    { name: 'quiet', silence: 5 },
+    { name: 'silent', silence: 40 },
+    { name: 'archived-fresh', silence: 60, inArchive: 10 },
+    { name: 'archived-old', silence: 400, inArchive: 200 },
+  ])
+
+  const asked = []
+  const real = chats.threadsWithArtifacts
+  chats.threadsWithArtifacts = (args = {}) => {
+    asked.push(args)
+    return real(args)
+  }
+  try {
+    retention.analyse({ workspace: workspace.id })
+    /* Attribution is the expensive half — every transcript matched against the
+       shelf — and `rowFor` reads it for one case only: a thread already archived
+       and past ②. The three threads ③ cannot change are not even parsed. */
+    assert.equal(asked.length, 1, 'one question, not one per thread')
+    assert.deepEqual(asked[0].ids, ['t_archived-old'])
+  } finally {
+    chats.threadsWithArtifacts = real
+  }
+
+  /* Nothing past ② is nothing to ask: an idle workspace costs no attribution. */
+  const fresh = workspaceWith([{ name: 'quiet', silence: 5 }, { name: 'silent', silence: 40 }])
+  asked.length = 0
+  chats.threadsWithArtifacts = (args = {}) => {
+    asked.push(args)
+    return real(args)
+  }
+  try {
+    retention.analyse({ workspace: fresh.workspace.id })
+    assert.equal(asked.length, 0)
+  } finally {
+    chats.threadsWithArtifacts = real
+  }
+})
+
+test('the card is counted once, and Refresh is the only thing that reads it again', () => {
+  const { workspace, record } = workspaceWith([
+    { name: 'quiet', silence: 5 },
+    { name: 'archived-old', silence: 400, inArchive: 200 },
+  ])
+  const dir = path.join(record.path, 'chats')
+  const reads = () => {
+    let count = 0
+    const real = fs.readFileSync
+    fs.readFileSync = (file, ...rest) => {
+      if (String(file).startsWith(dir)) count += 1
+      return real(file, ...rest)
+    }
+    return () => {
+      fs.readFileSync = real
+      return count
+    }
+  }
+
+  retention.analyse({ workspace: workspace.id })
+
+  /* The second visit: the same files, so the answer is the one already known and
+     no transcript is opened. This is what made the tab take eleven seconds on a
+     workspace of a few hundred megabytes. */
+  let stop = reads()
+  retention.analyse({ workspace: workspace.id })
+  assert.equal(stop(), 0, 'a second visit reads nothing again')
+
+  /* Refresh asks past the cache, which is the one thing that pays the cost. */
+  stop = reads()
+  retention.analyse({ workspace: workspace.id, force: true })
+  assert.ok(stop() > 0, 'a forced read opens the transcripts again')
+})

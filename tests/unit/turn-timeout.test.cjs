@@ -21,10 +21,10 @@ const read = () => JSON.parse(fs.readFileSync(turn.CONFIG, 'utf8'))
 
 test('a machine that never chose reads the shipped default', () => {
   const status = turn.status()
-  assert.equal(status.turnTimeoutMs, 90 * 60_000)
+  assert.equal(status.turnTimeoutMs, 180 * 60_000)
   assert.equal(status.source, 'default')
   assert.equal(status.editable, true)
-  assert.equal(turn.turnTimeoutMs(), 90 * 60_000)
+  assert.equal(turn.turnTimeoutMs(), 180 * 60_000)
 })
 
 test('a chosen value round-trips in milliseconds and comes back as the file', () => {
@@ -48,9 +48,9 @@ test('a value outside the range is refused, not clamped to something nobody chos
 
 test('zero is not "no limit": it falls back to the default', () => {
   fs.writeFileSync(turn.CONFIG, JSON.stringify({ schema: 1, turnTimeoutMs: 0 }))
-  assert.equal(turn.turnTimeoutMs(), 90 * 60_000)
+  assert.equal(turn.turnTimeoutMs(), 180 * 60_000)
   fs.writeFileSync(turn.CONFIG, JSON.stringify({ schema: 1, turnTimeoutMs: -5 }))
-  assert.equal(turn.read(), 90 * 60_000)
+  assert.equal(turn.read(), 180 * 60_000)
 })
 
 test('the environment outranks the file, and the page is told so', () => {

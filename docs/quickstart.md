@@ -59,7 +59,7 @@ reaches besides a CLI is a [connector](connectors.md).
 ENTITY_HOME=/tmp/entity-scratch npm run dev:desktop
 ```
 
-Two clocks bound a turn. The wall-clock deadline (default 90 min) is armed when the
+Two clocks bound a turn. The wall-clock deadline (default 3 h) is armed when the
 harness is spawned — it is what stops a run that keeps talking, since the silence timer
 below never fires while output continues. It is a setting: **Workspace → Chats → How long
 a turn may run**, 10 minutes to 6 hours, saved in `~/.entity/turn.json` and read when a

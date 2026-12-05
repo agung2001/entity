@@ -601,7 +601,19 @@ function traceSummary(message) {
   const tools = steps.filter((step) => step.type === 'tool_use').length
   const thoughts = steps.filter((step) => step.type === 'thinking').length
   const duration = formatDuration(message.execution?.ms)
-  return [duration, `${thoughts} reasoning`, `${tools} tool${tools === 1 ? '' : 's'}`]
+  /* the record when the turn is over, the trace while it is still running */
+  const compactions =
+    Number(message.execution?.compactions?.count) ||
+    steps.filter((step) => step.type === 'compaction').length
+  /* On the collapsed line, where the clock is read: a turn that spent a third of
+     its time re-summarizing itself looks exactly like a slow app until this says
+     otherwise. */
+  return [
+    duration,
+    compactions ? `${compactions} compaction${compactions === 1 ? '' : 's'}` : '',
+    `${thoughts} reasoning`,
+    `${tools} tool${tools === 1 ? '' : 's'}`,
+  ]
     .filter(Boolean)
     .join(' · ')
 }

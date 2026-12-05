@@ -21,11 +21,49 @@ sequenceDiagram
   participant H as Harness (claude, pi, …)
   You->>App: prompt + @mentions + /skills resolved
   App->>App: resolve names, read entity, build MCP config
-  App->>H: spawn with cwd, system prompt, stdin
+  App->>H: spawn with cwd, system prompt, stdin (resuming the thread's session when it has one)
   H-->>App: JSONL stream (thinking, tools, answer)
   App-->>You: live steps, then the answer
   App->>App: attach files the turn saved, fold usage
 ```
+
+## A thread keeps the harness's session
+
+A chat turn used to be a cold process every time: the whole conversation was
+replayed as text and the harness rebuilt its context from nothing, so a follow-up
+re-read the files the turn before had just written. On one measured follow-up,
+24 of its 62 tool calls were re-reads of that turn's own output, and 54 seconds
+passed before its first edit.
+
+`pi` now keeps that context itself. Each thread has a session under
+`<workspace>/runs/sessions/<threadId>/`, named by the thread id, and a turn
+resumes it:
+
+| turn | what is sent | input tokens (measured) |
+| --- | --- | --- |
+| the first in a thread | the brief, plus the conversation as the prompt | 26 021 |
+| a follow-up | the new question, and **no brief** — the session holds it | **66** |
+
+Four rules keep it honest:
+
+- **The transcript stays the record.** The window, the search, the export and the
+  artifacts all read the thread's JSON. The session is a cache of the harness's
+  own context, never the source of a fact about a turn.
+- **An edited entity is sent again.** The brief's hash is remembered beside the
+  session; when it moves, the next turn sends the brief as the delta the harness
+  appends (`pi` keeps the system prompt it was started with and adds only what
+  changed), and a thread that was told one thing is never silently answered by a
+  session that was told another.
+- **A failed turn drops the session**, so the next attempt replays from the
+  transcript instead of continuing from half a tool call. A turn you stopped is
+  not that case: its context is the work you watched.
+- **Deleting a thread deletes its session**, and so does erase-all. Sessions are
+  left out of backups and transfers, because they are a cache.
+
+A harness with no session mode (everything except `pi` today) keeps the replay, and
+so does a remote turn: both paths are unchanged. A resumed turn says `session
+continued` in its trace fold, and `execution.session` on the message records
+`new` or `resumed`.
 
 ## The timeline
 
@@ -177,21 +215,22 @@ search would need: a job that has to *finish* gets a fix round and a screenshot.
 still bounded, and **Stop** cancels it and keeps the answers that already landed.
 
 The turn that contains the delegation has its own clock, and it is the one that saves
-you. A turn gets **90 minutes by default** from spawn, whatever it is doing — it is armed
+you. A turn gets **three hours by default** from spawn, whatever it is doing — it is armed
 once and progress does not extend it. The number is a setting (Workspace → Chats → *How
 long a turn may run*), so it is read when the turn starts; `ENTITY_TURN_TIMEOUT_MS` still
 outranks it. The other clock only catches a
 *silent* harness (15 minutes with no output), and a harness that keeps printing thinking
 steps is never silent: one turn here streamed for 7.5 hours because the silence timer was
-the only bound. When the deadline fires the row says `The turn ran past its 90-minute
+the only bound. When the deadline fires the row says `The turn ran past its 180-minute
 limit and was stopped`, which is the truth, instead of blaming a lack of output.
 
 **The turn is told its deadline** (`platform.turnBudget`) — a stop the harness cannot see
 is only a way to lose the work, because it lands wherever the turn happens to be. The
 text sits with the platform brief, before the workspace's own rules, and asks the harness
 to commit to its first plan, to read a line rather than sweep a file, and to land a whole
-version before refining it. Two threads here ran the full 90 minutes, wrote `let me plan`
-fifteen times and edited nothing at all; the fix is the number, not a shorter clock. A
+version before refining it. Two threads here ran their whole deadline — 90 minutes, which
+was the default at the time — wrote `let me plan` fifteen times and edited nothing at all;
+the fix is the budget the turn is told about, not a shorter clock. A
 queued **run** is not given this: it has no turn deadline, and a budget it does not have
 would change how the work is done for no reason.
 

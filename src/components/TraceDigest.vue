@@ -33,6 +33,47 @@ const thoughtChars = computed(() =>
 const mcpServers = computed(() =>
   Array.isArray(props.execution?.mcp) ? props.execution.mcp : [],
 )
+/* A harness that ran out of context summarized itself and started again. It is
+   not an error and it is not free: on a 128K model one design turn paid it
+   thirteen times and sixteen of its fifty-eight minutes went into the
+   summaries. Counted, it explains the clock; uncounted, it reads as "the app is
+   slow", which is a different problem with a different fix. */
+const compactionSteps = computed(() => ordered.value.filter((step) => step.type === 'compaction'))
+const compactions = computed(() => {
+  const raw = props.execution?.compactions
+  /* While the turn runs there is no record yet: the steps are the record, and a
+     summary in flight is the reason nothing else is arriving. */
+  const count = Number(raw?.count) || compactionSteps.value.length
+  if (!count) return null
+  const ms =
+    Number(raw?.ms) ||
+    compactionSteps.value.reduce((total, step) => total + (Number(step.durationMs) || 0), 0)
+  return {
+    count,
+    ms,
+    reasons: Array.isArray(raw?.reasons) ? raw.reasons : [],
+    live: compactionSteps.value.some((step) => !step.endedAt),
+  }
+})
+/* The window the model holds, so the summary count above has a cause beside it.
+   Printed in the unit `pi --list-models` uses: 128000 is `128K`, not `125K`. */
+const contextWindow = computed(() => {
+  const window = Number(props.execution?.context?.window) || 0
+  if (!window) return ''
+  if (window >= 1_000_000) {
+    const millions = window / 1_000_000
+    return `${millions >= 10 ? Math.round(millions) : Number(millions.toFixed(1))}M`
+  }
+  return `${Math.round(window / 1000)}K`
+})
+const contextModel = computed(() => String(props.execution?.context?.model || '').trim())
+/* How many steps the transcript could not keep. Silently dropping the first
+   half of a long turn is how "I watched it work for twenty minutes" ended up
+   with a trace starting at +30:00. */
+const stepsDropped = computed(() => Number(props.execution?.stepsDropped) || 0)
+/* `resumed` means the harness picked up this thread's own session: the turn
+   carried the previous context instead of replaying the conversation as text. */
+const resumedSession = computed(() => props.execution?.session === 'resumed')
 /* what the @mentions in the question resolved to, before the harness ran */
 const mentions = computed(() =>
   Array.isArray(props.execution?.mentions) ? props.execution.mentions : [],
@@ -174,9 +215,25 @@ function errorText(step) {
       <span v-if="errors.length" class="trace-stat trace-stat--bad">
         {{ errors.length }} error{{ errors.length === 1 ? '' : 's' }}
       </span>
+      <span
+        v-if="compactions"
+        class="trace-stat"
+        :title="`The harness stopped ${compactions.count} time(s) to summarize its own transcript and stay inside the model's ${contextWindow || 'context'} window.`"
+      >
+        <i class="trace-stat-dot" data-kind="compaction"></i>
+        {{ compactions.count }} compaction{{ compactions.count === 1 ? '' : 's' }}<template v-if="compactions.ms"> · {{ formatMs(compactions.ms) }}</template><template v-if="compactions.live"> · summarizing now</template>
+      </span>
       <span v-if="mentions.length" class="trace-stat">
         <i class="trace-stat-dot" data-kind="mention"></i>
         {{ mentions.length }} mention{{ mentions.length === 1 ? '' : 's' }}
+      </span>
+      <span
+        v-if="resumedSession"
+        class="trace-stat"
+        title="This turn continued the harness's own session, so it did not replay the conversation or re-read what the turn before it wrote."
+      >
+        <i class="trace-stat-dot" data-kind="session"></i>
+        session continued
       </span>
       <span v-if="mcpServers.length" class="trace-stat" :title="`MCP: ${mcpServers.join(', ')}`">
         <i class="trace-stat-dot" data-kind="mcp"></i>
@@ -185,6 +242,20 @@ function errorText(step) {
     </div>
 
     <p v-if="execution?.mcpNote" class="trace-digest-note">{{ execution.mcpNote }}</p>
+
+    <p v-if="compactions" class="trace-digest-note">
+      <template v-if="contextModel">{{ contextModel }} holds {{ contextWindow }}, so</template>
+      <template v-else-if="contextWindow">This model holds {{ contextWindow }}, so</template>
+      <template v-else>The model ran out of context, so</template>
+      the harness stopped {{ compactions.count === 1 ? 'once' : `${compactions.count} times` }} to summarize
+      its own transcript{{ compactions.ms ? ` — ${formatMs(compactions.ms)} that produced no work` : '' }}<template v-if="compactions.live">, and is writing another summary now</template>.
+      Nothing is wrong with the turn; the window is too small for it.
+    </p>
+
+    <p v-if="stepsDropped" class="trace-digest-note">
+      The first {{ stepsDropped }} step{{ stepsDropped === 1 ? '' : 's' }} of this turn are not kept:
+      a trace holds the last 400.
+    </p>
 
     <details v-if="mentions.length" class="trace-thoughts trace-mentions">
       <summary>

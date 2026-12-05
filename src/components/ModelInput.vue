@@ -11,6 +11,10 @@ import { matchesQuery } from '@/composables/search'
 const props = defineProps({
   modelValue: { type: String, default: '' },
   options: { type: Array, default: () => [] },
+  /* `{ 'provider/model': '128K' }` — what each choice holds, when the harness
+     can say. A model list that prints only names hides the one fact that decides
+     whether a long turn finishes or spends its clock summarizing itself. */
+  hints: { type: Object, default: () => ({}) },
   placeholder: { type: String, default: 'harness default' },
   label: { type: String, default: 'Model' },
   disabled: { type: Boolean, default: false },
@@ -48,6 +52,10 @@ watch(
     if (value !== draft.value) draft.value = value
   },
 )
+
+function hint(item) {
+  return String(props.hints?.[item] || '')
+}
 
 function openList() {
   if (props.disabled) return
@@ -236,6 +244,7 @@ onBeforeUnmount(() => {
           @click="pick(item)"
         >
           <span class="nm mono">{{ item }}</span>
+          <span v-if="hint(item)" class="model-hint">{{ hint(item) }}</span>
           <svg class="ck" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M2 5.4l2 2 4-4.8" fill="none" stroke="currentColor" stroke-width="1.5" />
           </svg>

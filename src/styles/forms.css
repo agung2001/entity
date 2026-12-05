@@ -386,6 +386,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the context window a model holds, right-aligned and quiet: it is the number
+   that decides whether a long turn finishes or summarizes itself */
+.model-opt .model-hint {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
 .model-opt .ck {
   width: 10px;
   height: 10px;

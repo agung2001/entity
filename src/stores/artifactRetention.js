@@ -19,6 +19,9 @@ export const artifactRetention = reactive({
   error: '',
   /* the value being saved, so the card can say "Saving… 30 days" */
   pending: '',
+  /* When these numbers were read — the card is read once and reused, so it prints
+     how old its own answer is instead of passing a cached count off as a live one. */
+  readAt: '',
 })
 
 let token = 0
@@ -26,11 +29,20 @@ let token = 0
 function apply(workspace, next) {
   artifactRetention.workspace = workspace
   artifactRetention.state = next
+  artifactRetention.readAt = new Date().toISOString()
+}
+
+/** Another room's numbers are not this one's: drop them rather than paint them. */
+function forget() {
+  artifactRetention.workspace = ''
+  artifactRetention.state = null
+  artifactRetention.readAt = ''
 }
 
 export async function loadArtifactRetention({ force = false } = {}) {
   const workspace = hub.workspace
   if (!workspace) return null
+  if (artifactRetention.workspace && artifactRetention.workspace !== workspace) forget()
   if (
     !force &&
     artifactRetention.state &&
@@ -43,7 +55,10 @@ export async function loadArtifactRetention({ force = false } = {}) {
   artifactRetention.loading = !artifactRetention.state
   artifactRetention.error = ''
   try {
-    const next = await call('artifact.retention', { workspace })
+    /* `force` travels with the read: the main process caches the expensive half of
+       this answer (the shelf walk and the reference scan), and a refresh is the
+       only thing that asks past that cache. */
+    const next = await call('artifact.retention', { workspace, force })
     if (ticket === token) apply(workspace, next)
     return next
   } catch (problem) {

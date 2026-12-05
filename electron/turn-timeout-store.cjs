@@ -38,7 +38,11 @@ const ROOT = process.env.ENTITY_HOME
 const CONFIG = path.join(ROOT, 'turn.json')
 const FILE = 'turn.json'
 
-const DEFAULT_MS = 90 * 60_000
+/* Three hours. It shipped at ninety minutes, and that was too short for the turn
+   people actually run: a review that reads a repository, a build and a screenshot
+   round does not fit in an hour and a half, so the clock fired mid-work and the
+   stop cost the whole turn. Six hours is the ceiling, and the field moves it. */
+const DEFAULT_MS = 180 * 60_000
 /* Ten minutes is the shortest deadline that can still land a review; six hours is
    a working day, which is the point at which the clock stops protecting anything
    and simply holds a process open. */

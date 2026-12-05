@@ -239,6 +239,94 @@ function binary(id) {
   return resolvedPath(id) || meta.command
 }
 
+/* ── how much context a model actually holds ─────────────────────────
+ *
+ * A turn that outgrows its window does not get slower by degrees: the harness
+ * stops, writes a summary of its own transcript, and starts again with less than
+ * it had read. That is invisible in the chat unless something counts it — and
+ * uncounted, it reads as "this app is slow", which is not what happened.
+ *
+ * One measured turn shows the size of it. On a 128K model a design turn
+ * compacted **13 times in 58 minutes**, and 16 of those minutes were the
+ * summaries. The same work on a 1M model never compacted once. The model was the
+ * only difference, and the number that explains it was already on disk.
+ *
+ * It is read from the two files pi itself merges (`models.json`, the user's, and
+ * `models-store.json`, the catalogs it has fetched) rather than from
+ * `pi --list-models`, which spawns a process and costs about a second — a
+ * second that would be spent on every turn to explain a cost it did not cause.
+ * Anything the files do not name answers 0, and 0 means "not known", never
+ * "small": a guess here would be a warning about the wrong model.
+ */
+const CATALOG_TTL = 30_000
+/* one entry per directory asked, so a test can point this at a fixture without
+   the real profile's catalog leaking into it */
+const catalogCache = new Map()
+
+function readJsonQuiet(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** One provider's models, in the shape `modelCatalog()` answers. */
+function adoptModels(groups, into) {
+  if (!groups || typeof groups !== 'object') return into
+  for (const [provider, entry] of Object.entries(groups)) {
+    const rows = Array.isArray(entry?.models) ? entry.models : []
+    for (const row of rows) {
+      const id = String(row?.id || '').trim()
+      const context = Number(row?.contextWindow) || 0
+      if (!id || !context || !provider) continue
+      into[`${provider}/${id}`] = {
+        context,
+        maxOut: Number(row?.maxTokens) || 0,
+        thinking: Boolean(row?.reasoning),
+        images: Array.isArray(row?.input) ? row.input.includes('image') : false,
+      }
+    }
+  }
+  return into
+}
+
+/** Every model this machine can name, with the window it holds. */
+function modelCatalog(dir = path.join(HOME, '.pi', 'agent')) {
+  const cached = catalogCache.get(dir)
+  if (cached && Date.now() - cached.at < CATALOG_TTL) return cached.value
+  const value = {}
+  for (const file of [path.join(dir, 'models.json'), path.join(dir, 'models-store.json')]) {
+    const doc = readJsonQuiet(file)
+    if (!doc || typeof doc !== 'object') continue
+    /* `models.json` nests providers under `providers`; the store pi writes is
+       provider-first. Accept both instead of pinning this to one file's shape. */
+    adoptModels(doc.providers && typeof doc.providers === 'object' ? doc.providers : doc, value)
+  }
+  catalogCache.set(dir, { at: Date.now(), value })
+  return value
+}
+
+/**
+ * The window a turn's model holds, in tokens — 0 when this machine cannot say.
+ *
+ * A thread may carry the model bare (`CODING`, from a build that stored pi's
+ * `defaultModel` whole) or provider-qualified. A bare name that exactly one
+ * provider offers is that one; a name two providers offer is ambiguous and is
+ * answered 0 rather than guessed, because the warning it feeds must never name
+ * a window the chosen model does not have.
+ */
+function contextWindow(id, model, dir) {
+  if (String(id || '') !== 'pi') return 0
+  const text = String(model || '').trim()
+  if (!text) return 0
+  const catalog = modelCatalog(dir)
+  if (catalog[text]) return catalog[text].context
+  const suffixed = Object.keys(catalog).filter((key) => key.endsWith(`/${text}`))
+  if (suffixed.length === 1) return catalog[suffixed[0]].context
+  return 0
+}
+
 function list() {
   const config = readConfig()
   return META.map((meta) => {
@@ -547,12 +635,21 @@ function models({ id, force = false } = {}) {
   /* No built-in names: a model is offered only when this machine can name it,
      either from the CLI's own listing or from the config the CLI already has. */
   const models = [...new Set(detected)]
+  /* the window each offered model holds, keyed by the same string the picker
+     hands back — the renderer needs it to say what a choice costs */
+  const catalog = meta.id === 'pi' ? modelCatalog() : {}
+  const context = {}
+  for (const name of models) {
+    const window = Number(catalog[name]?.context) || 0
+    if (window) context[name] = window
+  }
   const value = {
     id: meta.id,
     models,
     default: configured || '',
     source,
     detected: detected.length > 0,
+    context,
   }
   cache.set(meta.id, { at: Date.now(), value })
   return value
@@ -804,6 +901,8 @@ module.exports = {
   assertEnabled,
   models,
   cliModels,
+  /** The context window a `pi` model holds, in tokens; 0 when unknown. */
+  contextWindow,
   configuredProvider,
   resolvePiModel,
   qualifyPiModel,

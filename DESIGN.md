@@ -505,6 +505,16 @@ system.
   is later — so a hand-over cannot archive a shelf that was healthy elsewhere.
 - **A pass is idempotent and its archive date is stamped once.** A scheduler that runs
   every thirty minutes must not reset the clock a "days in the archive" rule counts.
+- **The card is counted once, and it dates its own answer.** The card's arithmetic *is*
+  the whole workspace: every thread matched against the shelf for ③, every live
+  transcript scanned for a reference for ④. On a 148 MB `chats/` that was eleven seconds
+  on every visit, because the mount re-read it every time. So the expensive half lives in
+  the main process keyed on what the files themselves say — the transcript's
+  `mtimeMs:size` plus the shelf's — ③ is asked only about the threads its own line can
+  reach (an archived thread inside ② keeps its place whatever it saved), and the card
+  prints `read 4 min ago` beside one `Refresh` that carries `force: true`. A pass never
+  rides the cache: `run()` forces, because that is the one caller where a minute-old
+  shelf must not decide what leaves the disk.
 - **A disabled or absent control states its own state.** `only when I ask` removes the
   `by` word and the time field from the row rather than leaving them contradicted.
 - **② at ≤ 7 days is a stated consequence, never a modal.** The value is legal, the field
@@ -537,6 +547,12 @@ control the maximum chat timeout limit".
   to the nearest legal step saves a number the person never chose.
 - **Zero is not "no limit".** A turn is always bounded — an unbounded one is a leaked
   promise and a card that lies about still thinking.
+- **It ships at three hours, and that is a correction.** Ninety minutes was the first
+  default, and it is short for the turn people actually run — a review that reads a
+  repository, builds it and lands a screenshot — so the stop arrived mid-work and cost the
+  whole turn. The ceiling stays at six hours: past that the clock protects nothing and only
+  holds a process open. The field still moves it, and the row still says where the number
+  came from.
 - **Offer the steps, keep the field typeable.** A picker of 10 · 15 · 20 · 30 · 45 · 60 · 90 …
   for the common case, and 25 or 50 still works.
 - **The silence timer is a different clock and says so.** Fifteen minutes with no output is
@@ -1939,6 +1955,7 @@ child of it.
 | A page title wears a trace row's flex layout | `.tr-*` belongs to `TraceTimeline` (`workspaces.css`); a page that also starts its blocks with `tr-` inherits them. Page classes take their own prefix, and a page's title is the banner (`.sk-hero`) rather than bare text | Review, `src/styles/transfer.css` |
 | A dialog's list prints `[ "a", "b" ]` | The store answered the two columns nested (`travels: { travels, stays }`) while the sheet read them flat, so `v-for` walked the object and Vue rendered the arrays themselves. One shape for both ends, and the view checks `Array.isArray` before it draws a store answer | `npm test` (`transfer-store`) |
 | A passphrase is asked for over a file with no credential in it | The seal is the whole cost of the feature, so only the path that can carry one asks: the sender refuses `includeToken` when the definition holds no real value, and the receiver's `***` never counts as one | `npm test` (`transfer-store`) |
+| A fifty-eight-minute turn reads as “the app is slow” while the harness spent sixteen of those minutes summarizing its own transcript to stay inside a 128K model | **A cost the harness reports is part of the transcript.** `compaction_start`/`compaction_end` become a step, a stat and a note (“this model holds 128K, so the harness stopped 13 times”), and the model picker prints the window beside every name — the same number is in `pi --list-models`, so a choice that will not fit is visible before the turn, not after | `npm test` (`chat-stream`: *a compaction is counted, given a row, and timed*), browser pass |
 | A connector file promises a client id, a client secret or a token that is not in it | An OAuth client and its refresh token are this machine's (`docs/connectors.md` — one app-wide client per machine), so a sign-in connector's file carries its row and its link code and says so in the sheet. The two columns are the literal file content, never a flattering paragraph | Review, `electron/transfer-store.cjs` |
 | A pill describes a file the page has not read yet | Before the first read answers, the extension still does: a `.entity.zip` is sealed whatever it carries, so the pill must not read `readable` while the passphrase field is asking for one | Browser pass, `src/views/WorkspaceTransferView.vue` |
 | A disabled control fades instead of flattening | `context.css`'s `.btn[disabled] { opacity: 0.5 }` is app-wide and turns a `--danger` outline into "still a red button, just dim" — a surface whose disabled state is the whole message overrides it with `--surface-2` + `--muted` | Browser pass, `src/styles/transfer.css` |
@@ -2023,6 +2040,7 @@ child of it.
 | A detail page dumps hundreds of model ids into the page flow | Put them in a bounded scroll area and keep a result count/empty state | Review |
 | A summary row inherits the card heading size | Set label/meta sizes explicitly: 12px label, 10px count | Review |
 | A settings page paints nothing until the slowest CLI answers | Split the read: the switches paint first, the status line lands second and is cached; `Refresh` is the only re-probe | `AccountIntegrationsView`, `integrations-store.cjs` |
+| A settings card that only counts files takes eleven seconds to open, every time | The count is a whole-workspace read (148 MB here), so the main process caches it on the files' own signatures, one protection asks only about the rows it can act on, and `Refresh` is the one call that carries `force: true` | `npm test` (`retention`, "the card is counted once"; `ui-contract`, "a retention card is counted once") |
 | A capability row whose status reads `not probed` looks broken | The copy is a state, like `off` or `not signed in`; a skeleton is for "nothing is known", not for "the probe is late" | `AccountIntegrationsView` |
 | A roster of three services is drawn as a card grid, with no search | A roster is a table on every page: `.skt` tracks, a bounded scroll area, a visible search with `inventory-search`, and the count in the bar | `tests/e2e/full/22-integrations.spec.js` |
 | An inventory hides a parked or disabled row, so synced data looks absent | List the row with its state and show the parked count; a disabled remote MCP server is present, not missing | `McpView` |

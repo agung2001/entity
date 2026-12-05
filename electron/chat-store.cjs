@@ -13,6 +13,7 @@
  * the harness, so the next turn has the same context the window shows.
  */
 const fs = require('node:fs')
+const crypto = require('node:crypto')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
@@ -89,6 +90,116 @@ function friendlyError(value, cmd) {
 
 function chatsDir(record) {
   return path.join(record.path, 'chats')
+}
+
+/* ── the harness's own session, one per thread ──────────────────────
+ *
+ * Every chat turn used to be a cold `pi -p`: the conversation was replayed as
+ * text (`promptFor`) and the harness rebuilt its context from nothing, so a
+ * follow-up turn re-read the files the turn before had just written. Measured on
+ * one follow-up: 24 of 62 tool calls were re-reads of that turn's own output, and
+ * 54 seconds passed before its first edit.
+ *
+ * `pi` can keep that context itself. A stable `--session-id` plus its own
+ * `--session-dir` resumes the same session on the next turn — verified in print
+ * mode: the second turn sends the new message and, when the brief has not
+ * changed, **no system prompt at all**, because pi keeps the first one and
+ * appends only what differs. The model answered from the previous turn.
+ *
+ * Four rules keep it honest:
+ *   - the transcript stays the record the window reads; a session is a cache of
+ *     the harness's own context, never the source of a fact about a turn;
+ *   - the session is only resumed when its brief matches this turn's, so an
+ *     entity edit lands on the next turn instead of being ignored by a session
+ *     that was told something else;
+ *   - a turn that fails while resuming drops the session, so the next attempt
+ *     replays from the transcript rather than from a half-written session;
+ *   - deleting a thread deletes its session, and so does an erase-all.
+ */
+const SESSION_STATE = 'entity.json'
+
+/** `<ws>/runs/sessions/<threadId>` — '' when the id cannot name a directory. */
+function sessionDir(record, id) {
+  if (!record || !THREAD_ID.test(String(id || ''))) return ''
+  return path.join(record.path, 'runs', 'sessions', String(id))
+}
+
+/** pi writes `<ISO>_<id>.jsonl`; finding one is how "there is a context" is known. */
+function findSession(dir, id) {
+  try {
+    return fs.readdirSync(dir).find((file) => file.endsWith(`_${id}.jsonl`)) || ''
+  } catch {
+    return ''
+  }
+}
+
+function readSessionState(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, SESSION_STATE), 'utf8')) || {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSessionState(dir, state) {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, SESSION_STATE)
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, `${JSON.stringify(state)}\n`, 'utf8')
+    fs.renameSync(tmp, file)
+  } catch {
+    /* a session this process cannot remember still runs this turn: the next
+       turn simply resumes without knowing whether the brief moved */
+  }
+}
+
+/** Drop a thread's session: its file, our note about it, the directory. */
+function clearSession(record, id) {
+  const dir = sessionDir(record, id)
+  if (!dir) return
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+    /* a session is a cache: one that cannot be removed is still not a fact */
+  }
+}
+
+/**
+ * What this turn may resume — `null` when there is nothing to resume.
+ *
+ * Only `pi` gets one: it is the one CLI here whose print mode accepts a stable
+ * id and directory. A remote turn has its own runner and its own machine.
+ */
+function sessionPlan(record, thread, instructions) {
+  if (!record || thread.machine !== 'local' || thread.harness !== 'pi') return null
+  const dir = sessionDir(record, thread.id)
+  if (!dir) return null
+  const hash = crypto.createHash('sha256').update(String(instructions || '')).digest('hex')
+  const exists = Boolean(findSession(dir, thread.id))
+  return {
+    arg: { id: String(thread.id), dir },
+    dir,
+    exists,
+    hash,
+    /* the brief moved since the session began → send it again as the delta pi
+       appends; unchanged → send nothing, because the session already holds it */
+    briefChanged: !exists || readSessionState(dir).brief !== hash,
+  }
+}
+
+/**
+ * The newest question on its own.
+ *
+ * A resumed session already holds the conversation, so replaying it would send
+ * every earlier turn a second time — the cost this is meant to remove.
+ */
+function latestQuestion(messages) {
+  for (let i = (messages || []).length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.who === 'me' && !message.error) return String(message.sent || message.text || '')
+  }
+  return ''
 }
 
 function now() {
@@ -260,7 +371,9 @@ function transcriptMentions(mentions) {
 
 function normaliseStep(raw, index) {
   if (!raw || typeof raw !== 'object') return null
-  const type = ['thinking', 'text', 'tool_use', 'tool_result', 'error'].includes(raw.type)
+  const type = ['thinking', 'text', 'tool_use', 'tool_result', 'compaction', 'error'].includes(
+    raw.type,
+  )
     ? raw.type
     : 'text'
   const step = {
@@ -268,9 +381,13 @@ function normaliseStep(raw, index) {
     type,
     at: String(raw.at || ''),
   }
-  for (const key of ['tool', 'callId', 'content', 'output', 'endedAt']) {
+  for (const key of ['tool', 'callId', 'content', 'output', 'endedAt', 'reason']) {
     if (raw[key] !== undefined && raw[key] !== null) step[key] = String(raw[key])
   }
+  /* why the harness stopped to summarize, and what it was holding: without these
+     two the row says a compaction happened and nothing about it */
+  if (Number.isFinite(raw.tokensBefore)) step.tokensBefore = raw.tokensBefore
+  if (raw.usage && typeof raw.usage === 'object') step.usage = raw.usage
   if (raw.input && typeof raw.input === 'object' && !Array.isArray(raw.input)) {
     step.input = raw.input
   }
@@ -344,6 +461,39 @@ function normaliseExecution(raw) {
   }
   if (raw.usage && typeof raw.usage === 'object') execution.usage = raw.usage
   if (Number.isFinite(raw.costUsd)) execution.costUsd = raw.costUsd
+  /* What staying inside the window cost: the count, the clock it ate, and the
+     window that set it. Kept so a turn that read as "slow" yesterday still says
+     why tomorrow. A count of zero is not written — an absent record is honest
+     about "nothing known", a zero claims a measurement nobody made. */
+  const compactions = raw.compactions
+  if (compactions && typeof compactions === 'object') {
+    const count = Math.max(0, Math.floor(Number(compactions.count) || 0))
+    if (count) {
+      execution.compactions = {
+        count,
+        ...(Number(compactions.ms) > 0 ? { ms: Number(compactions.ms) } : {}),
+        ...(Number(compactions.tokensBefore) > 0
+          ? { tokensBefore: Number(compactions.tokensBefore) }
+          : {}),
+        ...(Array.isArray(compactions.reasons) && compactions.reasons.length
+          ? { reasons: compactions.reasons.map(String) }
+          : {}),
+      }
+    }
+  }
+  const dropped = Math.max(0, Math.floor(Number(raw.stepsDropped) || 0))
+  if (dropped) execution.stepsDropped = dropped
+  const window = Number(raw.context?.window) || 0
+  if (window > 0) {
+    execution.context = {
+      ...(raw.context.model ? { model: String(raw.context.model) } : {}),
+      window,
+    }
+  }
+  /* whether this turn continued the harness's own session or started one: the
+     difference between a follow-up that remembers the work and one that re-derives
+     it, and the receipt for a turn that arrived with no replay */
+  if (raw.session === 'resumed' || raw.session === 'new') execution.session = raw.session
   /* what the turn ran with, and what it resolved before running — both survive
      a reload so the answer's fold still explains itself tomorrow */
   if (Array.isArray(raw.mcp)) execution.mcp = raw.mcp.map(String)
@@ -1425,6 +1575,9 @@ function remove({ workspace, id }) {
   const file = threadFile(record, id)
   const existed = fs.existsSync(file)
   if (existed) fs.rmSync(file, { force: true })
+  /* the harness's copy of this conversation goes with it: a deleted thread that
+     leaves its session behind is still on the disk somebody just cleaned */
+  clearSession(record, id)
   return { removed: existed }
 }
 
@@ -1478,7 +1631,14 @@ function eraseAll({ workspace } = {}) {
   windowCache.delete(record.id)
   listCache.delete(record.id)
   artifactIndexCache.delete(record.id)
+  referencedCache.delete(record.id)
   forgetShelf(record.id)
+  /* every session this workspace's harnesses wrote, in one removal */
+  try {
+    fs.rmSync(path.join(record.path, 'runs', 'sessions'), { recursive: true, force: true })
+  } catch {
+    /* an erase that could not reach a cache still erased the transcripts */
+  }
   return { removed: targets.length, bytes }
 }
 
@@ -1735,10 +1895,14 @@ function threadWindows(thread) {
  * instead of holding the whole history in memory.
  */
 const windowCache = new Map()
-/* Thread id → how many artifacts it saved. Filled by the attribution pass below
+/* Workspace → `{ shelfSig, files }`, and `files` is thread file → how many
+   artifacts it saved. Keyed on the file's own signature and on the shelf's,
+   because attribution answers about both. Filled by the attribution pass below
    and read by chat retention's protection ③. */
 const artifactIndexCache = new Map()
-const ARTIFACT_INDEX_MS = 5000
+/* Workspace → `{ stamp, value }`: the artifact ids a live conversation still
+   names, for artifact retention's protection ④. */
+const referencedCache = new Map()
 
 /** The fields of a window that attribution asks a sibling about. */
 function compactWindow(window) {
@@ -2009,6 +2173,35 @@ function forgetShelf(workspace) {
 }
 
 /**
+ * The shelf's own version, as one string.
+ *
+ * A thread's artifacts depend on two files at once: its transcript, and the
+ * shelf the attribution is matched against. The transcript has a signature of
+ * its own (`mtimeMs:size`); this is the other half, so an entry is reused only
+ * while both answers would be the same. It costs a join over rows that are
+ * already in memory.
+ */
+function shelfSignature(entry) {
+  const parts = []
+  for (const item of entry?.shelf || []) parts.push(`${item.id}@${item.modifiedAt}`)
+  return parts.join('|')
+}
+
+/*
+ * `artifact://<id>` as a conversation writes it: in a message, a tool call's
+ * input, or a tool result. A reference is matched by its exact path; a folder
+ * reference (`artifact://design/`) names no single file and protects none, which
+ * is why the trailing punctuation is the sentence's and not the file's.
+ */
+const ARTIFACT_REF = /artifact:\/\/([^\s)"'`<>]+)/g
+
+function collectRefs(text, found) {
+  for (const hit of String(text || '').matchAll(ARTIFACT_REF)) {
+    found.add(hit[1].replace(/[.,;:]+$/, ''))
+  }
+}
+
+/**
  * A file this process did not write.
  *
  * `writeThread` clears the shelf for its own writes, but a second window, the
@@ -2021,6 +2214,7 @@ function forgetWorkspaceCaches(workspace) {
   const id = String(workspace || '')
   if (!id) return
   artifactIndexCache.delete(id)
+  referencedCache.delete(id)
   forgetShelf(id)
 }
 
@@ -2083,47 +2277,155 @@ function attachArtifactsByTurn(thread) {
  * per thread produces exactly the transcript's answer — no second rule, no
  * heuristic on timestamps.
  *
- * The shelf is read once, and the result is cached for a few seconds because the
- * settings card asks on every keystroke while a number is being typed.
+ * The shelf is read once, and each file's answer is cached against its own
+ * signature and the shelf's — see `threadsWithArtifacts` below. The settings card
+ * asks on every keystroke while a number is being typed, and a workspace of a few
+ * hundred megabytes of transcripts spent eleven seconds rebuilding an answer that
+ * had not changed.
  */
 
-function threadsWithArtifacts({ workspace } = {}) {
+function threadsWithArtifacts({ workspace, ids = null } = {}) {
   const key = String(workspace || '')
-  const hit = artifactIndexCache.get(key)
-  const nowMs = Date.now()
-  if (hit && nowMs - hit.at < ARTIFACT_INDEX_MS) return hit.value
-
   const value = { threads: 0, files: new Map(), total: 0 }
   let record = null
+  let dir = ''
   let files = []
   try {
     record = workspaces.open(key)
-    files = fs.readdirSync(chatsDir(record)).filter((file) => file.endsWith('.json'))
+    dir = chatsDir(record)
+    files = fs.readdirSync(dir).filter((file) => file.endsWith('.json'))
   } catch {
-    artifactIndexCache.set(key, { at: nowMs, value })
+    artifactIndexCache.delete(key)
     return value
   }
 
+  /* Attribution reads the shelf, so a file saved by another thread changes this
+     thread's answer without touching its file: the shelf's own version is part
+     of the cache's key. Anything that moves it drops the whole workspace's
+     entries, which is one read, not one per thread. */
+  let shelf = { shelf: [], stamped: {} }
+  try {
+    shelf = shelfOf(key)
+  } catch {
+    /* an unreadable shelf attributes nothing, and says so the same way */
+  }
+  const shelfSig = shelfSignature(shelf)
+  let cache = artifactIndexCache.get(key)
+  if (!cache || cache.shelfSig !== shelfSig) {
+    cache = { shelfSig, files: new Map() }
+    artifactIndexCache.set(key, cache)
+  }
+
+  /* Retention asks about the threads its delete line can reach, not about all of
+     them; `ids` is that list. Nothing is asked for and nothing is parsed for
+     the rest. */
+  const wanted = ids
+    ? new Set(ids.filter((id) => THREAD_ID.test(String(id))).map((id) => `${id}.json`))
+    : null
+  const user = currentUser()
+  const live = new Set(files)
+
   for (const file of files) {
-    const thread = readThread(record, file.replace(/\.json$/, ''))
-    if (!thread || !canAccess(thread)) continue
-    let marked = thread
+    if (wanted && !wanted.has(file)) continue
+    let sig = ''
     try {
-      marked = attachArtifactsByTurn(thread)
+      const stat = fs.statSync(path.join(dir, file))
+      sig = `${stat.mtimeMs}:${stat.size}`
+    } catch {
+      cache.files.delete(file)
+      continue
+    }
+    let entry = cache.files.get(file)
+    if (!entry || entry.sig !== sig) {
+      /* A file that changed is read again — a landed turn, a rename, a pin — and
+         a file that did not is not touched. */
+      entry = null
+      try {
+        const thread = readThread(record, file.replace(/\.json$/, ''))
+        if (thread) {
+          const marked = attachArtifactsByTurn(thread)
+          const found = new Set()
+          for (const message of marked.messages) {
+            for (const artifact of message.artifacts || []) if (artifact?.id) found.add(artifact.id)
+          }
+          entry = { sig, user: thread.user, id: thread.id, count: found.size }
+        }
+      } catch {
+        /* a file mid-write is not a reason to fail the whole answer */
+      }
+      if (entry) cache.files.set(file, entry)
+      else cache.files.delete(file)
+    }
+    if (!entry || !entry.count) continue
+    /* threads are private: the owner filter runs on the way out, like `list` */
+    if (user && entry.user !== user) continue
+    value.threads += 1
+    value.files.set(entry.id, entry.count)
+    value.total += entry.count
+  }
+  /* a thread that is gone must not keep an entry alive in a cache */
+  for (const file of cache.files.keys()) if (!live.has(file)) cache.files.delete(file)
+
+  return value
+}
+
+/**
+ * Which artifact ids a live conversation still names.
+ *
+ * Artifact retention's protection ④ ("never archive or delete a file a live chat
+ * still names") is the only caller. The answer is a scan of every non-archived
+ * transcript — hundreds of megabytes in a working workspace — so it is cached on
+ * the question it answers: the live threads and their own stamps. A turn that
+ * lands moves its thread's `updatedAt`, which is the only way the answer can
+ * change; archiving or restoring a thread moves the list. `list` is already
+ * cached per file, so asking twice is a stat walk and a map lookup.
+ *
+ * The read is the plain transcript, not `read()`: attribution is what makes a
+ * read of a big thread cost tens of milliseconds, and this scan only needs the
+ * words a message holds.
+ */
+function referencedArtifacts({ workspace, force = false } = {}) {
+  const key = String(workspace || '')
+  let rows = []
+  try {
+    rows = list({ workspace: key })
+  } catch {
+    return new Set()
+  }
+  const live = rows.filter((row) => !row.archived)
+  const stamp = live.map((row) => `${row.id}:${row.updatedAt}`).join('|')
+  const hit = referencedCache.get(key)
+  if (!force && hit && hit.stamp === stamp) return hit.value
+
+  const found = new Set()
+  let record = null
+  try {
+    record = workspaces.open(key)
+  } catch {
+    referencedCache.set(key, { stamp, value: found })
+    return found
+  }
+  const user = currentUser()
+  for (const row of live) {
+    let thread = null
+    try {
+      thread = readThread(record, row.id)
     } catch {
       continue
     }
-    const found = new Set()
-    for (const message of marked.messages) {
-      for (const artifact of message.artifacts || []) if (artifact?.id) found.add(artifact.id)
+    if (!thread) continue
+    if (user && thread.user !== user) continue
+    for (const message of thread.messages || []) {
+      collectRefs(message?.text, found)
+      for (const step of message?.steps || []) {
+        collectRefs(step?.content, found)
+        collectRefs(step?.output, found)
+        if (step?.input && typeof step.input === 'object') collectRefs(JSON.stringify(step.input), found)
+      }
     }
-    if (!found.size) continue
-    value.threads += 1
-    value.files.set(thread.id, found.size)
-    value.total += found.size
   }
-  artifactIndexCache.set(key, { at: nowMs, value })
-  return value
+  referencedCache.set(key, { stamp, value: found })
+  return found
 }
 
 /* A turn can save files and still say nothing: a deadline kills the process,
@@ -2330,7 +2632,16 @@ async function runHarness(
   entity,
   thread,
   prompt,
-  { onStart = () => {}, onStep = () => {}, mentions = [], attachments = [], mcpOnly = null } = {},
+  {
+    onStart = () => {},
+    onStep = () => {},
+    mentions = [],
+    attachments = [],
+    mcpOnly = null,
+    /* the newest question alone, for a turn that resumes the harness's own
+       session — the conversation before it is already in that session */
+    latest = '',
+  } = {},
 ) {
   if (thread.machine !== 'local') {
     return runRemoteHarness(entity, thread, prompt, { onStart, onStep, mentions, attachments })
@@ -2386,6 +2697,10 @@ async function runHarness(
       record = null
     }
     let spec
+    /* Declared out here because the execution record — built after the spawn —
+       says whether this turn continued a session or started one. */
+    let session = null
+    let resumed = false
     /* The workspace's MCP pool — all of it, for every turn. Read from disk on
        every turn, so an edit in $EDITOR lands on the next message and a shared
        server is never a copy of a secret. `only` is an attachment the person
@@ -2444,10 +2759,36 @@ async function runHarness(
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
-      spec = chatInvocation(thread.harness, instructions, runPrompt, model, mcp, {
-        teamTurn: Boolean(thread.team || thread.memberOf),
-      })
+      /* A session to resume, or null when this harness has none. The prompt and
+         the brief both depend on it: a resumed session already holds the
+         conversation and the system prompt it was started with. */
+      session = sessionPlan(record, thread, instructions)
+      resumed = Boolean(session?.exists)
+      const resumedPrompt = latest || prompt
+      const sessionPrompt = attachmentText
+        ? `${String(resumedPrompt).trim()}\n\n${attachmentText}`
+        : resumedPrompt
+      const brief = resumed && !session.briefChanged ? '' : instructions
+      spec = chatInvocation(
+        thread.harness,
+        brief,
+        resumed ? sessionPrompt : runPrompt,
+        model,
+        mcp,
+        {
+          session: session?.arg,
+          /* A team turn is headless and its whole job is a file, so it runs with
+             the harness's own auto-accept. A person's chat keeps its
+             permissions exactly as they were. */
+          teamTurn: Boolean(thread.team || thread.memberOf),
+        },
+      )
       spec.cmd = harnesses.binary(thread.harness) || spec.cmd
+      /* Written before the child starts: what this session was told, so the next
+         turn can tell whether the brief moved. A session the child fails to
+         create is not resumed next time (the lookup is by file), so an early note
+         cannot outlive a session that never existed. */
+      if (session?.briefChanged) writeSessionState(session.dir, { brief: session.hash, at: now() })
     } catch (error) {
       mcp.cleanup?.()
       resolve({
@@ -2462,13 +2803,20 @@ async function runHarness(
 
     const startedMs = Date.now()
     const startedAt = now()
+    /* Known before the first token, not after the last: the window is what the
+       live trace says when the harness falls silent to summarize itself, and
+       naming it then is the whole point. */
+    const chosenModel = String(model || '')
+    const window = harnesses.contextWindow(thread.harness, chosenModel)
     const execution = {
       harness: thread.harness,
-      model: String(model || ''),
+      model: chosenModel,
       command: commandPreview(spec),
       cwd: dir,
       startedAt,
       status: 'running',
+      ...(session ? { session: resumed ? 'resumed' : 'new' } : {}),
+      ...(window ? { context: { model: chosenModel, window } } : {}),
       /* what actually reached the harness, and what did not and why */
       ...(mcp.servers.length ? { mcp: mcp.servers } : {}),
       ...(mcp.notes.length ? { mcpNote: mcp.notes.join(' · ') } : {}),
@@ -2557,6 +2905,16 @@ async function runHarness(
       const firstTextMs = timing.firstTextAt
         ? Math.max(0, Date.parse(timing.firstTextAt) - startedMs)
         : null
+      /* A turn that failed while resuming leaves the harness's own context in a
+         state nobody chose — half a tool call, or a plan the model will not
+         revisit. Dropping it makes the next attempt replay from the transcript,
+         which is the version of this thread the app can vouch for. A turn the
+         person stopped is not that case: its context is the work they saw. */
+      if (session && !canceled && (failed || exitFailure)) clearSession(record, thread.id)
+      /* What staying inside the window cost this turn, and the window that set
+         the cost. A turn that summarized itself thirteen times was not slow for
+         any reason the transcript could show; now it says so where the person
+         reads the answer, beside the clock. */
       resolve({
         ok: !canceled && !failed && !exitFailure,
         canceled,
@@ -2568,6 +2926,11 @@ async function runHarness(
           model: parsed.model || execution.model,
           ...(parsed.usage ? { usage: parsed.usage } : {}),
           ...(Number.isFinite(parsed.costUsd) ? { costUsd: parsed.costUsd } : {}),
+          /* only when the harness reported one, so an ordinary turn stays as
+             small as it was */
+          ...(parsed.compactions ? { compactions: parsed.compactions } : {}),
+          ...(parsed.stepsDropped ? { stepsDropped: parsed.stepsDropped } : {}),
+          ...(window ? { context: { model: chosenModel, window } } : {}),
           ...(timing.firstStepAt
             ? { firstStepAt: timing.firstStepAt, ttfbMs: firstStepMs }
             : {}),
@@ -3249,7 +3612,15 @@ async function send({
        question about a channel reached a harness with no channel in front of it and a
        shell, and the shell went and found another application's cache files. */
     const readBlock = String(mentioned?.reads || '').trim()
-    const prompt = `${readBlock ? `${readBlock}\n\n` : ''}${promptFor(thread.messages)}${savedFiles(record, alreadySaved)}`
+    /* Two shapes of the same turn. `prompt` replays the conversation, for a turn
+       that has to start a harness session from nothing; `latest` is the new
+       question alone, for a turn that resumes the session the last one left. The
+       connector read and the shelf note belong to both — they are about *this*
+       message, not about the history. */
+    const block = (body) =>
+      `${readBlock ? `${readBlock}\n\n` : ''}${body}${savedFiles(record, alreadySaved)}`
+    const prompt = block(promptFor(thread.messages))
+    const latest = block(latestQuestion(thread.messages))
     const turnStartedMs = Date.now()
     const run = await runHarness(entity, thread, prompt, {
       onStart: (execution) => emitTurn('start', { execution }),
@@ -3257,6 +3628,7 @@ async function send({
       mentions: turnMentions,
       attachments: resolvedAttachments,
       mcpOnly: resolvedAttachments.find((entry) => entry.kind === 'mcp')?.name || null,
+      latest,
     })
     if (thread.machine !== 'local') run.canceled = canceling.delete(thread.id)
     /* The leader owes this turn a plan. When it answers without calling
@@ -3453,6 +3825,8 @@ module.exports = {
   pin,
   archive,
   threadsWithArtifacts,
+  /** Which artifact ids a live conversation still names; protection ④. */
+  referencedArtifacts,
   /** An artifact this process did not write: drop what the shelf said about it. */
   forgetWorkspaceCaches,
   tags,

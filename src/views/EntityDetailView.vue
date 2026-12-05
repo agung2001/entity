@@ -35,7 +35,7 @@ import {
   togglePreferredSkill,
 } from '@/stores/entities'
 import { colorById, markFor } from '@/composables/entityMark'
-import { harnesses, loadHarnesses, loadModels, pickableHarnesses } from '@/stores/harnesses'
+import { harnesses, loadHarnesses, loadModels, modelHints, pickableHarnesses } from '@/stores/harnesses'
 
 /**
  * The entity is a page, not a drawer. It is the same file the table lists —
@@ -69,6 +69,7 @@ const modelData = computed(() => harnesses.models[form.harness] || null)
 /* Only what the harness itself reports; there is no built-in list to merge. */
 const modelOptions = computed(() => [...new Set(modelData.value?.models || [])])
 const modelLoading = computed(() => Boolean(modelData.value?.loading))
+const modelHintsByModel = computed(() => modelHints(form.harness))
 /* Only what this machine offers — plus the entity's own harness when that one is
    off, so an existing file still shows the value it carries instead of an empty
    field. Choosing it again is not offered; it is the current state, not a pick. */
@@ -580,6 +581,7 @@ async function copyPath() {
                   <ModelInput
                     :model-value="form.model"
                     :options="modelOptions"
+                    :hints="modelHintsByModel"
                     :loading="modelLoading"
                     :disabled="saving"
                     label="Default model"

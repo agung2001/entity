@@ -405,7 +405,7 @@ function rowFor(thread, { arc, del, protect, artifacts, now }) {
  * the sweep cannot drift: `analyse()` is the pass's own view, computed without
  * writing anything.
  */
-function evaluate({ workspace, now = new Date() } = {}) {
+function evaluate({ workspace, now = new Date(), force = false } = {}) {
   const record = workspaces.open(workspace)
   const settings = read({ workspace, now })
   const arc = daysOf(settings.archiveAfter, 30)
@@ -417,19 +417,42 @@ function evaluate({ workspace, now = new Date() } = {}) {
   }
   const nowMs = new Date(now).getTime()
 
+  /* Refresh: the person asked for the numbers again, so nothing derived from a
+     transcript stands. It costs what a first read costs — the cache is what the
+     card otherwise rides. */
+  if (force) chats.forgetWorkspaceCaches(workspace)
+
   let summaries = []
   try {
     summaries = chats.list({ workspace })
   } catch {
     summaries = []
   }
-  const artifacts = chats.threadsWithArtifacts({ workspace })
+  const input = (thread) => ({ ...thread, bytes: bytesOf(record, thread.id) })
+  /* What `rowFor` reads when nothing has been attributed yet: an empty map is the
+     honest "this thread saved no artifact", and it is what makes the first pass
+     over the list cheap. */
+  const none = { threads: 0, files: new Map(), total: 0 }
   const rows = summaries.map((thread) =>
-    rowFor(
-      { ...thread, bytes: bytesOf(record, thread.id) },
-      { arc, del, protect, artifacts, now: nowMs },
-    ),
+    rowFor(input(thread), { arc, del, protect, artifacts: none, now: nowMs }),
   )
+
+  /* Protection ③ is the one expensive answer here: attribution matches every
+     thread's turns against the shelf, and a big workspace pays seconds for it.
+     `rowFor` reads it for one case only — a thread that is already archived and
+     past ②, where the artifact is the reason to keep it — so that is the list
+     asked for, and no other thread is parsed for it. A workspace whose archive
+     is empty under ② spends nothing at all. */
+  const doomed = rows.filter((row) => row.region === 'del').map((row) => row.id)
+  const saved = doomed.length ? chats.threadsWithArtifacts({ workspace, ids: doomed }) : none
+  if (saved.files.size) {
+    /* Rebuild only the rows whose answer could move: everything else was already
+       final without an artifact count. */
+    for (let at = 0; at < rows.length; at += 1) {
+      if (!saved.files.has(rows[at].id)) continue
+      rows[at] = rowFor(input(summaries[at]), { arc, del, protect, artifacts: saved, now: nowMs })
+    }
+  }
 
   const legend = {
     keep: { threads: 0, bytes: 0 },
@@ -504,8 +527,6 @@ function evaluate({ workspace, now = new Date() } = {}) {
       archived,
       bytes: totalBytes,
       largest5Bytes: largest5,
-      artifactsThreads: artifacts.threads,
-      artifactsFiles: artifacts.files.size ? artifacts.total : 0,
     },
     bands,
     legend,
@@ -562,7 +583,9 @@ function analyse(options) {
  * the forecast, which is why the two can never disagree.
  */
 function run({ workspace, now = new Date(), dryRun = false, kind = '' } = {}) {
-  const { state, archiveRows, deleteRows } = evaluate({ workspace, now })
+  /* A pass acts on the truth, not on a card's cache: it is rare, and the one
+     place where a shelf read a second ago must not decide what leaves the disk. */
+  const { state, archiveRows, deleteRows } = evaluate({ workspace, now, force: true })
   const wants = (which) => !kind || kind === which
   const archived = []
   const deleted = []
@@ -620,7 +643,7 @@ function run({ workspace, now = new Date(), dryRun = false, kind = '' } = {}) {
     deleted,
     failed,
     before: state,
-    state: dryRun ? state : analyse({ workspace, now }),
+    state: dryRun ? state : analyse({ workspace, now, force: true }),
   }
 }
 
