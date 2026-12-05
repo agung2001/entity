@@ -692,6 +692,7 @@ test('no component hard-codes a shortcut combo', () => {
 
 test('every field in the New thread dialog carries its own catalog key', () => {
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'NewThreadDialog.vue'), 'utf8')
+  const runBox = fs.readFileSync(path.join(SRC, 'components', 'TeamRun.vue'), 'utf8')
   const catalog = fs.readFileSync(path.join(SRC, 'lib', 'shortcuts.js'), 'utf8')
 
   /* Four fields, four combos: a dialog that hints at three of them and leaves the
@@ -1199,6 +1200,7 @@ test('a task starts a session with the goal in its first message', () => {
   const tasks = fs.readFileSync(path.join(SRC, 'views', 'TasksBacklogView.vue'), 'utf8')
   const goals = fs.readFileSync(path.join(SRC, 'lib', 'goals.js'), 'utf8')
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'NewThreadDialog.vue'), 'utf8')
+  const runBox = fs.readFileSync(path.join(SRC, 'components', 'TeamRun.vue'), 'utf8')
   const chat = fs.readFileSync(path.join(SRC, 'views', 'ChatView.vue'), 'utf8')
 
   /* the row's conversation is a session, not a second drawer: entity, harness
@@ -1227,6 +1229,15 @@ test('a task starts a session with the goal in its first message', () => {
   assert.match(store, /appended \? userRow\(\) : thread\.messages\[thread\.messages\.length - 1\]/, 'the question is filled in, never pushed twice')
   assert.match(store, /if \(appended\) \{\n        const at = thread\.messages\.indexOf\(pendingRow\)/, 'a refusal keeps the person\'s sentence')
   assert.doesNotMatch(chat, /takeFirstMessage|handOff/, 'the chat no longer owns a handed-over message')
+
+  /* A judge on the workers' own model is allowed and labelled, never refused:
+     an entity's role is most of what it does, and the refusal cost a one-model
+     machine its only check. The dialog warns, the verdict says which reading it
+     was. */
+  assert.doesNotMatch(dialog, /same model, same opinion/, 'the roster no longer refuses it')
+  assert.match(dialog, /const sharedModel = computed/, 'it is computed instead')
+  assert.match(dialog, /class="note"/, 'and said out loud in the pane')
+  assert.match(runBox, /shares the workers' model/, 'the verdict names the kind of reading it was')
 })
 
 test('the plan keeps the order it was planned in', () => {

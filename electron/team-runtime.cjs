@@ -177,6 +177,10 @@ async function runTurn({ record, threadId, name, job = '' }) {
   if (!team) return null
   const state = teamStore.readState(record, threadId)
   if (state.closed) return null
+  /* The member as the last turn left it. Read here, before this turn paints
+     `working` over it: whether the previous turn was a failure is what decides
+     between "try it once more" and "this one changes hands". */
+  const before = teamStore.memberOf(state, name)
 
   const session = ensureSession({ record, threadId, name })
   const board = teamStore.readTasks(record, threadId)
@@ -230,24 +234,40 @@ async function runTurn({ record, threadId, name, job = '' }) {
      `sys` row, and a member that is marked idle with "(no report)" is worse than
      useless: the lead then re-dispatches into the same broken harness. */
   const failed = Boolean(failure) || !answer
-  const report = failed
-    ? `${name} did not finish: ${String(failure?.text || 'the turn ended with no answer').replace(/^Harness error: /, '')}`
-    : String(answer.text || '').trim()
-  const previous = teamStore.memberOf(teamStore.readState(record, threadId), name)
-  /* A turn that died after its task was already done is not a broken teammate:
-     the column would show `failed` next to a task the world can see is finished.
-     The error is kept either way — what changes is only the word. */
-  const stillOwed = (teamStore.readTasks(record, threadId).tasks || []).some(
+  /* The tasks it still owes, not just whether it owes one: the failure is a
+     decision, and the decision needs the row it is about. */
+  const owed = (teamStore.readTasks(record, threadId).tasks || []).filter(
     (task) => task.who.includes(name) && task.state !== 'done' && task.state !== 'failed',
   )
-  const bad = failed && stillOwed
+  const bad = failed && owed.length > 0
+  const why = String(failure?.text || 'the turn ended with no answer').replace(/^Harness error: /, '')
+  const report = failed
+    ? [
+        `${name} did not finish: ${why}`,
+        bad && owed.length === 1
+          ? `Its task \`${owed[0].id}\` is still \`${owed[0].state}\`.`
+          : bad && owed.length > 1
+            ? `Its tasks ${owed.map((task) => `\`${task.id}\` (${task.state})`).join(', ')} are still open.`
+            : '',
+        /* The lead should not have to work out what a failure costs it. One
+           retry, quoted, and then the work changes hands — a harness that fell
+           over does not get better because it was asked a third time. */
+        bad
+          ? before.state === 'failed'
+            ? 'That is its second failure in a row: take the task or give it to another member, and mark this one `failed` — do not dispatch it again.'
+            : 'Re-dispatch it once with that error quoted, take the task, or mark it `failed`.'
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : String(answer.text || '').trim()
   teamStore.setMember(record, threadId, name, {
     state: bad ? 'failed' : 'idle',
     taskId: '',
     endedAt: new Date().toISOString(),
     ms: Date.now() - startedMs,
-    costUsd: Number(previous.costUsd || 0) + Number(execution?.costUsd || 0),
-    turns: Number(previous.turns || 0) + 1,
+    costUsd: Number(before.costUsd || 0) + Number(execution?.costUsd || 0),
+    turns: Number(before.turns || 0) + 1,
     report: report.slice(0, 1_200),
     error: failed ? String(failure?.text || 'no answer').slice(0, 600) : '',
   })

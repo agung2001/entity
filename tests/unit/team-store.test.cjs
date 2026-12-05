@@ -30,18 +30,40 @@ test('a team needs a leader, a member, and no more than four of them', () => {
   assert.equal(store.normaliseTeam(team({ rounds: 9 })).rounds, 3)
 })
 
-test('an evaluator that is every worker is refused', () => {
+test('an evaluator on the workers\' own model is recorded, not refused', () => {
+  /* A role is most of what an entity does, so `designer` judging `designer`'s
+     work is worth running — and refusing it left a one-model machine with no
+     check at all. What it is not is independent, and `correlatedOf` is the
+     name the brief and the verdict use to say so. */
   const workers = [member('a', 'worker', 'claude', 'sonnet'), member('b', 'worker', 'claude', 'sonnet')]
-  assert.throws(
-    () => store.normaliseTeam(team({ members: [...workers, member('j', 'both', 'claude', 'sonnet')] })),
-    /same model, same opinion/,
-  )
+  const same = store.normaliseTeam(team({ members: [...workers, member('j', 'both', 'claude', 'sonnet')] }))
+  assert.equal(same.members.length, 3, 'nothing is refused')
+  assert.deepEqual(store.correlatedOf(same), ['j'])
   /* one worker on a different model is already a second opinion */
   const mixed = [workers[0], member('b', 'worker', 'codex', 'o3')]
-  assert.equal(
-    store.normaliseTeam(team({ members: [...mixed, member('j', 'evaluator', 'claude', 'sonnet')] })).members.length,
-    3,
-  )
+  const second = store.normaliseTeam(team({ members: [...mixed, member('j', 'evaluator', 'claude', 'sonnet')] }))
+  assert.deepEqual(store.correlatedOf(second), [], 'a different model among the workers is enough')
+  assert.deepEqual(store.correlatedOf(store.normaliseTeam(team())), [], 'workers alone are not a judge')
+})
+
+test('the brief tells the lead when its judge shares the workers\' model', () => {
+  const workers = [member('a', 'worker', 'claude', 'sonnet')]
+  const same = store.normaliseTeam(team({ members: [...workers, member('j', 'both', 'claude', 'sonnet')] }))
+  const plan = {
+    intent: 'one check',
+    done: 'it is checked',
+    steps: [{ who: ['a'], job: 'write it', round: 1 }],
+    approvedAt: new Date().toISOString(),
+  }
+  const brief = store.brief(same, {
+    threadId: 't_1',
+    plan,
+    tasks: { tasks: store.planToTasks(plan) },
+  })
+  assert.match(brief, /\*\*j judges on the workers' own model\.\*\*/)
+  assert.match(brief, /second reading, not an independent one/)
+  const blind = store.brief(store.normaliseTeam(team()), { threadId: 't_1', plan, tasks: { tasks: [] } })
+  assert.doesNotMatch(blind, /second reading, not an independent one/, 'a different model is not noted')
 })
 
 test('a plan that cannot fit the cap is refused, and so is an unknown name', () => {

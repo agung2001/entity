@@ -1375,6 +1375,22 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* The contract's `note`: a standing message worth re-reading, not an error. The
+   roster uses it for a judge that shares the workers' model — allowed, and
+   labelled, because refusing it cost a one-model team its only check. */
+.note {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.note b {
+  color: var(--ink);
+  font-weight: 600;
+}
 /* A narrow window cannot hold four columns and a verb, so a member becomes an
    entity line and a line of what runs it. */
 @media (max-width: 620px) {

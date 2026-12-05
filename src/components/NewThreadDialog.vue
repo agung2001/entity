@@ -69,6 +69,26 @@ const scans = reactive({})
    `/` skill and `@` mentions like any other turn. */
 const tab = ref('single')
 const team = reactive({ members: [] })
+
+/* A judge on the workers' own harness and model is allowed: an entity's role and
+   instructions are most of what it does, so `designer` judging `designer`'s work
+   is worth running. What it is not is an independent check — a prompt changes
+   what a model does, not what it misses — so the pane says so before the thread
+   exists instead of refusing the roster. */
+const sharedModel = computed(() =>
+  team.members
+    .filter((member) => member.name && member.role !== 'worker')
+    .filter((member) => {
+      const workers = team.members.filter((entry) => entry.name && entry.role === 'worker')
+      return (
+        workers.length > 0 &&
+        workers.every(
+          (worker) => worker.harness === member.harness && worker.model === member.model,
+        )
+      )
+    })
+    .map((member) => member.name),
+)
 const MAX_MEMBERS = 4
 
 /* Escape is ignored while a provider call is in flight; the footer's Cancel is
@@ -417,18 +437,6 @@ function teamRoster() {
     return refuse('A team of one is a single thread.')
   }
   if (remote.value) return refuse('A team thread runs on this machine.')
-  const workers = members.filter((member) => member.role === 'worker')
-  for (const member of members) {
-    if (member.role === 'worker' || !workers.length) continue
-    const same = workers.every(
-      (worker) => worker.harness === member.harness && worker.model === member.model,
-    )
-    if (same) {
-      return refuse(
-        `“${member.name}” runs the same model as every worker — same model, same opinion.`,
-      )
-    }
-  }
   return { leader: form.entity, members }
 }
 
@@ -756,6 +764,14 @@ async function submit() {
               + Add member<kbd class="nteam-kbd">{{ teamKeys.add }}</kbd>
             </button>
           </div>
+          <p v-if="sharedModel.length" class="note">
+            <b>
+              {{ sharedModel.join(' and ') }}
+              {{ sharedModel.length > 1 ? 'judge' : 'judges' }} on the workers' own model.
+            </b>
+            A different role still reads the work differently, but it misses what they miss: the
+            verdict will be a second reading, not an independent one — and it will say so.
+          </p>
           <p class="mnote">
             A teammate gets one job per dispatch, headless: it cannot ask a question back.
           </p>

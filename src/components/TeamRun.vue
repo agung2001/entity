@@ -106,11 +106,26 @@ const planning = computed(() => props.sending && !plan.value)
 
 /* What the verdict can honestly claim: an exit code, or a judgement. */
 const blind = computed(() => verdict.value?.proof !== 'command')
-const provenBy = computed(() =>
-  blind.value
-    ? `judged by ${verdict.value?.by || props.info?.team?.leader || 'the leader'} · no command`
-    : 'Entity ran the command',
-)
+/* A judge that runs the workers' own harness and model still reads the work
+   differently — a role is most of what an entity does — but it is not an
+   independent check, and the stamp says which kind of reading this was. */
+const sharedModel = computed(() => {
+  const members = props.info?.team?.members || []
+  const judge = String(verdict.value?.by || '')
+  const workers = members.filter((member) => member.role === 'worker')
+  const by = members.find((member) => member.name === judge)
+  if (!by || !workers.length) return false
+  return workers.every(
+    (worker) => worker.harness === by.harness && worker.model === by.model,
+  )
+})
+const provenBy = computed(() => {
+  if (!blind.value) return 'Entity ran the command'
+  const who = verdict.value?.by || props.info?.team?.leader || 'the leader'
+  return sharedModel.value
+    ? `judged by ${who} · no command · shares the workers' model`
+    : `judged by ${who} · no command`
+})
 </script>
 
 <template>

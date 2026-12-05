@@ -73,9 +73,11 @@ function clampRounds(value) {
  * What a team is allowed to be, in one place: the dialog, the create call and
  * the leader's tools all answer to this.
  *
- * The blinding rule is the one with teeth. An evaluator that runs the same
- * harness and model as every worker is the same opinion twice, so a "pass" from
- * it says nothing about the work — it says the author still agrees with itself.
+ * An evaluator on the workers' own harness and model is allowed, not refused:
+ * an entity's role and instructions are most of what it does, and refusing cost
+ * teams with a single installed model their only check. What it is not is an
+ * *independent* check — a prompt changes what a model does, not what it misses —
+ * so `correlatedOf()` returns those names and the brief and the verdict say so.
  */
 function normaliseTeam(raw) {
   const source = raw && typeof raw === 'object' ? raw : {}
@@ -105,18 +107,6 @@ function normaliseTeam(raw) {
   if (seen.has(leader)) {
     throw new Error(`“${leader}” leads the team and cannot also be on it.`)
   }
-  const workers = members.filter((member) => member.role === 'worker')
-  for (const member of members) {
-    if (member.role === 'worker' || !workers.length) continue
-    const same = workers.every(
-      (worker) => worker.harness === member.harness && worker.model === member.model,
-    )
-    if (same) {
-      throw new Error(
-        `“${member.name}” runs the same model as every worker — same model, same opinion.`,
-      )
-    }
-  }
   /* The check is the leader's to name — a test command is one kind of check,
      not the definition — so an empty one is allowed and the plan fills it in. */
   const check = String(source.check || '').trim()
@@ -127,6 +117,29 @@ function normaliseTeam(raw) {
     rounds: clampRounds(source.rounds),
     issue: String(source.issue || '').trim(),
   }
+}
+
+/**
+ * The members that judge but share every worker's harness and model.
+ *
+ * A different prompt still reads the work differently, so this is worth running;
+ * it is not worth calling independent. Nothing is refused — the names are
+ * carried to the two places that make a claim about the check: the lead's brief
+ * and the verdict.
+ */
+function correlatedOf(team) {
+  const members = Array.isArray(team?.members) ? team.members : []
+  const workers = members.filter((member) => member.role === 'worker')
+  if (!workers.length) return []
+  return members
+    .filter(
+      (member) =>
+        member.role !== 'worker' &&
+        workers.every(
+          (worker) => worker.harness === member.harness && worker.model === member.model,
+        ),
+    )
+    .map((member) => member.name)
 }
 
 const writeTeam = (record, threadId, team) => writeJson(teamFile(record, threadId), team)
@@ -609,7 +622,16 @@ function brief(
     ...(boardPath ? [`Board: \`${boardPath}\``] : []),
     `Verdict: \`${verdictPath}\``,
     '',
-    ...(verdict ? [] : plan?.approvedAt ? executionRules(plan, board) : planningRules(team)),
+    /* Both return one multi-line paragraph, so it goes in whole. Spreading it
+       split the leader's rules into **one character per line** — every team turn
+       was handed its own instructions as a column of letters, and the column was
+       the only copy it had. */
+    verdict ? '' : plan?.approvedAt ? executionRules(plan, board) : planningRules(team),
+    ...(correlatedOf(team).length
+      ? [
+          `**${correlatedOf(team).join(' and ')} judge${correlatedOf(team).length > 1 ? '' : 's'} on the workers' own model.** That check is a second reading, not an independent one: quote the artefact it looked at, never the agreement it reached. Prefer a command in \`done\` if one decides the turn.`,
+        ]
+      : []),
     mailbox ? mailbox : '',
     'No committing, no pushing, no merging: the turn ends with a verdict, not a publish.',
   ]
@@ -658,6 +680,15 @@ function executionRules(plan, board) {
     '- Read the report a teammate wrote, not its self-assessment; the check decides.',
     '- If a member reports something wrong, message it back with `send_message` — the',
     '  teammate is a session, not a one-shot call.',
+    /* Paid for once: a member whose harness fell over left its task in `doing`,
+       the lead read `coder did not finish` as a status and went on to the
+       verdict, and the board claimed work nobody was doing. The failure is a
+       decision the lead has to make, and it has a budget: one retry. */
+    '- A member that **did not finish** owes you a decision, not an apology. Move its task',
+    '  first (`task_update` to `pending`, or back to `doing`), then re-dispatch it once with',
+    '  its own error quoted, so it does not repeat it. A second failure on the same task is',
+    '  yours: take it, or give it to another member and mark the old task `failed`. Never a',
+    '  third dispatch — a broken harness does not get better because you asked again.',
     '- Finish with `team_verdict` after the last task settles. If the team has a command,',
     '  Entity runs it and stamps the exit code. If it has none, your verdict is a judgement',
     '  against "Done when": quote what you looked at, and do not call it verified.',
@@ -756,6 +787,7 @@ module.exports = {
   tokenFile,
   inboxFile,
   normaliseTeam,
+  correlatedOf,
   draftPlan,
   writeTeam,
   readTeam,
