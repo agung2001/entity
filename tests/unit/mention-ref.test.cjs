@@ -1720,3 +1720,52 @@ test('an empty read answers "nothing found" instead of asking a harness', async 
   assert.match(out.answer, /nothing found/)
   assert.match(out.answer, /note: @artifact:no-such-shot matched no file in this workspace/)
 })
+
+/* A **reference** is a name, not a search. `@orca:entity I want to redesign the
+   workspace settings member page` names a repository and then says what to do
+   with it; the words after the name are the person's instruction. Reading the
+   whole line as the mention's own question answered it with a path list and
+   dropped the request: no harness ran and the thread sat still, which is
+   exactly what "is this even running?" looked like. */
+test('a sentence after a reference is the instruction, not part of the read', async () => {
+  const record = workspace()
+  const asked = '@orca:One I want to redesign the workspace settings member page'
+  const out = await mention.rewrite(record, asked, { deps: deps() })
+  assert.equal(out.readsOnly, undefined)
+  assert.equal(out.answer, undefined)
+  /* the repository is still resolved, above the person's own words */
+  assert.ok(out.text.includes(`- @orca:One → ${ORCA_ONE} — One`))
+  assert.ok(out.text.endsWith(asked))
+})
+
+test('a reference on its own line still answers itself', async () => {
+  const record = workspace()
+  const project = await mention.rewrite(record, '@orca:One', { deps: deps() })
+  assert.equal(project.readsOnly, true)
+  /* one file inside the project is a real question too, spaces included */
+  const file = await mention.rewrite(record, '@orca:One:src/my file.ts', { deps: deps() })
+  assert.equal(file.readsOnly, true)
+})
+
+test('a question after @thread: is a turn, not the digest alone', async () => {
+  const record = workspace()
+  const earlier = {
+    id: 't_abc',
+    title: 'Where we left it',
+    entity: 'chief-of-staff',
+    messages: [
+      { who: 'me', text: 'which card is stale?' },
+      { who: 'agent', text: 'the one in the archive' },
+    ],
+  }
+  const threads = { list: () => [earlier], read: () => earlier }
+  const asked = await mention.rewrite(record, '@thread:t_abc what did we decide?', {
+    deps: deps({ threads }),
+  })
+  assert.equal(asked.readsOnly, undefined)
+  assert.ok(asked.text.includes('the one in the archive'))
+
+  /* the id on its own is the whole question: the digest IS the answer */
+  const only = await mention.rewrite(record, '@thread:t_abc', { deps: deps({ threads }) })
+  assert.equal(only.readsOnly, true)
+})

@@ -820,6 +820,13 @@ teammate is asked anything.
   work itself looks like. It offers **Review plan** when a plan is waiting and
   **Plan this turn** when the leader answered without one, because the brief can
   be ignored but the gap must not be invisible.
+- **A turn the app started is still a turn on screen.** *Start thread* writes the
+  question and starts its turn itself, so the history reports that row as
+  `working` from the moment the create returns — before a harness exists. Paid
+  for once: without the promise the page painted an idle thread ("no plan yet",
+  a button willing to ask the same question again) for as long as the mention
+  resolution took, and a person could not tell whether anything was running. A
+  Stop inside that gap is a Stop, not "not running".
 - **The dialog closes on the approval, not on the answer.** The execute turn
   paints itself in the transcript; a modal waiting on it would cover the work it
   asked for.

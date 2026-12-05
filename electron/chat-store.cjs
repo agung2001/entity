@@ -61,6 +61,14 @@ const HARNESS_IDLE_MS = 15 * 60 * 1000
 const THREAD_ID = /^[a-z0-9][a-z0-9_-]{0,80}$/i
 
 const sending = new Map()
+/* A thread created with its first message already has a turn that is *promised*
+   before it exists: `create` returns the record and starts the turn on the next
+   tick, so between the two the page that pressed Start saw an idle thread — the
+   question, a team bar saying "no plan yet", a composer willing to ask it
+   again — for as long as the mention resolution and the intent call take. The
+   promise is reported as `working`, and `askExisting` redeems it. In memory on
+   purpose, like `holds`: a restart starts nothing and promises nothing. */
+const starting = new Set()
 /** threadId → live harness process, so a quit mid-answer takes it down too */
 const inFlight = new Map()
 /* A fan-out is up to eight harnesses that exist before the parent turn starts.
@@ -948,7 +956,7 @@ function summarise(thread) {
     queries,
     replies,
     messageCount: queries + replies,
-    working: sending.has(thread.id),
+    working: sending.has(thread.id) || starting.has(thread.id),
     /* A plan that was cancelled or expired is the person's decision, not a
        failure: the row keeps its Retry, the rail does not paint it red. */
     failed: Boolean(lastMessage?.who === 'sys' && lastMessage.error && !lastMessage.hold),
@@ -1052,7 +1060,7 @@ function list({ workspace }) {
     if (known && !known.has(entry.entity)) continue
     if (user && entry.user !== user) continue
     /* the one field a file cannot answer: this window's own live turns */
-    const working = sending.has(entry.row.id)
+    const working = sending.has(entry.row.id) || starting.has(entry.row.id)
     rows.push(working === entry.row.working ? entry.row : { ...entry.row, working })
   }
   /* a thread that is gone must not keep a row alive in a cache */
@@ -1397,6 +1405,11 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
      the question — a reload, a second window or a crash between the two used to
      leave a thread with a purpose nobody was ever asked. */
   if (intro) {
+    /* Promised now, started on the next tick: `list()` says `working` from the
+       moment the create returns, so the page that pressed Start paints the turn
+       ("chief-of-staff is writing the plan") instead of an idle thread whose
+       own button would ask the same question again. */
+    starting.add(thread.id)
     setImmediate(() => {
       askExisting({ workspace: record.id, id: thread.id, emit }).catch(() => {})
     })
@@ -1413,6 +1426,9 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
  */
 async function askExisting({ workspace, id, emit = () => {} }) {
   const record = workspaces.open(workspace)
+  /* The promise `create` made to `list()` is redeemed here — this is the only
+     caller — and `sending` is set again by `send` the moment the turn is real. */
+  starting.delete(id)
   const thread = readThread(record, id)
   if (!thread) return null
   if (sending.has(thread.id)) return thread
@@ -3780,7 +3796,12 @@ function cancel({ workspace, id } = {}) {
      `stopped` hook or the post-resolution check), so this flag cannot outlive the
      turn that set it and cancel the next one. */
   if (!child && !(kids && kids.size)) {
-    if (!sending.has(thread.id)) return { canceled: false, reason: 'not running' }
+    /* A promised first turn counts too: pressing Stop in the moment between
+       Start and the harness reaching it is the person changing their mind, and
+       `canceling` is what the resolver and the post-resolution check read. */
+    if (!sending.has(thread.id) && !starting.has(thread.id)) {
+      return { canceled: false, reason: 'not running' }
+    }
     canceling.add(thread.id)
     return { canceled: true, pending: true }
   }

@@ -1270,7 +1270,17 @@ test('a task starts a session with the goal in its first message', () => {
   assert.match(dialog, /message: form\.message\.trim\(\)/, 'Start sends the message with the create')
   assert.match(dialog, /\.\.\.\(roster \? \{ team: roster \} : \{\}\)/, 'and the roster with it')
   assert.match(store, /function create\(\{[^}]*message/, 'the create accepts a first message')
-  assert.match(store, /if \(intro\) \{\n    setImmediate/, 'and starts its turn once the question is on disk')
+  assert.match(store, /if \(intro\) \{/, 'a create with a question starts a turn')
+  /* The turn is promised to `list()` before it is started, so the page that
+     pressed Start paints it instead of an idle thread that offers the same
+     question again. */
+  assert.match(
+    store,
+    /starting\.add\(thread\.id\)\n    setImmediate/,
+    'and starts it on the next tick, once the question is on disk and the row is promised',
+  )
+  assert.match(store, /const starting = new Set\(\)/, 'the promise is its own set')
+  assert.match(store, /working: sending\.has\(thread\.id\) \|\| starting\.has\(thread\.id\)/, 'and the history reports it as working')
   assert.match(store, /async function askExisting/, 'the turn for an existing question has one entry point')
   assert.match(store, /appended \? userRow\(\) : thread\.messages\[thread\.messages\.length - 1\]/, 'the question is filled in, never pushed twice')
   assert.match(store, /if \(appended\) \{\n        const at = thread\.messages\.indexOf\(pendingRow\)/, 'a refusal keeps the person\'s sentence')

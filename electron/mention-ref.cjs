@@ -2571,6 +2571,13 @@ function askedOnlyReads(source, segments) {
   for (const segment of segments) {
     if (text.slice(at, segment.start).trim()) return false
     if (segment.kind === 'entity' || segment.kind === 'unknown') return false
+    /* A **reference** takes a name, not a query, so the words after that name
+       are the person's instruction: `@orca:entity I want to redesign the
+       member page` is a repo *and* a request. Reading the whole line as the
+       mention's own question answered it with a path list and dropped the
+       request — no harness ran and the thread sat still, which reads as a
+       hang. A line holding nothing but the name still answers itself. */
+    if (!referenceOnly(segment)) return false
     /* One line, because a second line is a sentence. `@gmail:all:invoice march`
        followed by `summarise what is due` is a read *and* an instruction, and
        the mention's own query stops at that newline for exactly that reason. */
@@ -2578,6 +2585,26 @@ function askedOnlyReads(source, segments) {
     at = segment.end
   }
   return !text.slice(at).trim()
+}
+
+/* The kinds whose mention is a *thing* rather than a search: a repository (and
+   optionally one file in it) and a conversation. Everything else takes the rest
+   of the line as its query, so a sentence there is still the read's own words. */
+const REFERENCE_KINDS = new Set(['orca', 'thread'])
+
+/**
+ * Is this reference the whole of its line?
+ *
+ * `@orca:One:src/App.vue` is a path and a path read is a real question, so the
+ * file field (spaces allowed) makes the whole segment the reference. `@thread:`
+ * carries one word — the composer inserts it and the person keeps typing after
+ * it — and `@orca:<project>` is one word too, so whitespace after it can only be
+ * prose.
+ */
+function referenceOnly(segment) {
+  if (!REFERENCE_KINDS.has(segment.kind)) return true
+  if (segment.kind === 'orca' && String(segment.file || '').trim()) return true
+  return !/\s/.test(String(segment.raw || '').trim())
 }
 
 /**

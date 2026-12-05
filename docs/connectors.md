@@ -176,6 +176,12 @@ YouTrack-first agent turned it into a search of the board instead. Put a sentenc
 (`@gmail:all:invoice march` then `summarise what is due`) and the turn runs as usual, with
 the rows already in hand.
 
+A **reference** — `@orca:<project>`, `@thread:<id>` — is a name, not a query, so a sentence
+after it is an instruction on the same line: `@orca:entity I want to redesign the member
+page` names the repository and then says what to do with it, and the turn runs with the
+path resolved above your words. Only the name alone is a read that answers itself; a path
+inside a project (`@orca:Atlas:src/app.ts`) still does.
+
 ## Asking instead of typing
 
 A mention is exact, and it is also syntax to remember: `@youtube-studio:avery:summary 28` is
