@@ -133,13 +133,107 @@ function dispatch({ record, threadId, name, job = '' }) {
   queues.set(key, next)
   return next
 }
-/** What the member's next turn is told: the job that woke it plus its inbox. */
+/* ── the ask behind the plan ─────────────────────────────────────────
+
+A member's turn arrives as a dispatch: `Task t1 — mockup build`, plus whatever the
+lead chose to say. That is not the ask. The person's own sentence, and the
+references the app resolved for it (`@orca:entity` → a real repository), live in
+the *team* thread, which a member's session has never read. So a job that says
+"design the news page" reaches a fresh transcript with nothing to say which
+repository, which product or which design language — and the run invents the
+missing half. Paid for once: a person mentioned a repository and asked for a
+mockup of its news page; the plan restated the ask as a generic editorial
+homepage, and every run downstream built a page nobody asked for.
+
+So the ask travels with the turn, framed as the ask and never as a second
+instruction — the task on the board still decides what the member does. */
+const HANDOFF_ASK = 'Original ask at the start of this team thread'
+const HANDOFF_ASK_CHARS = 400
+
+/* The block is assembled here, not taken from `mentionRef.blockFor`: that
+   renderer writes its own header sentence, and a header is one more line of
+   prose this app would then have to keep true. The marker below is the only
+   string the block needs, and `withoutHandoff` reads it back out. */
+const HANDOFF_CONTEXT = 'Context from the conversation this team was started in'
+
+/** The ask without a handoff block a previous turn may have left in it. */
+function withoutHandoff(text) {
+  const source = String(text || '')
+  const at = source.indexOf(HANDOFF_CONTEXT)
+  return (at >= 0 ? source.slice(0, at) : source).trim()
+}
+
+/**
+ * The person's ask and the references it resolved to, as one block.
+ *
+ * Only the reference-shaped rows travel: a repository, a folder, a file, an
+ * issue. What a delegated entity answered is about a different turn and would
+ * read here as a second task, so its kind is skipped. Deduped by row, because
+ * the same repository named twice is one line; capped, because this is the ask
+ * and not a transcript. Never a throw: a team whose thread cannot be read still
+ * runs.
+ */
+function handoffContext(record, threadId) {
+  let thread = null
+  try {
+    thread = chats().read({ workspace: record.id, id: threadId })
+  } catch {
+    return ''
+  }
+  if (!thread) return ''
+  const messages = Array.isArray(thread.messages) ? thread.messages : []
+  const asks = messages.filter((message) => message.who === 'me' && !message.error)
+  if (!asks.length) return ''
+  const opening = withoutHandoff(asks[0].text).replace(/\s+/g, ' ').trim()
+  if (!opening) return ''
+  /* One row per reference, as the app resolved it: what the person typed, then
+     the real thing it stands for. Deduped on the row itself, because the same
+     repository named in two messages is one line. */
+  const rows = []
+  const seen = new Set()
+  for (const ask of asks) {
+    for (const mention of Array.isArray(ask.mentions) ? ask.mentions : []) {
+      /* An entity the person delegated to, or another thread: both are a
+         different turn's work, and either would read here as a second task. */
+      if (mention.kind === 'entity' || mention.kind === 'thread') continue
+      const token = String(mention.token || mention.raw || '').trim()
+      for (const item of Array.isArray(mention.items) ? mention.items : []) {
+        const label = String(item?.label || item?.path || item?.name || '').trim()
+        if (!label) continue
+        const row = `- ${token} → ${label}${item.detail ? ` — ${String(item.detail).trim()}` : ''}`
+        if (seen.has(row)) continue
+        seen.add(row)
+        rows.push(row)
+      }
+    }
+  }
+  const title = String(thread.title || '').replace(/\s+/g, ' ').trim()
+  const ask =
+    opening.length > HANDOFF_ASK_CHARS
+      ? `${opening.slice(0, HANDOFF_ASK_CHARS).trimEnd()} …`
+      : opening
+  return [
+    `${HANDOFF_CONTEXT} — how the ask was framed, not a second instruction.`,
+    '',
+    ...(title ? [`Conversation: ${title}`, ''] : []),
+    `${HANDOFF_ASK}:`,
+    ask,
+    ...(rows.length
+      ? ['', 'Where it pointed — resolved by the app, not by you:', ...rows.slice(0, 8)]
+      : []),
+  ]
+    .join('\n')
+    .trimEnd()
+}
+
+/** What the member's next turn is told: the job that woke it, the ask behind it, and its inbox. */
 function turnPrompt({ record, threadId, name, team, job }) {
   const board = teamStore.readTasks(record, threadId)
   const inbox = teamStore.takeInbox(record, threadId, name)
   const task = teamStore.taskOf(board, name) || teamStore.nextTaskFor(board, name)
   return [
     job ? String(job).trim() : '',
+    handoffContext(record, threadId),
     ...(inbox.length
       ? [
           '## Messages for you',
@@ -205,7 +299,11 @@ async function runTurn({ record, threadId, name, job = '' }) {
   let next = null
   try {
     const thread = await withTimeout(
-      chats().send({ workspace: record.id, id: session, text: prompt }),
+      /* `composed`: this prompt was built here, from the board and the handoff.
+         It is not a person's message, so it is never read for `/skills` or
+         `@mentions` — a quoted `@` in the ask used to kill the dispatch before
+         its harness started. */
+      chats().send({ workspace: record.id, id: session, text: prompt, composed: true }),
       MEMBER_TURN_MS,
       `${name} ran past ${Math.round(MEMBER_TURN_MS / 60_000)} minutes and was stopped.`,
     )

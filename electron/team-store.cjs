@@ -657,6 +657,26 @@ function planningRules(team) {
     'runs it. Do not open a file, run a command or message a teammate on this turn —',
     `the plan is the whole deliverable. At most ${team.rounds * 2} steps over the rounds`,
     'the team allows.',
+    '',
+    /* Paid for once: the person's ask named a repository (`@orca:entity`), the
+       leader read the sentence alone, planned a generic news homepage and wrote
+       *not the product's own page* into the brief. The resolved mentions are in
+       the prompt the leader already has; this rule says they are binding. */
+    '**Resolved mentions in the ask are the brief, not background.** A `@` mention the',
+    'person resolved (a repository, a folder, a file, an issue) is what makes the ask',
+    'specific: every job that touches it names it, and no job replaces it with a reading',
+    'of the sentence on its own. When a mention names a repository, the work happens',
+    'inside that repository and follows its own rules — its design system, its tests,',
+    'its conventions — not an invented equivalent.',
+    '',
+    /* Paid for once: the plan asked "does a news page exist?" and then specified
+       a generic masthead/lead-story/ticker layout before that answer came back,
+       so the build was a front page wearing the repo's tokens. */
+    '**A page the ask names may already exist.** When a mention names a repository, the',
+    'first task finds out — the route, the component, the stylesheet — and every task',
+    'after it draws *that page*: its bands, its rows, its states. A mockup of a page that',
+    'ships is a record of it; an invented layout under the same name is a different',
+    'deliverable, and a plan that swaps one for the other is not what was asked for.',
   ].join('\n')
 }
 
@@ -677,6 +697,13 @@ function executionRules(plan, board) {
     '',
     '- `task_update` moves a task to `doing` when you dispatch it and to `done` when its',
     '  report is real. A task that cannot be done is `failed`, with what went wrong.',
+    /* The same defect from the other side: the plan named the person's reference
+       (a repository) and the lead rewrote the ask in its own words when it
+       dispatched, so the job and the ask disagreed and the member followed the
+       job. The person approved a plan, not a paraphrase. */
+    '- The ask behind the plan is the person’s, not yours: a job keeps the reference it was',
+    '  planned against (a repository, a folder, a file). Send the plan’s job, not a paraphrase',
+    '  of the ask — and never replace a reference the person resolved with your own reading.',
     '- Read the report a teammate wrote, not its self-assessment; the check decides.',
     '- If a member reports something wrong, message it back with `send_message` — the',
     '  teammate is a session, not a one-shot call.',

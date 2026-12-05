@@ -3183,6 +3183,13 @@ async function send({
   attachments = [],
   attachmentsEnabled = false,
   intent,
+  /* `true` when the text was composed by this app rather than typed into the
+     composer: a teammate's turn, built from the board and the handoff. Its words
+     can *quote* an `@` line (`Resolved mentions — the @tokens are references to
+     them`) or open with a `/` that was never syntax, and reading them as the
+     person's is how a dispatch died in 23 ms with "@tokens is not an entity in
+     this workspace" before its harness existed. So neither rewrite runs. */
+  composed = false,
 }) {
   const record = workspaces.open(workspace)
   const thread = readThread(record, id)
@@ -3365,79 +3372,88 @@ async function send({
       canceling.delete(thread.id)
     }
     try {
-      /* `/workspace:<skill>`, `/<harness>:<skill>` or a bare `/<skill>` becomes
-         `use this skill <path>` — resolved on the machine this thread is pinned to,
-         before anything is written, so a typo leaves no half-turn in the
-         transcript */
-      applied =
-        thread.machine === 'local'
-          ? skillRef.rewrite(record, turnText, { machine: thread.machine, dir: thread.dir || '' })
-          : await remoteRunner.rewriteSkill(record, turnText, {
-              machine: thread.machine,
-              harness: thread.harness,
-            })
-      /* `@…` mentions resolve after the skill reference, so the block lands above
-         the prompt and the `/skill` rewrite keeps its anchor at the start */
-      appliedText = applied.text
-      mentioned = await mentionRef.rewrite(record, applied.text, {
-        entity,
-        machine: thread.machine,
-        localOnly: thread.machine !== 'local',
-        threadId: thread.id,
-        /* What the message is *for*, when a pattern cannot say. One classifier
-           call, the same harness that is about to answer the turn, decides
-           between "several parallel runs" and "answer directly"; the plan it
-           names goes through the ordinary fan-out path, so the rows, the cap and
-           the hold below stay the ones this file already has. A message that
-           **delegates** is always classified — the grammar can split a job off a
-           mention but never read it, and one instruction per run only comes from
-           a plan. A message that delegates nothing (a read, ordinary chat) never
-           reaches the model, and a spawned session is headless — it asks nobody.
-           Local only: a remote thread's harness is not here to ask, and its
-           message is forwarded untouched rather than guessed at. */
-        intent:
-          thread.machine === 'local' && !thread.spawnedFrom
-            ? intent === undefined
-              ? intentRef.reader({
-                  harness: thread.harness,
-                  model: thread.model,
-                  entities: entities.list(record.id).map((item) => item.name),
-                })
-              : intent
-            : null,
-        /* `@thread:` reads through the store's own list/read, so `canAccess` and
-           the entity filter are the whole privacy story — mention-ref never opens
-           a chat file itself. */
-        deps: {
-          threads: {
-            list: () => list({ workspace: record.id }),
-            read: (id) => {
-              const found = read({ workspace: record.id, id })
-              /* the auto title is derived, not stored; a digest is useless without
-                 it, so it is filled in here as the history list already does */
-              return found && !found.title ? { ...found, title: titleOf(found) } : found
+      if (composed) {
+        /* The words are the app's: nothing in them is a `/skill` or an `@mention`,
+           and no sentence is a connector question. Stored exactly as written, so
+           a prompt that quotes a resolved mention stays readable instead of being
+           resolved a second time. */
+        appliedText = turnText
+        mentioned = { text: turnText, mentions: [], reads: '', readSources: [] }
+      } else {
+        /* `/workspace:<skill>`, `/<harness>:<skill>` or a bare `/<skill>` becomes
+           `use this skill <path>` — resolved on the machine this thread is pinned to,
+           before anything is written, so a typo leaves no half-turn in the
+           transcript */
+        applied =
+          thread.machine === 'local'
+            ? skillRef.rewrite(record, turnText, { machine: thread.machine, dir: thread.dir || '' })
+            : await remoteRunner.rewriteSkill(record, turnText, {
+                machine: thread.machine,
+                harness: thread.harness,
+              })
+        /* `@…` mentions resolve after the skill reference, so the block lands above
+           the prompt and the `/skill` rewrite keeps its anchor at the start */
+        appliedText = applied.text
+        mentioned = await mentionRef.rewrite(record, applied.text, {
+          entity,
+          machine: thread.machine,
+          localOnly: thread.machine !== 'local',
+          threadId: thread.id,
+          /* What the message is *for*, when a pattern cannot say. One classifier
+             call, the same harness that is about to answer the turn, decides
+             between "several parallel runs" and "answer directly"; the plan it
+             names goes through the ordinary fan-out path, so the rows, the cap and
+             the hold below stay the ones this file already has. A message that
+             **delegates** is always classified — the grammar can split a job off a
+             mention but never read it, and one instruction per run only comes from
+             a plan. A message that delegates nothing (a read, ordinary chat) never
+             reaches the model, and a spawned session is headless — it asks nobody.
+             Local only: a remote thread's harness is not here to ask, and its
+             message is forwarded untouched rather than guessed at. */
+          intent:
+            thread.machine === 'local' && !thread.spawnedFrom
+              ? intent === undefined
+                ? intentRef.reader({
+                    harness: thread.harness,
+                    model: thread.model,
+                    entities: entities.list(record.id).map((item) => item.name),
+                  })
+                : intent
+              : null,
+          /* `@thread:` reads through the store's own list/read, so `canAccess` and
+             the entity filter are the whole privacy story — mention-ref never opens
+             a chat file itself. */
+          deps: {
+            threads: {
+              list: () => list({ workspace: record.id }),
+              read: (id) => {
+                const found = read({ workspace: record.id, id })
+                /* the auto title is derived, not stored; a digest is useless without
+                   it, so it is filled in here as the history list already does */
+                return found && !found.title ? { ...found, title: titleOf(found) } : found
+              },
             },
           },
-        },
-        /* rows as they are queued, start and settle — the window paints the
-           delegation cards from these, so seven runs never look like a hang */
-        onProgress: (data) => emitTurn('delegating', data),
-        /* The gate, and only for a person's own turn: a spawned session belongs to
-           a run that is headless and told not to ask, so it inherits the answer it
-           was given and starts immediately — a hold there is a hang. */
-        hold: thread.spawnedFrom
-          ? null
-          : (plan) => {
-              turnPlan = plan
-              return openHold(thread.id, plan, (data) => emitTurn('hold', data))
-            },
-        onChild: (child) => {
-          const held = mentionChildren.get(thread.id) || new Set()
-          held.add(child)
-          mentionChildren.set(thread.id, held)
-        },
-        stopped: () => canceling.has(thread.id),
-      })
+          /* rows as they are queued, start and settle — the window paints the
+             delegation cards from these, so seven runs never look like a hang */
+          onProgress: (data) => emitTurn('delegating', data),
+          /* The gate, and only for a person's own turn: a spawned session belongs to
+             a run that is headless and told not to ask, so it inherits the answer it
+             was given and starts immediately — a hold there is a hang. */
+          hold: thread.spawnedFrom
+            ? null
+            : (plan) => {
+                turnPlan = plan
+                return openHold(thread.id, plan, (data) => emitTurn('hold', data))
+              },
+          onChild: (child) => {
+            const held = mentionChildren.get(thread.id) || new Set()
+            held.add(child)
+            mentionChildren.set(thread.id, held)
+          },
+          stopped: () => canceling.has(thread.id),
+        })
+      }
     } catch (error) {
       /* A plan nobody ran still ends the turn, in the transcript: the question,
          the settled block, and the app's own Retry — the same grammar a stopped

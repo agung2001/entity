@@ -142,6 +142,46 @@ Every member has `inboxes/<name>.jsonl`. It is how work is dispatched:
 A member's session is a child thread: it does not crowd the rail, it opens from the team
 thread or from the panel, and it keeps its transcript after the run.
 
+## What a member is told
+
+A dispatch is a message, and a message can be read on its own — which is why a job
+alone is not enough. Every member turn also carries the conversation the team was
+started in:
+
+```
+Context from the conversation this team was started in — how the ask was framed, not a second instruction.
+
+Conversation: Atlas : News Page
+
+Original ask at the start of this team thread:
+@orca:entity I want you to create a design mockup for news page
+
+Where it pointed — resolved by the app, not by you:
+- @orca:entity → /Users/avery/Projects/atlas — entity
+```
+
+The person's own sentence travels, and so do the references the app resolved for it:
+a repository, a folder, a file, an issue. A delegated entity's **answer** does not — that
+belongs to a different turn and would read as a second task. The block is framed as the
+*ask*, not as a second instruction: the task on the board still decides what the member
+does, and the job the lead wrote still comes first, so the two cannot be mistaken for
+each other.
+
+The planning turn's rules say the same thing the other way round: a resolved mention is
+part of the brief, so a job that touches the repository names it, and no job replaces it
+with a reading of the sentence on its own. They also say a page the ask names may already
+exist — the first task finds out, and every task after it draws *that page*, not an invented
+layout under the same name. Paid for once: a person mentioned a repository and asked for a
+mockup of its news page, the plan specified a generic newspaper front page, and every member
+built a page nobody asked for.
+
+A teammate's turn is **composed** by the app, not typed by a person, so it is never read for
+`/skills` or `@mentions`. The block above quotes the person's ask, and a quote is not syntax:
+paid for once as well, the app's own resolution header inside that block (`… the @tokens are
+references to them`) was parsed as a mention on the way to the member, and every dispatch in
+that team died in 23 ms with `@tokens is not an entity in this workspace` before its harness
+started. `chat.send` takes `composed: true` from this path and skips both rewrites.
+
 ## When a member fails
 
 A turn that failed is not a turn that reported. The harness says so in a `sys` row, and a
