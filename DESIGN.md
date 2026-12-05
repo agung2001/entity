@@ -780,6 +780,30 @@ the composer already does: mention another entity.
   card and read as "nothing was spawned" — while the session sat in the rail under its
   parent. The card belongs to any row that carries mentions, `sys` included.
 
+## A team turn is two turns: the plan, then the run
+
+A team thread's first turn **writes a plan and dispatches nobody**. The plan is
+read back, shown in a dialog, and edited by the person before a single teammate
+is asked anything:
+
+- **The plan is a file, and the approval is a stamp on it.** `team_plan` writes
+  `teams/<thread>/plan.json`; the dialog's Run validates the edited plan against
+  the team and writes it back with `approvedAt`. The next turn's brief reads
+  that stamp, so it becomes the executing turn — the run is the same decision
+  after a reload, not a memory in the window.
+- **One turn, one shape.** A turn with no approved plan is the planning turn (at
+  most `rounds × 2` steps, then stop). A turn with one is told the steps on disk
+  are what the person approved, and `team_plan` refuses to rewrite them. A leader
+  that could rewrite an approved plan would be editing the answer it was given.
+- **The failure is visible, not silent.** The thread bar carries the roster and
+  the plan's state — "no plan yet · no verdict" is what a leader that did the
+  work itself looks like. It offers **Review plan** when a plan is waiting and
+  **Plan this turn** when the leader answered without one, because the brief can
+  be ignored but the gap must not be invisible.
+- **The dialog closes on the approval, not on the answer.** The execute turn
+  paints itself in the transcript; a modal waiting on it would cover the work it
+  asked for.
+
 ## An erase-all is a dialog, and the scope is the button
 
 Workspace settings → Chats and → Artifacts each carry the one control on the page

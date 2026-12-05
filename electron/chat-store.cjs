@@ -909,6 +909,24 @@ function read({ workspace, id }) {
 }
 
 /**
+ * The person's approval of a plan the leader wrote.
+ *
+ * The plan is a file, and the approval is a stamp on it: the next turn's brief
+ * reads `approvedAt` and turns into the execution turn, so a reload between the
+ * two turns is a reload of the same decision. The edited plan is validated with
+ * the team's own rules — a job moved to somebody who is not on the roster is
+ * refused here, not discovered by a harness.
+ */
+function approveTeamPlan({ workspace, id, plan }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread?.team || !canAccess(thread)) throw new Error('That thread has no team.')
+  const next = { ...teamStore.validatePlan(plan, thread.team), approvedAt: now() }
+  teamStore.writePlan(record, id, next)
+  return next
+}
+
+/**
  * What a team thread has on disk right now: the roster, its plan and its
  * verdict. A single thread answers null, so the window has one question to ask
  * and one answer to paint — the roster alone would say "team" on a turn where
@@ -2190,6 +2208,8 @@ async function runHarness(
                 threadId: thread.id,
                 planPath: teamStore.planFile(record, thread.id),
                 verdictPath: teamStore.verdictFile(record, thread.id),
+                /* no plan = the planning turn; an approved one = the run */
+                plan: teamStore.readPlan(record, thread.id),
               })
             : '',
         ]
@@ -3167,6 +3187,7 @@ module.exports = {
   list,
   read,
   teamState,
+  approveTeamPlan,
   /** Legacy transcripts, once per workspace; exported for the tests. */
   compactLegacy,
   compactLegacySoon,

@@ -243,8 +243,16 @@ function verdictOf(raw) {
   }
 }
 
-/** The leader's half of the system prompt: the roster, the cap, and four rules. */
-function brief(team, { threadId = '', planPath = '', verdictPath = '' } = {}) {
+/**
+ * The leader's half of the system prompt: the roster, the cap, and what this
+ * turn is for.
+ *
+ * A team turn is one of two shapes. Without an approved plan it is the planning
+ * turn: the leader writes the plan and stops, because a person reads and edits
+ * it first. With one, it is the execution turn: the steps on disk are the steps
+ * to dispatch, and rewriting them would undo the person's approval.
+ */
+function brief(team, { threadId = '', planPath = '', verdictPath = '', plan = null } = {}) {
   const minutes = Math.max(1, Math.floor(TURN_MINUTES / (team.rounds * 2)))
   return [
     '## Your team',
@@ -264,18 +272,41 @@ function brief(team, { threadId = '', planPath = '', verdictPath = '' } = {}) {
     `Plan: \`${planPath}\``,
     `Verdict: \`${verdictPath}\``,
     '',
-    '1. `team_plan` comes first, before any other action — the rounds, who does which',
-    '   job, and the check that will decide it. A step you did not write is a step',
-    '   nobody runs.',
-    '2. One `ask_teammate` call per dispatch: it is the only way work gets done here.',
-    '   Several calls in one message run in parallel, and that is the only parallelism',
-    '   switch there is.',
-    '3. Judge the work by the answer it returned and by the check — never by the',
-    "   member's own assessment of what it did.",
-    '4. Finish with `team_verdict` always, with `status` escalated when the cap is',
-    '   hit. No committing, no pushing, no merging: the turn ends with a verdict,',
-    '   not a publish.',
+    ...(plan?.approvedAt ? executionRules(plan) : planningRules(team)),
+    'No committing, no pushing, no merging: the turn ends with a verdict, not a',
+    'publish.',
   ].join('\n')
+}
+
+/** The planning turn: write the plan and stop. Nothing is dispatched yet. */
+function planningRules(team) {
+  return [
+    `**This turn writes the plan. It dispatches nobody.** Call \`team_plan\` with the`,
+    `rounds, who does which job and the check that will decide it, then say what the`,
+    `plan is and stop. A person reads it, edits it if it is wrong, and approves it;`,
+    `only the next turn runs it. Do not open a file, run a command or ask a teammate`,
+    `on this turn — the plan is the whole deliverable. At most ${team.rounds * 2} steps`,
+    'over the rounds the team allows.',
+  ]
+}
+
+/** The approved turn: run the steps on disk, exactly as the person approved them. */
+function executionRules(plan) {
+  return [
+    '**The person has approved this plan. Execute it as written:**',
+    '',
+    ...(plan.intent ? [`Intent: ${plan.intent}`, ''] : []),
+    ...plan.steps.map(
+      (step) =>
+        `- round ${step.round}${step.parallel ? ' (parallel)' : ''} · ${asNames(step.who).join(' + ')}: ${step.job}`,
+    ),
+    '',
+    'Do not rewrite the plan — `team_plan` refuses a plan that is already approved.',
+    'Dispatch each step with one `ask_teammate` call; calls in one message run in',
+    'parallel, and that is the only parallelism switch there is. Judge the work by the',
+    'answer it returned and by the check, never by the member\'s own assessment, and',
+    'finish with `team_verdict`.',
+  ]
 }
 
 module.exports = {

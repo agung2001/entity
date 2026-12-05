@@ -494,6 +494,11 @@ async function callTool(name, args = {}, ctx = {}) {
 
     case 'team_plan': {
       const { record, team, threadId } = teamContext(ctx)
+      /* The plan on disk is what the person approved; a leader that rewrites it
+         would be editing the answer it was given. */
+      if (teamStore.readPlan(record, threadId)?.approvedAt) {
+        return { error: 'the plan is approved; execute it as written' }
+      }
       const plan = teamStore.validatePlan(args, team)
       teamStore.writePlan(record, threadId, plan)
       return { ok: true, plan }

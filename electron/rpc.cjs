@@ -1000,6 +1000,8 @@ function createRpc({
     'chat.read': ({ workspace, id }) => chats.read({ workspace, id }),
     /* a team thread's roster, plan and verdict — read, never cached */
     'chat.team': (args) => chats.teamState(args),
+    /* the person's approval: the stamp that makes the next turn the run */
+    'chat.teamPlan': (args) => chats.approveTeamPlan(args),
     'chat.create': (args) => chats.create(args),
     'chat.update': (args) => chats.update(args),
     'chat.rename': (args) => chats.rename(args),

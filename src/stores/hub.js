@@ -920,6 +920,27 @@ export const visibleThreads = () => {
 
 export const activeThread = () => hub.chat.threads[hub.chat.active] || null
 
+/** The sentence that turns an approved plan into the turn that runs it. */
+export const TEAM_RUN_TEXT = 'Run the approved plan.'
+
+/**
+ * Approve a plan and start the turn that executes it.
+ *
+ * Two writes in one verb, in this order: the stamp on disk, then the message.
+ * The turn's brief is composed when the harness spawns, so a message sent first
+ * would run the old, unapproved plan.
+ */
+export async function runTeamPlan(id, plan) {
+  const approved = await call('chat.teamPlan', { workspace: hub.workspace, id, plan })
+  const state = hub.chat.teams[id]
+  if (state) hub.chat.teams = { ...hub.chat.teams, [id]: { ...state, plan: approved } }
+  /* The turn paints itself in the transcript, so the dialog closes on the
+     approval rather than on the answer: a modal waiting on the run would cover
+     the work it asked for. `chatSend` reports its own failure as a row. */
+  chatSend(TEAM_RUN_TEXT).catch(() => {})
+  return approved
+}
+
 /** The team a thread carries, and what it has produced; null for a single one. */
 export async function loadTeamState(id) {
   if (!id) return null

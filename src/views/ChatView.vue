@@ -15,6 +15,7 @@ import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PromptRetryDialog from '@/components/PromptRetryDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
+import TeamPlanDialog from '@/components/TeamPlanDialog.vue'
 import TerminalPanel from '@/components/TerminalPanel.vue'
 import ThreadMetadataPanel from '@/components/ThreadMetadataPanel.vue'
 import ThreadTagsDialog from '@/components/ThreadTagsDialog.vue'
@@ -54,6 +55,7 @@ import {
   isStopping,
   liveTags,
   loadTeamState,
+  runTeamPlan,
   machineById,
   markSettled,
   parentOf,
@@ -189,6 +191,56 @@ const teamVerdict = computed(() => {
   if (!verdict) return 'no verdict'
   return verdict.pass ? 'check passed' : 'check failed'
 })
+/* The plan gate: a team's first turn writes a plan and stops, so the plan is
+   read, edited and approved here before a single teammate is asked anything.
+   `planDismissed` is this window's memory that the person said "not now" — the
+   plan file is untouched and the bar's button reopens it. */
+const planOpen = ref(false)
+const planBusy = ref(false)
+const planError = ref('')
+const planDismissed = new Set()
+
+function openPlan() {
+  planError.value = ''
+  planOpen.value = true
+}
+
+function closePlan() {
+  if (hub.chat.active) planDismissed.add(hub.chat.active)
+  planOpen.value = false
+}
+
+/** Ask the leader for the plan it owed the turn. */
+function askForPlan() {
+  chatSend('Write the plan with `team_plan` and stop. Do not dispatch anyone.')
+}
+
+async function submitPlan(plan) {
+  planBusy.value = true
+  planError.value = ''
+  try {
+    await runTeamPlan(hub.chat.active, plan)
+    planOpen.value = false
+  } catch (problem) {
+    planError.value = problem?.message || 'The plan could not be run.'
+  } finally {
+    planBusy.value = false
+  }
+}
+
+/**
+ * Read a team thread's plan and verdict, and offer the plan for approval when
+ * nobody has approved it yet. Only for the thread on screen: a plan that lands
+ * in a conversation you are not reading must not open a dialog over the one you
+ * are.
+ */
+async function refreshTeam(id) {
+  if (!id || !hub.chat.threads[id]?.team) return
+  const state = await loadTeamState(id).catch(() => null)
+  if (!state?.plan || state.plan.approvedAt) return
+  if (hub.chat.active !== id || planDismissed.has(id)) return
+  openPlan()
+}
 let headObserver = null
 const dockWrap = ref(null)
 /* How much of the transcript the floating dock covers. It is measured rather
@@ -1204,7 +1256,7 @@ function onLiveEvent(event) {
        with the list */
     refreshArtifacts().catch(() => {})
     /* the leader writes its plan and its verdict inside the turn */
-    if (hub.chat.threads[id]?.team) loadTeamState(id).catch(() => {})
+    refreshTeam(id).catch(() => {})
     /* and a pinned run may have parked a cross-workspace copy or an
        instruction rewrite for approval */
     loadPendingClone()
@@ -1345,7 +1397,7 @@ watch(() => hub.chat.active, (id, previous) => {
   syncThreadUrl(previous || '')
   /* A team's plan and verdict are files the leader writes during a turn, so the
      band reads them every time the thread comes back on screen. */
-  if (id && hub.chat.threads[id]?.team) loadTeamState(id).catch(() => {})
+  refreshTeam(id).catch(() => {})
 })
 
 watch(
@@ -1606,6 +1658,25 @@ watch(
                 <span class="cp-team-sep" aria-hidden="true">·</span>
                 {{ teamVerdict }}
               </span>
+              <button
+                v-if="teamInfo.plan && !teamInfo.plan.approvedAt && !sending"
+                class="cp-team-review"
+                type="button"
+                @click="openPlan"
+              >
+                Review plan
+              </button>
+              <!-- The leader is told to plan and stop; when it answered without
+                   one, the ask is one click instead of a prompt the person has
+                   to remember. -->
+              <button
+                v-else-if="teamInfo && !teamInfo.plan && !sending"
+                class="cp-team-review"
+                type="button"
+                @click="askForPlan"
+              >
+                Plan this turn
+              </button>
             </div>
           </header>
 
@@ -2022,6 +2093,15 @@ watch(
       @stop="stopTurn"
     />
     <NewThreadDialog :open="newOpen" :defaults="ctx" @close="newOpen = false" @created="onCreated" />
+    <TeamPlanDialog
+      :open="planOpen"
+      :plan="teamInfo?.plan || null"
+      :team="teamInfo?.team || null"
+      :busy="planBusy"
+      :error="planError"
+      @close="closePlan"
+      @run="submitPlan"
+    />
     <TimelineDialog
       :open="timelineOpen"
       :thread="thread"
