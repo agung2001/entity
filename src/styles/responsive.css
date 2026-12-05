@@ -6,30 +6,6 @@
   .stat-grid {
     grid-template-columns: 1fr 1fr;
   }
-  .member-row {
-    grid-template-columns: 34px minmax(0, 1fr) 104px 30px;
-    grid-template-areas:
-      'avatar name name remove'
-      'avatar email role remove';
-    row-gap: 6px;
-  }
-  .member-avatar {
-    grid-area: avatar;
-    align-self: start;
-  }
-  .member-name {
-    grid-area: name;
-  }
-  .member-email {
-    grid-area: email;
-  }
-  .member-role {
-    grid-area: role;
-  }
-  .member-remove {
-    grid-area: remove;
-    align-self: start;
-  }
   .grid3 {
     grid-template-columns: 1fr 1fr;
   }

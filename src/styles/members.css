@@ -1,0 +1,287 @@
+/* Workspace settings → Members (`.ws-members`)
+   The roster is a table, not a column of forms: one row per person, the two
+   editable fields appear only for the row you are changing, and every value is
+   text at rest. Classes are `mbr-*`; the page frame, the role rail, the badges
+   and the empty/error notes are `surfaces.css` and `skill.css` primitives. */
+
+/* five columns need more than the narrow settings measure */
+.ws-members {
+  max-width: 1080px;
+}
+
+.ws-members-main {
+  min-width: 0;
+}
+
+/* the band head: the page's own title, its summary, its two verbs */
+.mbr-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.mbr-head h2 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-h5);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.mbr-head .mnote {
+  margin: 4px 0 0;
+}
+.mbr-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* ── the roster ─────────────────────────────────────────────────────────── */
+.mbr {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  overflow: hidden;
+}
+.mbr-row {
+  display: grid;
+  /* the contact track is wide enough to read an address; the person track holds
+     a full name beside a 34px avatar (measured at the settings measure) */
+  grid-template-columns: minmax(0, 1.6fr) 116px minmax(0, 1.5fr) 120px 60px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+}
+.mbr-row.head {
+  border-top: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mbr-acts-head {
+  text-align: right;
+}
+/* who this is: the record's owner, the signed-in account, a row not yet saved */
+.mbr-row[data-owner='1'] {
+  background: color-mix(in oklab, var(--accent-soft) 40%, var(--bg));
+}
+.mbr-row[data-dirty='1'] {
+  /* inset, not a border: a 2px left border would shift this row's tracks 2px
+     off every row above it */
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.mbr-row:hover {
+  background: var(--surface);
+}
+
+.mbr-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mbr-person .member-avatar {
+  flex: none;
+}
+/* A member is a person: the Gravatar leads the row, the initials stand in when
+   there is no email or the network is blocked. */
+.member-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  user-select: none;
+}
+.member-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mbr-row[data-owner='1'] .member-avatar {
+  border-color: color-mix(in oklab, var(--accent) 62%, var(--border-strong));
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 18%, transparent);
+}
+.mbr-id {
+  display: block;
+  min-width: 0;
+}
+.mbr-name-ro {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 550;
+  color: var(--ink);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.mbr-name-ro:hover {
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 3px;
+}
+.mbr-name-ro:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* an editable field: no box until the row is being edited */
+.mbr-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 7px;
+  font-size: var(--fs-small);
+}
+
+.mbr-mail {
+  display: block;
+  min-width: 0;
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mbr-contact {
+  min-width: 0;
+}
+
+/* the role picker is a field-select; only its track is this table's */
+.mbr-role {
+  max-width: 116px;
+}
+
+.mbr-state {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mbr-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  background: var(--bg);
+  white-space: nowrap;
+}
+.mbr-chip--dirty {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.mbr-dash {
+  color: var(--border-strong);
+}
+
+.mbr-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.mbr-acts .btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-label);
+}
+
+/* the loading rows reuse the app's `.sk` pulse and sit in the real tracks */
+.mbr-sk-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  flex: none;
+}
+.mbr-sk-name {
+  height: 11px;
+  width: 96px;
+}
+.mbr-sk-role,
+.mbr-sk-mail {
+  height: 28px;
+  width: 100%;
+}
+.mbr-sk-chip {
+  height: 18px;
+  width: 54px;
+  border-radius: var(--r-pill);
+}
+
+/* ── the rail ───────────────────────────────────────────────────────────── */
+.mbr-rail-head {
+  margin: 20px 0 0;
+}
+
+/* ── beside the table ───────────────────────────────────────────────────── */
+.mbr-acts:empty {
+  display: none;
+}
+.mbr-foot {
+  margin-top: 12px;
+  line-height: 1.55;
+}
+.mbr-invite {
+  margin-top: 12px;
+  padding: 14px 16px;
+  text-align: left;
+}
+
+@media (max-width: 980px) {
+  .mbr-row {
+    grid-template-columns: minmax(0, 1fr) 132px 32px;
+    grid-template-areas:
+      'person role acts'
+      'contact contact state';
+    row-gap: 6px;
+  }
+  .mbr-row.head {
+    display: none;
+  }
+  .mbr-person {
+    grid-area: person;
+  }
+  .mbr-role {
+    grid-area: role;
+  }
+  .mbr-contact {
+    grid-area: contact;
+  }
+  .mbr-state {
+    grid-area: state;
+    justify-content: flex-end;
+  }
+  .mbr-acts {
+    grid-area: acts;
+  }
+}

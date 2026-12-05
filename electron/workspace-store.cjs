@@ -104,11 +104,14 @@ function membersFile(dir) {
 
 function readMembersFile(dir) {
   const raw = readJson(membersFile(dir), null)
-  if (!raw || raw.schema !== 1) return { present: false, owner: null, members: [] }
+  if (!raw || raw.schema !== 1) return { present: false, owner: null, members: [], updatedAt: '' }
   return {
     present: true,
     owner: normaliseOwner(raw.owner),
     members: normaliseMembers(raw.members),
+    /* the file has always carried this; the roster rail is the first surface
+       that shows it, so it is read and not invented */
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
   }
 }
 
@@ -227,6 +230,7 @@ function readRecord(id) {
         : null,
     owner: membersDoc.present ? membersDoc.owner : fallbackOwner,
     members: membersDoc.present ? membersDoc.members : fallbackMembers,
+    membersUpdatedAt: membersDoc.present ? membersDoc.updatedAt : '',
     membersPath: membersDoc.present ? membersFile(dir) : '',
     path: dir,
     displayPath: tilde(dir),

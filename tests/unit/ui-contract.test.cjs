@@ -872,13 +872,23 @@ test('a code artifact is editable with the lazy code editor', () => {
 })
 
 test('workspace members are people with an avatar, not a row of fields', () => {
-  const view = fs.readFileSync(path.join(SRC, 'views', 'WorkspaceView.vue'), 'utf8')
+  const view = fs.readFileSync(
+    path.join(SRC, 'views', 'workspace', 'WorkspaceMembersView.vue'),
+    'utf8',
+  )
+  const page = fs.readFileSync(path.join(SRC, 'views', 'WorkspaceView.vue'), 'utf8')
   const css = allStyles()
+  assert.match(page, /<WorkspaceMembersView\b/, 'the members tab does not mount the roster')
   assert.match(view, /from '@\/lib\/gravatar'/, 'members do not show a Gravatar')
   assert.match(view, /class="member-avatar"/, 'the member row has no avatar')
+  assert.match(view, /mbr-name"[\s\S]{0,400}aria-label="Member name/, 'the name field is unlabelled')
   assert.match(view, /aria-label="Member email/, 'the email field is unlabelled')
-  assert.match(view, /roleHint\(member\.role\)/, 'the role description is not discoverable')
-  assert.match(view, /class="member-remove"/, 'remove is not an icon control')
+  assert.match(view, /entry\.desc/, 'the role description is not on the page')
+  assert.match(view, /Remove from workspace/, 'remove is not a menu item')
+  assert.match(view, /<PickMenu\b/, 'the role is a native select, not the app picker')
+  /* at rest a row is text, not inputs: the fields appear for the edited row */
+  assert.match(view, /v-if="editIndex === row\.index"/, 'every row is a live form')
+  assert.match(view, /class="mbr-name-ro"/, 'the name has no read state')
   const avatar = css.match(/\n\.member-avatar \{[^}]*\}/)
   assert.ok(avatar, '.member-avatar has no base rule')
   assert.match(css, /\.member-avatar img \{[^}]*object-fit:\s*cover/, 'the avatar is not cropped')
