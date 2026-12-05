@@ -215,6 +215,17 @@ function askForPlan() {
   chatSend('Write the plan with `team_plan` and stop. Do not dispatch anyone.')
 }
 
+/**
+ * The draft was Entity's, and the person would rather the leader planned it: the
+ * dialog steps aside so the planning turn is visible, and comes back when the
+ * plan lands.
+ */
+function replanTeam() {
+  if (hub.chat.active) planDismissed.delete(hub.chat.active)
+  planOpen.value = false
+  askForPlan()
+}
+
 async function submitPlan(plan) {
   planBusy.value = true
   planError.value = ''
@@ -2101,6 +2112,7 @@ watch(
       :error="planError"
       @close="closePlan"
       @run="submitPlan"
+      @replan="replanTeam"
     />
     <TimelineDialog
       :open="timelineOpen"

@@ -2735,29 +2735,6 @@ async function send({
        message was never sent, and a question with no answer under it is a lie
        the next reader has to guess at. Now that the row is written first, both
        have to take it back — and the derived title with it. */
-    /* A team thread's first turn is Entity's, not the leader's. The draft plan
-       is written from the person's sentence and the roster, and the turn ends
-       there: nothing is spawned, nobody is dispatched. The plan dialog is the
-       next step, and waiting for a model to write a plan first would make that
-       dialog a thing that sometimes never appears. */
-    if (thread.team && !teamStore.readPlan(record, thread.id)) {
-      const draft = teamStore.draftPlan(thread.team, message)
-      teamStore.writePlan(record, thread.id, draft)
-      writeUserRow()
-      const ready = {
-        who: 'sys',
-        id: messageId,
-        text: 'The plan is ready. Read it, edit anything that is wrong, then run it — nothing has been dispatched.',
-        at: now(),
-      }
-      thread.messages.push(ready)
-      thread.updatedAt = ready.at
-      sending.delete(thread.id)
-      saveTurn(record, thread, baseline)
-      emitTurn('done', { message: ready })
-      return attachArtifactsByTurn(thread)
-    }
-
     const abandonQuestion = () => {
       if (!pendingRow) return
       const at = thread.messages.indexOf(pendingRow)
@@ -3048,6 +3025,15 @@ async function send({
       mcpOnly: resolvedAttachments.find((entry) => entry.kind === 'mcp')?.name || null,
     })
     if (thread.machine !== 'local') run.canceled = canceling.delete(thread.id)
+    /* The leader owes this turn a plan. When it answers without calling
+       `team_plan` — a harness that ignored the brief, a model that preferred to
+       chat — Entity writes its own draft from the person's sentence so the plan
+       dialog still has something to show. A leader's plan is never replaced:
+       this only fires when nothing is on disk, and a stopped turn writes
+       nothing at all. */
+    if (thread.team && !run.canceled && !teamStore.readPlan(record, thread.id)) {
+      teamStore.writePlan(record, thread.id, teamStore.draftPlan(thread.team, message))
+    }
     flushStep()
 
     const at = now()

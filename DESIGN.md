@@ -782,17 +782,15 @@ the composer already does: mention another entity.
 
 ## A team turn is two turns: the plan, then the run
 
-A team thread's first turn **writes a plan and dispatches nobody** — and it is
-Entity's own, not a harness turn. The person's sentence is split into one job per
-member, `plan.json` is written, the turn ends with "The plan is ready", and the
-dialog opens. Then the leader is spawned for the first time, to execute what the
-person approved.
+A team thread's first turn **plans and dispatches nobody**: the leader is told to
+call `team_plan` and stop, so a person reads and edits the plan before a single
+teammate is asked anything.
 
-- **The hand that plans is not the hand that runs.** The draft is deterministic
-  (one step per member, the sentence as the job), so the gate can never be a
-  dialog that fails to appear because a model answered without calling a tool.
-  A leader may still plan: `team_plan` in a later turn replaces the plan while it
-  is unapproved.
+- **AI plans, and the gate never depends on it.** The leader's plan is the good
+  one, so it is asked for first. When it answers without calling the tool, Entity
+  writes its own draft — one step per member, the sentence as the job — so the
+  dialog still has something to show; the draft says it is a draft, and offers
+  **Ask {leader} to plan**. A leader's plan is never replaced by the fallback.
 - **The plan is a file, and the approval is a stamp on it.** The dialog's Run
   validates the edited plan against the team and writes it back with
   `approvedAt`. The next turn's brief reads that stamp, so it becomes the
