@@ -1,0 +1,1101 @@
+/* ── chat: the team ──────────────────────────────────────────────────
+ *
+ * A team thread has three surfaces and they are one idea seen from three
+ * distances:
+ *
+ *   .cp-team       the bar — who is on the team, and what the run has done
+ *   .tr-run        the thread — one card per teammate, in the order they acted
+ *   .team-panel    the column — the controls: agents, the board, the mailbox
+ *
+ * A teammate is a session, so every row here has a session behind it and the
+ * one verb that matters is `open session`. Nothing is invented: the state word,
+ * the duration, the cost and the report are the turn's own record.
+ */
+
+/* ══ the composer's target ═════════════════════════════════════════════ */
+.cp-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 18px 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 10px) 10px,
+    calc(100% - 6px) 10px;
+  background-size:
+    4px 4px,
+    4px 4px;
+  background-repeat: no-repeat;
+}
+.cp-to:hover {
+  border-color: var(--field-edge);
+  color: var(--ink);
+}
+.cp-to[data-member='1'] {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+  background-color: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.cp-to .cp-to-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.cp-to-label {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ══ the bar's team row ════════════════════════════════════════════════ */
+.cp-team-roster .tag {
+  cursor: pointer;
+}
+.cp-team-roster .tag[data-state='working'] {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--border-strong));
+  color: var(--accent-ink);
+}
+.cp-team-roster .tag[data-state='failed'] {
+  color: var(--danger);
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border-strong));
+}
+.cp-team-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-team-live i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 60%, transparent);
+  animation: tlive 1.6s ease-out infinite;
+}
+@keyframes tlive {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* ══ the run, inside the transcript ════════════════════════════════════ */
+.tr-run {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0;
+}
+.tr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tr-head b {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.tr-head .spacer {
+  flex: 1;
+}
+.tr-head .tr-verb {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* One teammate: a session with a job, a state and a report. */
+.tr-agent {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 11px 9px 10px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.tr-agent[data-state='working'] {
+  border-left-color: var(--accent);
+}
+.tr-agent[data-state='done'] {
+  border-left-color: color-mix(in oklab, var(--ok) 65%, var(--border));
+}
+.tr-agent[data-state='failed'] {
+  border-left-color: var(--danger);
+}
+.tr-agent-mark {
+  width: 34px;
+  height: 34px;
+}
+.tr-agent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tr-agent-name {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tr-agent-model,
+.tr-agent-time {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.tr-agent-time {
+  margin-left: auto;
+}
+.tr-agent-task {
+  margin: 5px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.tr-agent-task b {
+  color: var(--ink);
+  font-weight: 550;
+}
+.tr-agent-out {
+  margin: 7px 0 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 132px;
+  overflow: hidden;
+  position: relative;
+}
+.tr-agent-out[data-long='1']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 28px;
+  background: linear-gradient(to top, var(--surface), transparent);
+}
+.tr-agent-foot {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.tr-agent-foot button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--border-strong);
+  cursor: pointer;
+  font: inherit;
+}
+.tr-agent-foot button:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.tr-agent-foot .spacer {
+  flex: 1;
+}
+.tr-shimmer {
+  height: 3px;
+  margin-top: 7px;
+  border-radius: var(--r-2xs);
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    var(--accent-soft) 40%,
+    var(--surface-2) 80%
+  );
+  background-size: 220% 100%;
+  animation: trrun 2.4s linear infinite;
+}
+@keyframes trrun {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* The verdict: the turn's one claim, and the output it was decided on. */
+.tr-verdict {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.tr-verdict-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+}
+.tr-verdict-head h3 {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tr-verdict-head .tr-verdict-why {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.tr-verdict-head .stamp {
+  margin-left: auto;
+}
+.tr-verdict-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+}
+.tr-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+.tr-check .k {
+  color: var(--muted);
+}
+.tr-out {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}
+.tr-fails {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tr-fails li {
+  display: flex;
+  gap: 7px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.tr-fails .where {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+
+/* ══ the team column ═══════════════════════════════════════════════════ */
+.team-panel {
+  flex: none;
+  width: 344px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  container-type: inline-size;
+  container-name: teampanel;
+}
+.team-panel[data-open='0'] {
+  display: none;
+}
+.tp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tp-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 13px 7px;
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  backdrop-filter: blur(6px);
+}
+.tp-head h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.tp-head .tp-count {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.tp-head .spacer {
+  flex: 1;
+}
+.tp-head button.tp-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.03em;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.tp-head button.tp-link:hover {
+  text-decoration: underline;
+}
+
+/* an agent row: name, model, what it is doing, and the one verb */
+.tp-agent {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: start;
+  padding: 8px 13px;
+  border-top: 1px solid var(--border);
+}
+.tp-agent:hover {
+  background: var(--surface);
+}
+.tp-agent .tp-mark {
+  width: 26px;
+  height: 26px;
+}
+.tp-agent-main {
+  min-width: 0;
+}
+.tp-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.tp-agent-name b {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tp-agent-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.tp-agent-what {
+  margin: 4px 0 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tp-agent-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.tp-agent-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tp-agent[data-state='working'] .tp-agent-state {
+  color: var(--accent-ink);
+}
+.tp-agent[data-state='idle'] .tp-agent-state {
+  color: var(--ok-ink);
+}
+.tp-agent[data-state='failed'] .tp-agent-state {
+  color: var(--danger);
+}
+.tp-agent-side .ibtn {
+  width: 22px;
+  height: 22px;
+}
+
+/* the board */
+.tp-task {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  padding: 7px 13px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.tp-task:hover {
+  background: var(--surface);
+}
+.tp-task-state {
+  margin-top: 4px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+.tp-task-state svg {
+  width: 8px;
+  height: 8px;
+}
+.tp-task[data-state='done'] .tp-task-state {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--bg);
+}
+.tp-task[data-state='doing'] .tp-task-state {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tp-task[data-state='doing'] .tp-task-state i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+}
+.tp-task[data-state='failed'] .tp-task-state {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.tp-task-t {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.tp-task[data-state='done'] .tp-task-t {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+.tp-task-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.tp-task-meta .who {
+  color: var(--ink-2);
+}
+.tp-task-meta .after::before {
+  content: '↳ ';
+}
+
+/* the mailbox: one line per message, newest last */
+.tp-mail {
+  display: grid;
+  gap: 4px;
+  padding: 7px 13px 9px;
+  border-top: 1px solid var(--border);
+}
+.tp-mail-item {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 7px;
+  align-items: baseline;
+  font-size: var(--fs-secondary);
+}
+.tp-mail-route {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-mail-text {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-mail-item:hover .tp-mail-text {
+  white-space: normal;
+}
+.tp-empty {
+  padding: 10px 13px 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+/* the verdict, in the column */
+.tp-verdict {
+  padding: 8px 13px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tp-verdict .tp-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.tp-verdict .tp-check code {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+.tp-out {
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+}
+.tp-fails {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tp-fails li {
+  display: flex;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.tp-fails .where {
+  flex: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.tp-next {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+.tp-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 13px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.tp-foot kbd {
+  padding: 1px 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+
+/* the column gives up its width before the thread does */
+@container teampanel (max-width: 300px) {
+  .tp-agent-what {
+    -webkit-line-clamp: 1;
+  }
+  .tp-mail-item {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+}
+@media (max-width: 1180px) {
+  .team-panel {
+    width: 300px;
+  }
+}
+@media (max-width: 980px) {
+  /* a phone keeps the bar and the thread; the column is a sheet, opened by the
+     same button the desktop uses to toggle it */
+  .team-panel {
+    position: absolute;
+    inset: var(--cp-head-h, 56px) 0 0 0;
+    z-index: 30;
+    width: auto;
+    border-left: 0;
+    box-shadow: 0 -8px 30px rgba(10, 10, 10, 0.16);
+  }
+}
+
+/* ══ the plan dialog's task rows ═══════════════════════════════════════ */
+.plan-rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.plan-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 168px 104px 26px;
+  gap: 9px;
+  align-items: center;
+  padding: 8px 10px;
+}
+.plan-row + .plan-row {
+  border-top: 1px solid var(--border);
+}
+.plan-n {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+.plan-n--add {
+  border-style: dashed;
+}
+.plan-job {
+  width: 100%;
+  min-height: 36px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.plan-job:hover {
+  border-color: var(--field-edge);
+}
+.plan-job:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.plan-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  overflow: hidden;
+}
+.plan-who:hover {
+  border-color: var(--field-edge);
+}
+.plan-who .plan-who-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.plan-who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-who .caret {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+.plan-after {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.plan-add-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.plan-add-row button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.plan-add-row button:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.plan-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.plan-check-input {
+  flex: 1;
+  min-width: 180px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+}
+.plan-check-input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.plan-hint {
+  margin: 6px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+
+/* The composer's target row: one chip, one invisible select over it, and the
+   sentence that says what the choice means. */
+.cp-outbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 0;
+  min-width: 0;
+}
+.cp-outbox-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.cp-to-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.cp-to-label {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A team thread is named after a sentence, and a sentence is not a heading: two
+   lines is the most the header may take before it starts pushing the tools. */
+.cp-head h2.cp-title .cp-title-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* A team with nothing to run yet: one card, the reason, and the verb. */
+.tr-gate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--surface) 55%, var(--bg));
+}
+.tr-gate-body {
+  min-width: 0;
+  flex: 1;
+}
+.tr-gate-title {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tr-gate-text {
+  margin: 3px 0 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.tr-gate .btn {
+  flex: none;
+}
+
+/* The verdict's two shapes: a command that ran, or a criterion that was judged.
+   The wording is the honesty — "verified" is only ever a command's exit code. */
+.tr-verdict-done {
+  color: var(--ink-2);
+  font-family: var(--font-body);
+  font-size: var(--fs-secondary);
+}
+.tp-done {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.tp-done .where {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+/* ══ the rail row of a team thread ═════════════════════════════════════
+ *
+ * The row keeps one face — the lead's, the same as every other thread — and
+ * says "team" with a chip that counts the people and a word for what the run is
+ * doing. A cluster of small avatars was tried and rejected: at 24 px a pixel
+ * face is mush, and three of them read as one smudge.
+ */
+.rchat-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px 1px 3px;
+  border: 1px solid color-mix(in oklab, var(--accent) 42%, var(--border-strong));
+  border-radius: var(--r-2xs);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  flex: none;
+}
+.rchat-team svg {
+  width: 10px;
+  height: 10px;
+}
+.rchat-team b {
+  font-weight: 500;
+}
+.rchat-team-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+/* one line: a team row already carries a chip, and wrapping it doubled the row */
+.rchat-state.rchat-state--team {
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+
+/* ══ the bar's roster: their own faces, not a text tag ═════════════════ */
+.cp-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.cp-member:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.cp-head .cp-member-mark {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+/* the mood badge is the entity's own face; at 18px it stays legible at 9px */
+.cp-head .cp-member .mark--xs .mood {
+  display: grid;
+  right: -3px;
+  bottom: 0;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 2px;
+  font-size: var(--fs-micro);
+  line-height: 1;
+}
+.cp-member-name {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-member[data-state='working'] {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--bg));
+  color: var(--accent-ink);
+}
+.cp-member[data-state='failed'] {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border-strong));
+  color: var(--danger);
+}
+
+/* A planning turn gets a clock: the card is the only thing on screen that can
+   say "this is moving" while the leader writes the plan. */
+.tr-gate[data-live='1'] {
+  border-style: solid;
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border-strong));
+  background: color-mix(in oklab, var(--accent-soft) 30%, var(--bg));
+}
+.tr-gate-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.tr-gate-live i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  animation: tr-gate-pulse 1.6s ease-out infinite;
+}
+@keyframes tr-gate-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.tr-gate-clock {
+  margin-left: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--muted);
+}

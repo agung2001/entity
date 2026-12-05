@@ -337,6 +337,10 @@ export const hub = reactive({
     drafts: {},
     summaries: [],
     threads: {},
+    /* threadId → { team, plan, verdict }: what a team thread has on disk. Read
+       when the thread opens and again when a turn settles, because the leader
+       writes the plan and the verdict inside the turn. */
+    teams: {},
     active: '',
     /* The thread a `chat.read` is in flight for. A conversation not yet in
        memory has nothing to paint, so the view says it is opening instead of
@@ -916,6 +920,61 @@ export const visibleThreads = () => {
 
 export const activeThread = () => hub.chat.threads[hub.chat.active] || null
 
+/** The sentence that turns an approved plan into the turn that runs it. */
+export const TEAM_RUN_TEXT = 'Run the approved plan.'
+
+/**
+ * Approve a plan and start the turn that executes it.
+ *
+ * Two writes in one verb, in this order: the stamp on disk, then the message.
+ * The turn's brief is composed when the harness spawns, so a message sent first
+ * would run the old, unapproved plan.
+ */
+export async function runTeamPlan(id, plan) {
+  const approved = await call('chat.teamPlan', { workspace: hub.workspace, id, plan })
+  const state = hub.chat.teams[id]
+  if (state) hub.chat.teams = { ...hub.chat.teams, [id]: { ...state, plan: approved } }
+  /* The turn paints itself in the transcript, so the dialog closes on the
+     approval rather than on the answer: a modal waiting on the run would cover
+     the work it asked for. `chatSend` reports its own failure as a row. */
+  chatSend(TEAM_RUN_TEXT).catch(() => {})
+  return approved
+}
+
+/**
+ * The person talking to the team: one teammate, the lead, or all of them.
+ *
+ * A teammate is a session with its own turn, so this returns as soon as the
+ * message is delivered; the answer arrives in the panel, not in this call. A
+ * message to the lead while it is working lands in its inbox instead of being
+ * refused, which is why the composer can be used mid-run.
+ */
+export async function teamTell(id, to, text) {
+  if (!id) return null
+  const result = await call('chat.teamTell', { workspace: hub.workspace, id, to, text })
+  await loadTeamState(id).catch(() => null)
+  return result
+}
+
+/** Stop one teammate's session: the panel's per-row control, not the turn's. */
+export async function stopSession(id) {
+  if (!id) return null
+  try {
+    return await call('chat.cancel', { workspace: hub.workspace, id })
+  } catch (error) {
+    toast(String(error?.message || error))
+    return null
+  }
+}
+
+/** The team a thread carries, and what it has produced; null for a single one. */
+export async function loadTeamState(id) {
+  if (!id) return null
+  const state = await call('chat.team', { workspace: hub.workspace, id })
+  if (state) hub.chat.teams = { ...hub.chat.teams, [id]: state }
+  return state
+}
+
 export const threadContext = () => {
   const thread = activeThread()
   return thread
@@ -1121,6 +1180,8 @@ export async function createThread(overrides = {}) {
     harness,
     model,
     dir: String(overrides.dir || ''),
+    ...(String(overrides.message || '').trim() ? { message: String(overrides.message).trim() } : {}),
+    ...(overrides.team ? { team: overrides.team } : {}),
   })
   remember(thread)
   await refreshChatList()

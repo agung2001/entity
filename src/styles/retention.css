@@ -50,7 +50,17 @@
    The shared `.thread-body` leaves overflow visible (drawers rely on it), so
    this form gets its own scroll area and a footer that stays reachable. */
 .newthread-modal {
+  /* a team roster is a row of pickers, not a column of fields */
+  width: min(680px, 94vw);
   max-height: min(94vh, 860px);
+}
+/* the app's own tab strip, aligned to this dialog's gutter */
+.newthread-modal .tabs {
+  padding: 14px 18px 0;
+}
+.newthread-modal .tabs button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .modal .newthread-body {
   min-height: 0;
@@ -1304,4 +1314,173 @@
   color: var(--muted);
   font-size: var(--fs-secondary);
   line-height: 1.55;
+}
+
+/* ── a team: the roster, and the sentence it starts from ──────────────
+   The roster is a table, so it is drawn as one: a bounded box, a mono head,
+   and one border system — a rule above every row after the first, and none on
+   the head. The entity column is the widest because its picker prints a mark
+   and a name; the remove control is the app's own icon button.
+
+   The composer is portable: this dialog pays for its box (border, radius,
+   focus ring) exactly as the automation dialog does, and the `/` and `@` menu
+   stays the composer's. */
+.nteam {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+.nteam > * + * {
+  border-top: 1px solid var(--border);
+}
+.nteam-head,
+.nteam-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 104px minmax(0, 1.1fr) minmax(0, 1.1fr) 28px;
+  gap: 8px;
+  align-items: center;
+}
+.nteam-head {
+  padding: 8px 10px 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.nteam-row {
+  padding: 6px 10px;
+}
+.nteam-role {
+  width: 100%;
+  height: 36px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+.nteam-role:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.nteam-x {
+  display: grid;
+  place-items: center;
+}
+.nteam-add {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+.nteam-add:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+}
+.nteam-add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* The contract's `note`: a standing message worth re-reading, not an error. The
+   roster uses it for a judge that shares the workers' model — allowed, and
+   labelled, because refusing it cost a one-model team its only check. */
+.note {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--ink-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.note b {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* A narrow window cannot hold four columns and a verb, so a member becomes an
+   entity line and a line of what runs it. */
+@media (max-width: 620px) {
+  .nteam-head {
+    display: none;
+  }
+  .nteam-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+    row-gap: 6px;
+  }
+  .nteam-who {
+    grid-column: 1 / 3;
+  }
+  .nteam-x {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .nteam-role {
+    grid-column: 1;
+  }
+  .nteam-harness {
+    grid-column: 2;
+  }
+  .nteam-model {
+    grid-column: 1 / 4;
+  }
+}
+
+.newthread-body .cm {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+.newthread-body .cm:hover {
+  border-color: var(--field-edge);
+}
+.newthread-body .cm:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.newthread-body .cm-composer {
+  padding: 8px 10px 6px;
+}
+.newthread-body .cm-composer .slash-compose {
+  width: 100%;
+}
+.newthread-body .cm-composer .slash-input {
+  min-height: 64px;
+  padding: 0;
+  font-size: var(--fs-small);
+}
+/* the strip's own key, and the add row's: both are catalog strings rendered by
+   the component, never a combo typed into the markup */
+.nt-tab-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-bottom: 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.nteam-kbd {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
 }

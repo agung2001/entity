@@ -235,6 +235,27 @@ export const SHORTCUT_GROUPS = [
         browser: ['alt', 'shift', '4'],
       },
       {
+        id: 'new-thread-tab',
+        label: 'Switch Single and Team',
+        desc: 'In the New thread dialog: flip between one entity and a team with a leader.',
+        desktop: ['alt', 'shift', 'S'],
+        browser: ['alt', 'shift', 'S'],
+      },
+      {
+        id: 'pick-purpose',
+        label: 'What the team does',
+        desc: 'In the New thread dialog, on the Team tab: put the caret in the composer where / and @ work.',
+        desktop: ['alt', 'shift', '5'],
+        browser: ['alt', 'shift', '5'],
+      },
+      {
+        id: 'add-member',
+        label: 'Add a teammate',
+        desc: 'In the New thread dialog, on the Team tab: add the next entity to the roster.',
+        desktop: ['alt', 'shift', '6'],
+        browser: ['alt', 'shift', '6'],
+      },
+      {
         id: 'prev-chat',
         label: 'Previous conversation',
         desc: 'Move to the previous conversation in the rail.',

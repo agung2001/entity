@@ -1633,3 +1633,74 @@
   height: 9px;
   opacity: 0.58;
 }
+
+/* ── a team thread is not a single thread ─────────────────────────────
+   The leader, its roster and what it has actually produced sit in the bar: the
+   plan and the verdict are files, and a turn that did its own work says "no
+   plan yet" here instead of looking like an ordinary conversation. The row is
+   inside the measured header, so the transcript starts below it. */
+.cp-team {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding-bottom: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+}
+.cp-team-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.cp-team-title svg {
+  width: 13px;
+  height: 13px;
+}
+.cp-team-lead {
+  color: var(--ink-2);
+}
+.cp-team-roster {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cp-team-state {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.cp-team-state[data-plan='1'] {
+  color: var(--ink-2);
+}
+.cp-team-sep {
+  padding: 0 2px;
+}
+/* the plan's one verb sits where the state is, so the bar reads as a sentence */
+.cp-team-review {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-2xs);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.cp-team-review:hover {
+  border-color: var(--field-edge);
+  color: var(--ink);
+}

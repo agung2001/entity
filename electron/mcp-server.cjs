@@ -20,6 +20,7 @@ const harnesses = require('./harness-store.cjs')
 const entities = require('./entity-store.cjs')
 const chats = require('./chat-store.cjs')
 const artifacts = require('./artifact-store.cjs')
+const teamStore = require('./team-store.cjs')
 
 const CONFIG_FILE = path.join(workspaces.ROOT, 'mcp-server.json')
 const DEFAULT_PORT = 4781
@@ -135,6 +136,171 @@ const TOOL_DEFS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'team_plan',
+    title: 'Write the team plan',
+    description:
+      'Call this FIRST in the planning turn, before any other action: the rounds, who does which task, and the check. Dispatches nobody. Only the leader may call it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', description: 'One sentence: what this turn must land.' },
+        done: {
+          type: 'string',
+          description:
+            'The sentence a person would use to call this finished — "both poems exist and name their member". The verdict is judged against it when there is no command.',
+        },
+        issue: { type: 'string', description: 'Issue key this turn is for, e.g. ENTITY-83.' },
+        check: {
+          type: 'string',
+          description:
+            'A command that decides this turn, only if one really does (a test, a build, a file that must exist). Suggested to the person; only the command they approve is ever run.',
+        },
+        rounds: { type: 'number', description: 'Rounds this plan uses.' },
+        steps: {
+          type: 'array',
+          description: 'One task per step, in order; the same round may run in parallel.',
+          items: {
+            type: 'object',
+            properties: {
+              round: { type: 'number' },
+              parallel: { type: 'boolean' },
+              who: { description: 'A member name, or an array of names doing it together.' },
+              role: { type: 'string' },
+              job: { type: 'string', description: 'The task, written to be read by the doer.' },
+              after: {
+                type: 'array',
+                items: { type: 'number' },
+                description: '1-based step numbers this one waits for. Defaults to the previous round.',
+              },
+            },
+            required: ['round', 'who', 'job'],
+          },
+        },
+        escalate: { type: 'string', description: 'What the next turn should pick up, if the cap is hit.' },
+      },
+      required: ['intent', 'steps'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'send_message',
+    title: 'Send a message',
+    description:
+      'Write to a teammate or to the lead. Returns immediately: the recipient works in its own session and the answer arrives in your inbox. This is the only way work is dispatched.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: "A member name, 'lead', or 'team' for everyone." },
+        text: { type: 'string', description: 'The whole message: the recipient cannot ask you a question inside it.' },
+        task: { type: 'string', description: 'Optional task id this message is about, e.g. t2.' },
+      },
+      required: ['to', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'read_inbox',
+    title: 'Read your inbox',
+    description:
+      'Messages addressed to you that you have not read: reports, questions, challenges. Reading marks them read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wait: {
+          type: 'number',
+          description: 'Seconds to wait for something to arrive (at most 120). Omit to read now.',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'wait_for_messages',
+    title: 'Wait for messages',
+    description:
+      'Block until a teammate writes to you, or two minutes pass. This is how a leader waits for its team without guessing.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'task_list',
+    title: 'Read the task board',
+    description: 'The board as it is now: every task, its owner, its state, what it waits for, and its report.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'task_update',
+    title: 'Update a task',
+    description:
+      'Move one task: start it (`doing`), finish it with a report (`done`), or mark it `failed` with what went wrong.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The task id, e.g. t2.' },
+        state: { type: 'string', enum: ['pending', 'doing', 'done', 'failed'] },
+        report: { type: 'string', description: 'What you did and verified. Required to finish.' },
+        who: { description: 'Reassign the task to a member, or an array of members.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'team_verdict',
+    title: 'Record the verdict',
+    description:
+      'Finish the run. If the plan has a command, Entity runs it and `pass` is its exit code. If it has none, `pass` is your judgement against the plan\'s "Done when" — quote the evidence, and never call it verified.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pass: {
+          type: 'boolean',
+          description:
+            'Your judgement, when there is no command: did the work meet "Done when"? With a command this is ignored — the exit code decides.',
+        },
+        fails: {
+          type: 'array',
+          description: 'What failed and how to fix it. Required when the turn did not meet "Done when".',
+          items: {
+            type: 'object',
+            properties: {
+              where: { type: 'string' },
+              why: { type: 'string' },
+              fix: { type: 'string' },
+            },
+            required: ['where', 'why', 'fix'],
+          },
+        },
+        evidence: {
+          type: 'string',
+          description:
+            'What you looked at: the check output when a command runs, or the passages/files/results you judged. Required when there is no command.',
+        },
+        next: { type: 'string', description: 'What the next turn should pick up.' },
+      },
+      required: ['pass'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'shutdown',
+    title: 'Shut a teammate down',
+    description: 'Close a member\'s session for this run. The transcript stays; the teammate stops taking work.',
+    inputSchema: {
+      type: 'object',
+      properties: { who: { type: 'string', description: 'The member name.' } },
+      required: ['who'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
   },
 ]
 
@@ -276,7 +442,54 @@ function summaryOf(entity) {
   }
 }
 
-function callTool(name, args = {}) {
+/* ── a leader's team turn ───────────────────────────────────────────
+ *
+ * The three team tools answer only a request that carries the thread it belongs
+ * to (`?team=`) and that thread's own token (`x-entity-team-token`). The bearer
+ * still authenticates the connection; the team token is what makes the turn the
+ * leader's, so a tool call cannot be replayed for another thread.
+ */
+const TEAM_ONLY = "This tool only answers a leader's team turn."
+
+function teamContext(ctx) {
+  const threadId = String(ctx?.team || '')
+  const workspace = String(ctx?.ws || '')
+  if (!threadId || !workspace) throw new Error(TEAM_ONLY)
+  let record
+  try {
+    record = workspaces.open(workspace)
+  } catch {
+    throw new Error(TEAM_ONLY)
+  }
+  const team = teamStore.readTeam(record, threadId)
+  if (!team || !teamStore.checkToken(record, threadId, ctx.teamToken)) throw new Error(TEAM_ONLY)
+  /* The caller's own name. `?member=` is only ever set by the app when it
+     starts a teammate's session, and it must name somebody on the roster: this
+     is what stops a member from writing as the lead. */
+  const member = String(ctx?.member || '').trim()
+  if (member && !team.members.some((entry) => entry.name === member)) {
+    throw new Error(TEAM_ONLY)
+  }
+  return { record, team, threadId, member, lead: member ? member : team.leader }
+}
+
+/** The supervisor, lazily: it owns chat turns and would cycle at load time. */
+const teamRuntime = () => require('./team-runtime.cjs')
+
+/** A leader-only tool: the plan and the verdict are not a member's to write. */
+function requireLead(ctx) {
+  if (ctx.member) {
+    throw new Error(`Only ${ctx.team.leader}, the leader, may do that.`)
+  }
+}
+
+/** The directory the team's work happens in: the thread's own, scratch or not. */
+function teamDir(record, threadId) {
+  const thread = chats.read({ workspace: record.id, id: threadId })
+  return thread?.dir || path.join(record.path, '.work', String(threadId))
+}
+
+async function callTool(name, args = {}, ctx = {}) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) {
     throw new Error('Tool arguments must be an object.')
   }
@@ -360,14 +573,209 @@ function callTool(name, args = {}) {
     case 'list_artifacts':
       return artifacts.list({ workspace: resolveWorkspace(args.workspace) })
 
+    case 'team_plan': {
+      const ctxTeam = teamContext(ctx)
+      const { record, team, threadId } = ctxTeam
+      requireLead(ctxTeam)
+      /* The plan on disk is what the person approved; a leader that rewrites it
+         would be editing the answer it was given. */
+      const current = teamStore.readPlan(record, threadId)
+      if (current?.approvedAt && !teamStore.readVerdict(record, threadId)) {
+        return { error: 'the plan is approved; execute it as written' }
+      }
+      const plan = teamStore.validatePlan(
+        { ...args, check: team.check, checkIdea: args.check },
+        team,
+      )
+      teamStore.writePlan(record, threadId, plan)
+      return { ok: true, plan, tasks: teamStore.planToTasks(plan).map((task) => task.id) }
+    }
+
+    case 'send_message': {
+      const { record, team, threadId, lead } = teamContext(ctx)
+      const to = String(args.to || '').trim()
+      const text = String(args.text || '').trim()
+      if (!text) throw new Error('A message needs a body.')
+      /* A task id is a convenience, not the delivery: the recipient already has
+         the board, and naming a task that does not exist would be a lie. */
+      const task = String(args.task || '').trim()
+      if (task) {
+        const board = teamStore.readTasks(record, threadId)
+        if (!board.tasks.some((entry) => entry.id === task)) {
+          throw new Error(`There is no task ${task} on this board.`)
+        }
+      }
+      const sent = teamRuntime().post({ record, threadId, from: lead, to, text, kind: 'text' })
+      return Array.isArray(sent.to)
+        ? { ok: true, to: sent.to, queued: true }
+        : { ok: true, to: sent.to, at: sent.at, queued: true }
+    }
+
+    case 'read_inbox': {
+      const { record, threadId, lead } = teamContext(ctx)
+      const wait = Number(args.wait)
+      if (Number.isFinite(wait) && wait > 0) {
+        const result = await teamRuntime().waitForMessages({
+          record,
+          threadId,
+          name: lead,
+          seconds: wait,
+        })
+        return { messages: result.messages, ...(result.waiting ? { waiting: true } : {}) }
+      }
+      return { messages: teamStore.takeInbox(record, threadId, lead) }
+    }
+
+    case 'wait_for_messages': {
+      const { record, threadId, lead } = teamContext(ctx)
+      const result = await teamRuntime().waitForMessages({ record, threadId, name: lead })
+      return {
+        messages: result.messages,
+        ...(result.waiting ? { waiting: true, hint: 'Nobody wrote. Send a message or write the verdict.' } : {}),
+        ...(result.closed ? { closed: true } : {}),
+      }
+    }
+
+    case 'task_list': {
+      const { record, threadId } = teamContext(ctx)
+      const board = teamStore.readTasks(record, threadId)
+      return {
+        check: board.check,
+        tasks: board.tasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          who: task.who,
+          state: task.state,
+          after: task.after,
+          startedAt: task.startedAt,
+          endedAt: task.endedAt,
+          report: task.report ? task.report.slice(0, 2_000) : '',
+        })),
+      }
+    }
+
+    case 'task_update': {
+      const { record, team, threadId, lead } = teamContext(ctx)
+      const board = teamStore.readTasks(record, threadId)
+      const id = String(args.id || '').trim()
+      if (!board.tasks.some((entry) => entry.id === id)) {
+        throw new Error(`There is no task ${id} on this board.`)
+      }
+      /* A member may move its own tasks and nobody else's: the board is the
+         team's shared state, and one teammate rewriting another's row is how a
+         board stops being believable. */
+      if (ctx.member) {
+        const task = board.tasks.find((entry) => entry.id === id)
+        if (!task.who.includes(ctx.member)) {
+          throw new Error(`${id} is not yours. Its owners: ${task.who.join(', ')}.`)
+        }
+        if (args.who !== undefined) throw new Error(`${id} is not yours to reassign.`)
+      }
+      if (args.who !== undefined) {
+        const names = (Array.isArray(args.who) ? args.who : [args.who]).map(String)
+        const known = new Set([team.leader, ...team.members.map((entry) => entry.name)])
+        const unknown = names.filter((name) => !known.has(name))
+        if (unknown.length) throw new Error(`Not on this team: ${unknown.join(', ')}.`)
+      }
+      const next = teamStore.applyTask(board, id, { ...args, by: lead })
+      teamStore.writeTasks(record, threadId, next)
+      const task = next.tasks.find((entry) => entry.id === id)
+      /* Dispatching is the lead's, and the board starting is what starts the
+         sessions: a task moved to `doing` for somebody idle wakes them. */
+      if (!ctx.member && task.state === 'doing') {
+        for (const name of task.who) {
+          if (name !== team.leader) {
+            teamRuntime().post({
+              record,
+              threadId,
+              from: lead,
+              to: name,
+              kind: 'task',
+              text: `Task ${task.id} is yours now: ${task.title}`,
+            })
+          }
+        }
+      }
+      return { ok: true, task }
+    }
+
+    case 'team_verdict': {
+      const ctxTeam = teamContext(ctx)
+      const { record, threadId } = ctxTeam
+      requireLead(ctxTeam)
+      const plan = teamStore.readPlan(record, threadId)
+      if (!plan) throw new Error('Write the plan with team_plan before the verdict.')
+      const board = teamStore.readTasks(record, threadId)
+      const cmd = String(plan.check || ctxTeam.team.check || '').trim()
+      /* Two kinds of proof, and the verdict never claims the stronger one.
+       *
+       *   a command → Entity runs it, the exit code is the verdict
+       *   no command → the leader's judgement against the plan's own "Done when"
+       *
+       * The command is not an exit code typed by a model, and a judgement is not
+       * dressed as verification: `proof` says which one this is. */
+      const base = { tasks: board.tasks.map((task) => ({ id: task.id, state: task.state, who: task.who })) }
+      let verdict
+      if (cmd) {
+        const check = await teamRuntime().runCheck({ cwd: teamDir(record, threadId), cmd })
+        verdict = {
+          ...teamStore.verdictOf({
+            ...args,
+            check: { cmd: check.cmd, exit: check.exit, ran: true },
+            evidence: String(args.evidence || '').trim() || check.output.slice(-1_500),
+            pass: check.exit === 0,
+          }),
+          proof: 'command',
+          check: {
+            cmd: check.cmd,
+            exit: check.exit,
+            ran: true,
+            output: check.output,
+            ms: check.ms,
+            cwd: check.cwd,
+            runBy: 'entity',
+            at: new Date().toISOString(),
+          },
+          ...base,
+        }
+      } else {
+        verdict = { ...teamStore.judgementOf(args, plan), by: ctxTeam.team.leader, ...base }
+      }
+      teamStore.writeVerdict(record, threadId, verdict)
+      /* A run with a verdict is over: nothing else starts, and the next request
+         in this thread plans again. */
+      teamRuntime().close({ record, threadId })
+      return { ok: true, verdict }
+    }
+
+    case 'shutdown': {
+      const ctxTeam = teamContext(ctx)
+      const { record, team, threadId } = ctxTeam
+      requireLead(ctxTeam)
+      const who = String(args.who || '').trim()
+      const member = team.members.find((entry) => entry.name === who)
+      if (!member) throw new Error(`"${who}" is not on this team.`)
+      const state = teamStore.readState(record, threadId)
+      const entry = teamStore.memberOf(state, who)
+      if (entry.session) {
+        try {
+          chats.cancel({ workspace: record.id, id: entry.session })
+        } catch {
+          /* a session that already ended is not a failure to shut one down */
+        }
+      }
+      teamStore.setMember(record, threadId, who, { closed: true, state: 'idle' })
+      return { ok: true, who }
+    }
+
     default:
       throw new Error(`Unknown tool "${name}".`)
   }
 }
 
-function toolResult(name, args) {
+async function toolResult(name, args, ctx) {
   try {
-    const data = callTool(name, args)
+    const data = await callTool(name, args, ctx)
     return {
       content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
       structuredContent: data,
@@ -381,7 +789,7 @@ function toolResult(name, args) {
   }
 }
 
-function handleRpc(message) {
+async function handleRpc(message, ctx = {}) {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0') {
     return rpcError(message?.id, -32600, 'Invalid Request')
   }
@@ -410,7 +818,7 @@ function handleRpc(message) {
       return {
         jsonrpc: '2.0',
         id,
-        result: toolResult(name, message.params?.arguments || {}),
+        result: await toolResult(name, message.params?.arguments || {}, ctx),
       }
     }
     default:
@@ -486,8 +894,20 @@ async function handler(req, res) {
     return
   }
 
+  /* The query names the thread a leader's turn belongs to, and the header is
+     that thread's own token. Every other caller leaves both out and gets the
+     ordinary workspace tools. */
+  const ctx = {
+    team: url.searchParams.get('team') || '',
+    member: url.searchParams.get('member') || '',
+    ws: url.searchParams.get('ws') || '',
+    teamToken: String(req.headers['x-entity-team-token'] || '') || url.searchParams.get('t') || '',
+  }
+
   if (Array.isArray(parsed)) {
-    const responses = parsed.map(handleRpc).filter(Boolean)
+    const responses = (await Promise.all(parsed.map((message) => handleRpc(message, ctx)))).filter(
+      Boolean,
+    )
     if (!responses.length) {
       res.writeHead(202, { 'access-control-allow-origin': '*' })
       res.end()
@@ -497,7 +917,7 @@ async function handler(req, res) {
     return
   }
 
-  const response = handleRpc(parsed)
+  const response = await handleRpc(parsed, ctx)
   if (!response) {
     res.writeHead(202, { 'access-control-allow-origin': '*' })
     res.end()
@@ -506,9 +926,12 @@ async function handler(req, res) {
   respond(req, res, response)
 }
 
-function start() {
+function start({ team = false } = {}) {
   if (server) return Promise.resolve(status())
-  if (!config.enabled) return Promise.resolve(status())
+  /* A team turn needs its tools, so it brings the listener up even when the
+     account's own MCP switch is off; `teamEntry` is the only caller that says
+     so. */
+  if (!config.enabled && !team) return Promise.resolve(status())
   state.error = ''
   return new Promise((resolve) => {
     const next = http.createServer((req, res) => {
@@ -615,6 +1038,40 @@ async function test() {
   }
 }
 
+/**
+ * The MCP entry a team leader's turn is handed.
+ *
+ * A team turn needs its three tools, so it brings the listener up even when the
+ * account's own MCP switch is off — `start({ team: true })` is that exception,
+ * and this is its only caller.
+ *
+ * ponytail: one endpoint, one bearer. A leader therefore also reaches the
+ * ordinary workspace tools (`list_chats`, `create_entity`) on the same bearer,
+ * which is acceptable while the leader is a harness this person chose. The
+ * upgrade is a per-team endpoint and token that serves only the team tools.
+ */
+async function teamEntry({ record, threadId, member = '' }) {
+  await start({ team: true })
+  if (!state.running) throw new Error(state.error || 'The MCP server could not start.')
+  const token = teamStore.ensureToken(record, threadId)
+  return {
+    /* `type` is not decoration: a remote entry without it is a stdio server
+       with no command, and the client drops it before the model ever sees the
+       tools. */
+    type: 'http',
+    /* The token rides in the query as well as the header. A harness that only
+       carries a bearer (codex) and one that carries headers (claude) then reach
+       the same door, instead of one of them silently losing its team. */
+    url: `${urlFor()}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}&t=${token}${
+      member ? `&member=${encodeURIComponent(member)}` : ''
+    }`,
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      'x-entity-team-token': token,
+    },
+  }
+}
+
 if (config.enabled) start().catch(() => {})
 
 module.exports = {
@@ -628,4 +1085,5 @@ module.exports = {
   rotate,
   test,
   callTool,
+  teamEntry,
 }

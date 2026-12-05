@@ -944,6 +944,12 @@ function traceSummary(message) {
           {{ q }}
         </button>
       </div>
+
+      <!-- The team's run, painted after the transcript: the board's cards and the
+           verdict are the end of the turn, and they belong where the turn is
+           read — not in a panel nobody scrolls. Inside the scroller on purpose:
+           a tail outside it would sit under the floating header. -->
+      <slot name="tail" />
     </div>
 
     <Transition name="jump-live">

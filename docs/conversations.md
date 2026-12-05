@@ -234,6 +234,10 @@ the fix is the budget the turn is told about, not a shorter clock. A
 queued **run** is not given this: it has no turn deadline, and a budget it does not have
 would change how the work is done for no reason.
 
+A fan-out is one instruction run N times and answered inside the turn. When the work needs
+several turns, a shared board and a member that remembers the last one, it is a
+[team](team.md) instead: a leader, up to four teammate sessions, and a verdict.
+
 **Two kinds of fan-out, and they are not interchangeable.** `runs` is ONE instruction N
 times. `rows` (or a `list` that resolves rows) is N *different* items, one run each. If you
 list four pages and say "spawn 4", you mean four agents on four pages — not four agents on one

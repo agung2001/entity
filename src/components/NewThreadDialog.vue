@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
+import SlashComposer from '@/components/SlashComposer.vue'
+import UiIcon from '@/components/UiIcon.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { carryFirstMessage } from '@/lib/threadDraft'
 import { agentById, createThread, hub } from '@/stores/hub'
 import { harnesses, loadHarnesses, loadModels, modelHints, pickableHarnesses } from '@/stores/harnesses'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
@@ -39,10 +40,14 @@ const pickKeys = {
   harness: shortcutLabel('pick-harness'),
   model: shortcutLabel('pick-model'),
 }
+/* The team tab's own two verbs, and the key that flips the strip. */
+const tabKey = shortcutLabel('new-thread-tab')
+const teamKeys = { purpose: shortcutLabel('pick-purpose'), add: shortcutLabel('add-member') }
 const entityPick = ref(null)
 const machinePick = ref(null)
 const harnessPick = ref(null)
 const modelField = ref(null)
+const purposeField = ref(null)
 /* The dialog is now fully keyboard-driven: it opens on the first picker, each
    picker takes arrows and Enter, and the combo below files the thread without
    reaching for the mouse. */
@@ -57,6 +62,34 @@ const dirOpen = ref(false)
    host starts that scan once, so the harness field cannot keep showing a local
    binary that is not installed there. */
 const scans = reactive({})
+
+/* Single is today's dialog. Team is a thread whose leader may dispatch: it asks
+   the same four pins, so only the roster below them is extra. What the team is
+   doing is the first message, written in the app's composer so it can carry a
+   `/` skill and `@` mentions like any other turn. */
+const tab = ref('single')
+const team = reactive({ members: [] })
+
+/* A judge on the workers' own harness and model is allowed: an entity's role and
+   instructions are most of what it does, so `designer` judging `designer`'s work
+   is worth running. What it is not is an independent check — a prompt changes
+   what a model does, not what it misses — so the pane says so before the thread
+   exists instead of refusing the roster. */
+const sharedModel = computed(() =>
+  team.members
+    .filter((member) => member.name && member.role !== 'worker')
+    .filter((member) => {
+      const workers = team.members.filter((entry) => entry.name && entry.role === 'worker')
+      return (
+        workers.length > 0 &&
+        workers.every(
+          (worker) => worker.harness === member.harness && worker.model === member.model,
+        )
+      )
+    })
+    .map((member) => member.name),
+)
+const MAX_MEMBERS = 4
 
 /* Escape is ignored while a provider call is in flight; the footer's Cancel is
    disabled for the same reason. */
@@ -155,11 +188,28 @@ function useEntityModel() {
   form.model = form.harness === agent.value.harness ? agent.value.model || '' : ''
 }
 
+/* The entity list is the main process's and can land after this dialog opens.
+   A dialog that opened first would sit on a placeholder — and with no entity,
+   no default model either — so the first agent settles the field once it is
+   known. A person who already picked one is left alone. */
+watch(
+  () => hub.agents,
+  (agents) => {
+    if (!props.open || form.entity || !agents?.length) return
+    form.entity = agents[0].id
+  },
+  { deep: true },
+)
+
 function reset() {
   const defaults = props.defaults || {}
   const last = hub.chat.last || {}
   resetting.value = true
-  form.entity = defaults.entity || last.entity || hub.agents[0]?.id || ''
+  /* A remembered entity can belong to another workspace — the rail keeps the
+     last thread's context across a switch — so it is only this dialog's default
+     when this workspace still has it. Otherwise the first entity is. */
+  const known = (id) => Boolean(id && agentById(id))
+  form.entity = [defaults.entity, last.entity].find(known) || hub.agents[0]?.id || ''
   const wantedMachine = defaults.machine || last.machine || machines.value[0]?.id || 'local'
   form.machine = machines.value.some((entry) => entry.id === wantedMachine)
     ? wantedMachine
@@ -173,6 +223,8 @@ function reset() {
   form.dir = ''
   form.message = props.message || ''
   dirOpen.value = false
+  tab.value = 'single'
+  team.members = []
   error.value = ''
   loadHarnesses().catch(() => {})
   settleMachine()
@@ -307,6 +359,23 @@ function onKey(event) {
     submit()
     return
   }
+  if (matchesShortcut('new-thread-tab', event)) {
+    event.preventDefault()
+    tab.value = tab.value === 'single' ? 'team' : 'single'
+    return
+  }
+  if (tab.value === 'team') {
+    if (matchesShortcut('pick-purpose', event)) {
+      event.preventDefault()
+      purposeField.value?.focus?.()
+      return
+    }
+    if (matchesShortcut('add-member', event)) {
+      event.preventDefault()
+      addMember()
+      return
+    }
+  }
   const pickers = [
     ['pick-entity', entityPick],
     ['pick-machine', machinePick],
@@ -325,17 +394,66 @@ function onKey(event) {
 onMounted(() => window.addEventListener('keydown', onKey, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
+function addMember() {
+  if (team.members.length >= MAX_MEMBERS) return
+  /* The roster picks for you, the way the leader row does: the next entity that
+     is not on the team yet, with its own harness and model. */
+  const taken = new Set([form.entity, ...team.members.map((member) => member.name)])
+  const next = hub.agents.find((item) => !taken.has(item.id)) || null
+  team.members.push({
+    name: next?.id || '',
+    role: 'worker',
+    harness: next?.harness || form.harness,
+    model: next?.model || '',
+  })
+}
+
+function removeMember(index) {
+  team.members.splice(index, 1)
+}
+
+/* A member's entity brings its own harness and model, exactly like the leader's;
+   the row stays editable for this team's override. */
+function pickMember(index, name) {
+  const member = team.members[index]
+  if (!member) return
+  const chosen = agentById(name)
+  member.name = name
+  member.harness = chosen?.harness || member.harness
+  member.model = chosen?.model || ''
+}
+
+/**
+ * The team pane's rules, refused with the store's own sentences so the dialog
+ * and `team-store` cannot disagree about what a team is.
+ */
+function teamRoster() {
+  const members = team.members.filter((member) => member.name).map((member) => ({ ...member }))
+  const refuse = (why) => {
+    error.value = why
+    return null
+  }
+  if (!members.length) return refuse('A team needs at least one member.')
+  if (members.length === 1 && members[0].name === form.entity) {
+    return refuse('A team of one is a single thread.')
+  }
+  if (remote.value) return refuse('A team thread runs on this machine.')
+  return { leader: form.entity, members }
+}
+
 async function submit() {
   if (busy.value) return
   error.value = ''
   if (!form.entity) {
-    error.value = 'Pick an entity first.'
+    error.value = tab.value === 'team' ? 'Pick a leader first.' : 'Pick an entity first.'
     return
   }
   if (!machine.value) {
     error.value = 'Pick a machine for this chat.'
     return
   }
+  const roster = tab.value === 'team' ? teamRoster() : null
+  if (tab.value === 'team' && !roster) return
   busy.value = true
   try {
     const thread = await createThread({
@@ -344,10 +462,12 @@ async function submit() {
       harness: form.harness,
       model: form.model.trim(),
       dir: form.dir.trim(),
+      /* The first message travels with the create: the store writes it to the
+         thread and starts the turn, so the question is never lost between a
+         dialog and a page, and a team plans without anyone clicking again. */
+      message: form.message.trim(),
+      ...(roster ? { team: roster } : {}),
     })
-    /* The thread is the chat page's to drive now; it takes the message and
-       sends the first turn with the same composer the reader would use. */
-    if (form.message.trim()) carryFirstMessage(thread.id, form.message)
     emit('created', thread)
     emit('close')
   } catch (problem) {
@@ -377,9 +497,31 @@ async function submit() {
       </button>
     </div>
 
+    <div class="tabs" role="tablist" aria-label="Single or team">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'single' ? 'true' : 'false'"
+        :disabled="busy"
+        @click="tab = 'single'"
+      >
+        Single
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="tab === 'team' ? 'true' : 'false'"
+        :disabled="busy"
+        @click="tab = 'team'"
+      >
+        Team
+      </button>
+      <span class="nt-tab-hint"><kbd>{{ tabKey }}</kbd> switch</span>
+    </div>
+
     <form ref="body" class="mo-body thread-body newthread-body" @submit.prevent="submit">
       <div class="fld">
-        <span class="lbl">Entity <kbd v-if="!busy" class="fld-key">{{ pickKeys.entity }}</kbd></span>
+        <span class="lbl">{{ tab === 'team' ? 'Leader' : 'Entity' }} <kbd v-if="!busy" class="fld-key">{{ pickKeys.entity }}</kbd></span>
         <PickMenu
           ref="entityPick"
           class="field-select"
@@ -488,7 +630,7 @@ async function submit() {
       </div>
 
       <button
-        v-if="!remote && !dirOpen"
+        v-if="!remote && !dirOpen && tab === 'single'"
         type="button"
         class="dir-toggle"
         :disabled="busy"
@@ -503,7 +645,7 @@ async function submit() {
         <em class="opt">optional</em>
       </button>
 
-      <div v-if="dirOpen && !remote" class="fld">
+      <div v-if="dirOpen && !remote && tab === 'single'" class="fld">
         <div class="dir-head">
           <span class="lbl">Base directory</span>
           <button type="button" class="dir-hide" :disabled="busy" @click="dirOpen = false; form.dir = ''">
@@ -553,7 +695,116 @@ async function submit() {
         </p>
       </div>
 
-      <div v-if="message || form.message" class="fld nt-first">
+      <template v-if="tab === 'team'">
+        <div class="fld">
+          <span class="lbl">Members <em class="opt">{{ team.members.length }}/{{ MAX_MEMBERS }}</em></span>
+          <div class="nteam" role="group" aria-label="Team members">
+            <div v-if="team.members.length" class="nteam-head" aria-hidden="true">
+              <span>Entity</span>
+              <span>Role</span>
+              <span>Harness</span>
+              <span>Model</span>
+              <span></span>
+            </div>
+            <div v-for="(member, index) in team.members" :key="index" class="nteam-row">
+              <PickMenu
+                class="field-select nteam-who"
+                head="Entity"
+                icons="entity"
+                :options="entityOptions"
+                :model-value="member.name"
+                :disabled="busy"
+                @update:model-value="pickMember(index, $event)"
+              />
+              <select
+                v-model="member.role"
+                class="nteam-role"
+                :aria-label="`Role for ${member.name || 'this member'}`"
+                :disabled="busy"
+              >
+                <option value="worker">worker</option>
+                <option value="evaluator">evaluator</option>
+                <option value="both">both</option>
+              </select>
+              <PickMenu
+                class="field-select nteam-harness"
+                head="Harness"
+                icons="harness"
+                :options="harnessOptions"
+                :model-value="member.harness"
+                :disabled="busy"
+                @update:model-value="member.harness = $event"
+              />
+              <ModelInput
+                class="nteam-model"
+                :model-value="member.model"
+                :options="modelOptions"
+                :loading="modelLoading"
+                :disabled="busy"
+                label="Model"
+                placeholder="harness default"
+                @update:model-value="member.model = $event"
+              />
+              <button
+                type="button"
+                class="ibtn nteam-x"
+                :title="`Remove ${member.name || 'this member'}`"
+                :aria-label="`Remove ${member.name || 'this member'}`"
+                :disabled="busy"
+                @click="removeMember(index)"
+              >
+                <UiIcon name="trash" :size="13" />
+              </button>
+            </div>
+            <button
+              v-if="team.members.length < MAX_MEMBERS"
+              type="button"
+              class="nteam-add"
+              :disabled="busy"
+              @click="addMember"
+            >
+              + Add member<kbd class="nteam-kbd">{{ teamKeys.add }}</kbd>
+            </button>
+          </div>
+          <p v-if="sharedModel.length" class="note">
+            <b>
+              {{ sharedModel.join(' and ') }}
+              {{ sharedModel.length > 1 ? 'judge' : 'judges' }} on the workers' own model.
+            </b>
+            A different role still reads the work differently, but it misses what they miss: the
+            verdict will be a second reading, not an independent one — and it will say so.
+          </p>
+          <p class="mnote">
+            A teammate gets one job per dispatch, headless: it cannot ask a question back.
+          </p>
+        </div>
+
+        <div class="fld">
+          <span class="lbl">
+            What this team does
+            <kbd v-if="!busy" class="fld-key">{{ teamKeys.purpose }}</kbd>
+            <em class="opt">sent as the first message</em>
+          </span>
+          <div class="cm cm-composer">
+            <SlashComposer
+              ref="purposeField"
+              :agent="agent || {}"
+              :show-send="false"
+              :show-enhance="false"
+              :show-attach="false"
+              :machine="form.machine"
+              :base-dir="form.dir"
+              :draft="form.message"
+              placeholder="What this team is doing — / skills · @ mentions"
+              label="What this team does — / for a skill, @ to mention"
+              @update:draft="form.message = $event"
+              @send="submit"
+            />
+          </div>
+        </div>
+      </template>
+
+      <div v-if="tab === 'single' && (message || form.message)" class="fld nt-first">
         <span class="lbl">First message <em class="opt">sent when the thread starts</em></span>
         <textarea
           v-model="form.message"
@@ -577,3 +828,4 @@ async function submit() {
     </form>
   </div>
 </template>
+

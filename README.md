@@ -339,6 +339,7 @@ Full command list, ports, test packs and release builds:
 | [Tasks](docs/tasks.md) | the seventh destination: the backlog and its quick-add strip, the three filters as the address, the Done reading and Undo, the month and its phone agenda, what a task keeps |
 | [Automations](docs/automations.md) | a saved turn with a reason to start it: the record, the trigger model, the surfaces, the token, seven worked use cases, and what fires today |
 | [Conversations](docs/conversations.md) | transcripts, timeline, mentions, delegation sessions and fan-out, base directories, usage and activity |
+| [Teams](docs/team.md) | a leader, a board and a mailbox: the plan dialog, teammates as sessions, one retry after a failure, the two kinds of verdict, seven worked use cases |
 | [Skills](docs/skills.md) | how `/project:`, `/workspace:` and `/<harness>:` resolve, attach versus link |
 | [Connectors](docs/connectors.md) | one roster, three kinds, the connector page, accounts and the consent round-trip, tiers, mentions |
 | [MCP servers](docs/mcp.md) | one set per workspace, the server page and its tool list, how each harness receives it, the agent-facing endpoint |

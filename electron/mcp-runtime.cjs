@@ -442,7 +442,8 @@ function geminiSpec(record, built, result, home) {
 
 /**
  * @param {{ record: object, harness: string,
- *           only?: string|null, home?: string }} args
+ *           only?: string|null, home?: string,
+ *           extra?: Record<string, object>|null }} args
  * @returns {{
  *   servers: string[],
  *   files: string[],
@@ -452,11 +453,16 @@ function geminiSpec(record, built, result, home) {
  *   cleanup: () => void,
  * }}
  */
-function materialise({ record, harness, only = null, home = os.homedir(), piVersion = null } = {}) {
+function materialise({ record, harness, only = null, home = os.homedir(), piVersion = null, extra = null } = {}) {
   const result = { servers: [], files: [], argv: [], env: {}, notes: [], cleanup: () => {} }
   if (!record) return result
 
-  const { servers, missing } = resolveServers(record, only)
+  /* `extra` is a server the caller brings itself (a team turn's own endpoint).
+     It merges before the per-harness shapes, so it gets the same treatment as
+     the workspace pool instead of a second configuration path. */
+  const resolved = resolveServers(record, only)
+  const servers = { ...resolved.servers, ...(extra || {}) }
+  const { missing } = resolved
   if (!missing.length && !Object.keys(servers).length) return result
 
   for (const name of missing) {
@@ -487,6 +493,13 @@ function materialise({ record, harness, only = null, home = os.homedir(), piVers
     const file = writeConfig(record, { mcpServers: built })
     result.files.push(file)
     result.argv.push('--mcp-config', file, '--strict-mcp-config')
+    /* In print mode there is nobody to answer a permission prompt, so a tool
+       the turn was built around is a tool the model cannot call. A server the
+       caller brought itself is exactly the case where the person already said
+       yes — it is the team's own endpoint, not a stranger's. */
+    for (const name of Object.keys(extra || {})) {
+      result.argv.push('--allowedTools', `mcp__${name}__*`)
+    }
     result.servers = usable
   } else if (harness === 'opencode') {
     const file = writeConfig(record, { mcp: opencodeServers(built) })

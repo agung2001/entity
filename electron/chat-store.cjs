@@ -31,6 +31,7 @@ const artifacts = require('./artifact-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const auth = require('./auth-store.cjs')
 const platform = require('./platform-brief.cjs')
+const teamStore = require('./team-store.cjs')
 const turnTimeout = require('./turn-timeout-store.cjs')
 const { createParser } = require('./chat-transcript.cjs')
 const { digestSteps } = require('./mention-digest.cjs')
@@ -635,6 +636,15 @@ function spawnedFromOf(raw) {
   return { workspace, id }
 }
 
+/** `{ team, name }`: the team thread this session belongs to, and who it is. */
+function memberOfOf(raw) {
+  const value = raw || {}
+  const team = typeof value.team === 'string' ? value.team.trim() : ''
+  const name = typeof value.name === 'string' ? value.name.trim() : ''
+  if (!team || !name || !THREAD_ID.test(team)) return null
+  return { team, name }
+}
+
 function normaliseThread(raw, record) {
   if (!raw || raw.schema !== 1 || typeof raw.id !== 'string') return null
   const entity = String(raw.entity || '')
@@ -668,6 +678,13 @@ function normaliseThread(raw, record) {
     ...(raw.archivedAt && raw.archived ? { archivedAt: String(raw.archivedAt) } : {}),
     tags: normaliseTags(raw.tags),
     ...(spawned ? { spawnedFrom: spawned } : {}),
+    /* A team is fixed at creation, so a read copies it verbatim: an old thread
+       whose file no longer passes today's rules must still open. */
+    ...(raw.team ? { team: raw.team } : {}),
+    /* A member session: which team it belongs to and who it is on that team.
+       This is what turns a child thread into a teammate — its brief, its
+       tools and its place in the panel all read it. */
+    ...(memberOfOf(raw.memberOf) ? { memberOf: memberOfOf(raw.memberOf) } : {}),
     createdAt: raw.createdAt || now(),
     updatedAt: raw.updatedAt || raw.createdAt || now(),
     messages: Array.isArray(raw.messages) ? raw.messages.map(normaliseMessage).filter(Boolean) : [],
@@ -938,6 +955,8 @@ function summarise(thread) {
     /* the rail labels the child and the parent counts its children from this,
        in the same list the window already subscribes to */
     spawnedFrom: thread.spawnedFrom || null,
+    /* a team thread is still one row; the roster lives in team.json */
+    team: thread.team || null,
     preview: previewOf(thread),
     /* A summary is a row, not the transcript: do not ship every thinking block
        and tool output through the history list. */
@@ -1052,6 +1071,122 @@ function read({ workspace, id }) {
   return thread && canAccess(thread) ? attachArtifactsByTurn(thread) : null
 }
 
+/**
+ * The person's approval of a plan the leader wrote.
+ *
+ * The plan is a file, and the approval is a stamp on it: the next turn's brief
+ * reads `approvedAt` and turns into the execution turn, so a reload between the
+ * two turns is a reload of the same decision. The edited plan is validated with
+ * the team's own rules — a job moved to somebody who is not on the roster is
+ * refused here, not discovered by a harness.
+ */
+function approveTeamPlan({ workspace, id, plan }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread?.team || !canAccess(thread)) throw new Error('That thread has no team.')
+  const next = { ...teamStore.validatePlan(plan, thread.team), approvedAt: now() }
+  teamStore.writePlan(record, id, next)
+  /* A team thread is named after what it is for, not after the verb that starts
+     the run: the intent was written by the leader and edited by the person, so
+     it is the only sentence in the record that describes the turn. */
+  if (!thread.title && next.intent) {
+    thread.title = next.intent.replace(/\s+/g, ' ').trim().slice(0, 120)
+    thread.titleSource = 'auto'
+    writeThread(record, thread)
+  }
+  /* The plan is what the person agreed to; the board is what runs. Writing the
+     two in one verb is what keeps "approved" and "what a teammate is doing"
+     the same decision — and it means the dialog's owners and dependencies
+     survive as tasks instead of only as sentences. */
+  teamStore.writeTasks(record, id, {
+    schema: 1,
+    approvedAt: next.approvedAt,
+    intent: next.intent,
+    check: next.check,
+    tasks: teamStore.planToTasks(next),
+  })
+  /* Approving is the start of the run, not a separate click: the sessions are
+     created here so the person sees who exists before the first dispatch. */
+  const runtime = teamRuntime()
+  for (const member of thread.team.members) {
+    try {
+      runtime.ensureSession({ record, threadId: id, name: member.name })
+    } catch {
+      /* a member whose entity vanished is refused by the dispatch, not here */
+    }
+  }
+  teamStore.writeState(record, id, {
+    ...teamStore.readState(record, id),
+    closed: false,
+    stoppedAt: '',
+  })
+  return next
+}
+
+/**
+ * What a team thread has on disk right now: the roster, its plan and its
+ * verdict. A single thread answers null, so the window has one question to ask
+ * and one answer to paint — the roster alone would say "team" on a turn where
+ * nobody was dispatched.
+ */
+/**
+ * The person talking to the team, not to the thread.
+ *
+ * A teammate is a session with its own turn, so a message to one is delivered
+ * now and answered when that session gets there. A message to the lead while
+ * the lead is running lands in its inbox instead of being refused by the
+ * composer's own guard — the lead reads it in `wait_for_messages`, and the run
+ * does not have to end for the person to say something.
+ */
+function teamTell({ workspace, id, to, text }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread?.team || !canAccess(thread)) throw new Error('That thread has no team.')
+  const body = String(text || '').trim()
+  if (!body) throw new Error('Write a message first.')
+  const team = thread.team
+  const recipient = teamStore.resolveRecipient(team, to)
+  const runtime = teamRuntime()
+  const from = currentUser() || 'you'
+  if (recipient === '*') {
+    const everyone = [team.leader, ...team.members.map((member) => member.name)]
+    runtime.post({ record, threadId: id, from, to: '*', text: body })
+    return { to: everyone, queued: true }
+  }
+  const entry = runtime.post({ record, threadId: id, from, to: recipient, text: body, kind: 'text' })
+  return { to: entry.to, at: entry.at, queued: true }
+}
+
+function teamState({ workspace, id }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread?.team || !canAccess(thread)) return null
+  /* The roster is the thread's; everything else is the run's. `snapshot` reads
+     the board, the sessions and the mailbox fresh, so the window paints what
+     the leader's tools just wrote instead of a cached guess. */
+  const live = teamRuntime().snapshot({ record, threadId: id }) || {}
+  /* The lead has no session of its own, so its voice is the thread's: the same
+     harness and model the bar already shows, not "inherited · default". */
+  const members = (live.members || []).map((member) =>
+    member.role === 'lead'
+      ? { ...member, harness: thread.harness, model: thread.model || '' }
+      : member,
+  )
+  return {
+    team: thread.team,
+    plan: teamStore.readPlan(record, id),
+    verdict: teamStore.readVerdict(record, id),
+    tasks: live.tasks || teamStore.readTasks(record, id),
+    members,
+    inbox: live.inbox || [],
+    state: live.state || teamStore.readState(record, id),
+    busy: teamRuntime().busy(id),
+  }
+}
+
+/** The supervisor, lazily: it owns chat turns, so it is loaded at first use. */
+const teamRuntime = () => require('./team-runtime.cjs')
+
 /** An optional working directory, only for runs on this machine. */
 function checkBaseDir(dir, machine) {
   const value = String(dir || '').trim()
@@ -1111,8 +1246,7 @@ function checkMachine(record, machine, harness) {
  * The session runs on **this** machine even when the parent thread is remote: a
  * mention is resolved by the app, not by the host (see `mention-ref`).
  */
-function spawnMentionSession(record, parent, mention) {
-  if (!mention || mention.kind !== 'entity' || mention.reference) return null
+function spawnMentionSession(record, parent, mention) {  if (!mention || mention.kind !== 'entity' || mention.reference) return null
   if (!mention.name || !String(mention.job || '').trim()) return null
   const execution = mention.execution && typeof mention.execution === 'object' ? mention.execution : {}
   const startedAt = execution.startedAt || now()
@@ -1169,12 +1303,62 @@ function spawnMentionSession(record, parent, mention) {
   return thread
 }
 
-function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false }) {
+/**
+ * A teammate's own conversation: a child thread with a fixed voice.
+ *
+ * The roster is the only place a member's harness and model are chosen, and
+ * this is where that choice becomes real — the session carries them, so every
+ * turn of that teammate runs on the model the person picked for it instead of
+ * whatever its entity file happens to say.
+ */
+function createSession({ workspace, parentId, entity, harness, model = '', title = '', memberOf = null }) {
+  const record = workspaces.open(workspace)
+  const parent = readThread(record, parentId)
+  if (!parent) throw new Error('That thread no longer exists.')
+  /* One team, one working directory. The parent's base directory when it has
+     one, and the parent's scratch directory when it does not: two teammates
+     that cannot see each other's files are not a team, they are two chats. */
+  const shared = parent.dir || path.join(record.path, '.work', String(parent.id))
+  try {
+    fs.mkdirSync(shared, { recursive: true })
+  } catch {
+    /* the turn reports a directory it cannot open */
+  }
+  const thread = {
+    schema: 1,
+    id: newThreadId(),
+    workspace: record.id,
+    entity: String(entity),
+    machine: 'local',
+    harness: String(harness || 'claude'),
+    model: String(model || ''),
+    dir: shared,
+    attachmentsEnabled: false,
+    user: parent.user,
+    title: String(title || `${entity} · session`).slice(0, 120),
+    titleSource: 'auto',
+    pinned: false,
+    tags: [],
+    spawnedFrom: { workspace: record.id, id: parent.id },
+    ...(memberOfOf(memberOf) ? { memberOf: memberOfOf(memberOf) } : {}),
+    createdAt: now(),
+    updatedAt: now(),
+    messages: [],
+  }
+  writeThread(record, thread)
+  return thread
+}
+
+function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, emit = () => {} }) {
   const record = workspaces.open(workspace)
   const agent = checkEntity(workspace, entity)
   const chosenHarness = checkHarness(harness, agent)
   const chosenMachine = checkMachine(record, machine, chosenHarness)
   const baseDir = checkBaseDir(dir, chosenMachine)
+  /* A team turn hands the leader a loopback endpoint on this machine, so a
+     remote thread has no way to reach its own tools. */
+  if (team && chosenMachine !== 'local') throw new Error('A team thread runs on this machine.')
+  const chosenTeam = team ? teamStore.normaliseTeam(team) : null
   const thread = {
     schema: 1,
     id: newThreadId(),
@@ -1189,14 +1373,78 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     title: '',
     pinned: false,
     tags: [],
+    ...(chosenTeam ? { team: chosenTeam } : {}),
     createdAt: now(),
     updatedAt: now(),
     messages: [],
   }
-  const intro = normaliseMessage(message)
+  /* A first message is part of the record, not of the window that asked for it.
+     Writing it here is what makes a new thread never empty, whatever happens to
+     the page next. */
+  const intro = normaliseMessage(
+    typeof message === 'string' ? { who: 'me', text: message } : message,
+  )
   if (intro) thread.messages.push(intro)
   writeThread(record, thread)
+  /* The roster and the leader's own secret live beside the chats, not in them:
+     the token must never be part of a file a person shares. */
+  if (chosenTeam) {
+    teamStore.writeTeam(record, thread.id, chosenTeam)
+    teamStore.ensureToken(record, thread.id)
+  }
+  /* The first turn belongs to the thread, not to the tab that created it: it is
+     started here, after the question is on disk, so "Start thread" always asks
+     the question — a reload, a second window or a crash between the two used to
+     leave a thread with a purpose nobody was ever asked. */
+  if (intro) {
+    setImmediate(() => {
+      askExisting({ workspace: record.id, id: thread.id, emit }).catch(() => {})
+    })
+  }
   return thread
+}
+
+/**
+ * Run the turn for a question that is already in the transcript.
+ *
+ * The one caller is a thread's own first turn (see `create`), which is why the
+ * question is not appended again — and why a failure is written onto the thread
+ * instead of thrown into a caller that is not there: the page is only watching.
+ */
+async function askExisting({ workspace, id, emit = () => {} }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread) return null
+  if (sending.has(thread.id)) return thread
+  const question = [...thread.messages].reverse().find((entry) => entry.who === 'me')
+  if (!question) return thread
+  const at = thread.messages.indexOf(question)
+  if (thread.messages.slice(at + 1).some((entry) => entry.who === 'agent')) return thread
+  try {
+    return await send({ workspace, id, text: question.text, emit, append: false })
+  } catch (error) {
+    const current = readThread(record, id)
+    if (!current) return null
+    const after = current.messages.slice(current.messages.indexOf(question) + 1)
+    if (!after.some((entry) => entry.who === 'sys' && entry.error)) {
+      const failed = {
+        who: 'sys',
+        id: `m_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        text: `Harness error: ${String(error?.message || error)}`,
+        at: now(),
+        error: true,
+      }
+      current.messages.push(failed)
+      current.updatedAt = failed.at
+      writeThread(record, current)
+      try {
+        emit({ kind: 'chat.turn', workspace: record.id, threadId: current.id, entity: current.entity, phase: 'done', data: { message: failed } })
+      } catch {
+        /* a window that is not listening is not a failure of the turn */
+      }
+    }
+    return current
+  }
 }
 
 /**
@@ -2380,7 +2628,7 @@ function connectorReceipt(mentioned) {
   }))
 }
 
-function runHarness(
+async function runHarness(
   entity,
   thread,
   prompt,
@@ -2398,6 +2646,28 @@ function runHarness(
   if (thread.machine !== 'local') {
     return runRemoteHarness(entity, thread, prompt, { onStart, onStep, mentions, attachments })
   }
+  /* A team leader's turn is handed Entity's own team tools: the loopback
+     listener is brought up before the harness spawns, and the entry goes
+     through `materialise` so every harness gets it in its own shape. A failure
+     here is the turn's error, not a silent turn without its tools.
+
+     A teammate's turn gets the same endpoint, addressed to the team it belongs
+     to and carrying its own name — which is how `send_message` knows who is
+     speaking and why a member cannot write as the lead. */
+  const teamRef = thread.team
+    ? { threadId: thread.id, member: '' }
+    : thread.memberOf
+      ? { threadId: thread.memberOf.team, member: thread.memberOf.name }
+      : null
+  const teamExtra = teamRef
+    ? {
+        entity_team: await require('./mcp-server.cjs').teamEntry({
+          record: workspaces.open(thread.workspace),
+          threadId: teamRef.threadId,
+          member: teamRef.member,
+        }),
+      }
+    : null
   return new Promise((resolve) => {
     let dir
     try {
@@ -2444,11 +2714,44 @@ function runHarness(
         record,
         harness: thread.harness,
         only: mcpOnly || null,
+        ...(teamExtra ? { extra: teamExtra } : {}),
       })
       const instructions = platform.compose({
         record,
         entity,
-        extra: [artifacts.brief(thread.workspace), scopeLine(thread, dir)].filter(Boolean).join('\n\n'),
+        extra: [
+          artifacts.brief(thread.workspace),
+          scopeLine(thread, dir),
+          /* the leader's roster, cap and four rules: a team turn is a different
+             shape of turn, so the brief is not something it can infer */
+          teamExtra && thread.team
+            ? teamStore.brief(thread.team, {
+                threadId: thread.id,
+                planPath: teamStore.planFile(record, thread.id),
+                verdictPath: teamStore.verdictFile(record, thread.id),
+                /* no plan = the planning turn; an approved one = the run */
+                plan: teamStore.readPlan(record, thread.id),
+                verdict: teamStore.readVerdict(record, thread.id),
+                tasks: teamStore.readTasks(record, thread.id),
+                state: teamStore.readState(record, thread.id),
+                boardPath: teamStore.tasksFile(record, thread.id),
+              })
+            : '',
+          /* a teammate's half: its own tasks, the mailbox and the rules of a
+             headless turn in somebody else's team */
+          teamExtra && thread.memberOf
+            ? teamStore.memberBrief(
+                teamStore.readTeam(record, thread.memberOf.team),
+                thread.memberOf.name,
+                {
+                  threadId: thread.memberOf.team,
+                  board: teamStore.readTasks(record, thread.memberOf.team),
+                },
+              )
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         /* The turn is stopped by `deadlineTimer` below. Telling the harness how
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */
@@ -2472,7 +2775,13 @@ function runHarness(
         resumed ? sessionPrompt : runPrompt,
         model,
         mcp,
-        { session: session?.arg },
+        {
+          session: session?.arg,
+          /* A team turn is headless and its whole job is a file, so it runs with
+             the harness's own auto-accept. A person's chat keeps its
+             permissions exactly as they were. */
+          teamTurn: Boolean(thread.team || thread.memberOf),
+        },
       )
       spec.cmd = harnesses.binary(thread.harness) || spec.cmd
       /* Written before the child starts: what this session was told, so the next
@@ -2851,6 +3160,10 @@ async function send({
   text,
   emit = () => {},
   retry = false,
+  /* `false` means the question is already the thread's last `me` row — a thread
+     created with its first message, or a turn that was started for one. The row
+     is filled in, never pushed again: one question, one line. */
+  append = true,
   attachments = [],
   attachmentsEnabled = false,
   intent,
@@ -3003,10 +3316,13 @@ async function send({
        `mentions`, `sent` and `attachments` are filled in by the write at the end
        of resolution; the words themselves never move. A retry has no row of its
        own — its question is already in the transcript — so it skips this. */
-    pendingRow = userRow()
-    thread.messages.push(pendingRow)
-    thread.updatedAt = pendingRow.at
-    saveTurn(record, thread, baseline)
+    const appended = append !== false
+    pendingRow = appended ? userRow() : thread.messages[thread.messages.length - 1] || null
+    if (appended) {
+      thread.messages.push(pendingRow)
+      thread.updatedAt = pendingRow.at
+      saveTurn(record, thread, baseline)
+    }
     sending.set(thread.id, true)
     /* A refusal and a typo are the two cases the transcript must not keep: the
        message was never sent, and a question with no answer under it is a lie
@@ -3014,13 +3330,17 @@ async function send({
        have to take it back — and the derived title with it. */
     const abandonQuestion = () => {
       if (!pendingRow) return
-      const at = thread.messages.indexOf(pendingRow)
-      if (at >= 0) thread.messages.splice(at, 1)
-      pendingRow = null
-      if (thread.titleSource === 'auto') {
-        thread.title = baseline.title
-        thread.titleSource = baseline.titleSource
+      /* A question this call did not write is the person's, and it stays: a
+         refused `/skill` must not delete the sentence they typed. */
+      if (appended) {
+        const at = thread.messages.indexOf(pendingRow)
+        if (at >= 0) thread.messages.splice(at, 1)
+        if (thread.titleSource === 'auto') {
+          thread.title = baseline.title
+          thread.titleSource = baseline.titleSource
+        }
       }
+      pendingRow = null
       thread.updatedAt = now()
       saveTurn(record, thread, baseline)
       sending.delete(thread.id)
@@ -3311,6 +3631,15 @@ async function send({
       latest,
     })
     if (thread.machine !== 'local') run.canceled = canceling.delete(thread.id)
+    /* The leader owes this turn a plan. When it answers without calling
+       `team_plan` — a harness that ignored the brief, a model that preferred to
+       chat — Entity writes its own draft from the person's sentence so the plan
+       dialog still has something to show. A leader's plan is never replaced:
+       this only fires when nothing is on disk, and a stopped turn writes
+       nothing at all. */
+    if (thread.team && !run.canceled && !teamStore.readPlan(record, thread.id)) {
+      teamStore.writePlan(record, thread.id, teamStore.draftPlan(thread.team, message))
+    }
     flushStep()
 
     const at = now()
@@ -3456,6 +3785,15 @@ function cancel({ workspace, id } = {}) {
     return { canceled: true, pending: true }
   }
   canceling.add(thread.id)
+  /* A team's turn is one process; its members are others. Stop is the person's
+     one control over the whole run, so it reaches the sessions too. */
+  if (thread.team) {
+    try {
+      teamRuntime().stop({ record, threadId: thread.id })
+    } catch {
+      /* a member that already ended is not a failure to stop one */
+    }
+  }
   if (child) stopProcess(child)
   /* A fan-out has no parent harness yet: the delegated runs are the turn, and
      the flag is what keeps the queued ones from starting. */
@@ -3473,10 +3811,15 @@ module.exports = {
   setIdentityResolver,
   list,
   read,
+  teamState,
+  approveTeamPlan,
+  teamTell,
+  createSession,
   /** Legacy transcripts, once per workspace; exported for the tests. */
   compactLegacy,
   compactLegacySoon,
   create,
+  askExisting,
   update,
   rename,
   pin,
