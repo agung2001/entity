@@ -141,25 +141,39 @@ const TOOL_DEFS = [
     name: 'team_plan',
     title: 'Write the team plan',
     description:
-      'Call this FIRST in a team turn, before any other action: the rounds, who does which job, and the check. The leader does none of the work itself.',
+      'Call this FIRST in the planning turn, before any other action: the rounds, who does which task, and the check. Dispatches nobody. Only the leader may call it.',
     inputSchema: {
       type: 'object',
       properties: {
         intent: { type: 'string', description: 'One sentence: what this turn must land.' },
+        done: {
+          type: 'string',
+          description:
+            'The sentence a person would use to call this finished — "both poems exist and name their member". The verdict is judged against it when there is no command.',
+        },
         issue: { type: 'string', description: 'Issue key this turn is for, e.g. ENTITY-83.' },
-        check: { type: 'string', description: "The deciding command; defaults to the team's." },
+        check: {
+          type: 'string',
+          description:
+            'A command that decides this turn, only if one really does (a test, a build, a file that must exist). Suggested to the person; only the command they approve is ever run.',
+        },
         rounds: { type: 'number', description: 'Rounds this plan uses.' },
         steps: {
           type: 'array',
-          description: 'Dispatches in order; the same round may run in parallel.',
+          description: 'One task per step, in order; the same round may run in parallel.',
           items: {
             type: 'object',
             properties: {
               round: { type: 'number' },
               parallel: { type: 'boolean' },
-              who: { description: 'A member name, or an array of names dispatched together.' },
+              who: { description: 'A member name, or an array of names doing it together.' },
               role: { type: 'string' },
-              job: { type: 'string' },
+              job: { type: 'string', description: 'The task, written to be read by the doer.' },
+              after: {
+                type: 'array',
+                items: { type: 'number' },
+                description: '1-based step numbers this one waits for. Defaults to the previous round.',
+              },
             },
             required: ['round', 'who', 'job'],
           },
@@ -172,17 +186,68 @@ const TOOL_DEFS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   {
-    name: 'ask_teammate',
-    title: 'Ask a teammate',
+    name: 'send_message',
+    title: 'Send a message',
     description:
-      'Give one team member the job and wait for its answer. This is the only way work gets done in a team turn; calls in one message run in parallel.',
+      'Write to a teammate or to the lead. Returns immediately: the recipient works in its own session and the answer arrives in your inbox. This is the only way work is dispatched.',
     inputSchema: {
       type: 'object',
       properties: {
-        who: { type: 'string', description: 'A member name from this team.' },
-        job: { type: 'string', description: 'The whole job: a teammate cannot ask a question back.' },
+        to: { type: 'string', description: "A member name, 'lead', or 'team' for everyone." },
+        text: { type: 'string', description: 'The whole message: the recipient cannot ask you a question inside it.' },
+        task: { type: 'string', description: 'Optional task id this message is about, e.g. t2.' },
       },
-      required: ['who', 'job'],
+      required: ['to', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'read_inbox',
+    title: 'Read your inbox',
+    description:
+      'Messages addressed to you that you have not read: reports, questions, challenges. Reading marks them read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wait: {
+          type: 'number',
+          description: 'Seconds to wait for something to arrive (at most 120). Omit to read now.',
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'wait_for_messages',
+    title: 'Wait for messages',
+    description:
+      'Block until a teammate writes to you, or two minutes pass. This is how a leader waits for its team without guessing.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'task_list',
+    title: 'Read the task board',
+    description: 'The board as it is now: every task, its owner, its state, what it waits for, and its report.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'task_update',
+    title: 'Update a task',
+    description:
+      'Move one task: start it (`doing`), finish it with a report (`done`), or mark it `failed` with what went wrong.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The task id, e.g. t2.' },
+        state: { type: 'string', enum: ['pending', 'doing', 'done', 'failed'] },
+        report: { type: 'string', description: 'What you did and verified. Required to finish.' },
+        who: { description: 'Reassign the task to a member, or an array of members.' },
+      },
+      required: ['id'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -191,22 +256,18 @@ const TOOL_DEFS = [
     name: 'team_verdict',
     title: 'Record the verdict',
     description:
-      'Finish every team turn with this: what the check actually did, what failed, and what is next.',
+      'Finish the run. If the plan has a command, Entity runs it and `pass` is its exit code. If it has none, `pass` is your judgement against the plan\'s "Done when" — quote the evidence, and never call it verified.',
     inputSchema: {
       type: 'object',
       properties: {
-        pass: { type: 'boolean' },
-        check: {
-          type: 'object',
-          properties: {
-            cmd: { type: 'string', description: 'The command that ran.' },
-            exit: { type: 'number', description: 'Its exit code.' },
-            ran: { type: 'boolean', description: 'True only if it really ran.' },
-          },
-          required: ['cmd', 'exit', 'ran'],
+        pass: {
+          type: 'boolean',
+          description:
+            'Your judgement, when there is no command: did the work meet "Done when"? With a command this is ignored — the exit code decides.',
         },
         fails: {
           type: 'array',
+          description: 'What failed and how to fix it. Required when the turn did not meet "Done when".',
           items: {
             type: 'object',
             properties: {
@@ -217,10 +278,26 @@ const TOOL_DEFS = [
             required: ['where', 'why', 'fix'],
           },
         },
-        evidence: { type: 'string', description: 'The output the check printed.' },
-        next: { type: 'string' },
+        evidence: {
+          type: 'string',
+          description:
+            'What you looked at: the check output when a command runs, or the passages/files/results you judged. Required when there is no command.',
+        },
+        next: { type: 'string', description: 'What the next turn should pick up.' },
       },
-      required: ['pass', 'check', 'evidence'],
+      required: ['pass'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'shutdown',
+    title: 'Shut a teammate down',
+    description: 'Close a member\'s session for this run. The transcript stays; the teammate stops taking work.',
+    inputSchema: {
+      type: 'object',
+      properties: { who: { type: 'string', description: 'The member name.' } },
+      required: ['who'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -386,26 +463,30 @@ function teamContext(ctx) {
   }
   const team = teamStore.readTeam(record, threadId)
   if (!team || !teamStore.checkToken(record, threadId, ctx.teamToken)) throw new Error(TEAM_ONLY)
-  return { record, team, threadId }
+  /* The caller's own name. `?member=` is only ever set by the app when it
+     starts a teammate's session, and it must name somebody on the roster: this
+     is what stops a member from writing as the lead. */
+  const member = String(ctx?.member || '').trim()
+  if (member && !team.members.some((entry) => entry.name === member)) {
+    throw new Error(TEAM_ONLY)
+  }
+  return { record, team, threadId, member, lead: member ? member : team.leader }
 }
 
-/** The job one teammate gets: its planned steps, the ask, the check, and the rules. */
-function teammateJob(plan, team, who, job) {
-  const steps = (plan?.steps || []).filter((step) =>
-    (Array.isArray(step.who) ? step.who : [step.who]).includes(who),
-  )
-  const check = plan?.check || team.check || ''
-  return [
-    ...steps.map(
-      (step) => `Round ${step.round}${step.parallel ? ' (parallel)' : ''}: ${step.job}`,
-    ),
-    String(job || '').trim(),
-    ...(check ? [`The check that decides whether this worked is: \`${check}\``] : []),
-    'You are running headless: nobody can answer a question back, so do not ask one.',
-    'Report what you changed as `path:line` and what you verified.',
-  ]
-    .filter(Boolean)
-    .join('\n\n')
+/** The supervisor, lazily: it owns chat turns and would cycle at load time. */
+const teamRuntime = () => require('./team-runtime.cjs')
+
+/** A leader-only tool: the plan and the verdict are not a member's to write. */
+function requireLead(ctx) {
+  if (ctx.member) {
+    throw new Error(`Only ${ctx.team.leader}, the leader, may do that.`)
+  }
+}
+
+/** The directory the team's work happens in: the thread's own, scratch or not. */
+function teamDir(record, threadId) {
+  const thread = chats.read({ workspace: record.id, id: threadId })
+  return thread?.dir || path.join(record.path, '.work', String(threadId))
 }
 
 async function callTool(name, args = {}, ctx = {}) {
@@ -493,49 +574,198 @@ async function callTool(name, args = {}, ctx = {}) {
       return artifacts.list({ workspace: resolveWorkspace(args.workspace) })
 
     case 'team_plan': {
-      const { record, team, threadId } = teamContext(ctx)
+      const ctxTeam = teamContext(ctx)
+      const { record, team, threadId } = ctxTeam
+      requireLead(ctxTeam)
       /* The plan on disk is what the person approved; a leader that rewrites it
          would be editing the answer it was given. */
       const current = teamStore.readPlan(record, threadId)
       if (current?.approvedAt && !teamStore.readVerdict(record, threadId)) {
         return { error: 'the plan is approved; execute it as written' }
       }
-      const plan = teamStore.validatePlan(args, team)
+      const plan = teamStore.validatePlan(
+        { ...args, check: team.check, checkIdea: args.check },
+        team,
+      )
       teamStore.writePlan(record, threadId, plan)
-      return { ok: true, plan }
+      return { ok: true, plan, tasks: teamStore.planToTasks(plan).map((task) => task.id) }
     }
 
-    case 'ask_teammate': {
-      const { record, team, threadId } = teamContext(ctx)
-      const plan = teamStore.readPlan(record, threadId)
-      if (!plan) return { error: 'no plan' }
-      const who = String(args.who || '').trim()
-      const names = team.members.map((member) => member.name)
-      if (!names.includes(who)) {
-        throw new Error(`"${who}" is not on this team. Members: ${names.join(', ')}.`)
+    case 'send_message': {
+      const { record, team, threadId, lead } = teamContext(ctx)
+      const to = String(args.to || '').trim()
+      const text = String(args.text || '').trim()
+      if (!text) throw new Error('A message needs a body.')
+      /* A task id is a convenience, not the delivery: the recipient already has
+         the board, and naming a task that does not exist would be a lie. */
+      const task = String(args.task || '').trim()
+      if (task) {
+        const board = teamStore.readTasks(record, threadId)
+        if (!board.tasks.some((entry) => entry.id === task)) {
+          throw new Error(`There is no task ${task} on this board.`)
+        }
       }
-      const member = entities.read(record.id, who)
-      if (!member) throw new Error(`No entity called "${who}".`)
-      /* lazy: `mention-ref` owns a runner and would meet chat-store at load time */
-      const mentionRef = require('./mention-ref.cjs')
-      const result = await mentionRef.runEntity(
-        record,
-        member,
-        teammateJob(plan, team, who, args.job),
-      )
-      return result.ok
-        ? { who, ok: true, answer: result.answer }
-        : { who, ok: false, error: result.error }
+      const sent = teamRuntime().post({ record, threadId, from: lead, to, text, kind: 'text' })
+      return Array.isArray(sent.to)
+        ? { ok: true, to: sent.to, queued: true }
+        : { ok: true, to: sent.to, at: sent.at, queued: true }
+    }
+
+    case 'read_inbox': {
+      const { record, threadId, lead } = teamContext(ctx)
+      const wait = Number(args.wait)
+      if (Number.isFinite(wait) && wait > 0) {
+        const result = await teamRuntime().waitForMessages({
+          record,
+          threadId,
+          name: lead,
+          seconds: wait,
+        })
+        return { messages: result.messages, ...(result.waiting ? { waiting: true } : {}) }
+      }
+      return { messages: teamStore.takeInbox(record, threadId, lead) }
+    }
+
+    case 'wait_for_messages': {
+      const { record, threadId, lead } = teamContext(ctx)
+      const result = await teamRuntime().waitForMessages({ record, threadId, name: lead })
+      return {
+        messages: result.messages,
+        ...(result.waiting ? { waiting: true, hint: 'Nobody wrote. Send a message or write the verdict.' } : {}),
+        ...(result.closed ? { closed: true } : {}),
+      }
+    }
+
+    case 'task_list': {
+      const { record, threadId } = teamContext(ctx)
+      const board = teamStore.readTasks(record, threadId)
+      return {
+        check: board.check,
+        tasks: board.tasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          who: task.who,
+          state: task.state,
+          after: task.after,
+          startedAt: task.startedAt,
+          endedAt: task.endedAt,
+          report: task.report ? task.report.slice(0, 2_000) : '',
+        })),
+      }
+    }
+
+    case 'task_update': {
+      const { record, team, threadId, lead } = teamContext(ctx)
+      const board = teamStore.readTasks(record, threadId)
+      const id = String(args.id || '').trim()
+      if (!board.tasks.some((entry) => entry.id === id)) {
+        throw new Error(`There is no task ${id} on this board.`)
+      }
+      /* A member may move its own tasks and nobody else's: the board is the
+         team's shared state, and one teammate rewriting another's row is how a
+         board stops being believable. */
+      if (ctx.member) {
+        const task = board.tasks.find((entry) => entry.id === id)
+        if (!task.who.includes(ctx.member)) {
+          throw new Error(`${id} is not yours. Its owners: ${task.who.join(', ')}.`)
+        }
+        if (args.who !== undefined) throw new Error(`${id} is not yours to reassign.`)
+      }
+      if (args.who !== undefined) {
+        const names = (Array.isArray(args.who) ? args.who : [args.who]).map(String)
+        const known = new Set([team.leader, ...team.members.map((entry) => entry.name)])
+        const unknown = names.filter((name) => !known.has(name))
+        if (unknown.length) throw new Error(`Not on this team: ${unknown.join(', ')}.`)
+      }
+      const next = teamStore.applyTask(board, id, { ...args, by: lead })
+      teamStore.writeTasks(record, threadId, next)
+      const task = next.tasks.find((entry) => entry.id === id)
+      /* Dispatching is the lead's, and the board starting is what starts the
+         sessions: a task moved to `doing` for somebody idle wakes them. */
+      if (!ctx.member && task.state === 'doing') {
+        for (const name of task.who) {
+          if (name !== team.leader) {
+            teamRuntime().post({
+              record,
+              threadId,
+              from: lead,
+              to: name,
+              kind: 'task',
+              text: `Task ${task.id} is yours now: ${task.title}`,
+            })
+          }
+        }
+      }
+      return { ok: true, task }
     }
 
     case 'team_verdict': {
-      const { record, threadId } = teamContext(ctx)
-      if (!teamStore.readPlan(record, threadId)) {
-        throw new Error('Write the plan with team_plan before the verdict.')
+      const ctxTeam = teamContext(ctx)
+      const { record, threadId } = ctxTeam
+      requireLead(ctxTeam)
+      const plan = teamStore.readPlan(record, threadId)
+      if (!plan) throw new Error('Write the plan with team_plan before the verdict.')
+      const board = teamStore.readTasks(record, threadId)
+      const cmd = String(plan.check || ctxTeam.team.check || '').trim()
+      /* Two kinds of proof, and the verdict never claims the stronger one.
+       *
+       *   a command → Entity runs it, the exit code is the verdict
+       *   no command → the leader's judgement against the plan's own "Done when"
+       *
+       * The command is not an exit code typed by a model, and a judgement is not
+       * dressed as verification: `proof` says which one this is. */
+      const base = { tasks: board.tasks.map((task) => ({ id: task.id, state: task.state, who: task.who })) }
+      let verdict
+      if (cmd) {
+        const check = await teamRuntime().runCheck({ cwd: teamDir(record, threadId), cmd })
+        verdict = {
+          ...teamStore.verdictOf({
+            ...args,
+            check: { cmd: check.cmd, exit: check.exit, ran: true },
+            evidence: String(args.evidence || '').trim() || check.output.slice(-1_500),
+            pass: check.exit === 0,
+          }),
+          proof: 'command',
+          check: {
+            cmd: check.cmd,
+            exit: check.exit,
+            ran: true,
+            output: check.output,
+            ms: check.ms,
+            cwd: check.cwd,
+            runBy: 'entity',
+            at: new Date().toISOString(),
+          },
+          ...base,
+        }
+      } else {
+        verdict = { ...teamStore.judgementOf(args, plan), by: ctxTeam.team.leader, ...base }
       }
-      const verdict = teamStore.verdictOf(args)
       teamStore.writeVerdict(record, threadId, verdict)
-      return { ok: true }
+      /* A run with a verdict is over: nothing else starts, and the next request
+         in this thread plans again. */
+      teamRuntime().close({ record, threadId })
+      return { ok: true, verdict }
+    }
+
+    case 'shutdown': {
+      const ctxTeam = teamContext(ctx)
+      const { record, team, threadId } = ctxTeam
+      requireLead(ctxTeam)
+      const who = String(args.who || '').trim()
+      const member = team.members.find((entry) => entry.name === who)
+      if (!member) throw new Error(`"${who}" is not on this team.`)
+      const state = teamStore.readState(record, threadId)
+      const entry = teamStore.memberOf(state, who)
+      if (entry.session) {
+        try {
+          chats.cancel({ workspace: record.id, id: entry.session })
+        } catch {
+          /* a session that already ended is not a failure to shut one down */
+        }
+      }
+      teamStore.setMember(record, threadId, who, { closed: true, state: 'idle' })
+      return { ok: true, who }
     }
 
     default:
@@ -669,8 +899,9 @@ async function handler(req, res) {
      ordinary workspace tools. */
   const ctx = {
     team: url.searchParams.get('team') || '',
+    member: url.searchParams.get('member') || '',
     ws: url.searchParams.get('ws') || '',
-    teamToken: String(req.headers['x-entity-team-token'] || ''),
+    teamToken: String(req.headers['x-entity-team-token'] || '') || url.searchParams.get('t') || '',
   }
 
   if (Array.isArray(parsed)) {
@@ -819,12 +1050,21 @@ async function test() {
  * which is acceptable while the leader is a harness this person chose. The
  * upgrade is a per-team endpoint and token that serves only the team tools.
  */
-async function teamEntry({ record, threadId }) {
+async function teamEntry({ record, threadId, member = '' }) {
   await start({ team: true })
   if (!state.running) throw new Error(state.error || 'The MCP server could not start.')
   const token = teamStore.ensureToken(record, threadId)
   return {
-    url: `${urlFor()}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}`,
+    /* `type` is not decoration: a remote entry without it is a stdio server
+       with no command, and the client drops it before the model ever sees the
+       tools. */
+    type: 'http',
+    /* The token rides in the query as well as the header. A harness that only
+       carries a bearer (codex) and one that carries headers (claude) then reach
+       the same door, instead of one of them silently losing its team. */
+    url: `${urlFor()}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}&t=${token}${
+      member ? `&member=${encodeURIComponent(member)}` : ''
+    }`,
     headers: {
       Authorization: `Bearer ${config.token}`,
       'x-entity-team-token': token,

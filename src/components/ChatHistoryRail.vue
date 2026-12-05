@@ -330,6 +330,34 @@ const activeRoot = computed(() => {
   return id || ''
 })
 
+/* ── a team row ─────────────────────────────────────────────────────
+ *
+ * A team thread is not a thread that happens to have a leader: it is a room
+ * with several entities in it. The row says that in the two places it can — the
+ * mark (a stack of the people) and the meta line (TEAM, how many, and what the
+ * run is doing).
+ */
+const teamOf = (thread) => thread?.team || null
+const teamSize = (thread) => (teamOf(thread) ? 1 + teamOf(thread).members.length : 0)
+
+/** The live run, when this window has opened the thread; the roster otherwise. */
+function teamWordOf(thread) {
+  const live = hub.chat.teams[thread.id]
+  /* the chip already says how many: without a live read, the useful sentence
+     is the row's own age, not the count twice */
+  if (!live) return stateOf(thread)
+  if (live.verdict) return live.verdict.pass ? 'verdict passed' : 'verdict failed'
+  if (live.state?.closed) return 'stopped'
+  if (!live.plan) return 'no plan yet'
+  if (!live.plan.approvedAt) return 'plan waiting'
+  const members = live.members || []
+  const working = members.filter((member) => member.state === 'working').length
+  if (working) return `${working} working`
+  const tasks = live.tasks?.tasks || []
+  const done = tasks.filter((task) => task.state === 'done').length
+  return `${done}/${tasks.length} tasks`
+}
+
 function stateOf(thread) {
   /* A held plan is a person's turn, not a machine's: say what is waiting. */
   const held = heldRuns(thread.id)
@@ -790,7 +818,15 @@ defineExpose({ newThread })
                 @keydown.enter="openThread(thread)"
                 @keydown.space.prevent="openThread(thread)"
               >
-                <EntityMark mini animate :entity="thread.entity" />
+                <!-- One row, one face: the lead's. The team lives in the chip
+                     and the run's word below the title, not in a cluster of
+                     avatars at 24 px. -->
+                <EntityMark
+                  mini
+                  animate
+                  :entity="thread.entity"
+                  :title="teamOf(thread) ? `${teamOf(thread).leader} leads ${teamOf(thread).members.map((member) => member.name).join(', ')}` : undefined"
+                />
                 <span class="rchat-text">
                   <span class="rchat-title">
                     <!-- the archive sort ignores the pin, so an archived row
@@ -820,7 +856,19 @@ defineExpose({ newThread })
                     />
                     <b v-else>{{ titleOf(thread) }}</b>
                   </span>
-                  <span class="rchat-state">
+                  <span class="rchat-state" :class="{ 'rchat-state--team': teamOf(thread) }">
+                    <template v-if="teamOf(thread)">
+                      <span class="rchat-team" :data-state="teamWordOf(thread)">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                          <circle cx="5.2" cy="5.6" r="1.9" />
+                          <circle cx="10.8" cy="7" r="1.5" />
+                          <path d="M1.9 12.4c.5-2 1.8-3 3.4-3s2.9 1 3.4 3M9.3 11.7c.3-1.2 1.2-1.9 2.4-1.9 1 0 1.9.5 2.3 1.5" />
+                        </svg>
+                        <b>{{ teamSize(thread) }}</b>
+                      </span>
+                      <span class="rchat-team-word">{{ teamWordOf(thread) }}</span>
+                    </template>
+                    <template v-else>
                     <span class="rchat-health" :data-s="statusOf(thread)"><i></i>{{ statusOf(thread) }}</span>
                     <!-- The sessions of this conversation: a count, and a tree
                          behind it. Rows would drown the list the moment a thread
@@ -843,6 +891,7 @@ defineExpose({ newThread })
                       <span class="rchat-entity">{{ thread.entity }}</span>
                       <span class="rchat-sep" aria-hidden="true">·</span>
                       <span>{{ stateOf(thread) }}</span>
+                    </template>
                     </template>
                   </span>
                   <span v-if="thread.tags?.length" class="rchat-tags">

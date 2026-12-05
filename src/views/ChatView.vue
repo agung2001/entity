@@ -16,6 +16,8 @@ import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PromptRetryDialog from '@/components/PromptRetryDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
 import TeamPlanDialog from '@/components/TeamPlanDialog.vue'
+import TeamPanel from '@/components/TeamPanel.vue'
+import TeamRun from '@/components/TeamRun.vue'
 import TerminalPanel from '@/components/TerminalPanel.vue'
 import ThreadMetadataPanel from '@/components/ThreadMetadataPanel.vue'
 import ThreadTagsDialog from '@/components/ThreadTagsDialog.vue'
@@ -56,6 +58,7 @@ import {
   liveTags,
   loadTeamState,
   runTeamPlan,
+  teamTell,
   machineById,
   markSettled,
   parentOf,
@@ -68,6 +71,7 @@ import {
   setThreadContext,
   setThreadTags,
   snippet,
+  stopSession,
   summaryFor,
   threadContext,
   threadStarted,
@@ -184,13 +188,8 @@ const draft = computed({
 const messageList = ref(null)
 const headRef = ref(null)
 const headSpace = ref(76)
-/* A team thread's roster, plan and verdict; null on a single thread. */
+/* A team thread's roster, board, sessions and verdict; null on a single one. */
 const teamInfo = computed(() => hub.chat.teams[hub.chat.active] || null)
-const teamVerdict = computed(() => {
-  const verdict = teamInfo.value?.verdict
-  if (!verdict) return 'no verdict'
-  return verdict.pass ? 'check passed' : 'check failed'
-})
 /* The plan gate: a team's first turn writes a plan and stops, so the plan is
    read, edited and approved here before a single teammate is asked anything.
    `planDismissed` is this window's memory that the person said "not now" — the
@@ -239,6 +238,87 @@ async function submitPlan(plan) {
   }
 }
 
+/* The team column and the composer's target. `outbox` is the one thing this
+   page owns that a thread does not: who the next message is addressed to. It
+   resets on a thread change, because a target from another team means nothing
+   here. */
+/* The column is closed until someone asks for it: the transcript gets the width
+   by default, and the bar's one button opens the run's controls. The choice is
+   remembered — a person who opened it once is working with it open. */
+const TEAM_COLUMN_KEY = 'entity.team.column'
+const teamPanelOpen = ref(false)
+try {
+  teamPanelOpen.value = localStorage.getItem(TEAM_COLUMN_KEY) === '1'
+} catch {
+  /* a private window has no storage; closed is the right default anyway */
+}
+watch(teamPanelOpen, (open) => {
+  try {
+    localStorage.setItem(TEAM_COLUMN_KEY, open ? '1' : '0')
+  } catch {
+    /* the preference is a convenience, not a promise */
+  }
+})
+const outbox = ref('')
+
+const teamMembers = computed(() => teamInfo.value?.members || [])
+const teamTasks = computed(() => teamInfo.value?.tasks?.tasks || [])
+const teamWorking = computed(
+  () => teamMembers.value.filter((member) => member.state === 'working').length,
+)
+const teamDone = computed(() => teamTasks.value.filter((task) => task.state === 'done').length)
+const teamStateWord = computed(() => {
+  const info = teamInfo.value
+  if (!info) return ''
+  if (info.verdict) return info.verdict.pass ? 'verdict · passed' : 'verdict · failed'
+  if (info.state?.closed) return 'stopped'
+  if (!info.plan) return 'no plan yet'
+  if (!info.plan.approvedAt) return 'plan · not approved'
+  const bits = []
+  if (teamWorking.value) bits.push(`${teamWorking.value} working`)
+  bits.push(`${teamDone.value}/${teamTasks.value.length} tasks`)
+  if (!info.verdict) bits.push('no verdict')
+  return bits.join(' · ')
+})
+const memberState = (name) =>
+  teamMembers.value.find((member) => member.name === name)?.state || 'idle'
+const targetName = computed(() => outbox.value || 'The team')
+
+function focusTarget(name) {
+  outbox.value = String(name || '')
+  composer.value?.focus?.()
+}
+
+/** A task row in the column: address its owner with the task already quoted. */
+function nudgeTask(task) {
+  outbox.value = task.who[0] || ''
+  composer.value?.restore?.(`Task ${task.id} — ${task.title}\n\n`)
+  composer.value?.focus?.()
+}
+
+async function stopMember(sessionId) {
+  await stopSession(sessionId)
+  setTimeout(() => refreshTeam(hub.chat.active).catch(() => {}), 400)
+}
+
+/* The run is written by the main process while this window watches, so the
+   column asks again on a slow clock — only while a team is on screen. */
+let teamTimer = null
+function stopTeamPoll() {
+  if (teamTimer) clearInterval(teamTimer)
+  teamTimer = null
+}
+function startTeamPoll() {
+  stopTeamPoll()
+  if (!thread.value?.team) return
+  teamTimer = setInterval(() => {
+    const id = hub.chat.active
+    if (!id || !hub.chat.threads[id]?.team) return
+    loadTeamState(id).catch(() => {})
+  }, 2500)
+  if (typeof teamTimer.unref === 'function') teamTimer.unref()
+}
+
 /**
  * Read a team thread's plan and verdict, and offer the plan for approval when
  * nobody has approved it yet. Only for the thread on screen: a plan that lands
@@ -259,6 +339,14 @@ const dockWrap = ref(null)
 const dockSpace = ref(190)
 let dockObserver = null
 let offEvent = null
+
+watch(
+  () => hub.chat.active,
+  (id) => {
+    outbox.value = ''
+    startTeamPoll()
+  },
+)
 
 /* Every combo comes from the catalog in `src/lib/shortcuts.js`, which also
    renders the guide in the top bar. */
@@ -960,6 +1048,23 @@ function onEntitiesDeleted(names) {
 
 async function send(text) {
   if (interceptDeletion(text)) return
+  /* Addressed to a teammate: this is a message to a session, not a turn in this
+     thread. It is delivered now and answered by that session's own turn. */
+  if (outbox.value && hub.chat.active) {
+    playSfx('send')
+    sendError.value = ''
+    try {
+      const sent = await teamTell(hub.chat.active, outbox.value, text)
+      composer.value?.clear?.()
+      if (sent?.to) toast(`Sent to ${sent.to}`)
+      outbox.value = ''
+      setTimeout(() => refreshTeam(hub.chat.active).catch(() => {}), 400)
+    } catch (error) {
+      sendError.value = String(error?.message || error)
+      composer.value?.restore?.(text)
+    }
+    return
+  }
   playSfx('send')
   playReaction(hub.workspace, thread.value?.entity)
   sendError.value = ''
@@ -1286,6 +1391,8 @@ function consumeNewQuery() {
   router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query })
 }
 
+onBeforeUnmount(stopTeamPoll)
+
 onMounted(async () => {
   offEvent = onRunEvent(onLiveEvent)
   window.addEventListener('keydown', onChatKey, true)
@@ -1407,8 +1514,10 @@ watch(() => hub.chat.active, (id, previous) => {
   attachments.value = []
   syncThreadUrl(previous || '')
   /* A team's plan and verdict are files the leader writes during a turn, so the
-     band reads them every time the thread comes back on screen. */
+     band reads them every time the thread comes back on screen — and the column
+     asks again on its own clock while a team is open. */
   refreshTeam(id).catch(() => {})
+  startTeamPoll()
 })
 
 watch(
@@ -1658,16 +1767,29 @@ watch(
                 </svg>
                 Team
               </span>
-              <span class="cp-team-lead">{{ teamInfo.team.leader }} leads</span>
+              <span class="cp-team-lead">{{ teamInfo.team.leader }} · leader</span>
+              <!-- The roster is the people in the room, so it is drawn with
+                   their own marks — animation and mood included. The role is in
+                   the tooltip and in the column, not in the row. -->
               <span class="cp-team-roster">
-                <span v-for="member in teamInfo.team.members" :key="member.name" class="tag">
-                  {{ member.name }} · {{ member.role }}
-                </span>
+                <button
+                  v-for="member in teamInfo.team.members"
+                  :key="member.name"
+                  class="cp-member"
+                  type="button"
+                  :data-state="memberState(member.name)"
+                  :title="`${member.name} · ${member.role} · ${member.harness || 'inherited'} ${member.model || ''} — message ${member.name}`"
+                  @click="focusTarget(member.name)"
+                >
+                  <EntityMark mini animate :entity="member.name" class="cp-member-mark" />
+                  <span class="cp-member-name">{{ member.name }}</span>
+                </button>
               </span>
               <span class="cp-team-state" :data-plan="teamInfo.plan ? '1' : '0'">
-                {{ teamInfo.plan ? `plan · ${teamInfo.plan.steps?.length || 0} step${(teamInfo.plan.steps?.length || 0) === 1 ? '' : 's'}` : 'no plan yet' }}
-                <span class="cp-team-sep" aria-hidden="true">·</span>
-                {{ teamVerdict }}
+                <span v-if="teamWorking" class="cp-team-live">
+                  <i></i>{{ teamWorking }} working
+                </span>
+                {{ teamStateWord }}
               </span>
               <button
                 v-if="teamInfo.plan && !teamInfo.plan.approvedAt && !sending"
@@ -1677,16 +1799,22 @@ watch(
               >
                 Review plan
               </button>
-              <!-- The leader is told to plan and stop; when it answered without
-                   one, the ask is one click instead of a prompt the person has
-                   to remember. -->
               <button
-                v-else-if="teamInfo && !teamInfo.plan && !sending"
+                v-else-if="!teamInfo.plan && !sending"
                 class="cp-team-review"
                 type="button"
                 @click="askForPlan"
               >
                 Plan this turn
+              </button>
+              <button
+                class="cp-team-review"
+                type="button"
+                :aria-expanded="teamPanelOpen ? 'true' : 'false'"
+                :title="teamPanelOpen ? 'Hide the team column' : 'Show the team column'"
+                @click="teamPanelOpen = !teamPanelOpen"
+              >
+                {{ teamPanelOpen ? 'Hide team' : 'Show team' }}
               </button>
             </div>
           </header>
@@ -1713,7 +1841,18 @@ watch(
             @retry-session="retryChildSession"
             @retry-sessions="retryChildSessions"
             @delegate="decideDelegation($event)"
-          />
+          >
+            <template #tail>
+              <TeamRun
+                v-if="teamInfo"
+                :info="teamInfo"
+                :sending="sending"
+                @open-session="openChild"
+                @tell="focusTarget"
+                @plan="teamInfo.plan ? openPlan() : askForPlan()"
+              />
+            </template>
+          </MessageList>
 
           <TerminalPanel
             :open="terminalOpen"
@@ -1830,6 +1969,31 @@ watch(
                   </svg>
                 </button>
               </div>
+              <div v-if="teamInfo" class="cp-outbox">
+                <label class="cp-to" :data-member="outbox ? '1' : '0'">
+                  <EntityMark v-if="outbox" mini :badge="false" :entity="outbox" class="cp-to-mark" />
+                  <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true" class="cp-to-mark">
+                    <circle cx="5.4" cy="5.6" r="2.2" />
+                    <circle cx="11" cy="7" r="1.7" />
+                    <path d="M1.8 13c.5-2.2 1.9-3.4 3.6-3.4s3.1 1.2 3.6 3.4M9.4 12.4c.3-1.5 1.2-2.3 2.4-2.3s2.1.8 2.4 2.3" />
+                  </svg>
+                  <span class="cp-to-label">To {{ targetName }}</span>
+                  <select
+                    class="cp-to-select"
+                    :value="outbox"
+                    aria-label="Who this message is for"
+                    @change="outbox = $event.target.value"
+                  >
+                    <option value="">The team</option>
+                    <option v-for="member in teamInfo.team.members" :key="member.name" :value="member.name">
+                      {{ member.name }} · {{ member.role }}
+                    </option>
+                  </select>
+                </label>
+                <span class="cp-outbox-hint">
+                  {{ outbox ? `${outbox} answers in its own session` : 'The lead reads this, or pick a teammate' }}
+                </span>
+              </div>
               <div class="cp-compose">
                 <SlashComposer
                   ref="composer"
@@ -1865,6 +2029,18 @@ watch(
             >New thread</router-link>
           </div>
         </section>
+
+        <TeamPanel
+          v-if="teamInfo"
+          :info="teamInfo"
+          :open="teamPanelOpen"
+          @close="teamPanelOpen = false"
+          @target="focusTarget"
+          @open-session="openChild"
+          @stop-member="stopMember"
+          @review="openPlan"
+          @nudge="nudgeTask"
+        />
 
         <ThreadMetadataPanel
           v-if="thread"
@@ -2108,6 +2284,9 @@ watch(
       :open="planOpen"
       :plan="teamInfo?.plan || null"
       :team="teamInfo?.team || null"
+      :agent="agent"
+      :machine="ctx.machine || 'local'"
+      :dir="ctx.dir || ''"
       :busy="planBusy"
       :error="planError"
       @close="closePlan"

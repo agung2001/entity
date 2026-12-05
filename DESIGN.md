@@ -808,6 +808,114 @@ teammate is asked anything.
   paints itself in the transcript; a modal waiting on it would cover the work it
   asked for.
 
+### A teammate is a session, not a tool call
+
+This is the line the first build crossed and had to come back from. A dispatch
+that returns a string and dies is a subagent: nobody can ask it a second
+question, it cannot talk to its peers, and its state is the leader's memory. A
+team is the other thing:
+
+- **One child thread per member, created at approval.** The roster's harness and
+  model are the session's own (`chat-store.createSession`), so the blinding rule
+  in `team-store.normaliseTeam` is a fact about the run and not a comment in a
+  file. `open session` in the transcript opens that conversation.
+- **One shared directory.** A member's session is created with the team's base
+  directory (or the team's scratch one), because two teammates that cannot see
+  each other's files are two chats.
+- **A mailbox, and `send_message` delivers instead of awaiting.** The recipient's
+  turn starts in the background; the sender's turn goes on. `wait_for_messages`
+  is how a leader collects, and it is deliberately shorter than the harness's
+  15-minute silence guard — a wait that outlives it reads as a hung turn.
+- **The plan is the approval; the board is the state.** `plan.json` holds what
+  the person agreed to. Approving it writes `tasks.json`: one task per step, with
+  an owner, a state, dependencies and a report. A task cannot start while
+  something it waits for is unfinished, and cannot be `done` without a report —
+  a task that ends in silence is one nobody can judge.
+- **A member moves only its own rows.** `task_update` refuses another member's
+  task and refuses any reassignment from a member: the board is believable only
+  if the person and the lead are the ones who can move work around.
+- **A failed turn is not a report.** Read the `sys` row, not the absence of an
+  answer. A member marked idle with "(no report)" makes the lead re-dispatch into
+  the same broken harness.
+- **A flag on disk is reconciled with the live process.** `state.json` says what
+  the last turn was doing; `team-runtime` says whether it is still doing it. A
+  member left `working` by a turn that died with the app reads as idle, never as
+  busy forever.
+- **Only a message starts a turn.** A `task` notice ("t2 is yours now") is
+  bookkeeping and wakes nobody: waking on both it and the job it describes gave
+  one dispatch two turns, and the second one had nothing to do — one of them
+  died with `EPIPE` and marked a finished teammate `failed`. A turn that fails
+  with nothing left owed is `idle` with the error kept, not `failed`.
+- **A draft belongs to the person the moment it opens.** The column re-reads the
+  run every 2.5 s, so `props.plan` is a new object each poll. A deep watch on it
+  re-filled the plan dialog under the person's hands — a job being typed was
+  replaced and the check they had just written came back empty, leaving
+  **Approve** disabled while they typed. The dialog adopts the plan on open, and
+  only on open.
+- **The command is optional, and the person owns it.** A leader asked for a check
+  writes a sentence ("each poem is 8–16 lines…"), and a sentence executed as a
+  program is a verdict that fails for the wrong reason. It is kept as
+  `checkIdea`, offered with **Use it**, and only the field the person approves is
+  ever executed. **Approve** waits for **Done when**, not for a command.
+
+### Two kinds of proof, and the verdict says which one it is
+
+"Check" was a developer's word for a developer's proof, and most turns here have
+nothing to run. So the plan asks for **Done when…** — a sentence a person would
+use — and a command is **optional**:
+
+- **A command** (a test, a build, a file that must exist) is run by Entity, in the
+  directory the work happened in, and its exit code *is* `pass`. The verdict is
+  stamped `proof: 'command'` and the surfaces call it **verified**.
+- **No command** is the normal case for a poem, a note, a review. The leader
+  judges against **Done when** and must quote what it looked at; the verdict is
+  stamped `proof: 'judgement'` and every surface says **passed**, never
+  "verified", with `judged by {leader} · no command` beside it.
+
+The wording is the honesty, not the colour: the same green appears for both, and
+only one of them claims a machine decided it. A failing verdict in either shape
+must list `{where, why, fix}` — a failure with no next step is a shrug with a tag
+on it. A model that writes a command as a sentence is never run: its answer is
+offered as `checkIdea` under **Use it**, and the field the person approves is the
+only thing executed.
+
+The surfaces follow from that, and none of them is decoration:
+
+- **The bar** carries the roster, a live count of who is working, the board's
+  progress and the verdict's state. The roster is **faces, not words**: each
+  member is their own animated mark with its mood sticker, because a tag reading
+  `coder · worker` says nothing about *who* is in the room. The role and the
+  model live in the tooltip and the column.
+- **The plan is a document someone signs**, so it is laid out as one: an eyebrow,
+  the intent as the headline (borderless — it is the title, not a field), the
+  leader as the author with its mark, chips for the size of what is being
+  approved, the tasks as a numbered spine (the vertical line *is* the order), the
+  criterion in its own accented block, and the command folded away because most
+  turns have none. A form of eleven equal fields is not a plan.
+- **The column is a control room, not a second transcript**: sections for the
+  lead, the members, the board, the messages and the verdict, each with a count
+  and at most one action; the agent rows carry the three verbs that apply to a
+  teammate (open its session, message it, stop it) and nothing else.
+- **The run, at the end of the transcript**, is one card per task — owner, model,
+  duration, cost, and the report the task ended with — then the verdict with the
+  output Entity captured. It belongs **inside** the scroller: a tail rendered
+  outside `.c-thread` sits under the floating header and reads as a bug.
+- **A team with nothing to run says so.** A stopped-before-planning thread used
+  to be an empty page with one bubble on it. The run block's place holds a card
+  instead: what is missing, why, and the one verb (**Plan this turn** /
+  **Review plan**). An empty surface is not an answer.
+- **The rail row of a team is not a thread's row.** Where a single thread shows
+  one mark, a team shows a **stack of the people in it** (the lead in front) and
+  a chip that counts them; where a single thread says "3 queries · 2h ago", a
+  team says what the run is doing — "plan waiting", "2 working", "verdict
+  passed". If the number is already in the chip, the word next to it is never the
+  same number again.
+- **Clicking a task addresses its owner with the task quoted.**
+- **The composer can address one teammate.** The chip is the selection, and the
+  sentence beside it says what the choice means ("poet answers in its own
+  session"). A message to a member is delivered; a message to the lead while it
+  runs lands in its inbox instead of being refused.
+
 ## An erase-all is a dialog, and the scope is the button
 
 Workspace settings → Chats and → Artifacts each carry the one control on the page

@@ -941,6 +941,32 @@ export async function runTeamPlan(id, plan) {
   return approved
 }
 
+/**
+ * The person talking to the team: one teammate, the lead, or all of them.
+ *
+ * A teammate is a session with its own turn, so this returns as soon as the
+ * message is delivered; the answer arrives in the panel, not in this call. A
+ * message to the lead while it is working lands in its inbox instead of being
+ * refused, which is why the composer can be used mid-run.
+ */
+export async function teamTell(id, to, text) {
+  if (!id) return null
+  const result = await call('chat.teamTell', { workspace: hub.workspace, id, to, text })
+  await loadTeamState(id).catch(() => null)
+  return result
+}
+
+/** Stop one teammate's session: the panel's per-row control, not the turn's. */
+export async function stopSession(id) {
+  if (!id) return null
+  try {
+    return await call('chat.cancel', { workspace: hub.workspace, id })
+  } catch (error) {
+    toast(String(error?.message || error))
+    return null
+  }
+}
+
 /** The team a thread carries, and what it has produced; null for a single one. */
 export async function loadTeamState(id) {
   if (!id) return null

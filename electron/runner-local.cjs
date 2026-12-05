@@ -117,6 +117,11 @@ function baseChatInvocation(harness, instructions, prompt, model = '', options =
         '--verbose',
       ]
       if (chosen) argv.push('--model', chosen)
+      /* A team turn's whole job is a file: a teammate that has to stop and ask
+         for permission cannot do it, and print mode has nobody to ask. Edits are
+         auto-accepted for a team turn only — a person's own chat keeps its
+         permissions exactly as they were. */
+      if (options.teamTurn) argv.push('--permission-mode', 'acceptEdits')
       return { cmd: 'claude', argv, stdin: prompt, system: true }
     }
     case 'pi': {
@@ -135,6 +140,8 @@ function baseChatInvocation(harness, instructions, prompt, model = '', options =
     }
     case 'codex': {
       const argv = ['exec', '-', '--skip-git-repo-check', '--json']
+      /* Same reason as claude's acceptEdits: a teammate writes files. */
+      if (options.teamTurn) argv.push('--full-auto')
       if (chosen) argv.push('-m', chosen)
       return { cmd: 'codex', argv, stdin: preface, system: false }
     }

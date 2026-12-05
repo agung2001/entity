@@ -493,6 +493,13 @@ function materialise({ record, harness, only = null, home = os.homedir(), piVers
     const file = writeConfig(record, { mcpServers: built })
     result.files.push(file)
     result.argv.push('--mcp-config', file, '--strict-mcp-config')
+    /* In print mode there is nobody to answer a permission prompt, so a tool
+       the turn was built around is a tool the model cannot call. A server the
+       caller brought itself is exactly the case where the person already said
+       yes — it is the team's own endpoint, not a stranger's. */
+    for (const name of Object.keys(extra || {})) {
+      result.argv.push('--allowedTools', `mcp__${name}__*`)
+    }
     result.servers = usable
   } else if (harness === 'opencode') {
     const file = writeConfig(record, { mcp: opencodeServers(built) })
