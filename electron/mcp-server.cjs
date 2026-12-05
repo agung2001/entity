@@ -10,6 +10,10 @@
  *
  * The token and port live in ~/.entity/mcp-server.json, mode 0600. Writes are
  * opt-in; with them off, every tool is a read.
+ *
+ * Two listeners wear this one handler. `config.port` is the external endpoint a
+ * person pastes into a client, so it must not move under them. A team turn gets
+ * its own listener on an OS-assigned port instead — see `start()`.
  */
 const fs = require('node:fs')
 const path = require('node:path')
@@ -345,11 +349,45 @@ function writeConfig(cfg) {
 }
 
 let config = loadConfig()
-let server = null
-let state = { running: false, error: '', startedAt: '' }
+
+/* Two listeners, because they answer two different questions.
+ *
+ *   account — the endpoint in an MCP client's config. It must stay on
+ *             `config.port`, so a busy port is a real error to report.
+ *   team    — exists only for harness children this process spawned. It asks the
+ *             OS for a free port, which is what lets two Entity windows run a
+ *             team at once: `npm run dev` and the packaged app share
+ *             `~/.entity`, so they share `config.port` too.
+ *
+ * Paid for once: the app ran a team in the dev server, the packaged app was
+ * launched and ran another, and that second turn died with "Port 4781 is
+ * already in use" — a turn losing its tools because a *sibling window* owned a
+ * fixed number. A team turn must never wait on a number someone else picked.
+ */
+let listeners = { account: null, team: null }
+
+/* Every bind and unbind is one task in this chain. `start()` used to check a
+ * `server` variable that was only set from the `listening` callback, so two
+ * members dispatched in the same tick both opened a socket; the loser's failed
+ * bind then cleared the handle on the listener that *did* open, leaving the port
+ * held by something no code could close. Serialise, and every caller re-checks.
+ */
+let chain = Promise.resolve()
+
+let state = { running: false, error: '', startedAt: '', teamPort: 0 }
 
 function urlFor(port = config.port) {
   return `http://127.0.0.1:${port}/mcp`
+}
+
+/** One task after the last one, whether that one settled or threw. */
+function enqueue(task) {
+  const next = chain.then(task, task)
+  chain = next.then(
+    () => {},
+    () => {},
+  )
+  return next
 }
 
 function status() {
@@ -360,6 +398,9 @@ function status() {
     bound: state.running,
     port: config.port,
     url: urlFor(),
+    /* Ephemeral, per process, and only up while a team turn needs it. Reported
+       so a stuck turn traces to a socket instead of to a guess. */
+    teamPort: state.teamPort,
     token: config.token,
     allowWrite: config.allowWrite,
     error: state.error,
@@ -926,13 +967,25 @@ async function handler(req, res) {
   respond(req, res, response)
 }
 
-function start({ team = false } = {}) {
-  if (server) return Promise.resolve(status())
-  /* A team turn needs its tools, so it brings the listener up even when the
-     account's own MCP switch is off; `teamEntry` is the only caller that says
-     so. */
-  if (!config.enabled && !team) return Promise.resolve(status())
-  state.error = ''
+/** The sentence a person reads when their port is taken. In a two-window setup
+    the holder is almost always the other window, so name that instead of asking
+    a stranger to go shopping for a port number. */
+function busyPort(port) {
+  return `Port ${port} is already in use — usually another Entity window running its own MCP server. Set a different port here, or close that window.`
+}
+
+function errorText(error, port) {
+  return error?.code === 'EADDRINUSE' ? busyPort(port) : String(error?.message || error)
+}
+
+/** The team listener asks for port 0, so it has no number to name in a sentence:
+    its failure is about this machine, not about a port a person could change. */
+function teamErrorText(error) {
+  return `The team tools could not start on this machine (${String(error?.message || error)}).`
+}
+
+/** One loopback listener. `0` means the OS picks a free port. */
+function bind(port) {
   return new Promise((resolve) => {
     const next = http.createServer((req, res) => {
       handler(req, res).catch((error) => {
@@ -940,51 +993,103 @@ function start({ team = false } = {}) {
         else res.end()
       })
     })
-    next.once('error', (error) => {
-      state.running = false
-      state.startedAt = ''
-      state.error =
-        error?.code === 'EADDRINUSE'
-          ? `Port ${config.port} is already in use. Pick another port.`
-          : String(error?.message || error)
-      server = null
+    const failed = (error) => {
+      next.removeListener('listening', listening)
       try {
         next.close()
       } catch {
         /* never listened */
       }
-      resolve(status())
-    })
-    next.once('listening', () => {
-      server = next
+      resolve({ server: null, error, port })
+    }
+    const listening = () => {
+      next.removeListener('error', failed)
+      /* A listener that dies after it is up must not take the app with it: an
+         unhandled 'error' event is a crash, and a crash loses every turn. */
+      next.on('error', (error) => {
+        state.error = String(error?.message || error)
+      })
+      resolve({ server: next, error: null, port: next.address().port })
+    }
+    next.once('error', failed)
+    next.once('listening', listening)
+    try {
+      next.listen(port, '127.0.0.1')
+    } catch (error) {
+      failed(error)
+    }
+  })
+}
+
+async function boot({ team = false } = {}) {
+  /* A team turn needs its tools, so it brings its own listener up even when the
+     account's own MCP switch is off; `teamEntry` is the only caller that says
+     so. */
+  if (config.enabled && !listeners.account) {
+    const bound = await bind(config.port)
+    if (bound.server) {
+      listeners.account = bound.server
       state.running = true
       state.error = ''
       state.startedAt = new Date().toISOString()
-      resolve(status())
-    })
-    try {
-      next.listen(config.port, '127.0.0.1')
-    } catch (error) {
+    } else {
       state.running = false
-      state.error = String(error?.message || error)
-      server = null
-      resolve(status())
+      state.startedAt = ''
+      state.error = errorText(bound.error, config.port)
+    }
+  }
+  if (team && !listeners.team) {
+    /* 0, never `config.port`: this one is answered by this process alone, so it
+       has no reason to want a number that another process may already hold. */
+    const bound = await bind(0)
+    if (bound.server) {
+      listeners.team = bound.server
+      state.teamPort = bound.port
+    } else {
+      state.teamPort = 0
+      /* The team listener is the one a turn cannot do without, so its failure is
+         the sentence the turn reports. */
+      state.error = teamErrorText(bound.error)
+    }
+  }
+  return status()
+}
+
+function start(options = {}) {
+  return enqueue(() => boot(options))
+}
+
+function close(server) {
+  if (!server) return Promise.resolve()
+  return new Promise((resolve) => {
+    try {
+      server.close(() => resolve())
+    } catch {
+      resolve()
     }
   })
 }
 
 function stop() {
-  const current = server
-  server = null
-  state.running = false
-  state.startedAt = ''
-  if (!current) return Promise.resolve()
-  return new Promise((resolve) => {
-    try {
-      current.close(() => resolve())
-    } catch {
-      resolve()
-    }
+  return enqueue(async () => {
+    const current = [listeners.account, listeners.team].filter(Boolean)
+    listeners = { account: null, team: null }
+    state.running = false
+    state.startedAt = ''
+    state.teamPort = 0
+    await Promise.all(current.map(close))
+  })
+}
+
+/* The MCP switch is about the external endpoint only: turning it on or off is
+   not a reason to cut a harness off mid-task, so a live team keeps its port. */
+function stopAccount() {
+  return enqueue(async () => {
+    const current = listeners.account
+    listeners.account = null
+    state.running = false
+    state.startedAt = ''
+    await close(current)
   })
 }
 
@@ -998,7 +1103,7 @@ async function save({ enabled, port, allowWrite } = {}) {
   if (allowWrite !== undefined) config.allowWrite = Boolean(allowWrite)
   if (!/^[a-f0-9]{64}$/i.test(config.token)) config.token = newToken()
   writeConfig(config)
-  await stop()
+  await stopAccount()
   if (config.enabled) await start()
   return status()
 }
@@ -1041,9 +1146,11 @@ async function test() {
 /**
  * The MCP entry a team leader's turn is handed.
  *
- * A team turn needs its three tools, so it brings the listener up even when the
+ * A team turn needs its three tools, so it brings a listener up even when the
  * account's own MCP switch is off — `start({ team: true })` is that exception,
- * and this is its only caller.
+ * and this is its only caller. It binds port 0, so the URL here carries the port
+ * this process actually got, not `config.port`: a sibling Entity window is
+ * entitled to own that one.
  *
  * ponytail: one endpoint, one bearer. A leader therefore also reaches the
  * ordinary workspace tools (`list_chats`, `create_entity`) on the same bearer,
@@ -1052,7 +1159,7 @@ async function test() {
  */
 async function teamEntry({ record, threadId, member = '' }) {
   await start({ team: true })
-  if (!state.running) throw new Error(state.error || 'The MCP server could not start.')
+  if (!listeners.team) throw new Error(state.error || 'The team tools could not start.')
   const token = teamStore.ensureToken(record, threadId)
   return {
     /* `type` is not decoration: a remote entry without it is a stdio server
@@ -1062,7 +1169,7 @@ async function teamEntry({ record, threadId, member = '' }) {
     /* The token rides in the query as well as the header. A harness that only
        carries a bearer (codex) and one that carries headers (claude) then reach
        the same door, instead of one of them silently losing its team. */
-    url: `${urlFor()}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}&t=${token}${
+    url: `${urlFor(state.teamPort)}?team=${encodeURIComponent(threadId)}&ws=${encodeURIComponent(record.id)}&t=${token}${
       member ? `&member=${encodeURIComponent(member)}` : ''
     }`,
     headers: {

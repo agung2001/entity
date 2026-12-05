@@ -153,7 +153,7 @@ finishing — a column saying `failed` next to finished work is a lie), and it a
 lead's inbox as a decision:
 
 ```
-coder did not finish: Port 4781 is already in use.
+coder did not finish: Harness error: 429 rate limit exceeded.
 Its task `t1` is still `doing`.
 Re-dispatch it once with that error quoted, take the task, or mark it `failed`.
 ```
