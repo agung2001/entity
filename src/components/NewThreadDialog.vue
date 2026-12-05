@@ -8,7 +8,6 @@ import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { carryFirstMessage } from '@/lib/threadDraft'
 import { agentById, createThread, hub } from '@/stores/hub'
 import { harnesses, loadHarnesses, loadModels, pickableHarnesses } from '@/stores/harnesses'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
@@ -454,11 +453,12 @@ async function submit() {
       harness: form.harness,
       model: form.model.trim(),
       dir: form.dir.trim(),
+      /* The first message travels with the create: the store writes it to the
+         thread and starts the turn, so the question is never lost between a
+         dialog and a page, and a team plans without anyone clicking again. */
+      message: form.message.trim(),
       ...(roster ? { team: roster } : {}),
     })
-    /* The thread is the chat page's to drive now; it takes the message and
-       sends the first turn with the same composer the reader would use. */
-    if (form.message.trim()) carryFirstMessage(thread.id, form.message)
     emit('created', thread)
     emit('close')
   } catch (problem) {

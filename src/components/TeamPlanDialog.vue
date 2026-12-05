@@ -173,10 +173,13 @@ function run() {
 
       <div class="plan-author">
         <EntityMark mini :badge="false" :entity="team?.leader || ''" class="plan-author-mark" />
-        <span>
+        <span v-if="draftedByEntity">
+          <b>{{ leader }}</b> has not planned this turn<span class="plan-author-dot">·</span>
+          Entity drafted it from your message
+        </span>
+        <span v-else>
           <b>{{ leader }}</b> planned this turn<span class="plan-author-dot">·</span>
-          <template v-if="draftedByEntity">Entity drafted it from your message</template>
-          <template v-else>nothing has been dispatched</template>
+          nothing has been dispatched
         </span>
       </div>
 

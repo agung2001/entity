@@ -1180,6 +1180,7 @@ export async function createThread(overrides = {}) {
     harness,
     model,
     dir: String(overrides.dir || ''),
+    ...(String(overrides.message || '').trim() ? { message: String(overrides.message).trim() } : {}),
     ...(overrides.team ? { team: overrides.team } : {}),
   })
   remember(thread)

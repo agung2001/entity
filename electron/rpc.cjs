@@ -1005,7 +1005,7 @@ function createRpc({
     /* the person talking to the team, not to the thread: a teammate's session
        or the lead's inbox */
     'chat.teamTell': (args) => chats.teamTell(args),
-    'chat.create': (args) => chats.create(args),
+    'chat.create': (args) => chats.create({ ...args, emit }),
     'chat.update': (args) => chats.update(args),
     'chat.rename': (args) => chats.rename(args),
     'chat.pin': (args) => chats.pin(args),

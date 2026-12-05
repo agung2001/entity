@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
 
 /**
@@ -13,6 +13,9 @@ import EntityMark from '@/components/EntityMark.vue'
 const props = defineProps({
   info: { type: Object, default: null },
   sending: { type: Boolean, default: false },
+  /* when the running turn started: the card's clock is the only thing on screen
+     that says "this is moving" while the plan is still being written */
+  startedAt: { type: String, default: '' },
 })
 const emit = defineEmits(['open-session', 'tell', 'plan'])
 
@@ -70,6 +73,37 @@ const stamp = (card) => {
 
 const doneCount = computed(() => tasks.value.filter((task) => task.state === 'done').length)
 
+/* A planning turn takes a minute; a card that says "nothing has been
+   dispatched" for that minute reads as a thread that did nothing at all. While
+   the turn runs the card says so, and counts. */
+const now = ref(Date.now())
+let clock = null
+function tick() {
+  now.value = Date.now()
+}
+watch(
+  () => props.sending,
+  (sending) => {
+    if (clock) clearInterval(clock)
+    clock = sending ? setInterval(tick, 1000) : null
+    tick()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clock && clearInterval(clock))
+
+const startedMs = computed(() => {
+  const at = Date.parse(String(props.startedAt || ''))
+  return Number.isFinite(at) ? at : now.value
+})
+const elapsed = computed(() => {
+  if (!props.sending) return ''
+  const total = Math.max(0, Math.round((now.value - startedMs.value) / 1000))
+  if (total < 60) return `${total}s`
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`
+})
+const planning = computed(() => props.sending && !plan.value)
+
 /* What the verdict can honestly claim: an exit code, or a judgement. */
 const blind = computed(() => verdict.value?.proof !== 'command')
 const provenBy = computed(() =>
@@ -83,12 +117,18 @@ const provenBy = computed(() =>
   <!-- A team that has not planned yet has nothing to read, and an empty stretch
        of paper is not an answer. The card says what is missing and carries the
        one verb that fixes it; it disappears the moment a plan exists. -->
-  <div v-if="info && !tasks.length" class="tr-gate">
+  <div v-if="info && !tasks.length" class="tr-gate" :data-live="planning ? '1' : '0'">
     <div class="tr-gate-body">
       <p class="tr-gate-title">
-        {{ plan ? 'The plan is waiting for you' : 'No plan yet' }}
+        <span v-if="planning" class="tr-gate-live"><i aria-hidden="true"></i>planning</span>
+        {{ plan ? 'The plan is waiting for you' : planning ? `${info.team?.leader || 'the leader'} is writing the plan` : 'No plan yet' }}
+        <span v-if="planning && elapsed" class="tr-gate-clock">{{ elapsed }}</span>
       </p>
-      <p class="tr-gate-text" v-if="!plan">
+      <p class="tr-gate-text" v-if="planning">
+        Nothing runs until you approve it. The plan arrives when this turn finishes — the steps are
+        in the transcript above.
+      </p>
+      <p class="tr-gate-text" v-else-if="!plan">
         Nothing has been dispatched: {{ info.team?.leader || 'the leader' }} has not written a plan
         for this turn, and this thread was stopped before it could. Ask for one, or type what the
         team should do.
@@ -99,7 +139,7 @@ const provenBy = computed(() =>
         }} and stopped. Nothing runs until you approve them.
       </p>
     </div>
-    <button class="btn" type="button" :disabled="sending" @click="emit('plan')">
+    <button v-if="!planning" class="btn" type="button" :disabled="sending" @click="emit('plan')">
       {{ plan ? 'Review plan' : 'Plan this turn' }}
     </button>
   </div>

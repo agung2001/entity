@@ -1199,7 +1199,7 @@ function createSession({ workspace, parentId, entity, harness, model = '', title
   return thread
 }
 
-function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team }) {
+function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, emit = () => {} }) {
   const record = workspaces.open(workspace)
   const agent = checkEntity(workspace, entity)
   const chosenHarness = checkHarness(harness, agent)
@@ -1228,7 +1228,12 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     updatedAt: now(),
     messages: [],
   }
-  const intro = normaliseMessage(message)
+  /* A first message is part of the record, not of the window that asked for it.
+     Writing it here is what makes a new thread never empty, whatever happens to
+     the page next. */
+  const intro = normaliseMessage(
+    typeof message === 'string' ? { who: 'me', text: message } : message,
+  )
   if (intro) thread.messages.push(intro)
   writeThread(record, thread)
   /* The roster and the leader's own secret live beside the chats, not in them:
@@ -1237,7 +1242,59 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     teamStore.writeTeam(record, thread.id, chosenTeam)
     teamStore.ensureToken(record, thread.id)
   }
+  /* The first turn belongs to the thread, not to the tab that created it: it is
+     started here, after the question is on disk, so "Start thread" always asks
+     the question — a reload, a second window or a crash between the two used to
+     leave a thread with a purpose nobody was ever asked. */
+  if (intro) {
+    setImmediate(() => {
+      askExisting({ workspace: record.id, id: thread.id, emit }).catch(() => {})
+    })
+  }
   return thread
+}
+
+/**
+ * Run the turn for a question that is already in the transcript.
+ *
+ * The one caller is a thread's own first turn (see `create`), which is why the
+ * question is not appended again — and why a failure is written onto the thread
+ * instead of thrown into a caller that is not there: the page is only watching.
+ */
+async function askExisting({ workspace, id, emit = () => {} }) {
+  const record = workspaces.open(workspace)
+  const thread = readThread(record, id)
+  if (!thread) return null
+  if (sending.has(thread.id)) return thread
+  const question = [...thread.messages].reverse().find((entry) => entry.who === 'me')
+  if (!question) return thread
+  const at = thread.messages.indexOf(question)
+  if (thread.messages.slice(at + 1).some((entry) => entry.who === 'agent')) return thread
+  try {
+    return await send({ workspace, id, text: question.text, emit, append: false })
+  } catch (error) {
+    const current = readThread(record, id)
+    if (!current) return null
+    const after = current.messages.slice(current.messages.indexOf(question) + 1)
+    if (!after.some((entry) => entry.who === 'sys' && entry.error)) {
+      const failed = {
+        who: 'sys',
+        id: `m_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        text: `Harness error: ${String(error?.message || error)}`,
+        at: now(),
+        error: true,
+      }
+      current.messages.push(failed)
+      current.updatedAt = failed.at
+      writeThread(record, current)
+      try {
+        emit({ kind: 'chat.turn', workspace: record.id, threadId: current.id, entity: current.entity, phase: 'done', data: { message: failed } })
+      } catch {
+        /* a window that is not listening is not a failure of the turn */
+      }
+    }
+    return current
+  }
 }
 
 /**
@@ -2740,6 +2797,10 @@ async function send({
   text,
   emit = () => {},
   retry = false,
+  /* `false` means the question is already the thread's last `me` row — a thread
+     created with its first message, or a turn that was started for one. The row
+     is filled in, never pushed again: one question, one line. */
+  append = true,
   attachments = [],
   attachmentsEnabled = false,
   intent,
@@ -2892,10 +2953,13 @@ async function send({
        `mentions`, `sent` and `attachments` are filled in by the write at the end
        of resolution; the words themselves never move. A retry has no row of its
        own — its question is already in the transcript — so it skips this. */
-    pendingRow = userRow()
-    thread.messages.push(pendingRow)
-    thread.updatedAt = pendingRow.at
-    saveTurn(record, thread, baseline)
+    const appended = append !== false
+    pendingRow = appended ? userRow() : thread.messages[thread.messages.length - 1] || null
+    if (appended) {
+      thread.messages.push(pendingRow)
+      thread.updatedAt = pendingRow.at
+      saveTurn(record, thread, baseline)
+    }
     sending.set(thread.id, true)
     /* A refusal and a typo are the two cases the transcript must not keep: the
        message was never sent, and a question with no answer under it is a lie
@@ -2903,13 +2967,17 @@ async function send({
        have to take it back — and the derived title with it. */
     const abandonQuestion = () => {
       if (!pendingRow) return
-      const at = thread.messages.indexOf(pendingRow)
-      if (at >= 0) thread.messages.splice(at, 1)
-      pendingRow = null
-      if (thread.titleSource === 'auto') {
-        thread.title = baseline.title
-        thread.titleSource = baseline.titleSource
+      /* A question this call did not write is the person's, and it stays: a
+         refused `/skill` must not delete the sentence they typed. */
+      if (appended) {
+        const at = thread.messages.indexOf(pendingRow)
+        if (at >= 0) thread.messages.splice(at, 1)
+        if (thread.titleSource === 'auto') {
+          thread.title = baseline.title
+          thread.titleSource = baseline.titleSource
+        }
       }
+      pendingRow = null
       thread.updatedAt = now()
       saveTurn(record, thread, baseline)
       sending.delete(thread.id)
@@ -3379,6 +3447,7 @@ module.exports = {
   compactLegacy,
   compactLegacySoon,
   create,
+  askExisting,
   update,
   rename,
   pin,

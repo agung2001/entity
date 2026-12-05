@@ -41,7 +41,6 @@ import {
 } from '@/stores/entities'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
 import { loadRemote } from '@/stores/remote'
-import { takeFirstMessage } from '@/lib/threadDraft'
 import {
   activeThread,
   agentById,
@@ -272,7 +271,8 @@ const teamStateWord = computed(() => {
   if (!info) return ''
   if (info.verdict) return info.verdict.pass ? 'verdict · passed' : 'verdict · failed'
   if (info.state?.closed) return 'stopped'
-  if (!info.plan) return 'no plan yet'
+  /* A planning turn is the leader at work; "no plan yet" read as a dead thread. */
+  if (!info.plan) return sending.value ? 'planning' : 'no plan yet'
   if (!info.plan.approvedAt) return 'plan · not approved'
   const bits = []
   if (teamWorking.value) bits.push(`${teamWorking.value} working`)
@@ -973,13 +973,9 @@ function onCreated(created) {
   if (created?.id && route.query.thread !== created.id) {
     router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query: { thread: created.id } })
   }
-  /* The dialog's first message is this page's to send, and on this page the
-     dialog opens over a live chat: the view never remounts, so the take at
-     mount below never runs and the message would be dropped — a thread with a
-     question that nobody asked. `takeFirstMessage` is one-shot, so the two
-     paths can never both send it. */
-  const carried = takeFirstMessage(created?.id)
-  if (carried) chatSend(carried)
+  /* The first turn is the store's now (see `chat.create`): the dialog hands the
+     message to the create call, so nothing here can lose it. */
+
 }
 
 async function stopTurn() {
@@ -1402,10 +1398,7 @@ onMounted(async () => {
   const wanted = typeof route.query.thread === 'string' ? route.query.thread : ''
   await openInitialThread(wanted)
   consumeDraft()
-  /* A thread started from a goal carries its first turn; the chat page owns
-     sending it, so the turn gets the composer, the live fold and Stop. */
-  const carried = takeFirstMessage(thread.value?.id)
-  if (carried) chatSend(carried)
+
   /* A remembered thread that was already active never fired the watcher, so
      /chat could stay in the address bar without ?thread. */
   syncThreadUrl()
@@ -1847,6 +1840,7 @@ watch(
                 v-if="teamInfo"
                 :info="teamInfo"
                 :sending="sending"
+                :started-at="live?.execution?.startedAt || ''"
                 @open-session="openChild"
                 @tell="focusTarget"
                 @plan="teamInfo.plan ? openPlan() : askForPlan()"

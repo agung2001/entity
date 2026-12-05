@@ -1054,3 +1054,48 @@
   border-color: color-mix(in oklab, var(--danger) 40%, var(--border-strong));
   color: var(--danger);
 }
+
+/* A planning turn gets a clock: the card is the only thing on screen that can
+   say "this is moving" while the leader writes the plan. */
+.tr-gate[data-live='1'] {
+  border-style: solid;
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border-strong));
+  background: color-mix(in oklab, var(--accent-soft) 30%, var(--bg));
+}
+.tr-gate-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.tr-gate-live i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  animation: tr-gate-pulse 1.6s ease-out infinite;
+}
+@keyframes tr-gate-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.tr-gate-clock {
+  margin-left: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--muted);
+}
