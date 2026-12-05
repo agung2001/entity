@@ -782,19 +782,25 @@ the composer already does: mention another entity.
 
 ## A team turn is two turns: the plan, then the run
 
-A team thread's first turn **writes a plan and dispatches nobody**. The plan is
-read back, shown in a dialog, and edited by the person before a single teammate
-is asked anything:
+A team thread's first turn **writes a plan and dispatches nobody** — and it is
+Entity's own, not a harness turn. The person's sentence is split into one job per
+member, `plan.json` is written, the turn ends with "The plan is ready", and the
+dialog opens. Then the leader is spawned for the first time, to execute what the
+person approved.
 
-- **The plan is a file, and the approval is a stamp on it.** `team_plan` writes
-  `teams/<thread>/plan.json`; the dialog's Run validates the edited plan against
-  the team and writes it back with `approvedAt`. The next turn's brief reads
-  that stamp, so it becomes the executing turn — the run is the same decision
-  after a reload, not a memory in the window.
-- **One turn, one shape.** A turn with no approved plan is the planning turn (at
-  most `rounds × 2` steps, then stop). A turn with one is told the steps on disk
-  are what the person approved, and `team_plan` refuses to rewrite them. A leader
-  that could rewrite an approved plan would be editing the answer it was given.
+- **The hand that plans is not the hand that runs.** The draft is deterministic
+  (one step per member, the sentence as the job), so the gate can never be a
+  dialog that fails to appear because a model answered without calling a tool.
+  A leader may still plan: `team_plan` in a later turn replaces the plan while it
+  is unapproved.
+- **The plan is a file, and the approval is a stamp on it.** The dialog's Run
+  validates the edited plan against the team and writes it back with
+  `approvedAt`. The next turn's brief reads that stamp, so it becomes the
+  executing turn — the run is the same decision after a reload as before one.
+- **One turn, one shape.** An unapproved plan is a planning turn (at most
+  `rounds × 2` steps, then stop); an approved plan with no verdict is the run,
+  told the steps on disk are what the person approved, and `team_plan` refuses to
+  rewrite them while it runs. A finished plan makes the next request plan again.
 - **The failure is visible, not silent.** The thread bar carries the roster and
   the plan's state — "no plan yet · no verdict" is what a leader that did the
   work itself looks like. It offers **Review plan** when a plan is waiting and

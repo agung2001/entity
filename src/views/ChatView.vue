@@ -1654,7 +1654,7 @@ watch(
                 </span>
               </span>
               <span class="cp-team-state" :data-plan="teamInfo.plan ? '1' : '0'">
-                {{ teamInfo.plan ? `plan · ${teamInfo.plan.rounds} round${teamInfo.plan.rounds === 1 ? '' : 's'}` : 'no plan yet' }}
+                {{ teamInfo.plan ? `plan · ${teamInfo.plan.steps?.length || 0} step${(teamInfo.plan.steps?.length || 0) === 1 ? '' : 's'}` : 'no plan yet' }}
                 <span class="cp-team-sep" aria-hidden="true">·</span>
                 {{ teamVerdict }}
               </span>

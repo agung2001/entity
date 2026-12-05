@@ -252,7 +252,10 @@ function verdictOf(raw) {
  * it first. With one, it is the execution turn: the steps on disk are the steps
  * to dispatch, and rewriting them would undo the person's approval.
  */
-function brief(team, { threadId = '', planPath = '', verdictPath = '', plan = null } = {}) {
+function brief(
+  team,
+  { threadId = '', planPath = '', verdictPath = '', plan = null, verdict = null } = {},
+) {
   const minutes = Math.max(1, Math.floor(TURN_MINUTES / (team.rounds * 2)))
   return [
     '## Your team',
@@ -272,10 +275,47 @@ function brief(team, { threadId = '', planPath = '', verdictPath = '', plan = nu
     `Plan: \`${planPath}\``,
     `Verdict: \`${verdictPath}\``,
     '',
-    ...(plan?.approvedAt ? executionRules(plan) : planningRules(team)),
+    /* An approved plan with no verdict is the run. A finished one is history:
+       the next request in this thread plans again. */
+    ...(plan?.approvedAt && !verdict ? executionRules(plan) : planningRules(team)),
     'No committing, no pushing, no merging: the turn ends with a verdict, not a',
     'publish.',
   ].join('\n')
+}
+
+/**
+ * The plan Entity writes itself, from the person's sentence and the roster.
+ *
+ * A team thread's first turn must produce a plan the person can read and edit,
+ * and waiting on a model to cooperate is a dialog that sometimes never appears.
+ * One step per member is the smallest honest plan: every teammate is asked the
+ * same thing, which is exactly what "one job each" means. The person edits the
+ * jobs; the leader executes them.
+ */
+function draftPlan(team, request) {
+  const job = String(request || '').trim()
+  const steps = team.members.map((member) => ({
+    round: 1,
+    parallel: true,
+    who: member.name,
+    role: member.role,
+    job:
+      member.role === 'evaluator'
+        ? `Check the work against this request: ${job}`
+        : member.role === 'both'
+          ? `Do this, then check your own work: ${job}`
+          : job,
+  }))
+  return {
+    issue: team.issue,
+    intent: job.slice(0, 200),
+    check: team.check,
+    /* the cap counts dispatches, and this plan dispatches once per member */
+    rounds: Math.max(1, Math.ceil(steps.length / 2)),
+    steps,
+    escalate: '',
+    draftedBy: 'entity',
+  }
 }
 
 /** The planning turn: write the plan and stop. Nothing is dispatched yet. */
@@ -320,6 +360,7 @@ module.exports = {
   verdictFile,
   tokenFile,
   normaliseTeam,
+  draftPlan,
   writeTeam,
   readTeam,
   writePlan,

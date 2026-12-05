@@ -70,7 +70,11 @@ function run() {
   >
     <div class="mo-head">
       <h2>The team's plan</h2>
-      <p>
+      <p v-if="plan?.draftedBy === 'entity'">
+        Entity drafted this from your message — one job per teammate. Edit a job
+        if it is wrong, then run it: nothing has been dispatched yet.
+      </p>
+      <p v-else>
         {{ team?.leader || 'The leader' }} wrote this and stopped. Nothing has been
         dispatched yet — edit a job if it is wrong, then run the plan.
       </p>
@@ -97,7 +101,7 @@ function run() {
 
       <div class="fld">
         <span class="lbl">
-          Steps <em class="opt">{{ steps.length }} · {{ plan?.rounds || 1 }} round{{ (plan?.rounds || 1) === 1 ? '' : 's' }}</em>
+          Steps <em class="opt">{{ steps.length }} · one job each</em>
         </span>
         <div class="plan-steps">
           <div v-for="(step, index) in steps" :key="index" class="plan-step">
