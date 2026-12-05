@@ -814,6 +814,13 @@ function onCreated(created) {
   if (created?.id && route.query.thread !== created.id) {
     router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query: { thread: created.id } })
   }
+  /* The dialog's first message is this page's to send, and on this page the
+     dialog opens over a live chat: the view never remounts, so the take at
+     mount below never runs and the message would be dropped — a thread with a
+     question that nobody asked. `takeFirstMessage` is one-shot, so the two
+     paths can never both send it. */
+  const carried = takeFirstMessage(created?.id)
+  if (carried) chatSend(carried)
 }
 
 async function stopTurn() {

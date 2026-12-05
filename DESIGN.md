@@ -1498,6 +1498,13 @@ brief: entity-ux-improvement-1-….html
   the chat page, whose composer sends it — one owner for a turn, one live fold,
   one Stop control. The plan drawer stays available for `Chat` on the goal
   itself; a row starts work, it does not revise the plan.
+- **The handover is taken where the thread becomes active, not only at mount.**
+  `ChatView` took it in `onMounted`, which is right when the dialog was opened
+  from another page: the view mounts, and the message goes. Opened from the chat
+  page itself — the rail's `+`, `mod+N`, the team tab's purpose composer — the
+  view never remounts, so nothing took the message and the new thread arrived
+  empty: a Start button that starts a thread and asks nothing. `onCreated` takes
+  it too, and the take is one-shot, so the two paths can never both send it.
 - **A title is data, not mention syntax.** The mention grammar claims every bare
   `@word` and refuses the turn when no entity has that name, so `the @mention
   and slash pickers` stopped the message before it started. The message builder
