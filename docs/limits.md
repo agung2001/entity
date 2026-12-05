@@ -22,6 +22,23 @@ plan around it; if it were hidden, you would find out mid-task.
   loopback port the host already listens on is the same case — the tunnel cannot
   take it over, so that server is named and left out.
 
+## Teams
+
+- **Four members, three rounds, two dispatches per round.** The roster is fixed when the
+  thread is created; nothing spawns a member mid-run, and a plan with more steps than the
+  rounds allow is refused rather than trimmed.
+- **A team turn is 90 minutes, a member's turn 45.** `wait_for_messages` returns after two,
+  so a lead cannot hang on a teammate that never writes.
+- **This machine only.** A teammate is a local child thread; a thread pinned to an ssh host
+  is refused a roster.
+- **A failure gets one retry, not a scheduler.** The retry is a message that quotes the error;
+  after a second failure the task changes hands, and nothing re-runs a team by itself.
+- **A verdict is not a publish.** No commit, push, merge or deploy is part of a run.
+- **A teammate is a session you pay for.** Each turn is a harness process with its own cost
+  row, so a four-member team is four conversations, not four tool calls.
+
+The whole feature, and the seven use cases, are in [Teams](team.md).
+
 ## Sync
 
 - **File-level, not a CRDT.** Simultaneous edits keep both bytes as a conflict copy,

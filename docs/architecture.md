@@ -65,7 +65,7 @@ channel per feature. Keep `contextIsolation: true`, `nodeIntegration: false` and
 | --- | --- | --- |
 | Renderer | `src/` | Vue 3, the two-tier rail, the interface contract in `DESIGN.md` |
 | Call table | `electron/rpc.cjs` | the only door between the window and the disk |
-| Main process | `electron/` | workspace, entity, chat, artifact, harness, MCP, terminal and sync stores |
+| Main process | `electron/` | workspace, entity, chat, artifact, harness, MCP, terminal and sync stores, and the team runtime (`team-store.cjs`, `team-runtime.cjs`) that turns a roster into child sessions |
 | Agent writer | `electron/platform-core.cjs` | the only writer an agent can reach |
 | Server | `server/` | the same table behind scrypt accounts, HMAC sessions, roles |
 | Tests | `tests/` | unit + the static UI contract, and two Playwright packs |
