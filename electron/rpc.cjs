@@ -74,15 +74,6 @@ const BOARD_URLS = {
 }
 const BOARD_TIMEOUT_MS = 20_000
 
-/**
- * The files a live conversation still points at: `artifact://<id>` in a message, a
- * tool call's input, or a tool result. This lives here, not in the shelf's store,
- * because it reads the chat store's data — the shelf only receives the answer. A
- * reference is matched by its exact path; a folder reference (`artifact://design/`)
- * names no single file and protects none.
- */
-const ARTIFACT_REF = /artifact:\/\/([^\s)"'`<>]+)/g
-
 const slug = (value, max = 40) =>
   String(value || '')
     .toLowerCase()
@@ -136,40 +127,6 @@ async function goalContextFor(goal, limit = 40_000, workspace = '') {
     .filter(Boolean)
     .join('\n\n')
   return combined.slice(0, limit)
-}
-
-function collectRefs(text, found) {
-  for (const hit of String(text || '').matchAll(ARTIFACT_REF)) {
-    found.add(hit[1].replace(/[.,;:]+$/, ''))
-  }
-}
-
-function referencedArtifacts({ workspace } = {}) {
-  const found = new Set()
-  let threads = []
-  try {
-    threads = chats.list({ workspace })
-  } catch {
-    return found
-  }
-  for (const summary of threads) {
-    if (summary.archived) continue
-    let thread = null
-    try {
-      thread = chats.read({ workspace, id: summary.id })
-    } catch {
-      continue
-    }
-    for (const message of thread?.messages || []) {
-      collectRefs(message?.text, found)
-      for (const step of message?.steps || []) {
-        collectRefs(step?.content, found)
-        collectRefs(step?.output, found)
-        if (step?.input && typeof step.input === 'object') collectRefs(JSON.stringify(step.input), found)
-      }
-    }
-  }
-  return found
 }
 
 /**
@@ -237,11 +194,14 @@ function createRpc({
   const currentUser = () => (typeof identity === 'function' ? identity() : auth.get())
   /* The artifact shelf is the same rule again, applied to files. Its providers
      are wired here because none of them belongs to the store: `referenced` reads
-     the live transcripts, `trash` is a promise only the desktop build can keep,
-     `busy` is the quiet signal a desktop can actually see, and `identity` is the
-     account the owner's machine claim is matched against. */
+     the live transcripts (so it lives in the chat store, next to them), `trash`
+     is a promise only the desktop build can keep, `busy` is the quiet signal a
+     desktop can actually see, and `identity` is the account the owner's machine
+     claim is matched against. */
   artifactRetention.configure({
-    referenced: referencedArtifacts,
+    /* The files a live conversation still names — read by the chat store, which
+       owns the transcripts and the cache for this question. */
+    referenced: chats.referencedArtifacts,
     trash: systemTrash(),
     busy: () => chats.activeCount() + runner.activeCount(),
     identity: () => currentUser(),

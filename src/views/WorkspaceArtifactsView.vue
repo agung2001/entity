@@ -72,6 +72,10 @@ const last = computed(() => state.value?.last || null)
 const loading = computed(() => artifactRetention.loading && !state.value)
 const saving = computed(() => artifactRetention.saving)
 const error = computed(() => artifactRetention.error)
+/* Refresh is the only thing that pays again: leaving the tab and coming back
+   paints the numbers the card already read, and a save answers with the whole
+   card. See `refreshNow`. */
+const refreshing = computed(() => artifactRetention.loading || artifactRetention.saving)
 const open = ref(false)
 /* The forecast's file list is a dismissible surface: Esc closes it, like every
    dialog in the app, and so does the button that opened it. */
@@ -349,15 +353,39 @@ async function runNow() {
   )
 }
 
+/**
+ * Read this workspace's shelf and chats again.
+ *
+ * Two scans make this page: the shelf walk, and protection ④, which reads every
+ * live transcript for a reference. Both are cached in the main process on what
+ * the files themselves say, so arriving here paints the answer that is already
+ * known; this button is the one thing that asks for a fresh one, and it prints
+ * how old the answer on screen is beside it. It covers both shelves, because the
+ * personal count comes from the same read as the shared chart.
+ */
+async function refreshNow() {
+  if (refreshing.value) return
+  await loadArtifactRetention({ force: true })
+}
+
+/* The button says how old the answer is too, because the stamp beside it is the
+   first thing a narrow card drops. */
+const refreshTitle = computed(() =>
+  artifactRetention.readAt
+    ? `This card was read ${ago(artifactRetention.readAt)} — press to walk the shelf again`
+    : 'Walk the shelf again',
+)
+
 /* A different workspace is a different rule. */
 watch(
   () => hub.workspace,
   () => loadArtifactRetention({ force: true }),
 )
 
-/* Forced: the schedule is shared with the Chats card, and that card may be the
-   one that changed it since this view last loaded. */
-onMounted(() => loadArtifactRetention({ force: true }))
+/* Not forced: the schedule is shared with the Chats card, which is the reason
+   this used to re-read on every visit. `Refresh` is the one control that pays
+   again, and `artifactRetention.readAt` dates the answer. */
+onMounted(() => loadArtifactRetention())
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
 })
@@ -368,10 +396,24 @@ onBeforeUnmount(() => {
     <section class="acct-card" aria-labelledby="art-ret-title">
       <div class="acct-card-head">
         <h2 id="art-ret-title">Artifacts</h2>
-        <span v-if="meta" class="role-badge">
-          {{ plural(shelf === 'shared' ? meta.files : meta.personal || 0, 'file') }}
+        <span class="ret-tools">
+          <span v-if="meta" class="role-badge">
+            {{ plural(shelf === 'shared' ? meta.files : meta.personal || 0, 'file') }}
+          </span>
+          <span v-else class="skel skel--line" style="width: 74px; height: 18px"></span>
+          <span v-if="artifactRetention.readAt" class="ret-read">
+            read {{ ago(artifactRetention.readAt) }}
+          </span>
+          <button
+            class="btn btn-sm btn-ghost"
+            type="button"
+            :disabled="refreshing"
+            :title="refreshTitle"
+            @click="refreshNow"
+          >
+            {{ refreshing ? 'Refreshing…' : 'Refresh' }}
+          </button>
         </span>
-        <span v-else class="skel skel--line" style="width: 74px; height: 18px"></span>
       </div>
 
       <!-- Two shelves, two jobs: the shared one has a rule every clone reads, the

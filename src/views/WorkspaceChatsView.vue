@@ -48,6 +48,10 @@ const last = computed(() => state.value?.last || null)
 const loading = computed(() => retention.loading && !state.value)
 const saving = computed(() => retention.saving)
 const error = computed(() => retention.error)
+/* Refresh is the only thing that pays again: leaving the tab and coming back
+   paints the numbers the card already read, and a save answers with the whole
+   card. See `refreshNow`. */
+const refreshing = computed(() => retention.loading || retention.saving)
 const open = ref(false)
 /* A typed number is a burst of keystrokes; the store is asked once they stop. */
 let timer = null
@@ -280,16 +284,39 @@ async function erase() {
   }
 }
 
+/**
+ * Read this workspace's chats again.
+ *
+ * The card's arithmetic — every transcript, matched against the shelf for
+ * protection ③ — is the expensive half of this page, and it is cached in the main
+ * process by what the files themselves say. So arriving here paints the answer
+ * that is already known; this button is the one thing that asks for a fresh one,
+ * and it prints how old the answer on screen is beside it.
+ */
+async function refreshNow() {
+  if (refreshing.value) return
+  await loadRetention({ force: true })
+}
+
+/* The button says how old the answer is too, because the stamp beside it is the
+   first thing a narrow card drops. */
+const refreshTitle = computed(() =>
+  retention.readAt
+    ? `This card was read ${ago(retention.readAt)} — press to count the workspace again`
+    : 'Count the workspace again',
+)
+
 /* A different workspace is a different rule. */
 watch(
   () => hub.workspace,
   () => loadRetention({ force: true }),
 )
 
-/* Forced: a cadence changed on the Artifacts card is the same schedule, and the
-   cache in this store would still hold the previous one. */
+/* Not forced: a second visit to this tab is a second look at the same workspace,
+   not a reason to re-read a history that may be hundreds of megabytes. `Refresh`
+   is the only control that pays again, and `retention.readAt` dates the answer. */
 onMounted(() => {
-  loadRetention({ force: true })
+  loadRetention()
   loadTurn()
 })
 onBeforeUnmount(() => {
@@ -302,8 +329,20 @@ onBeforeUnmount(() => {
     <section class="acct-card" aria-labelledby="ret-title">
       <div class="acct-card-head">
         <h2 id="ret-title">Chats</h2>
-        <span v-if="meta" class="role-badge">{{ plural(meta.threads, 'thread') }}</span>
-        <span v-else class="skel skel--line" style="width: 74px; height: 18px"></span>
+        <span class="ret-tools">
+          <span v-if="meta" class="role-badge">{{ plural(meta.threads, 'thread') }}</span>
+          <span v-else class="skel skel--line" style="width: 74px; height: 18px"></span>
+          <span v-if="retention.readAt" class="ret-read">read {{ ago(retention.readAt) }}</span>
+          <button
+            class="btn btn-sm btn-ghost"
+            type="button"
+            :disabled="refreshing"
+            :title="refreshTitle"
+            @click="refreshNow"
+          >
+            {{ refreshing ? 'Refreshing…' : 'Refresh' }}
+          </button>
+        </span>
       </div>
 
       <p class="ret-intro">

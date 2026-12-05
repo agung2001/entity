@@ -611,7 +611,7 @@ function rowFor(file, { arc, del, protect, referenced, now, watchingSince }) {
  * the sweep cannot drift: `analyse()` is the pass's own view, computed without
  * writing anything.
  */
-function evaluate({ workspace, now = new Date() } = {}) {
+function evaluate({ workspace, now = new Date(), force = false } = {}) {
   const record = workspaces.open(workspace)
   const settings = read({ workspace, now, seed: true })
   const configured = settings.configured
@@ -633,7 +633,7 @@ function evaluate({ workspace, now = new Date() } = {}) {
   let referenced = new Set()
   if (protect && wired) {
     try {
-      referenced = new Set(Array.from(providers.referenced({ workspace }) || []))
+      referenced = new Set(Array.from(providers.referenced({ workspace, force }) || []))
     } catch {
       /* an unreadable transcript protects nothing, and the card says so */
       referenced = new Set()
@@ -858,7 +858,10 @@ function stampLast(record, current, stamp, archived, deleted, failed, wants) {
  */
 async function run({ workspace, now = new Date(), dryRun = false, kind = '' } = {}) {
   const record = workspaces.open(workspace)
-  const { state, archiveRows, deleteRows } = evaluate({ workspace, now })
+  /* A pass acts on the truth, not on a card's cache: it is rare, and it is the
+     one place where a reference scan from a minute ago must not decide what
+     leaves the disk. */
+  const { state, archiveRows, deleteRows } = evaluate({ workspace, now, force: true })
   /* One machine sweeps. Every other clone refuses, because its archive would
      read as a deletion of the shared shelf on the next sync. */
   if (!state.configured) throw new Error('The artifact sweep is not configured for this workspace yet.')
@@ -916,7 +919,7 @@ async function run({ workspace, now = new Date(), dryRun = false, kind = '' } = 
     deleted,
     failed,
     before: state,
-    state: dryRun ? state : analyse({ workspace, now }),
+    state: dryRun ? state : analyse({ workspace, now, force: true }),
   }
 }
 

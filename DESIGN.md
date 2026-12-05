@@ -505,6 +505,16 @@ system.
   is later — so a hand-over cannot archive a shelf that was healthy elsewhere.
 - **A pass is idempotent and its archive date is stamped once.** A scheduler that runs
   every thirty minutes must not reset the clock a "days in the archive" rule counts.
+- **The card is counted once, and it dates its own answer.** The card's arithmetic *is*
+  the whole workspace: every thread matched against the shelf for ③, every live
+  transcript scanned for a reference for ④. On a 148 MB `chats/` that was eleven seconds
+  on every visit, because the mount re-read it every time. So the expensive half lives in
+  the main process keyed on what the files themselves say — the transcript's
+  `mtimeMs:size` plus the shelf's — ③ is asked only about the threads its own line can
+  reach (an archived thread inside ② keeps its place whatever it saved), and the card
+  prints `read 4 min ago` beside one `Refresh` that carries `force: true`. A pass never
+  rides the cache: `run()` forces, because that is the one caller where a minute-old
+  shelf must not decide what leaves the disk.
 - **A disabled or absent control states its own state.** `only when I ask` removes the
   `by` word and the time field from the row rather than leaving them contradicted.
 - **② at ≤ 7 days is a stated consequence, never a modal.** The value is legal, the field
@@ -1880,6 +1890,7 @@ child of it.
 | A detail page dumps hundreds of model ids into the page flow | Put them in a bounded scroll area and keep a result count/empty state | Review |
 | A summary row inherits the card heading size | Set label/meta sizes explicitly: 12px label, 10px count | Review |
 | A settings page paints nothing until the slowest CLI answers | Split the read: the switches paint first, the status line lands second and is cached; `Refresh` is the only re-probe | `AccountIntegrationsView`, `integrations-store.cjs` |
+| A settings card that only counts files takes eleven seconds to open, every time | The count is a whole-workspace read (148 MB here), so the main process caches it on the files' own signatures, one protection asks only about the rows it can act on, and `Refresh` is the one call that carries `force: true` | `npm test` (`retention`, "the card is counted once"; `ui-contract`, "a retention card is counted once") |
 | A capability row whose status reads `not probed` looks broken | The copy is a state, like `off` or `not signed in`; a skeleton is for "nothing is known", not for "the probe is late" | `AccountIntegrationsView` |
 | A roster of three services is drawn as a card grid, with no search | A roster is a table on every page: `.skt` tracks, a bounded scroll area, a visible search with `inventory-search`, and the count in the bar | `tests/e2e/full/22-integrations.spec.js` |
 | An inventory hides a parked or disabled row, so synced data looks absent | List the row with its state and show the parked count; a disabled remote MCP server is present, not missing | `McpView` |

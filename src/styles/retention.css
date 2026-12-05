@@ -498,6 +498,21 @@
   line-height: 1.55;
   color: var(--muted);
 }
+/* The card's own read: the count, how old that count is, and the one button that
+   pays for it again. A count that is not dated is a count pretending to be live. */
+.ret-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ret-read {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
 .ages {
   margin: 0;
   padding: 12px 14px 10px;
@@ -1047,6 +1062,10 @@
   /* a label and its note share a line only when there is room for both */
   .acct-sep {
     display: block;
+  }
+  /* the phone keeps the button; the stamp moves into its tooltip */
+  .ret-read {
+    display: none;
   }
   .acct-sep small {
     display: block;

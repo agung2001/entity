@@ -749,3 +749,55 @@ test('a revision from another process is on the shelf at the next read', () => {
     ['design/board/board.png'],
   )
 })
+
+test('the files a live chat names are read once, until a turn lands', () => {
+  const workspace = workspaces.create({ label: `refs-${++seq}` })
+  entities.scaffold({ workspace: workspace.id, name: 'chief-of-staff', harness: 'pi' })
+  const record = workspaces.open(workspace.id)
+  fs.mkdirSync(path.join(record.path, 'artifacts'), { recursive: true })
+  for (const name of ['a.md', 'b.md']) {
+    fs.writeFileSync(path.join(record.path, 'artifacts', name), '# named\n')
+  }
+  const created = chats.create({ workspace: record.id, entity: 'chief-of-staff', harness: 'pi' })
+  const file = path.join(record.path, 'chats', `${created.id}.json`)
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'))
+  doc.messages = [{ who: 'me', text: 'Keep artifact://a.md for me.', at: new Date().toISOString() }]
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2))
+
+  /* Artifact retention's protection ④ reads every live transcript, so the count
+     of transcripts opened is the cost this cache is about. */
+  let reads = 0
+  const real = fs.readFileSync
+  fs.readFileSync = (target, ...rest) => {
+    if (String(target).startsWith(path.dirname(file))) reads += 1
+    return real(target, ...rest)
+  }
+  try {
+    assert.deepEqual([...chats.referencedArtifacts({ workspace: record.id })], ['a.md'])
+    const first = reads
+    assert.ok(first > 0, 'the first scan reads the transcript')
+
+    /* The same question: the live threads and their own stamps have not moved. */
+    assert.deepEqual([...chats.referencedArtifacts({ workspace: record.id })], ['a.md'])
+    assert.equal(reads, first, 'a second visit opens nothing')
+
+    /* A turn that landed is a different question — and the answer moves with it. */
+    const landed = JSON.parse(real(file, 'utf8'))
+    landed.messages.push({
+      who: 'agent',
+      text: 'And artifact://b.md beside it.',
+      at: new Date().toISOString(),
+    })
+    landed.updatedAt = new Date(Date.now() + 1000).toISOString()
+    fs.writeFileSync(file, JSON.stringify(landed, null, 2))
+    assert.deepEqual([...chats.referencedArtifacts({ workspace: record.id })].sort(), ['a.md', 'b.md'])
+    assert.ok(reads > first, 'a turn that landed is read again')
+
+    /* Refresh is the one call that asks past the cache. */
+    const before = reads
+    chats.referencedArtifacts({ workspace: record.id, force: true })
+    assert.ok(reads > before, 'a forced scan reads the transcripts again')
+  } finally {
+    fs.readFileSync = real
+  }
+})

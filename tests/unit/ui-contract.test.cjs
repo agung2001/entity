@@ -151,6 +151,52 @@ test('the artifacts card answers one shelf at a time', () => {
   assert.match(view, /shelf === 'personal'\s*\?/, 'the erase section does not follow the shelf')
 })
 
+test('a retention card is counted once, and Refresh is the only thing that pays again', () => {
+  /* Chats and Artifacts both answer by reading the whole workspace: the shelf
+     walk, every transcript matched against it for a protection, every live
+     transcript scanned for a reference. That answer does not change while nobody
+     writes, so the card keeps it and prints how old it is — the main process
+     caches the expensive half on the files' own signatures, and one button asks
+     past it. Paid for once: a 148 MB workspace took eleven seconds to open
+     Settings → Chats, on every visit, because the mount re-read it every time. */
+  const cards = [
+    {
+      name: 'Chats',
+      view: fs.readFileSync(path.join(SRC, 'views', 'WorkspaceChatsView.vue'), 'utf8'),
+      store: fs.readFileSync(path.join(SRC, 'stores', 'retention.js'), 'utf8'),
+      call: 'chat.retention',
+    },
+    {
+      name: 'Artifacts',
+      view: fs.readFileSync(path.join(SRC, 'views', 'WorkspaceArtifactsView.vue'), 'utf8'),
+      store: fs.readFileSync(path.join(SRC, 'stores', 'artifactRetention.js'), 'utf8'),
+      call: 'artifact.retention',
+    },
+  ]
+
+  for (const card of cards) {
+    /* the button, and it is a button a person can see is working */
+    assert.match(card.view, /@click="refreshNow"/, `${card.name}: no Refresh`)
+    assert.match(card.view, /refreshing \? 'Refreshing…' : 'Refresh'/, `${card.name}: the button never says it is reading`)
+    /* it must reach the main process, or it re-paints the same cached answer */
+    assert.match(card.store, /force/, `${card.name}: the refresh is renderer-only`)
+    assert.ok(
+      card.store.includes(`'${card.call}', { workspace, force }`),
+      `${card.name}: the read does not carry \`force\` to the store that caches it`,
+    )
+    /* a cached count that is not dated is a count pretending to be live */
+    assert.match(card.store, /readAt/, `${card.name}: the read is not stamped`)
+    assert.match(card.view, /readAt/, `${card.name}: the card never prints how old its answer is`)
+    /* and arriving is not a refresh */
+    assert.match(card.view, /onMounted\(\(\) => \{?\s*load(Retention|ArtifactRetention)/, `${card.name}: nothing reads on mount`)
+    assert.doesNotMatch(
+      card.view,
+      /onMounted\(\(\) => \{\s*loadRetention\(\{ force: true \}\)\s*\}\)/,
+      `${card.name}: the mount still pays for a fresh read`,
+    )
+  }
+})
+
 test('the turn deadline is a setting the page actually offers', () => {
   const view = fs.readFileSync(path.join(SRC, 'views', 'WorkspaceChatsView.vue'), 'utf8')
   const store = fs.readFileSync(path.join(SRC, 'stores', 'turn.js'), 'utf8')

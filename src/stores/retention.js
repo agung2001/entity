@@ -19,6 +19,11 @@ export const retention = reactive({
   error: '',
   /* the value being saved, so the card can say "Saving… 30 days" */
   pending: '',
+  /* When these numbers were read. The card is read once and then reused, so it
+     prints how old its own answer is instead of passing a cached count off as a
+     live one (see DESIGN.md, "A settings page paints nothing until the slowest
+     CLI answers"). */
+  readAt: '',
 })
 
 let token = 0
@@ -26,11 +31,20 @@ let token = 0
 function apply(workspace, next) {
   retention.workspace = workspace
   retention.state = next
+  retention.readAt = new Date().toISOString()
+}
+
+/** Another room's numbers are not this one's: drop them rather than paint them. */
+function forget() {
+  retention.workspace = ''
+  retention.state = null
+  retention.readAt = ''
 }
 
 export async function loadRetention({ force = false } = {}) {
   const workspace = hub.workspace
   if (!workspace) return null
+  if (retention.workspace && retention.workspace !== workspace) forget()
   if (!force && retention.state && retention.workspace === workspace && !retention.error) {
     return retention.state
   }
@@ -38,7 +52,10 @@ export async function loadRetention({ force = false } = {}) {
   retention.loading = !retention.state
   retention.error = ''
   try {
-    const next = await call('chat.retention', { workspace })
+    /* `force` travels with the read: the main process caches the expensive half of
+       this answer (every transcript, matched against the shelf), and a refresh is
+       the only thing that asks past that cache. */
+    const next = await call('chat.retention', { workspace, force })
     if (ticket === token) apply(workspace, next)
     return next
   } catch (problem) {

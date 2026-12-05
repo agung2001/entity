@@ -1230,6 +1230,7 @@ function eraseAll({ workspace } = {}) {
   windowCache.delete(record.id)
   listCache.delete(record.id)
   artifactIndexCache.delete(record.id)
+  referencedCache.delete(record.id)
   forgetShelf(record.id)
   return { removed: targets.length, bytes }
 }
@@ -1487,10 +1488,14 @@ function threadWindows(thread) {
  * instead of holding the whole history in memory.
  */
 const windowCache = new Map()
-/* Thread id → how many artifacts it saved. Filled by the attribution pass below
+/* Workspace → `{ shelfSig, files }`, and `files` is thread file → how many
+   artifacts it saved. Keyed on the file's own signature and on the shelf's,
+   because attribution answers about both. Filled by the attribution pass below
    and read by chat retention's protection ③. */
 const artifactIndexCache = new Map()
-const ARTIFACT_INDEX_MS = 5000
+/* Workspace → `{ stamp, value }`: the artifact ids a live conversation still
+   names, for artifact retention's protection ④. */
+const referencedCache = new Map()
 
 /** The fields of a window that attribution asks a sibling about. */
 function compactWindow(window) {
@@ -1761,6 +1766,35 @@ function forgetShelf(workspace) {
 }
 
 /**
+ * The shelf's own version, as one string.
+ *
+ * A thread's artifacts depend on two files at once: its transcript, and the
+ * shelf the attribution is matched against. The transcript has a signature of
+ * its own (`mtimeMs:size`); this is the other half, so an entry is reused only
+ * while both answers would be the same. It costs a join over rows that are
+ * already in memory.
+ */
+function shelfSignature(entry) {
+  const parts = []
+  for (const item of entry?.shelf || []) parts.push(`${item.id}@${item.modifiedAt}`)
+  return parts.join('|')
+}
+
+/*
+ * `artifact://<id>` as a conversation writes it: in a message, a tool call's
+ * input, or a tool result. A reference is matched by its exact path; a folder
+ * reference (`artifact://design/`) names no single file and protects none, which
+ * is why the trailing punctuation is the sentence's and not the file's.
+ */
+const ARTIFACT_REF = /artifact:\/\/([^\s)"'`<>]+)/g
+
+function collectRefs(text, found) {
+  for (const hit of String(text || '').matchAll(ARTIFACT_REF)) {
+    found.add(hit[1].replace(/[.,;:]+$/, ''))
+  }
+}
+
+/**
  * A file this process did not write.
  *
  * `writeThread` clears the shelf for its own writes, but a second window, the
@@ -1773,6 +1807,7 @@ function forgetWorkspaceCaches(workspace) {
   const id = String(workspace || '')
   if (!id) return
   artifactIndexCache.delete(id)
+  referencedCache.delete(id)
   forgetShelf(id)
 }
 
@@ -1835,47 +1870,155 @@ function attachArtifactsByTurn(thread) {
  * per thread produces exactly the transcript's answer — no second rule, no
  * heuristic on timestamps.
  *
- * The shelf is read once, and the result is cached for a few seconds because the
- * settings card asks on every keystroke while a number is being typed.
+ * The shelf is read once, and each file's answer is cached against its own
+ * signature and the shelf's — see `threadsWithArtifacts` below. The settings card
+ * asks on every keystroke while a number is being typed, and a workspace of a few
+ * hundred megabytes of transcripts spent eleven seconds rebuilding an answer that
+ * had not changed.
  */
 
-function threadsWithArtifacts({ workspace } = {}) {
+function threadsWithArtifacts({ workspace, ids = null } = {}) {
   const key = String(workspace || '')
-  const hit = artifactIndexCache.get(key)
-  const nowMs = Date.now()
-  if (hit && nowMs - hit.at < ARTIFACT_INDEX_MS) return hit.value
-
   const value = { threads: 0, files: new Map(), total: 0 }
   let record = null
+  let dir = ''
   let files = []
   try {
     record = workspaces.open(key)
-    files = fs.readdirSync(chatsDir(record)).filter((file) => file.endsWith('.json'))
+    dir = chatsDir(record)
+    files = fs.readdirSync(dir).filter((file) => file.endsWith('.json'))
   } catch {
-    artifactIndexCache.set(key, { at: nowMs, value })
+    artifactIndexCache.delete(key)
     return value
   }
 
+  /* Attribution reads the shelf, so a file saved by another thread changes this
+     thread's answer without touching its file: the shelf's own version is part
+     of the cache's key. Anything that moves it drops the whole workspace's
+     entries, which is one read, not one per thread. */
+  let shelf = { shelf: [], stamped: {} }
+  try {
+    shelf = shelfOf(key)
+  } catch {
+    /* an unreadable shelf attributes nothing, and says so the same way */
+  }
+  const shelfSig = shelfSignature(shelf)
+  let cache = artifactIndexCache.get(key)
+  if (!cache || cache.shelfSig !== shelfSig) {
+    cache = { shelfSig, files: new Map() }
+    artifactIndexCache.set(key, cache)
+  }
+
+  /* Retention asks about the threads its delete line can reach, not about all of
+     them; `ids` is that list. Nothing is asked for and nothing is parsed for
+     the rest. */
+  const wanted = ids
+    ? new Set(ids.filter((id) => THREAD_ID.test(String(id))).map((id) => `${id}.json`))
+    : null
+  const user = currentUser()
+  const live = new Set(files)
+
   for (const file of files) {
-    const thread = readThread(record, file.replace(/\.json$/, ''))
-    if (!thread || !canAccess(thread)) continue
-    let marked = thread
+    if (wanted && !wanted.has(file)) continue
+    let sig = ''
     try {
-      marked = attachArtifactsByTurn(thread)
+      const stat = fs.statSync(path.join(dir, file))
+      sig = `${stat.mtimeMs}:${stat.size}`
+    } catch {
+      cache.files.delete(file)
+      continue
+    }
+    let entry = cache.files.get(file)
+    if (!entry || entry.sig !== sig) {
+      /* A file that changed is read again — a landed turn, a rename, a pin — and
+         a file that did not is not touched. */
+      entry = null
+      try {
+        const thread = readThread(record, file.replace(/\.json$/, ''))
+        if (thread) {
+          const marked = attachArtifactsByTurn(thread)
+          const found = new Set()
+          for (const message of marked.messages) {
+            for (const artifact of message.artifacts || []) if (artifact?.id) found.add(artifact.id)
+          }
+          entry = { sig, user: thread.user, id: thread.id, count: found.size }
+        }
+      } catch {
+        /* a file mid-write is not a reason to fail the whole answer */
+      }
+      if (entry) cache.files.set(file, entry)
+      else cache.files.delete(file)
+    }
+    if (!entry || !entry.count) continue
+    /* threads are private: the owner filter runs on the way out, like `list` */
+    if (user && entry.user !== user) continue
+    value.threads += 1
+    value.files.set(entry.id, entry.count)
+    value.total += entry.count
+  }
+  /* a thread that is gone must not keep an entry alive in a cache */
+  for (const file of cache.files.keys()) if (!live.has(file)) cache.files.delete(file)
+
+  return value
+}
+
+/**
+ * Which artifact ids a live conversation still names.
+ *
+ * Artifact retention's protection ④ ("never archive or delete a file a live chat
+ * still names") is the only caller. The answer is a scan of every non-archived
+ * transcript — hundreds of megabytes in a working workspace — so it is cached on
+ * the question it answers: the live threads and their own stamps. A turn that
+ * lands moves its thread's `updatedAt`, which is the only way the answer can
+ * change; archiving or restoring a thread moves the list. `list` is already
+ * cached per file, so asking twice is a stat walk and a map lookup.
+ *
+ * The read is the plain transcript, not `read()`: attribution is what makes a
+ * read of a big thread cost tens of milliseconds, and this scan only needs the
+ * words a message holds.
+ */
+function referencedArtifacts({ workspace, force = false } = {}) {
+  const key = String(workspace || '')
+  let rows = []
+  try {
+    rows = list({ workspace: key })
+  } catch {
+    return new Set()
+  }
+  const live = rows.filter((row) => !row.archived)
+  const stamp = live.map((row) => `${row.id}:${row.updatedAt}`).join('|')
+  const hit = referencedCache.get(key)
+  if (!force && hit && hit.stamp === stamp) return hit.value
+
+  const found = new Set()
+  let record = null
+  try {
+    record = workspaces.open(key)
+  } catch {
+    referencedCache.set(key, { stamp, value: found })
+    return found
+  }
+  const user = currentUser()
+  for (const row of live) {
+    let thread = null
+    try {
+      thread = readThread(record, row.id)
     } catch {
       continue
     }
-    const found = new Set()
-    for (const message of marked.messages) {
-      for (const artifact of message.artifacts || []) if (artifact?.id) found.add(artifact.id)
+    if (!thread) continue
+    if (user && thread.user !== user) continue
+    for (const message of thread.messages || []) {
+      collectRefs(message?.text, found)
+      for (const step of message?.steps || []) {
+        collectRefs(step?.content, found)
+        collectRefs(step?.output, found)
+        if (step?.input && typeof step.input === 'object') collectRefs(JSON.stringify(step.input), found)
+      }
     }
-    if (!found.size) continue
-    value.threads += 1
-    value.files.set(thread.id, found.size)
-    value.total += found.size
   }
-  artifactIndexCache.set(key, { at: nowMs, value })
-  return value
+  referencedCache.set(key, { stamp, value: found })
+  return found
 }
 
 /* A turn can save files and still say nothing: a deadline kills the process,
@@ -3114,6 +3257,8 @@ module.exports = {
   pin,
   archive,
   threadsWithArtifacts,
+  /** Which artifact ids a live conversation still names; protection ④. */
+  referencedArtifacts,
   /** An artifact this process did not write: drop what the shelf said about it. */
   forgetWorkspaceCaches,
   tags,
