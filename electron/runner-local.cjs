@@ -104,27 +104,35 @@ function chatInvocation(harness, instructions, prompt, model = '', mcp = null, o
 }
 
 function baseChatInvocation(harness, instructions, prompt, model = '', options = {}) {
-  const preface = `${instructions.trim()}\n\n---\n\n${prompt}`
+  /* An empty brief is not an empty paragraph: on a resumed session `pi` already
+     holds the system prompt it was started with, so the caller sends nothing and
+     the flag is left out entirely. */
+  const brief = String(instructions || '')
+  const preface = brief.trim() ? `${brief.trim()}\n\n---\n\n${prompt}` : String(prompt || '')
   const chosen = String(model || '').trim()
+  /* `{ id, dir }` — the harness's own session to resume. Only `pi` is given one:
+     it is the one CLI here whose print mode takes a stable id and directory. */
+  const session = options.session || null
   switch (harness) {
     case 'claude': {
-      const argv = [
-        '-p',
-        '--append-system-prompt',
-        instructions,
-        '--output-format',
-        'stream-json',
-        '--verbose',
-      ]
+      const argv = ['-p']
+      if (brief.trim()) argv.push('--append-system-prompt', brief)
+      argv.push('--output-format', 'stream-json', '--verbose')
       if (chosen) argv.push('--model', chosen)
       return { cmd: 'claude', argv, stdin: prompt, system: true }
     }
     case 'pi': {
-      const argv = ['-p', '--append-system-prompt', instructions, '--mode', 'json']
+      const argv = ['-p']
+      /* pi keeps the session's system prompt and appends only what changed, so a
+         resumed turn with an unchanged brief sends none of it. */
+      if (brief.trim()) argv.push('--append-system-prompt', brief)
+      argv.push('--mode', 'json')
       /* A brief and a plan are writing turns, not editing turns: with tools on,
          pi spends the turn reading the repository and never lands the document. */
       if (options.noTools) argv.push('--no-tools')
       if (chosen) argv.push('--model', chosen)
+      if (session?.id) argv.push('--session-id', String(session.id))
+      if (session?.dir) argv.push('--session-dir', String(session.dir))
       return { cmd: 'pi', argv, stdin: prompt, system: true }
     }
     case 'opencode': {

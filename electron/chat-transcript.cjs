@@ -16,7 +16,7 @@ const MAX_TOOL_OUTPUT = 12_000
 const MAX_STEPS = 400
 const MAX_RAW = 8_000
 
-const STEP_TYPES = new Set(['thinking', 'text', 'tool_use', 'tool_result', 'error'])
+const STEP_TYPES = new Set(['thinking', 'text', 'tool_use', 'tool_result', 'compaction', 'error'])
 
 const clean = (value) => String(value || '').replace(ANSI, '').trim()
 const clip = (value, limit = MAX_STEP_TEXT) => {
@@ -105,6 +105,13 @@ function createParser(harness, { onStep = () => {} } = {}) {
   let usage = null
   let model = ''
   let costUsd = null
+  let stepsDropped = 0
+  let openCompaction = null
+  /* What staying inside the window cost. A harness that compacts is not broken:
+     it ran out of room, said so in its own stream, and started again with less.
+     Counted here because it is the difference between a turn that took four
+     minutes and the same turn that took fifty-eight. */
+  const compactions = { count: 0, ms: 0, tokensBefore: 0, reasons: [] }
   const steps = []
   const calls = new Map()
   const items = new Map()
@@ -134,6 +141,7 @@ function createParser(harness, { onStep = () => {} } = {}) {
        useful by dropping the earliest detail rather than the newest. */
     if (steps.length > MAX_STEPS) {
       const removed = steps.splice(0, steps.length - MAX_STEPS)
+      stepsDropped += removed.length
       const removedSet = new Set(removed)
       for (const old of removed) {
         if (old.callId) calls.delete(old.callId)
@@ -321,6 +329,37 @@ function createParser(harness, { onStep = () => {} } = {}) {
     }
     if (event.type === 'auto_retry_end' && event.success === false) {
       error = event.finalError || error || 'The harness retry failed.'
+    }
+    /* A summary can run for two minutes, and until this row existed the window
+       showed nothing for that long — which is exactly what a hang looks like. */
+    if (event.type === 'compaction_start') {
+      const reason = String(event.reason || 'threshold')
+      openCompaction = { reason, beganMs: Date.now(), step: null }
+      openCompaction.step = add('compaction', { reason }, lastAt)
+    }
+    if (event.type === 'compaction_end') {
+      const reason = openCompaction?.reason || String(event.reason || 'threshold')
+      const result = event.result && typeof event.result === 'object' ? event.result : null
+      const description = event.aborted
+        ? 'The harness stopped summarizing its context.'
+        : event.errorMessage
+          ? `The harness could not summarize its context: ${event.errorMessage}`
+          : `The harness summarized its own transcript to stay inside the model's context window (${reason}).`
+      const fields = {
+        reason,
+        endedAt: lastAt,
+        content: description,
+        ...(Number(result?.tokensBefore) ? { tokensBefore: Number(result.tokensBefore) } : {}),
+        ...(result?.usage ? { usage: result.usage } : {}),
+        ...(event.aborted || event.errorMessage ? { isError: true } : {}),
+      }
+      compactions.count += 1
+      compactions.ms += Math.max(0, Date.now() - (openCompaction?.beganMs || Date.now()))
+      compactions.tokensBefore += Number(result?.tokensBefore) || 0
+      if (!compactions.reasons.includes(reason)) compactions.reasons.push(reason)
+      if (openCompaction?.step) update(openCompaction.step, fields)
+      else add('compaction', fields, lastAt)
+      openCompaction = null
     }
   }
 
@@ -566,6 +605,12 @@ function createParser(harness, { onStep = () => {} } = {}) {
         usage,
         model,
         ...(Number.isFinite(costUsd) ? { costUsd } : {}),
+        /* present only when it happened: an array of zeroes on every ordinary
+           turn is a claim nobody made */
+        ...(compactions.count
+          ? { compactions: { ...compactions, reasons: [...compactions.reasons] } }
+          : {}),
+        ...(stepsDropped ? { stepsDropped } : {}),
         raw: rawText,
         sawJson,
       }

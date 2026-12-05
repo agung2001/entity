@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import ModelInput from '@/components/ModelInput.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { harnesses, loadModels } from '@/stores/harnesses'
+import { harnesses, loadModels, modelHints } from '@/stores/harnesses'
 
 /**
  * The harness is pinned to the thread, but the model is not: every turn starts
@@ -41,6 +41,9 @@ const installed = computed(() => {
 })
 const modelData = computed(() => harnesses.models[props.harness] || null)
 const modelOptions = computed(() => [...new Set(modelData.value?.models || [])])
+/* What each choice holds: the window decides whether a long turn finishes or
+   spends its clock summarizing itself. */
+const modelHintsByModel = computed(() => modelHints(props.harness))
 const dirty = computed(() => draft.value.trim() !== (props.model || ''))
 
 function save() {
@@ -84,6 +87,7 @@ function save() {
           <ModelInput
             :model-value="draft"
             :options="modelOptions"
+            :hints="modelHintsByModel"
             :loading="Boolean(modelData?.loading)"
             label="Model"
             :placeholder="modelData?.default || 'harness default'"

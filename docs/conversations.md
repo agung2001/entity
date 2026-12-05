@@ -21,11 +21,49 @@ sequenceDiagram
   participant H as Harness (claude, pi, …)
   You->>App: prompt + @mentions + /skills resolved
   App->>App: resolve names, read entity, build MCP config
-  App->>H: spawn with cwd, system prompt, stdin
+  App->>H: spawn with cwd, system prompt, stdin (resuming the thread's session when it has one)
   H-->>App: JSONL stream (thinking, tools, answer)
   App-->>You: live steps, then the answer
   App->>App: attach files the turn saved, fold usage
 ```
+
+## A thread keeps the harness's session
+
+A chat turn used to be a cold process every time: the whole conversation was
+replayed as text and the harness rebuilt its context from nothing, so a follow-up
+re-read the files the turn before had just written. On one measured follow-up,
+24 of its 62 tool calls were re-reads of that turn's own output, and 54 seconds
+passed before its first edit.
+
+`pi` now keeps that context itself. Each thread has a session under
+`<workspace>/runs/sessions/<threadId>/`, named by the thread id, and a turn
+resumes it:
+
+| turn | what is sent | input tokens (measured) |
+| --- | --- | --- |
+| the first in a thread | the brief, plus the conversation as the prompt | 26 021 |
+| a follow-up | the new question, and **no brief** — the session holds it | **66** |
+
+Four rules keep it honest:
+
+- **The transcript stays the record.** The window, the search, the export and the
+  artifacts all read the thread's JSON. The session is a cache of the harness's
+  own context, never the source of a fact about a turn.
+- **An edited entity is sent again.** The brief's hash is remembered beside the
+  session; when it moves, the next turn sends the brief as the delta the harness
+  appends (`pi` keeps the system prompt it was started with and adds only what
+  changed), and a thread that was told one thing is never silently answered by a
+  session that was told another.
+- **A failed turn drops the session**, so the next attempt replays from the
+  transcript instead of continuing from half a tool call. A turn you stopped is
+  not that case: its context is the work you watched.
+- **Deleting a thread deletes its session**, and so does erase-all. Sessions are
+  left out of backups and transfers, because they are a cache.
+
+A harness with no session mode (everything except `pi` today) keeps the replay, and
+so does a remote turn: both paths are unchanged. A resumed turn says `session
+continued` in its trace fold, and `execution.session` on the message records
+`new` or `resumed`.
 
 ## The timeline
 

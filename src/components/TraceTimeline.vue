@@ -57,6 +57,7 @@ function kindLabel(step) {
   if (step.type === 'text') return 'Response'
   if (step.type === 'tool_use') return step.tool || 'Tool'
   if (step.type === 'tool_result') return step.tool || 'Tool result'
+  if (step.type === 'compaction') return 'Context summarized'
   return 'Error'
 }
 
@@ -122,6 +123,13 @@ function outputSize(text) {
             </details>
             <span v-else class="tr-muted">No output recorded.</span>
           </div>
+        </template>
+
+        <template v-else-if="step.type === 'compaction'">
+          <p class="tr-muted">
+            {{ step.content || `Summarized its own transcript (${step.reason || 'threshold'}).` }}
+            <template v-if="!step.endedAt"> Still writing the summary…</template>
+          </p>
         </template>
 
         <template v-else>

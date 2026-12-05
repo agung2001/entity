@@ -13,6 +13,7 @@
  * the harness, so the next turn has the same context the window shows.
  */
 const fs = require('node:fs')
+const crypto = require('node:crypto')
 const os = require('node:os')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
@@ -88,6 +89,116 @@ function friendlyError(value, cmd) {
 
 function chatsDir(record) {
   return path.join(record.path, 'chats')
+}
+
+/* ── the harness's own session, one per thread ──────────────────────
+ *
+ * Every chat turn used to be a cold `pi -p`: the conversation was replayed as
+ * text (`promptFor`) and the harness rebuilt its context from nothing, so a
+ * follow-up turn re-read the files the turn before had just written. Measured on
+ * one follow-up: 24 of 62 tool calls were re-reads of that turn's own output, and
+ * 54 seconds passed before its first edit.
+ *
+ * `pi` can keep that context itself. A stable `--session-id` plus its own
+ * `--session-dir` resumes the same session on the next turn — verified in print
+ * mode: the second turn sends the new message and, when the brief has not
+ * changed, **no system prompt at all**, because pi keeps the first one and
+ * appends only what differs. The model answered from the previous turn.
+ *
+ * Four rules keep it honest:
+ *   - the transcript stays the record the window reads; a session is a cache of
+ *     the harness's own context, never the source of a fact about a turn;
+ *   - the session is only resumed when its brief matches this turn's, so an
+ *     entity edit lands on the next turn instead of being ignored by a session
+ *     that was told something else;
+ *   - a turn that fails while resuming drops the session, so the next attempt
+ *     replays from the transcript rather than from a half-written session;
+ *   - deleting a thread deletes its session, and so does an erase-all.
+ */
+const SESSION_STATE = 'entity.json'
+
+/** `<ws>/runs/sessions/<threadId>` — '' when the id cannot name a directory. */
+function sessionDir(record, id) {
+  if (!record || !THREAD_ID.test(String(id || ''))) return ''
+  return path.join(record.path, 'runs', 'sessions', String(id))
+}
+
+/** pi writes `<ISO>_<id>.jsonl`; finding one is how "there is a context" is known. */
+function findSession(dir, id) {
+  try {
+    return fs.readdirSync(dir).find((file) => file.endsWith(`_${id}.jsonl`)) || ''
+  } catch {
+    return ''
+  }
+}
+
+function readSessionState(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, SESSION_STATE), 'utf8')) || {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSessionState(dir, state) {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, SESSION_STATE)
+    const tmp = `${file}.${process.pid}.tmp`
+    fs.writeFileSync(tmp, `${JSON.stringify(state)}\n`, 'utf8')
+    fs.renameSync(tmp, file)
+  } catch {
+    /* a session this process cannot remember still runs this turn: the next
+       turn simply resumes without knowing whether the brief moved */
+  }
+}
+
+/** Drop a thread's session: its file, our note about it, the directory. */
+function clearSession(record, id) {
+  const dir = sessionDir(record, id)
+  if (!dir) return
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch {
+    /* a session is a cache: one that cannot be removed is still not a fact */
+  }
+}
+
+/**
+ * What this turn may resume — `null` when there is nothing to resume.
+ *
+ * Only `pi` gets one: it is the one CLI here whose print mode accepts a stable
+ * id and directory. A remote turn has its own runner and its own machine.
+ */
+function sessionPlan(record, thread, instructions) {
+  if (!record || thread.machine !== 'local' || thread.harness !== 'pi') return null
+  const dir = sessionDir(record, thread.id)
+  if (!dir) return null
+  const hash = crypto.createHash('sha256').update(String(instructions || '')).digest('hex')
+  const exists = Boolean(findSession(dir, thread.id))
+  return {
+    arg: { id: String(thread.id), dir },
+    dir,
+    exists,
+    hash,
+    /* the brief moved since the session began → send it again as the delta pi
+       appends; unchanged → send nothing, because the session already holds it */
+    briefChanged: !exists || readSessionState(dir).brief !== hash,
+  }
+}
+
+/**
+ * The newest question on its own.
+ *
+ * A resumed session already holds the conversation, so replaying it would send
+ * every earlier turn a second time — the cost this is meant to remove.
+ */
+function latestQuestion(messages) {
+  for (let i = (messages || []).length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.who === 'me' && !message.error) return String(message.sent || message.text || '')
+  }
+  return ''
 }
 
 function now() {
@@ -259,7 +370,9 @@ function transcriptMentions(mentions) {
 
 function normaliseStep(raw, index) {
   if (!raw || typeof raw !== 'object') return null
-  const type = ['thinking', 'text', 'tool_use', 'tool_result', 'error'].includes(raw.type)
+  const type = ['thinking', 'text', 'tool_use', 'tool_result', 'compaction', 'error'].includes(
+    raw.type,
+  )
     ? raw.type
     : 'text'
   const step = {
@@ -267,9 +380,13 @@ function normaliseStep(raw, index) {
     type,
     at: String(raw.at || ''),
   }
-  for (const key of ['tool', 'callId', 'content', 'output', 'endedAt']) {
+  for (const key of ['tool', 'callId', 'content', 'output', 'endedAt', 'reason']) {
     if (raw[key] !== undefined && raw[key] !== null) step[key] = String(raw[key])
   }
+  /* why the harness stopped to summarize, and what it was holding: without these
+     two the row says a compaction happened and nothing about it */
+  if (Number.isFinite(raw.tokensBefore)) step.tokensBefore = raw.tokensBefore
+  if (raw.usage && typeof raw.usage === 'object') step.usage = raw.usage
   if (raw.input && typeof raw.input === 'object' && !Array.isArray(raw.input)) {
     step.input = raw.input
   }
@@ -343,6 +460,39 @@ function normaliseExecution(raw) {
   }
   if (raw.usage && typeof raw.usage === 'object') execution.usage = raw.usage
   if (Number.isFinite(raw.costUsd)) execution.costUsd = raw.costUsd
+  /* What staying inside the window cost: the count, the clock it ate, and the
+     window that set it. Kept so a turn that read as "slow" yesterday still says
+     why tomorrow. A count of zero is not written — an absent record is honest
+     about "nothing known", a zero claims a measurement nobody made. */
+  const compactions = raw.compactions
+  if (compactions && typeof compactions === 'object') {
+    const count = Math.max(0, Math.floor(Number(compactions.count) || 0))
+    if (count) {
+      execution.compactions = {
+        count,
+        ...(Number(compactions.ms) > 0 ? { ms: Number(compactions.ms) } : {}),
+        ...(Number(compactions.tokensBefore) > 0
+          ? { tokensBefore: Number(compactions.tokensBefore) }
+          : {}),
+        ...(Array.isArray(compactions.reasons) && compactions.reasons.length
+          ? { reasons: compactions.reasons.map(String) }
+          : {}),
+      }
+    }
+  }
+  const dropped = Math.max(0, Math.floor(Number(raw.stepsDropped) || 0))
+  if (dropped) execution.stepsDropped = dropped
+  const window = Number(raw.context?.window) || 0
+  if (window > 0) {
+    execution.context = {
+      ...(raw.context.model ? { model: String(raw.context.model) } : {}),
+      window,
+    }
+  }
+  /* whether this turn continued the harness's own session or started one: the
+     difference between a follow-up that remembers the work and one that re-derives
+     it, and the receipt for a turn that arrived with no replay */
+  if (raw.session === 'resumed' || raw.session === 'new') execution.session = raw.session
   /* what the turn ran with, and what it resolved before running — both survive
      a reload so the answer's fold still explains itself tomorrow */
   if (Array.isArray(raw.mcp)) execution.mcp = raw.mcp.map(String)
@@ -1177,6 +1327,9 @@ function remove({ workspace, id }) {
   const file = threadFile(record, id)
   const existed = fs.existsSync(file)
   if (existed) fs.rmSync(file, { force: true })
+  /* the harness's copy of this conversation goes with it: a deleted thread that
+     leaves its session behind is still on the disk somebody just cleaned */
+  clearSession(record, id)
   return { removed: existed }
 }
 
@@ -1232,6 +1385,12 @@ function eraseAll({ workspace } = {}) {
   artifactIndexCache.delete(record.id)
   referencedCache.delete(record.id)
   forgetShelf(record.id)
+  /* every session this workspace's harnesses wrote, in one removal */
+  try {
+    fs.rmSync(path.join(record.path, 'runs', 'sessions'), { recursive: true, force: true })
+  } catch {
+    /* an erase that could not reach a cache still erased the transcripts */
+  }
   return { removed: targets.length, bytes }
 }
 
@@ -2225,7 +2384,16 @@ function runHarness(
   entity,
   thread,
   prompt,
-  { onStart = () => {}, onStep = () => {}, mentions = [], attachments = [], mcpOnly = null } = {},
+  {
+    onStart = () => {},
+    onStep = () => {},
+    mentions = [],
+    attachments = [],
+    mcpOnly = null,
+    /* the newest question alone, for a turn that resumes the harness's own
+       session — the conversation before it is already in that session */
+    latest = '',
+  } = {},
 ) {
   if (thread.machine !== 'local') {
     return runRemoteHarness(entity, thread, prompt, { onStart, onStep, mentions, attachments })
@@ -2259,6 +2427,10 @@ function runHarness(
       record = null
     }
     let spec
+    /* Declared out here because the execution record — built after the spawn —
+       says whether this turn continued a session or started one. */
+    let session = null
+    let resumed = false
     /* The workspace's MCP pool — all of it, for every turn. Read from disk on
        every turn, so an edit in $EDITOR lands on the next message and a shared
        server is never a copy of a secret. `only` is an attachment the person
@@ -2284,8 +2456,30 @@ function runHarness(
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
-      spec = chatInvocation(thread.harness, instructions, runPrompt, model, mcp)
+      /* A session to resume, or null when this harness has none. The prompt and
+         the brief both depend on it: a resumed session already holds the
+         conversation and the system prompt it was started with. */
+      session = sessionPlan(record, thread, instructions)
+      resumed = Boolean(session?.exists)
+      const resumedPrompt = latest || prompt
+      const sessionPrompt = attachmentText
+        ? `${String(resumedPrompt).trim()}\n\n${attachmentText}`
+        : resumedPrompt
+      const brief = resumed && !session.briefChanged ? '' : instructions
+      spec = chatInvocation(
+        thread.harness,
+        brief,
+        resumed ? sessionPrompt : runPrompt,
+        model,
+        mcp,
+        { session: session?.arg },
+      )
       spec.cmd = harnesses.binary(thread.harness) || spec.cmd
+      /* Written before the child starts: what this session was told, so the next
+         turn can tell whether the brief moved. A session the child fails to
+         create is not resumed next time (the lookup is by file), so an early note
+         cannot outlive a session that never existed. */
+      if (session?.briefChanged) writeSessionState(session.dir, { brief: session.hash, at: now() })
     } catch (error) {
       mcp.cleanup?.()
       resolve({
@@ -2300,13 +2494,20 @@ function runHarness(
 
     const startedMs = Date.now()
     const startedAt = now()
+    /* Known before the first token, not after the last: the window is what the
+       live trace says when the harness falls silent to summarize itself, and
+       naming it then is the whole point. */
+    const chosenModel = String(model || '')
+    const window = harnesses.contextWindow(thread.harness, chosenModel)
     const execution = {
       harness: thread.harness,
-      model: String(model || ''),
+      model: chosenModel,
       command: commandPreview(spec),
       cwd: dir,
       startedAt,
       status: 'running',
+      ...(session ? { session: resumed ? 'resumed' : 'new' } : {}),
+      ...(window ? { context: { model: chosenModel, window } } : {}),
       /* what actually reached the harness, and what did not and why */
       ...(mcp.servers.length ? { mcp: mcp.servers } : {}),
       ...(mcp.notes.length ? { mcpNote: mcp.notes.join(' · ') } : {}),
@@ -2395,6 +2596,16 @@ function runHarness(
       const firstTextMs = timing.firstTextAt
         ? Math.max(0, Date.parse(timing.firstTextAt) - startedMs)
         : null
+      /* A turn that failed while resuming leaves the harness's own context in a
+         state nobody chose — half a tool call, or a plan the model will not
+         revisit. Dropping it makes the next attempt replay from the transcript,
+         which is the version of this thread the app can vouch for. A turn the
+         person stopped is not that case: its context is the work they saw. */
+      if (session && !canceled && (failed || exitFailure)) clearSession(record, thread.id)
+      /* What staying inside the window cost this turn, and the window that set
+         the cost. A turn that summarized itself thirteen times was not slow for
+         any reason the transcript could show; now it says so where the person
+         reads the answer, beside the clock. */
       resolve({
         ok: !canceled && !failed && !exitFailure,
         canceled,
@@ -2406,6 +2617,11 @@ function runHarness(
           model: parsed.model || execution.model,
           ...(parsed.usage ? { usage: parsed.usage } : {}),
           ...(Number.isFinite(parsed.costUsd) ? { costUsd: parsed.costUsd } : {}),
+          /* only when the harness reported one, so an ordinary turn stays as
+             small as it was */
+          ...(parsed.compactions ? { compactions: parsed.compactions } : {}),
+          ...(parsed.stepsDropped ? { stepsDropped: parsed.stepsDropped } : {}),
+          ...(window ? { context: { model: chosenModel, window } } : {}),
           ...(timing.firstStepAt
             ? { firstStepAt: timing.firstStepAt, ttfbMs: firstStepMs }
             : {}),
@@ -3076,7 +3292,15 @@ async function send({
        question about a channel reached a harness with no channel in front of it and a
        shell, and the shell went and found another application's cache files. */
     const readBlock = String(mentioned?.reads || '').trim()
-    const prompt = `${readBlock ? `${readBlock}\n\n` : ''}${promptFor(thread.messages)}${savedFiles(record, alreadySaved)}`
+    /* Two shapes of the same turn. `prompt` replays the conversation, for a turn
+       that has to start a harness session from nothing; `latest` is the new
+       question alone, for a turn that resumes the session the last one left. The
+       connector read and the shelf note belong to both — they are about *this*
+       message, not about the history. */
+    const block = (body) =>
+      `${readBlock ? `${readBlock}\n\n` : ''}${body}${savedFiles(record, alreadySaved)}`
+    const prompt = block(promptFor(thread.messages))
+    const latest = block(latestQuestion(thread.messages))
     const turnStartedMs = Date.now()
     const run = await runHarness(entity, thread, prompt, {
       onStart: (execution) => emitTurn('start', { execution }),
@@ -3084,6 +3308,7 @@ async function send({
       mentions: turnMentions,
       attachments: resolvedAttachments,
       mcpOnly: resolvedAttachments.find((entry) => entry.kind === 'mcp')?.name || null,
+      latest,
     })
     if (thread.machine !== 'local') run.canceled = canceling.delete(thread.id)
     flushStep()

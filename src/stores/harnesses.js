@@ -50,6 +50,7 @@ export async function loadModels(id, force = false) {
     models: existing?.models || [],
     default: existing?.default || '',
     source: existing?.source || '',
+    context: existing?.context || {},
   }
   try {
     const data = await call('harness.models', { id: key })
@@ -60,6 +61,7 @@ export async function loadModels(id, force = false) {
       models: data?.models || [],
       default: data?.default || '',
       source: data?.source || '',
+      context: data?.context || {},
       detected: Boolean(data?.detected),
     }
     return harnesses.models[key]
@@ -71,10 +73,43 @@ export async function loadModels(id, force = false) {
       models: existing?.models || [],
       default: existing?.default || '',
       source: existing?.source || '',
+      context: existing?.context || {},
       detected: false,
     }
     return harnesses.models[key]
   }
+}
+
+/**
+ * The context window each model holds, formatted for a picker hint.
+ *
+ * A name is a choice, and this is the number that decides whether a long turn
+ * fits: 128K is where a design turn compacted thirteen times in one session,
+ * 1M is the same work with no summary at all. Only what the main process could
+ * name appears — a blank hint is "not known", never "small".
+ */
+export function modelHints(id) {
+  const context = harnesses.models[String(id || '')]?.context || {}
+  const hints = {}
+  for (const [name, tokens] of Object.entries(context)) {
+    hints[name] = windowLabel(tokens)
+  }
+  return hints
+}
+
+/**
+ * `128000` → `128K`, `1048576` → `1M`: the unit the model card prints, which is
+ * also the unit `pi --list-models` prints. Decimal on purpose — a 128K window
+ * that renders as `125K` beside a card saying `128K` reads like two models.
+ */
+export function windowLabel(tokens) {
+  const value = Number(tokens) || 0
+  if (!value) return ''
+  if (value >= 1_000_000) {
+    const millions = value / 1_000_000
+    return `${millions >= 10 ? Math.round(millions) : Number(millions.toFixed(1))}M`
+  }
+  return `${Math.round(value / 1000)}K`
 }
 
 /** Every picker offers only what this machine has turned on. Off is not

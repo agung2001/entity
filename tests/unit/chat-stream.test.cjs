@@ -97,3 +97,68 @@ test('a stamp nested on the message is read, not ignored', () => {
   const text = parser.finish().steps.find((step) => step.type === 'text')
   assert.equal(text.at, new Date(1795044723181).toISOString())
 })
+
+/* ── what staying inside the window cost ────────────────────────────────────
+ *
+ * A harness that runs out of context stops, summarizes its own transcript and
+ * starts again with less than it had. One measured design turn paid that 13
+ * times in 58 minutes and 16 of those minutes were the summaries — the same work
+ * on a model with a larger window never compacted. The app ignored the events
+ * entirely, so the turn's own card could not say where the hour went, and the
+ * window showed nothing for the two minutes a summary takes: a working turn that
+ * looked hung.
+ */
+test('a compaction is counted, given a row, and timed', () => {
+  const events = []
+  const parser = createParser('pi', { onStep: (event) => events.push(event) })
+
+  parser.push(`${JSON.stringify({ type: 'compaction_start', reason: 'threshold' })}\n`)
+  parser.push(
+    `${JSON.stringify({
+      type: 'compaction_end',
+      result: { tokensBefore: 114_000, summary: 'x' },
+      usage: { input: 15_000, output: 11_000, totalTokens: 26_000 },
+    })}\n`,
+  )
+
+  const added = events.find((event) => event.action === 'add' && event.step.type === 'compaction')
+  assert.ok(added, 'a compaction must paint a row of its own')
+  assert.equal(added.step.reason, 'threshold')
+
+  const updated = events.find((event) => event.action === 'update' && event.step.tokensBefore)
+  assert.ok(updated, 'the row learns how long the summary took')
+  assert.equal(updated.step.tokensBefore, 114_000)
+  assert.ok(updated.step.endedAt)
+  assert.equal(updated.step.isError, undefined)
+
+  const done = parser.finish()
+  assert.equal(done.compactions.count, 1)
+  assert.equal(done.compactions.tokensBefore, 114_000)
+  assert.deepEqual(done.compactions.reasons, ['threshold'])
+  assert.ok(done.compactions.ms >= 0)
+})
+
+test('an ordinary turn carries no compaction record at all', () => {
+  const parser = createParser('pi')
+  parser.push(`${JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'hi' } })}\n`)
+  const done = parser.finish()
+  assert.equal(done.compactions, undefined, 'a zero is a claim nobody made')
+  assert.equal(done.stepsDropped, undefined)
+})
+
+test('a trace past its cap says how many steps it could not keep', () => {
+  const parser = createParser('pi')
+  for (let i = 0; i < 405; i += 1) {
+    parser.push(
+      `${JSON.stringify({
+        type: 'tool_execution_start',
+        toolName: 'bash',
+        toolCallId: `c${i}`,
+        args: { command: `echo ${i}` },
+      })}\n`,
+    )
+  }
+  const done = parser.finish()
+  assert.equal(done.steps.length, 400)
+  assert.equal(done.stepsDropped, 5, 'the start of a long turn must not vanish silently')
+})

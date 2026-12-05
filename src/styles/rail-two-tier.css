@@ -95,6 +95,14 @@
 .trace-stat-dot[data-kind='mention'] {
   background: var(--ok);
 }
+/* amber, not red: summarizing is the harness coping, not the turn failing —
+   what it costs is the point, not that something broke */
+.trace-stat-dot[data-kind='compaction'] {
+  background: var(--accent, #d6a300);
+}
+.trace-stat-dot[data-kind='session'] {
+  background: var(--ok);
+}
 .trace-mentions {
   margin-top: 8px;
 }

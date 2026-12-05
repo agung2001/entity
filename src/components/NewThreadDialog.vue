@@ -8,7 +8,7 @@ import { call } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { carryFirstMessage } from '@/lib/threadDraft'
 import { agentById, createThread, hub } from '@/stores/hub'
-import { harnesses, loadHarnesses, loadModels, pickableHarnesses } from '@/stores/harnesses'
+import { harnesses, loadHarnesses, loadModels, modelHints, pickableHarnesses } from '@/stores/harnesses'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
 import { scanMachine } from '@/stores/workspaces'
 
@@ -87,6 +87,7 @@ const modelData = computed(() =>
 /* Only what the harness itself reports; there is no built-in list to merge. */
 const modelOptions = computed(() => [...new Set(modelData.value?.models || [])])
 const modelLoading = computed(() => Boolean(modelData.value?.loading))
+const modelHintsByModel = computed(() => modelHints(form.harness))
 const entityOptions = computed(() =>
   hub.agents.map((item) => ({
     id: item.id,
@@ -452,6 +453,7 @@ async function submit() {
           ref="modelField"
           :model-value="form.model"
           :options="modelOptions"
+          :hints="modelHintsByModel"
           :loading="modelLoading"
           :disabled="busy"
           label="Model"
