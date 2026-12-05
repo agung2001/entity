@@ -58,7 +58,7 @@ plan around it; if it were hidden, you would find out mid-task.
 
 ## Numbers
 
-- **A turn is bounded (90 minutes by default), and a delegated run at 60.** Both are clocks
+- **A turn is bounded (three hours by default), and a delegated run at 60.** Both are clocks
   from spawn, not silence: a harness that keeps printing is still stopped. The turn's number
   is a setting (Workspace → Chats → *How long a turn may run*, 10 min – 6 h, saved in
   `~/.entity/turn.json`); `ENTITY_TURN_TIMEOUT_MS` still wins when the app is started with

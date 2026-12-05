@@ -547,6 +547,12 @@ control the maximum chat timeout limit".
   to the nearest legal step saves a number the person never chose.
 - **Zero is not "no limit".** A turn is always bounded — an unbounded one is a leaked
   promise and a card that lies about still thinking.
+- **It ships at three hours, and that is a correction.** Ninety minutes was the first
+  default, and it is short for the turn people actually run — a review that reads a
+  repository, builds it and lands a screenshot — so the stop arrived mid-work and cost the
+  whole turn. The ceiling stays at six hours: past that the clock protects nothing and only
+  holds a process open. The field still moves it, and the row still says where the number
+  came from.
 - **Offer the steps, keep the field typeable.** A picker of 10 · 15 · 20 · 30 · 45 · 60 · 90 …
   for the common case, and 25 or 50 still works.
 - **The silence timer is a different clock and says so.** Fifteen minutes with no output is
