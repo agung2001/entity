@@ -25,17 +25,32 @@ import { ago, hub, toast } from '@/stores/hub'
  *
  * The two tabs read **disjoint** source sets — General every installed news feed,
  * Trends the Google Trends connector and nothing else — so the tab is a source
- * boundary, not a sort. That is why the tab is the filter, and why the chips
- * inside it are only the feeds the tab actually reads.
+ * boundary, not a sort. That is why the tab is the filter, and why the source
+ * rows inside it are only the feeds the tab actually reads.
  *
  * The word *shared* is load-bearing: the feeds are the workspace's, read once,
  * identical for everyone in it.
  *
- * `ponytail:` two deliberate departures from the mockup. There is no `⋯` button in
- * the bar — a menu with nothing in it is a control that lies about what exists,
- * and the shell's own top bar already carries the palette and the shortcut guide.
- * And the bar carries the page's one verb (Refresh) rather than a second head
- * block under it, which is how `EntitiesView` and `MachinesView` are built.
+ * The page is a **lead band + a row list** in `list` mode and a card grid in
+ * `grid` mode: the newest visible item gets the page's one feed-level `h2`, and
+ * everything after it is a scannable row. Both drawings are built from `paged`
+ * and both get their element from `cardIs`/`cardLink`, so they can never disagree
+ * about what exists or where a click goes.
+ *
+ * The filters are a named `<aside>` beside the feed — search, the order, the read
+ * clock, the feed rows, and one `Clear filters N` that resets all three — so the
+ * content column starts at the lead story rather than below an instrument panel.
+ *
+ * `ponytail:` what the mockup drew and this file deliberately does not. The hero
+ * banner stays: it is the app's own material, and the lead band sits *below* it
+ * rather than replacing it. There is no dek and no image — the store carries
+ * neither (`electron/news-store.cjs:133-148`) and this task adds no field, so the
+ * lead is kicker + headline + meta and nothing else. General has no sort control:
+ * the store's order is publish time, and a toggle that changed nothing would be a
+ * control that lies. There are no numbered page buttons — the shipped
+ * `Previous`/`Next` and its label are the pager. And there is no `⋯` button in the
+ * bar: a menu with nothing in it is a control that lies about what exists, and the
+ * shell's own top bar already carries the palette and the shortcut guide.
  */
 const route = useRoute()
 const router = useRouter()
@@ -673,97 +688,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
         <template v-else-if="shape !== 'dead'">
           <div class="body">
-            <!-- The filters first in the DOM and on the right of the page: the
-                 keyboard reaches search before the rows, which is the only order
-                 in which typing a query is cheaper than scanning a page. -->
-            <aside class="aside" aria-label="Filters">
-              <div class="panel">
-                <p class="panel-k">Search</p>
-                <label class="cxn-search">
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                    <circle cx="7" cy="7" r="4.2" />
-                    <path d="M10.2 10.2l3 3" />
-                  </svg>
-                  <input
-                    ref="searchField"
-                    v-model="query"
-                    type="search"
-                    :placeholder="tab === 'trends' ? 'topic…' : 'headline…'"
-                    :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
-                    @input="narrow"
-                  />
-                  <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
-                </label>
-
-                <p class="panel-k">Sort</p>
-                <!-- General has no sort control: the store's order is publish time
-                     and the page states it rather than offering a toggle that
-                     would do nothing. Trends has two real orders. -->
-                <div v-if="tab === 'trends'" class="seg" role="group" aria-label="Sort">
-                  <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
-                    Rising
-                  </button>
-                  <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
-                    Newest
-                  </button>
-                </div>
-                <p v-else class="order">{{ orderLabel }}</p>
-
-                <p class="clock">
-                  <span v-if="reading"><b>reading…</b></span>
-                  <span v-else-if="readAt"><b>read {{ ago(readAt) }}</b></span>
-                  <span v-else><b>not read yet</b></span>
-                  <span v-if="until && !reading">next read {{ until }}</span>
-                </p>
-              </div>
-
-              <div class="panel panel--sources">
-                <template v-if="tab === 'general' && newsFeeds.length">
-                  <p class="panel-k">Feeds<span class="count">{{ newsFeeds.length }}</span></p>
-                  <div class="sources" role="group" aria-label="Filter by feed">
-                    <button class="source" type="button" :aria-pressed="chip ? 'false' : 'true'" @click="chip = ''; narrow()">
-                      <span class="dot" data-on="1" aria-hidden="true" />
-                      <span class="nm">All</span><span class="n">{{ generalItems.length }}</span>
-                    </button>
-                    <template v-for="feed in newsFeeds" :key="feed.id">
-                      <!-- A feed the read could not answer keeps its row, dashed: removing
-                           it would hide which feed is broken. It does nothing, so it is
-                           not a button and Tab walks past it. -->
-                      <span v-if="feed.status === 'failed'" class="source" aria-disabled="true">
-                        <span class="dot" data-bad="1" aria-hidden="true" />
-                        <span class="nm">{{ feed.label }}</span><span class="n">failed</span>
-                      </span>
-                      <button
-                        v-else
-                        class="source"
-                        type="button"
-                        :aria-pressed="chip === feed.id ? 'true' : 'false'"
-                        @click="chip = chip === feed.id ? '' : feed.id; narrow()"
-                      >
-                        <span class="dot" :data-on="feed.status === 'ok' ? '1' : undefined" aria-hidden="true" />
-                        <span class="nm">{{ feed.label }}</span>
-                        <span class="n">{{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }}</span>
-                      </button>
-                    </template>
-                  </div>
-                </template>
-
-                <div class="panel-foot">
-                  <!-- The one verb that clears a filter, with how many are active:
-                       it resets the query, the feed and the sort at once. -->
-                  <button v-if="filtering" class="clear" type="button" @click="reset">
-                    Clear filters <span class="n">{{ filterCount }}</span>
-                  </button>
-                  <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
-                </div>
-              </div>
-
-              <p class="clock">
-                <span>Feeds are installed in
-                  <button class="dsh-jump" type="button" @click="openConnectors">Connectors → RSS</button></span>
-              </p>
-            </aside>
-
             <div class="feed">
               <!-- Zero rows after a filter is not an empty feed, and it names what is
                    empty and which filter emptied it. The verb is in the aside. -->
@@ -916,9 +840,100 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   </button>
                 </span>
               </div>
-              </section>
-            </div>
+            </section>
           </div>
+
+          <!-- The feed is first in the DOM so the story comes first in the tab
+               order; the panel `order`s itself ahead of it at ≤1000px, where the
+               aside is the band on top. -->
+          <aside class="aside" aria-label="Filters">
+            <div class="panel">
+              <p class="panel-k">Search</p>
+              <label class="cxn-search">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.2" />
+                  <path d="M10.2 10.2l3 3" />
+                </svg>
+                <input
+                  ref="searchField"
+                  v-model="query"
+                  type="search"
+                  :placeholder="tab === 'trends' ? 'topic…' : 'headline…'"
+                  :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
+                  @input="narrow"
+                />
+                <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
+              </label>
+
+              <p class="panel-k">Sort</p>
+              <!-- General has no sort control: the store's order is publish time
+                   and the page states it rather than offering a toggle that
+                   would do nothing. Trends has two real orders. -->
+              <div v-if="tab === 'trends'" class="seg" role="group" aria-label="Sort">
+                <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
+                  Rising
+                </button>
+                <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
+                  Newest
+                </button>
+              </div>
+              <p v-else class="order">{{ orderLabel }}</p>
+
+              <p class="clock">
+                <span v-if="reading"><b>reading…</b></span>
+                <span v-else-if="readAt"><b>read {{ ago(readAt) }}</b></span>
+                <span v-else><b>not read yet</b></span>
+                <span v-if="until && !reading">next read {{ until }}</span>
+              </p>
+            </div>
+
+            <div class="panel panel--sources">
+              <template v-if="tab === 'general' && newsFeeds.length">
+                <p class="panel-k">Feeds<span class="count">{{ newsFeeds.length }}</span></p>
+                <div class="sources" role="group" aria-label="Filter by feed">
+                  <button class="source" type="button" :aria-pressed="chip ? 'false' : 'true'" @click="chip = ''; narrow()">
+                    <span class="dot" data-on="1" aria-hidden="true" />
+                    <span class="nm">All</span><span class="n">{{ generalItems.length }}</span>
+                  </button>
+                  <template v-for="feed in newsFeeds" :key="feed.id">
+                    <!-- A feed the read could not answer keeps its row, dashed: removing
+                         it would hide which feed is broken. It does nothing, so it is
+                         not a button and Tab walks past it. -->
+                    <span v-if="feed.status === 'failed'" class="source" aria-disabled="true">
+                      <span class="dot" data-bad="1" aria-hidden="true" />
+                      <span class="nm">{{ feed.label }}</span><span class="n">failed</span>
+                    </span>
+                    <button
+                      v-else
+                      class="source"
+                      type="button"
+                      :aria-pressed="chip === feed.id ? 'true' : 'false'"
+                      @click="chip = chip === feed.id ? '' : feed.id; narrow()"
+                    >
+                      <span class="dot" :data-on="feed.status === 'ok' ? '1' : undefined" aria-hidden="true" />
+                      <span class="nm">{{ feed.label }}</span>
+                      <span class="n">{{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }}</span>
+                    </button>
+                  </template>
+                </div>
+              </template>
+
+              <div class="panel-foot">
+                <!-- The one verb that clears a filter, with how many are active:
+                     it resets the query, the feed and the sort at once. -->
+                <button v-if="filtering" class="clear" type="button" @click="reset">
+                  Clear filters <span class="n">{{ filterCount }}</span>
+                </button>
+                <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
+              </div>
+            </div>
+
+            <p class="clock">
+              <span>Feeds are installed in
+                <button class="dsh-jump" type="button" @click="openConnectors">Connectors → RSS</button></span>
+            </p>
+          </aside>
+        </div>
 
           <p v-if="foot" class="dsh-foot">{{ foot }}</p>
         </template>

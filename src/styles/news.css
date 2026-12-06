@@ -1,12 +1,31 @@
 /* ── News — the reader for what the workspace's feeds last said (ENTITY-76) ──
-   One read, two drawings: a grid of cards or a list of rows, both from the same
-   `paged` slice. Nothing here writes — no Add, no Edit, no Remove, and no rule
-   for one.
+   One read, two drawings of it: a **lead band** for the newest visible item over
+   a dense **row list**, or the grid of cards the page shipped with. Both read the
+   same `paged` slice — the mode changes what a row becomes, never what it says.
+   Nothing here writes: no Add, no Edit, no Remove, and no rule for one.
 
-   The material is the shell's: `.cxn-search`, `.seg`, `.dsh-chip`/`.dsh-chips`,
-   `.dsh-skel`, `.dsh-wait`, `.dsh-jump`, `.news-none` and the `.sk-tabs` strip
-   are shipped and are only placed here. The `nv-` classes draw what this page
-   alone has — the banner, the bar's grid, the card, the row and the pager.
+   The list is the default because a reader scans a column faster than it compares
+   rectangles, and because the one ranking the store has — publish time — was
+   invisible when every card weighed the same. The grid survives as the second
+   drawing, behind the shipped `ViewToggle`.
+
+   The filters live in a named `<aside>` beside the feed, not in a four-column bar
+   above it: search, the order (stated on General, a `.seg` on Trends), the read
+   clock, the feed rows and the one verb that clears them. Below a 1000px band the
+   aside becomes a band above the feed, because a 252px panel beside a feed leaves
+   a headline measure under 300px.
+
+   The material is the shell's: `.cxn-search`, `.seg`, `.seg-toggle`, `.dsh-skel`,
+   `.dsh-wait`, `.dsh-jump`, `.news-none` and the `.sk-tabs` strip are shipped and
+   are only placed here. The `nv-` classes draw what this page alone has — the
+   banner, the card, the toggle's ring and the pager.
+
+   Everything that is not `nv-` is scoped under `.news-band`: `.row`, `.panel`,
+   `.src`, `.lead` and their kin are names other pages also use, and an unscoped
+   rule here would restyle Workspaces or Skills from a news stylesheet. The one
+   exception is `.sk-tabs`, which is the shipped strip and is keyed off its own
+   class. `.news-band` is declared at the foot of the file with the `newsband`
+   container, so every scoped rule resolves against the page box.
 
    Dark is the default rule and light is the override, the direction
    `backdrops.css` writes its own material in. */
@@ -172,15 +191,16 @@
 
 /* ── the body: the feed, and a named filter panel beside it ───────────────────
    Two columns on a wide band: the rows get everything the panel does not need.
-   The aside is first in the DOM and second on the page — `order` moves it, and
-   the reading order stays the keyboard order: search, a feed, then the rows. */
-.body {
+   The feed is first in the DOM, so the story comes first in the tab order and the
+   page stays a reader with controls attached; the panel sits to its right, and at
+   ≤1000px `order` lifts it above the feed where there is no room beside it. */
+.news-band .body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 252px;
   gap: 26px;
   align-items: start;
 }
-.feed {
+.news-band .feed {
   min-width: 0;
 }
 
@@ -188,18 +208,18 @@
    One panel per question: what am I looking at, and which feeds are in it. A
    panel is a labelled box, not a borderless stack, because there is no second
    column to hide that these controls are one instrument. */
-.aside {
+.news-band .aside {
   display: grid;
   gap: 14px;
   align-content: start;
 }
-.panel {
+.news-band .panel {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface);
 }
-.panel-k {
+.news-band .panel-k {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -210,19 +230,19 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.panel-k .count {
+.news-band .panel-k .count {
   margin-left: auto;
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
-.aside .cxn-search {
+.news-band .aside .cxn-search {
   margin: 0 0 12px;
 }
 /* The order, as a fact: General's order is the store's and there is no control
    to change it, so the panel states it instead of drawing a dead toggle. */
-.order {
+.news-band .order {
   margin: 0;
   font-family: var(--mono);
   font-size: var(--fs-meta);
@@ -230,32 +250,32 @@
 }
 /* The read clock: what the last read was and when the next one is due. Mono,
    because it is two timestamps and not a sentence. */
-.clock {
+.news-band .clock {
   display: grid;
   gap: 3px;
   font-family: var(--mono);
   font-size: var(--fs-meta);
   color: var(--muted);
 }
-.panel .clock {
+.news-band .panel .clock {
   margin: 8px 0 0;
 }
-.clock b {
+.news-band .clock b {
   color: var(--ink-2);
   font-weight: 500;
 }
-.clock .dsh-jump {
+.news-band .clock .dsh-jump {
   font-size: var(--fs-meta);
 }
 
 /* The feed rows: the shipped three states of a chip, laid out as named rows so
    the count has a column and a long name has somewhere to ellipsise. */
-.sources {
+.news-band .sources {
   display: grid;
   gap: 1px;
   margin: 0 0 4px;
 }
-.source {
+.news-band .source {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -270,37 +290,37 @@
   text-align: left;
   cursor: pointer;
 }
-.source:hover {
+.news-band .source:hover {
   background: color-mix(in oklab, var(--ink) 5%, transparent);
   color: var(--ink);
 }
-.source[aria-pressed='true'] {
+.news-band .source[aria-pressed='true'] {
   background: var(--bg);
   color: var(--ink);
   font-weight: 500;
   box-shadow: inset 0 0 0 1px var(--border);
 }
-.source .dot {
+.news-band .source .dot {
   flex: none;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: var(--border-strong);
 }
-.source .dot[data-on='1'] {
+.news-band .source .dot[data-on='1'] {
   background: var(--ok);
 }
-.source .dot[data-bad='1'] {
+.news-band .source .dot[data-bad='1'] {
   background: var(--danger);
 }
-.source .nm {
+.news-band .source .nm {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.source .n {
+.news-band .source .n {
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--muted);
@@ -308,27 +328,27 @@
 }
 /* A feed the read could not answer keeps its row and says `failed` in words; it
    is a `<span>`, so Tab walks past a control that does nothing. */
-.source[aria-disabled='true'] {
+.news-band .source[aria-disabled='true'] {
   color: var(--muted);
   cursor: not-allowed;
 }
-.source[aria-disabled='true'] .n {
+.news-band .source[aria-disabled='true'] .n {
   color: var(--danger);
 }
-.source:focus-visible {
+.news-band .source:focus-visible {
   outline: 2px solid var(--field-edge);
   outline-offset: 2px;
 }
 
 /* The one verb that clears a filter, and the mode switch, on one line. */
-.panel-foot {
+.news-band .panel-foot {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 10px;
 }
-.clear {
+.news-band .clear {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -341,10 +361,10 @@
   font-weight: 500;
   cursor: pointer;
 }
-.clear:hover {
+.news-band .clear:hover {
   background: var(--surface-2);
 }
-.clear .n {
+.news-band .clear .n {
   padding: 0 4px;
   border-radius: var(--r-pill);
   background: var(--accent);
@@ -377,7 +397,7 @@
 }
 
 /* ── the scope: how many, narrowed to what, ordered how ───────────────────── */
-.scope {
+.news-band .scope {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -388,11 +408,11 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.scope b {
+.news-band .scope b {
   color: var(--ink-2);
   font-weight: 500;
 }
-.scope .sep {
+.news-band .scope .sep {
   opacity: 0.5;
 }
 
@@ -585,7 +605,7 @@
    like every row, so the whole band is the one hit target and the one tab stop.
    One column: the store has no summary and no image, so there is nothing to put
    beside the headline. */
-.lead {
+.news-band .lead {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding: 16px;
@@ -599,24 +619,24 @@
   color: inherit;
   transition: border-color 0.14s ease-out, box-shadow 0.14s ease-out;
 }
-.lead:hover {
+.news-band .lead:hover {
   border-color: var(--border-strong);
   box-shadow: 0 8px 22px color-mix(in oklab, var(--ink) 7%, transparent);
 }
-.lead:hover .lead-title {
+.news-band .lead:hover .lead-title {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.lead:focus-visible {
+.news-band .lead:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-.lead-id {
+.news-band .lead-id {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-.lead-kicker {
+.news-band .lead-kicker {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -628,14 +648,14 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.lead-kicker .pin {
+.news-band .lead-kicker .pin {
   padding: 1px 6px;
   border-radius: var(--r-pill);
   background: color-mix(in oklab, var(--accent) 26%, transparent);
   color: var(--accent-ink);
   font-weight: 500;
 }
-.lead-title {
+.news-band .lead-title {
   margin: 0;
   font-family: var(--font);
   font-size: var(--fs-h3);
@@ -646,7 +666,7 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.lead-meta {
+.news-band .lead-meta {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -657,14 +677,13 @@
   font-size: var(--fs-meta);
   color: var(--muted);
 }
-.lead-meta .who {
+.news-band .lead-meta .who {
   color: var(--ink-2);
   font-weight: 500;
 }
 /* The separator is a dot, and the same dot the rows use: one shape for one
    meaning, drawn rather than typed so it never becomes a text node. */
-.lead-meta .dot,
-.row-meta .dot {
+.news-band .lead-meta .dot, .news-band .row-meta .dot {
   width: 3px;
   height: 3px;
   border-radius: 50%;
@@ -676,13 +695,13 @@
    the age pinned to the right edge. The title never clamps — a headline is the
    whole point of the row and an ellipsis would hide part of the one fact it
    carries. */
-.rows {
+.news-band .rows {
   margin: 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--border);
 }
-.row {
+.news-band .row {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) 92px;
   gap: 13px;
@@ -695,23 +714,23 @@
   color: inherit;
   transition: background-color 0.14s ease-out;
 }
-.row:hover {
+.news-band .row:hover {
   background: var(--surface);
 }
-.row:hover .row-title {
+.news-band .row:hover .row-title {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.row:hover .src {
+.news-band .row:hover .src {
   border-color: var(--border-strong);
 }
-.row:focus-visible {
+.news-band .row:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 /* The feed's mark in the feed's own hue. The mark always sits beside the feed's
    name, so the tint is a convenience and never the only signal. */
-.src {
+.news-band .src {
   display: grid;
   place-items: center;
   width: 34px;
@@ -722,20 +741,20 @@
   color: var(--ink-2);
   transition: border-color 0.14s ease-out;
 }
-.src svg {
+.news-band .src svg {
   width: 16px;
   height: 16px;
 }
-.src[data-s='gt'] {
+.news-band .src[data-s='gt'] {
   background: color-mix(in oklab, #4285f4 16%, var(--surface));
 }
-.src[data-s='rd'] {
+.news-band .src[data-s='rd'] {
   background: color-mix(in oklab, #ff4500 16%, var(--surface));
 }
-.row-id {
+.news-band .row-id {
   min-width: 0;
 }
-.row-title {
+.news-band .row-title {
   display: block;
   font-family: var(--font);
   font-size: var(--fs-h5);
@@ -745,7 +764,7 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.row-meta {
+.news-band .row-meta {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -755,11 +774,11 @@
   font-size: var(--fs-meta);
   color: var(--muted);
 }
-.row-meta .fl {
+.news-band .row-meta .fl {
   color: var(--ink-2);
   font-weight: 500;
 }
-.row-age {
+.news-band .row-age {
   padding-top: 3px;
   font-family: var(--mono);
   font-size: var(--fs-meta);
@@ -972,20 +991,20 @@
    folds under the headline and the tile and title step down a rung. At 560 the
    tab strip drops its note and the pager stacks. */
 @container newsband (max-width: 1000px) {
-  .body {
+  .news-band .body {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
-  .aside {
+  .news-band .aside {
     order: -1;
   }
-  .panel {
+  .news-band .panel {
     padding: 10px;
   }
-  .lead-title {
+  .news-band .lead-title {
     font-size: var(--fs-h4);
   }
-  .row {
+  .news-band .row {
     grid-template-columns: 32px minmax(0, 1fr) 84px;
     gap: 11px;
   }
@@ -1001,13 +1020,13 @@
     grid-column: 1 / -1;
     margin-bottom: 0;
   }
-  .sources {
+  .news-band .sources {
     grid-auto-flow: column;
     grid-auto-columns: max-content;
     overflow-x: auto;
     gap: 6px;
   }
-  .source {
+  .news-band .source {
     height: 30px;
     padding: 0 10px;
     border: 1px solid var(--border);
@@ -1042,38 +1061,38 @@
   .nv-id h1 {
     font-size: var(--fs-h3);
   }
-  .lead {
+  .news-band .lead {
     padding: 13px;
     gap: 13px;
     border-radius: var(--r-md);
   }
-  .lead-title {
+  .news-band .lead-title {
     font-size: var(--fs-h5);
   }
-  .lead-meta {
+  .news-band .lead-meta {
     padding-top: 11px;
   }
-  .row {
+  .news-band .row {
     grid-template-columns: 30px minmax(0, 1fr);
     column-gap: 11px;
     row-gap: 3px;
     padding: 13px 6px 13px 4px;
     margin: 0 -2px;
   }
-  .row .src {
+  .news-band .row .src {
     width: 30px;
     height: 30px;
   }
-  .row .src svg {
+  .news-band .row .src svg {
     width: 14px;
     height: 14px;
   }
-  .row-age {
+  .news-band .row-age {
     grid-column: 2;
     padding-top: 0;
     text-align: left;
   }
-  .row-title {
+  .news-band .row-title {
     font-size: var(--fs-h6);
   }
 }
