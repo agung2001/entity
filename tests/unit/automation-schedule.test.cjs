@@ -59,3 +59,56 @@ test('the preview writes the three shapes in words', async () => {
     'Runs every 6 h.',
   )
 })
+
+/* The other direction: a firing that already passed is the one a shut laptop
+   owes. Same walk as `nextRuns`, so the two can never name different firings. */
+test('the previous firing is the one the clock already passed', async () => {
+  const { previousFiring } = await schedule
+  const daily = clock('', '07:00')
+
+  assert.equal(previousFiring(daily, { from: mondayNight }).getTime(), new Date(2025, 2, 10, 7).getTime())
+  assert.equal(
+    previousFiring(daily, { from: new Date(2025, 2, 10, 6, 0) }).getTime(),
+    new Date(2025, 2, 9, 7).getTime(),
+    'before 07:00 the last firing is yesterday’s',
+  )
+
+  const fridays = clock('', '16:30', { kind: 'weekly', daysOfWeek: [5] })
+  assert.equal(previousFiring(fridays, { from: mondayNight }).getTime(), new Date(2025, 2, 7, 16, 30).getTime())
+
+  const every6h = { kind: 'schedule', time: { kind: 'every', hours: 6 }, days: { kind: 'every' } }
+  const anchor = new Date(2025, 2, 10, 1, 0)
+  assert.equal(
+    previousFiring(every6h, { from: mondayNight, anchor }).getTime(),
+    new Date(2025, 2, 10, 19, 0).getTime(),
+    'anchor + the largest whole step',
+  )
+  assert.equal(previousFiring(every6h, { from: mondayNight }), null, 'no anchor, no history to be late for')
+})
+
+/* One derivation, three consumers. Each cause answers a different question, and
+   the discharged case is what stops the sweep looping on the same firing. */
+test('the owed firing says why it was missed', async () => {
+  const { owedFiring } = await schedule
+  const record = (patch) => ({
+    status: 'active',
+    trigger: clock('', '07:00'),
+    createdAt: new Date(2025, 2, 9, 0, 0).toISOString(),
+    lastRun: { at: new Date(2025, 2, 9, 7, 0).toISOString(), ok: true, ms: 0 },
+    catchUp: true,
+    catchUpWindow: 24,
+    ...patch,
+  })
+
+  assert.equal(owedFiring(record({}), mondayNight).cause, '', 'owed, in the window, machine answering')
+  assert.equal(owedFiring(record({ blocked: true }), mondayNight).cause, 'no_machine')
+  assert.equal(owedFiring(record({ catchUp: false }), mondayNight).cause, 'skipped')
+  assert.equal(owedFiring(record({ catchUpWindow: 6 }), mondayNight).cause, 'too_old')
+  assert.equal(owedFiring(record({ status: 'paused' }), mondayNight), null)
+  assert.equal(owedFiring(record({ trigger: { kind: 'webhook', events: ['push'] } }), mondayNight), null)
+  assert.equal(
+    owedFiring(record({ lastRun: { at: new Date(2025, 2, 10, 8, 0).toISOString(), ok: true, ms: 0 } }), mondayNight),
+    null,
+    'today’s 07:00 already ran — one comparison stops the loop',
+  )
+})

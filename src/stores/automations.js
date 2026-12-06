@@ -20,9 +20,11 @@ import { reactive } from 'vue'
 import { call } from '@/composables/localBridge'
 import { computed } from 'vue'
 import { moodGlyph, markFor } from '@/composables/entityMark'
-import { nextRuns } from '@/lib/schedule'
+import { clockOf, nextRuns, owedFiring } from '@/lib/schedule'
+import { ARTIFACT_RULE } from '@/lib/runlog'
 import { fleet } from '@/stores/fleet'
-import { hub } from '@/stores/hub'
+import { hub, toast } from '@/stores/hub'
+import { runs, startRun } from '@/stores/runs'
 
 export const automations = reactive({
   loading: false,
@@ -64,6 +66,47 @@ const blockedFor = (record) => {
   const machine = String(record.machine || '')
   if (!machine) return false
   return (fleet.probes[machine]?.state) !== 'ok'
+}
+
+/* One key per firing, added *before* the await: two sweeps in flight would
+   otherwise both pass the guard and start the same firing twice. */
+const SWEPT = new Set()
+
+/**
+ * The automation discharges its own debt: the most recent firing the clock owed
+ * while the app was shut or the machine was busy, run once, now.
+ *
+ * Sequential on purpose — `startRun` is a single-flight gate, and two concurrent
+ * calls is exactly the bug it guards. No button calls this and no run is started
+ * for a firing the person did not ask to catch up (`owedFiring` answers the cause).
+ */
+export async function sweepCatchUp(workspace = hub.workspace, now = new Date()) {
+  if (!workspace) return
+  /* a snapshot: `stampRun` replaces `items` mid-pass */
+  for (const record of [...automations.items]) {
+    const owed = owedFiring(record, now)
+    if (!owed || owed.cause) continue
+    /* a run already starting, or one in flight for this entity, is picked up by
+       the next sweep instead of by a second start. */
+    if (runs.starting) continue
+    if (Object.values(runs.live).some((run) => run.workspace === workspace && run.entity === record.entity)) continue
+    const key = `${record.id}:${owed.at.toISOString()}`
+    if (SWEPT.has(key)) continue
+    SWEPT.add(key)
+    try {
+      const answer = await startRun({
+        name: record.entity,
+        prompt: record.prompt,
+        model: record.model || '',
+        note: record.output === 'artifact' ? ARTIFACT_RULE : '',
+      })
+      await stampRun(record.id, answer.runId, workspace, { caughtUpFrom: owed.at.toISOString() })
+      toast(`${record.name} caught up — the ${clockOf(owed.at)} firing ran at ${clockOf(new Date())}`)
+    } catch {
+      /* a failure stays in the row (`missed · no machine`); toasting it would
+         report the same fact twice. The next sweep tries again. */
+    }
+  }
 }
 
 const RANK = { blocked: 0, paused: 1, active: 2, archived: 3 }
@@ -115,7 +158,11 @@ export async function loadAutomations(workspace = hub.workspace) {
   automations.loading = true
   automations.error = ''
   try {
-    return applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+    const answer = applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+    /* the page's own read is also the sweep's trigger — no second clock, no
+       daemon, and a firing owed while the app was shut is run when the list lands. */
+    sweepCatchUp(workspace).catch(() => {})
+    return answer
   } catch (problem) {
     /* The message names the file and the line — it is the fix, not an apology. */
     automations.error = problem?.message || 'The automation list could not be read.'
@@ -153,14 +200,20 @@ export async function webhookUrl(id, workspace = hub.workspace) {
   return (await call('automations.token', { workspace, id }))?.url || ''
 }
 
-/** Stamp the row's last-run cell after `run.start` answered with a run id. */
-export const stampRun = (id, runId, workspace) =>
-  write('automations.ran', { id, lastRun: { runId, at: new Date().toISOString(), ok: true, ms: 0 } }, workspace)
+/** Stamp the row's last-run cell after `run.start` answered with a run id.
+    `extra` carries the firing a catch-up discharged, so the receipt survives a
+    reload; this is the only writer of `lastRun` from the renderer. */
+export const stampRun = (id, runId, workspace, extra = {}) =>
+  write(
+    'automations.ran',
+    { id, lastRun: { runId, at: new Date().toISOString(), ok: true, ms: 0, ...extra } },
+    workspace,
+  )
 
 export const automationById = (id) =>
   automations.items.find((entry) => entry.id === String(id || '')) || null
 
-/** The filter's four numbers, in the order the seg draws them. */
+/** The filter's five numbers, in the order the seg draws them. */
 export function statusCounts() {
   const rows = automations.items
   const count = (name) => rows.filter((row) => row.status === name).length
@@ -169,6 +222,8 @@ export function statusCounts() {
     active: count('active') - rows.filter((row) => row.blocked).length,
     paused: count('paused'),
     blocked: rows.filter((row) => row.blocked).length,
+    /* all three causes: the bar counts every firing the promise did not keep. */
+    missed: rows.filter((row) => owedFiring(row)?.cause).length,
     archived: count('archived'),
   }
 }

@@ -263,6 +263,17 @@
   font-style: normal;
   color: var(--muted);
 }
+/* the two facts that are not a duration: a firing owed (`late`) and one the
+   automation already discharged (`caught`) */
+.automations-page .c-last .when em.is-late {
+  color: var(--late);
+}
+.automations-page .c-last .when em.is-caught {
+  color: var(--ink-2);
+}
+.automations-page .arow.is-late {
+  box-shadow: inset 2px 0 0 var(--late);
+}
 .automations-page .c-last .state {
   display: inline-flex;
 }
@@ -303,6 +314,25 @@
 .automation-dialog .tag[data-st='archived'] {
   color: var(--muted);
   background: transparent;
+}
+/* Missed is neither a fault (`--danger`, the dashed edge) nor a live fill
+   (`--accent`, the amber chip): a solid late edge and a dot, because it is a
+   promise that broke and is still owed. */
+.automations-page .tag[data-st='missed'],
+.automation-dialog .tag[data-st='missed'] {
+  color: var(--late);
+  background: transparent;
+  border: 1px solid var(--late-edge);
+  padding-left: 4px;
+  gap: 4px;
+}
+.automations-page .tag[data-st='missed']::before,
+.automation-dialog .tag[data-st='missed']::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* ── the row's menu ───────────────────────────────────────────────────── */
@@ -556,6 +586,39 @@
 }
 .automations-page .notebar .grow-r {
   margin-left: auto;
+}
+/* The counted bar. No button and no verb: the recovery is the automation's own
+   job, and a button here would be the failure this deletes. */
+.automations-page .notebar.late {
+  align-items: flex-start;
+  border: 1px solid var(--late-edge);
+  background: color-mix(in oklab, var(--late-soft) 56%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--late);
+}
+.automations-page .notebar.late svg {
+  margin-top: 2px;
+  color: var(--late);
+}
+.automations-page .notebar.late .nb-b {
+  flex: 1;
+  min-width: 0;
+}
+.automations-page .notebar.late .nb-b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.automations-page .notebar.late .nb-b span {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+/* the reason, one line lower, once the last-run column is gone */
+.automations-page .trg-late {
+  display: none;
 }
 .automations-page .pempty {
   margin: 0;
@@ -1168,6 +1231,93 @@
   color: var(--muted);
 }
 
+/* ── the catch-up setting, and the receipt it leaves ──────────────────── */
+/* ponytail: a dialog field is a full-width control (`.acct-input` is 100 %), but
+   this select is a value inside a sentence — `Only if the firing is under 24 h
+   old` — so it is sized to its own word. The upgrade path, if a second such
+   select ever appears, is a `.fld select` rule that opts out by default. */
+.win-sel {
+  width: auto;
+  display: inline-block;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+}
+.win-sel:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.under-card {
+  margin: 7px 0 0;
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.under-card .win-sel {
+  margin: 0 2px;
+}
+.cx-said {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.cx-said svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--muted);
+}
+.cx-said p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.cx-said b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.cx-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.cx-seg button {
+  height: 23px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.cx-seg button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--ink) 6%, transparent);
+}
+.cx-seg button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+/* the run that was late, under the timestamp it was late from */
+.caught-up {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+
 /* ── the webhook branch ───────────────────────────────────────────────── */
 .webhook-section .hook {
   display: flex;
@@ -1669,48 +1819,43 @@
    word eight times and pushed the two columns that differ into the margins. The
    head and the rows are the list's grammar — `.ahead` over `.arow` — so the log
    reads as part of this page rather than a table inside a panel. */
-/* the edit form: one column of labelled controls, in the panel it replaces */
-.automations-page .pedit .pf {
-  display: grid;
-  gap: 5px;
-  margin: 0 0 12px;
+/* A property that opens the form is a button: the whole value is the target, so
+   a person does not have to aim at the word. It keeps the `dd` voice it had. */
+.automations-page .prop-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.automations-page .pedit .pf > span,
-.automations-page .pedit .pf > label {
+.automations-page .prop dd.mono .prop-open {
   font-family: var(--mono);
   font-size: var(--fs-micro);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink-2);
 }
-.automations-page .pedit .pf-h {
+.automations-page .prop-open:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.automations-page .prop-open:disabled {
+  cursor: default;
+}
+.automations-page .prop-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.automations-page .prop-sub {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
   font-size: var(--fs-micro);
-  letter-spacing: 0;
-  text-transform: none;
   color: var(--muted);
-}
-.automations-page .pedit .acct-input {
-  width: 100%;
-  height: 36px;
-}
-.automations-page .pedit .sched {
-  margin-top: 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-.automations-page .pedit .pf-err {
-  margin: 0 0 10px;
-  font-size: var(--fs-secondary);
-  color: var(--danger);
-}
-.automations-page .pedit .pf-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
 }
 .automations-page .runs {
   --rt: 132px minmax(0, 1fr) 138px 72px;
@@ -2149,6 +2294,13 @@
   .automations-page .c-agent,
   .automations-page .c-last {
     display: none;
+  }
+  .automations-page .trg-late {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: var(--fs-micro);
+    color: var(--late);
   }
 }
 

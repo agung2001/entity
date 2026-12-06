@@ -16,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { lastRunText, monthDayOf, outputWord, triggerLine } from '@/lib/schedule'
+import { lastRunText, monthDayOf, owedFiring, outputWord, triggerLine } from '@/lib/schedule'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -31,9 +31,17 @@ const menu = ref(null)
 const button = ref(null)
 const style = ref({})
 
-const status = computed(() => (props.automation.blocked ? 'blocked' : props.automation.status))
+/* `Missed` is derived, never stored, and only ever shown for the three ways the
+   promise breaks. `Blocked` still wins the chip: a firing nobody could run says
+   why it could not run, not that it was skipped. */
+const owed = computed(() => owedFiring(props.automation))
+const cause = computed(() => owed.value?.cause || '')
+const status = computed(() => {
+  if (props.automation.blocked) return 'blocked'
+  return cause.value === 'skipped' || cause.value === 'too_old' ? 'missed' : props.automation.status
+})
 const statusWord = computed(
-  () => ({ active: 'Active', paused: 'Paused', blocked: 'Blocked', archived: 'Archived' })[status.value],
+  () => ({ active: 'Active', paused: 'Paused', blocked: 'Blocked', archived: 'Archived', missed: 'Missed' })[status.value],
 )
 const line = computed(() => triggerLine(props.automation))
 const last = computed(() => lastRunText(props.automation))
@@ -120,7 +128,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 <template>
   <router-link
     class="arow"
-    :class="{ 'is-new': fresh }"
+    :class="{ 'is-new': fresh, 'is-late': Boolean(cause) }"
     :to="{ name: 'automation', params: { workspace, id: automation.id } }"
     :aria-label="rowLabel"
     :aria-disabled="archived ? 'true' : undefined"
@@ -149,10 +157,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
           <b>{{ line.when }}</b> {{ line.time }}<em v-if="line.detail"> · {{ line.detail }}</em>
         </span>
       </span>
+      <!-- Under 820 px the last-run column is gone, and it is the column that says
+           why. Same words, one line lower. -->
+      <span v-if="cause" class="trg-late">{{ last.detail }}</span>
     </span>
     <span class="c-st"><span class="tag" :data-st="status">{{ statusWord }}</span></span>
     <span class="c-last">
-      <span class="when">{{ last.when }}<em>{{ last.detail }}</em></span>
+      <span class="when">{{ last.when }}<em :class="{ 'is-late': last.late, 'is-caught': last.caught }">{{ last.detail }}</em></span>
     </span>
     <button
       ref="button"

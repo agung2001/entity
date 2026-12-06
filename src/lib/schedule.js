@@ -44,6 +44,10 @@ export const WEBHOOK_EVENTS = [
 
 export const OUTPUTS = ['run_only', 'artifact']
 
+/* `0` is any time. The same four values `electron/automations-store.cjs` accepts,
+   named once here because the dialog, the page and the derivation all read them. */
+export const CATCH_UP_WINDOWS = [0, 6, 24, 72]
+
 /** The workspace's own clock, printed beside the time dial. */
 export function timeZoneName() {
   try {
@@ -183,6 +187,79 @@ export function nextRuns(trigger, { from = new Date(), anchor = null, count = 2 
     runs.push(when)
   }
   return runs
+}
+
+/**
+ * The most recent firing at or before `from`, or `null`.
+ *
+ * The same schedule as `nextRuns`, in the direction a missed firing needs: a
+ * laptop shut over 07:00 owes *that* firing, and which one it was is a derivation
+ * like every other firing here, never a stored fact.
+ */
+export function previousFiring(trigger, { from = new Date(), anchor = null } = {}) {
+  const model = normaliseTrigger(trigger)
+  if (!model || model.kind !== 'schedule') return null
+  const now = new Date(from)
+
+  if (model.time.kind === 'every') {
+    /* An interval's firings are `anchor + n * step`, so without an anchor there is
+       no history to be late for. `nextRuns` may answer without one because a
+       cadence that never ran can start from now; a past firing cannot be invented.
+       The Math.floor is where "the largest whole step" is decided, once. */
+    if (!anchor) return null
+    const step = model.time.hours * 3_600_000
+    const start = new Date(anchor).getTime()
+    if (!Number.isFinite(start)) return null
+    return new Date(start + Math.floor((now.getTime() - start) / step) * step)
+  }
+
+  const [hour, minute] = model.time.time.split(':').map(Number)
+  const wanted = model.days.kind === 'every' ? WEEKDAY_NUMBERS : model.days.daysOfWeek
+  /* 8 days back covers every weekday, a DST hour and a month boundary; a schedule
+     with no firing in that span is a bug in the model, and `null` says so. */
+  for (let index = 0; index < 8; index += 1) {
+    const day = new Date(now)
+    day.setDate(now.getDate() - index)
+    if (!wanted.includes(day.getDay())) continue
+    const when = at(day, hour, minute)
+    if (when.getTime() <= now.getTime()) return when
+  }
+  return null
+}
+
+const MISSED_WORDS = { no_machine: 'no machine', skipped: 'skipped', too_old: 'too old' }
+
+/**
+ * The firing a record owes, and why it did not run — `null` when it owes none.
+ *
+ * One run per record, always the most recent firing: no queue and no cap. A
+ * backlog, if it is ever wanted, is a different function and not a flag here.
+ *
+ * The cause answers three different questions, in the order they matter: the
+ * record's own setting (`skipped`), the fleet (`no_machine`), and the clock
+ * (`too_old`). `""` is a firing that is owed, inside the window, with a machine
+ * answering — the sweep will run it, so it is not missed yet.
+ */
+export function owedFiring(record, now = new Date()) {
+  if (!record || record.status !== 'active') return null
+  if (record.trigger?.kind !== 'schedule') return null
+  const parsed = record.lastRun?.at ? Date.parse(record.lastRun.at) : Date.parse(record.createdAt)
+  const since = Number.isFinite(parsed) ? parsed : null
+  if (since === null) return null
+  const owed = previousFiring(record.trigger, { from: now, anchor: since })
+  if (!owed) return null
+  /* one comparison, and the whole loop stops: a firing at or before the last run
+     has already been discharged. */
+  if (owed.getTime() <= since) return null
+
+  if (record.catchUp === false) return { at: owed, cause: 'skipped' }
+  if (record.blocked || record.status === 'blocked') return { at: owed, cause: 'no_machine' }
+  const hours = Number(record.catchUpWindow)
+  const windowHours = CATCH_UP_WINDOWS.includes(hours) ? hours : 24
+  if (windowHours > 0 && new Date(now).getTime() - owed.getTime() > windowHours * 3_600_000) {
+    return { at: owed, cause: 'too_old' }
+  }
+  return { at: owed, cause: '' }
 }
 
 /**
@@ -352,9 +429,17 @@ export function duration(ms) {
  * there is no duration. Never `null`, never `Never`, never a raw ISO stamp.
  */
 export function lastRunText(record, now = new Date()) {
+  const owed = owedFiring(record, now)
   if (record?.blocked === true || record?.status === 'blocked') {
-    return { when: '—', detail: 'needs a machine' }
+    /* a blocked row keeps its own words — nothing can run here — unless a firing
+       was actually missed, which is the fact this cell must not swallow. */
+    return owed?.cause
+      ? { when: '—', detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
+      : { when: '—', detail: 'needs a machine' }
   }
+  /* a record that never ran can still owe its first firing: the chip says
+     `Missed`, so the cell must say why rather than `never ran` at it. */
+  if (owed?.cause) return { when: '—', detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
   const last = record?.lastRun
   if (!last || !last.at) return { when: '—', detail: 'never ran' }
   const when = new Date(last.at)
@@ -368,6 +453,14 @@ export function lastRunText(record, now = new Date()) {
       : days <= 6
         ? `${WEEKDAY.format(when)} ${clockOf(when)}`
         : `${DAY_MONTH.format(when)} ${clockOf(when)}`
+  /* The receipt is the good outcome: this run was late, and it ran. Without it a
+     09:08 run on a 07:00 automation reads as a schedule change. */
+  if (Number.isFinite(Date.parse(last.caughtUpFrom || ''))) {
+    return { when: stamp, detail: `caught up ${clockOf(last.caughtUpFrom)}`, caught: true }
+  }
+  /* a cause is the record's own answer (`skipped`) or the window's (`too_old`)
+     winning over `ok · 41 s`: the cell says what did not happen yet. */
+  if (owed?.cause) return { when: stamp, detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
   const detail = last.ok === false
     ? `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
     : `ok · ${duration(last.ms)}`

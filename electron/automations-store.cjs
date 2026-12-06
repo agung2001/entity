@@ -34,6 +34,10 @@ const FILE = 'automations.json'
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
 const OUTPUTS = ['run_only', 'artifact']
+/* The window a missed firing is still owed inside; `0` is any time. A value not in
+   this list is an old or hand-edited file, and it reads as the default 24 h rather
+   than as a promise nobody can see. */
+const CATCH_UP_WINDOWS = [0, 6, 24, 72]
 /* The five glyph keys a record written before the emoji picker may hold. They are
    read, never written: `iconOf` keeps the one the file carries and defaults a new
    record to an emoji, so no migration has to run for an old file to be drawn. */
@@ -141,8 +145,15 @@ function lastRunOf(raw) {
     ms: Math.max(0, Math.round(Number(raw.ms) || 0)),
     runId: text(raw.runId, 120),
     exit: Number.isFinite(Number(raw.exit)) ? Number(raw.exit) : 0,
+    /* the firing this run discharged; '' for a run nobody was late for */
+    caughtUpFrom: text(raw.caughtUpFrom, 40),
   }
 }
+
+/* Two readings, one default each, so an `automations.json` written before this
+   field existed needs no migration. */
+const catchUpOf = (value) => value !== false
+const catchUpWindowOf = (value) => (CATCH_UP_WINDOWS.includes(Number(value)) ? Number(value) : 24)
 
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
@@ -164,6 +175,8 @@ function recordOf(raw) {
     /* '' is this machine; an alias is the user's own ssh host. */
     machine: text(raw.machine, 120),
     model: text(raw.model, 120),
+    catchUp: catchUpOf(raw.catchUp),
+    catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     lastRun: lastRunOf(raw.lastRun),
     deliveries: (Array.isArray(raw.deliveries) ? raw.deliveries : []).map(deliveryOf).filter(Boolean).slice(-MAX_DELIVERIES),
     createdBy: text(raw.createdBy, 200),
@@ -316,6 +329,8 @@ function create({ workspace, automation, probes } = {}) {
     /* '' means "the entity's own model", which is the honest default: the harness
        and the model belong to the entity, and an automation only overrides the one. */
     model: text(automation?.model, 120),
+    catchUp: catchUpOf(automation?.catchUp),
+    catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     lastRun: null,
     deliveries: [],
     createdBy: text(automation?.createdBy, 200),
@@ -371,6 +386,18 @@ function update({ workspace, id, patch, probes } = {}) {
     record.output = String(patch.output)
   }
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
+  if (patch?.catchUp !== undefined) {
+    if (typeof patch.catchUp !== 'boolean') {
+      throw refusal('That is not a catch-up answer this automation can hold.', 'invalid')
+    }
+    record.catchUp = patch.catchUp
+  }
+  if (patch?.catchUpWindow !== undefined) {
+    if (!CATCH_UP_WINDOWS.includes(Number(patch.catchUpWindow))) {
+      throw refusal('That is not a catch-up window this automation can use.', 'invalid')
+    }
+    record.catchUpWindow = Number(patch.catchUpWindow)
+  }
   if (patch?.trigger !== undefined) {
     const trigger = triggerOf(patch.trigger)
     if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')

@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { onRunEvent } from '@/composables/localBridge'
 import { notify, onNotificationActivate, prepareNotifications } from '@/lib/notifications'
+import { loadAutomations } from '@/stores/automations'
+import { hub } from '@/stores/hub'
 
 /**
  * Root component. It marks the platform on <body> so the rail can leave room for
@@ -16,6 +18,7 @@ let offRun = null
 let offNotice = null
 let offAccount = null
 let offDeepLink = null
+let sweepTimer = 0
 
 function syncViewState() {
   const route = router.currentRoute.value
@@ -69,10 +72,18 @@ onMounted(async () => {
     const route = String(payload?.route || '')
     if (route && route !== router.currentRoute.value.fullPath) router.push(route)
   })
+  /* The only clock: a read every five minutes, which is also the catch-up sweep
+     (`loadAutomations` fires it). The sweep runs while the app is open and
+     nothing fires while it is closed — the honest limit, so the copy never
+     promises 07:00 sharp. */
+  sweepTimer = setInterval(() => {
+    if (hub.workspace) loadAutomations(hub.workspace).catch(() => {})
+  }, 300_000)
   prepareNotifications()
 })
 
 onBeforeUnmount(() => {
+  clearInterval(sweepTimer)
   offRun?.()
   offNotice?.()
   offAccount?.()
