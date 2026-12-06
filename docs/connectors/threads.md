@@ -40,7 +40,10 @@ A post whose counts could not be read is left out of the totals instead of count
 zero, and a window where no post answered is a refusal with a sentence rather than an
 empty table.
 
-**Read-only.** Every call is a `GET`: nothing here posts, replies or deletes.
+**Read-only.** Every call is a `GET`: nothing here posts, replies or deletes. The
+browser-cookie path a separate cron uses to comment as an account is deliberately
+absent — a paused read is a broken report, and a write made with someone's session is
+a message in their name.
 
 ## The token
 
@@ -67,6 +70,19 @@ app id, no app secret and no browser. The app does it before a read when the sto
 deadline has passed, which both extends the grant and keeps the token from lapsing.
 An **app id is not used anywhere**: the short→long exchange takes the app secret only,
 and the refresh takes neither.
+
+**A refused token is not a zero.** Meta answers `code 190` with a sentence for a token
+it no longer honours, and that code is kept as `threads-token` so a reader can tell it
+from any other 400. The read then asks the store whether a **newer token has been
+pasted** since; when one has, it is used at once. The read path caches tokens for fifty
+minutes, so without that check a paste looked ignored for up to an hour — the bug that
+made a fixed account keep answering `OAuthException`.
+
+When the store still holds the same token there is nothing new to try, and the account
+is **marked `needs sign-in`** rather than left `connected`; a read that answers puts it
+back to `connected`, so a re-paste heals the row without pressing `Test all accounts`.
+The mark is written only on a transition: `refreshedAt` is printed as `refreshed X ago`
+on the card, and a dashboard refresh is not a paste.
 
 Each account keeps its own token, so refreshing one account never touches another —
 and a token refreshed here is independent of the one a cron keeps in its own env file.

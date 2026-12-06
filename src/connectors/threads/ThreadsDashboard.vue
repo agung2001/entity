@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import EChart from '@/components/EChart.vue'
 import { ago } from '@/stores/hub'
 import { chartTheme, formatTokens } from '@/lib/chart-math'
@@ -27,12 +28,18 @@ import { readReport, readState, threads, usableAccounts } from '@/connectors/thr
  * entry declares `read: null` and why a locked body is absent rather than empty.
  */
 const nFmt = new Intl.NumberFormat('en-gb')
+const route = useRoute()
+const router = useRouter()
 const num = (value) => (Number.isFinite(Number(value)) ? nFmt.format(Number(value)) : '—')
 /* A rate is a share of the views, printed to one decimal: two would claim a precision
    the API's own counts do not have. */
 const pct = (value) => `${(Number(value) * 100 || 0).toFixed(1)}%`
 
 const accounts = computed(() => usableAccounts())
+/* A chip for an account whose token was refused says so, and stays pressable: the
+   person's way out of a dead account is to read the other one, and a picker that
+   disables half of itself hides that. */
+const chipOf = (row) => String(threads.problemOf[row.localpart] || '')
 const totals = computed(() => threads.totals)
 const rates = computed(() => threads.rates)
 const posts = computed(() => (Array.isArray(threads.posts) ? threads.posts : []))
@@ -136,36 +143,92 @@ function refresh() {
 /** A chip is a read, not a filter: the numbers on screen belong to one account. */
 function pick(account) {
   if (threads.reading || account === threads.account) return
+  /* A chip that already said `refused` is not a second read: the answer would be the
+     same sentence, and the `Read @other` button beside the error is the way through. */
+  if (threads.problemOf[account]) return
   readReport({ account, force: true })
+}
+
+/* Another account that has not already refused, so the error state can offer the one
+   move that still works. `''` when there is no such account — then the fix is the card
+   on Overview, and a `Read @x` button that would answer the same refusal is not drawn. */
+const alternative = computed(
+  () =>
+    accounts.value
+      .map((row) => row.localpart)
+      .find((name) => name !== threads.account && !threads.problemOf[name]) || '',
+)
+
+/** The accounts card lives on the connector page's Overview tab. */
+function goOverview() {
+  const query = { ...route.query }
+  delete query.tab
+  router.replace({ query }).catch(() => null)
 }
 </script>
 
 <template>
   <div class="dsh-band">
-    <!-- A refusal, in the main process's own sentence: the fix is the accounts card
-         on Overview, not a form in the middle of a report. -->
-    <div v-if="threads.problem" class="dsh-err" role="alert">
-      <b>Threads could not be read.</b>
-      <p>{{ threads.problem }}</p>
-      <div class="dsh-err-act">
-        <button class="btn btn-sm" type="button" :disabled="threads.reading" @click="refresh">Try again</button>
-      </div>
-    </div>
+    <!-- The account switcher, and the one chip row Threads has.
 
-    <div v-else class="dsh-bar">
-      <!-- The account on screen. One row per account the machine holds, so a second
-           Threads account is a second chip rather than a second workspace. -->
-      <div v-if="accounts.length > 1" class="dsh-chips" role="group" aria-label="Which account to read">
+         The same shape as Studio's channel strip — `.dsh-chip` with a `.dot`, the
+         pressed one carrying `main`'s role without the word — because two
+         account-bearing dashboards that switched accounts differently would be two
+         things to learn. Renamed, not reinvented: Studio switches a *channel*, Threads
+         switches an *account*, so the dot is the whole of the difference here.
+
+         Two things this row must survive:
+           · **It stays outside the error block.** Being able to read the other account
+             is the useful move exactly when one account refuses, and when the picker
+             lived inside the success branch a dead account was the one state it
+             disappeared in.
+           · **A refused account keeps its place** and says `refused` in red, the same
+             way a refused GitHub login does — removing it would hide which one broke.
+             Its chip is `aria-disabled` but still pressable, because the person's way
+             out is to pick the account that answers. -->
+    <div v-if="accounts.length > 1" class="dsh-bar">
+      <div class="dsh-chips" role="group" aria-label="Which account to read">
         <button
           v-for="row in accounts"
           :key="row.localpart"
           type="button"
           class="dsh-chip"
           :aria-pressed="row.localpart === threads.account ? 'true' : 'false'"
-          :title="`Read @${row.localpart}`"
+          :aria-disabled="chipOf(row) ? 'true' : null"
+          :title="chipOf(row) || `Read @${row.localpart}`"
           @click="pick(row.localpart)"
-        >@{{ row.localpart }}</button>
+        >
+          <i
+            class="dot"
+            :data-on="chipOf(row) ? '2' : row.localpart === threads.account ? '1' : '0'"
+            aria-hidden="true"
+          ></i>@{{ row.localpart }}
+          <span v-if="chipOf(row)" class="n">refused</span>
+        </button>
       </div>
+    </div>
+
+    <div v-if="threads.problem" class="dsh-err" role="alert">
+      <b>Threads could not be read.</b>
+      <p>{{ threads.problem }}</p>
+      <div class="dsh-err-act">
+        <button class="btn btn-sm" type="button" :disabled="threads.reading" @click="refresh">Try again</button>
+        <!-- Only when another account could answer instead: a `Read @x` for the
+             account that just failed is a button that would do nothing new. -->
+        <button
+          v-if="alternative"
+          class="btn btn-sm btn-ghost"
+          type="button"
+          :disabled="threads.reading"
+          @click="pick(alternative)"
+        >Read @{{ alternative }}</button>
+        <button v-if="accounts.length" class="btn btn-sm btn-ghost" type="button" @click="goOverview">
+          Fix the account
+        </button>
+      </div>
+    </div>
+
+    <div v-if="!threads.problem" class="dsh-bar">
       <div class="dsh-when">
         <span>Last 30 days<template v-if="windowText"> · {{ windowText }}</template></span>
         <span v-if="threads.account" class="sep" aria-hidden="true">·</span>

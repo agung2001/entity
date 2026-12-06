@@ -40,6 +40,10 @@ export const threads = reactive({
   reading: false,
   /* the sentence to print instead of numbers, or '' */
   problem: '',
+  /* Which accounts refused, by localpart. The tab keeps one account on screen but
+     still has to say that the *other* one is the reason a picker is worth pressing —
+     a chip with no word on it sent people to a dead read twice. */
+  problemOf: {},
 })
 
 /** The accounts a read may use: the connected ones, in the store's order. */
@@ -109,12 +113,16 @@ export async function readReport({ account = threads.account, days = 30, force =
     }
     threads.readAt = String(answer?.readAt || '')
     threads.problem = ''
+    delete threads.problemOf[account]
     again = paintedStale(threads, answer, { force })
   } catch (problem) {
     threads.readAt = ''
     threads.posts = []
     threads.daily = []
     threads.problem = String(problem?.message || problem)
+    /* Remembered against the account that refused, so the chip can say so. Cleared
+       on the next good read of that account, below. */
+    if (account) threads.problemOf[account] = threads.problem
   } finally {
     threads.reading = false
   }

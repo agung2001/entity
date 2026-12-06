@@ -80,7 +80,20 @@ async function get(path, token, params = {}) {
     throw coded('threads-upstream', 'Threads did not answer within 20 seconds.')
   }
   const raw = await response.text().catch(() => '')
-  if (!response.ok) throw coded('threads-upstream', saidOf(raw, response.status))
+  if (!response.ok) {
+    /* Meta's 190 is the one refusal that is about **this token** and not about the
+       request: the credential is no longer the current one for the account. The code
+       is what a caller may act on — `_shared.withFreshToken` retries once, and only
+       when the store now holds a token a newer paste put there; the message is still
+       Meta's own sentence, because that is what a person reads. */
+    let code = 'threads-upstream'
+    try {
+      if (JSON.parse(raw)?.error?.code === 190) code = 'threads-token'
+    } catch {
+      /* a non-JSON error page is not a token verdict */
+    }
+    throw coded(code, saidOf(raw, response.status))
+  }
   try {
     const parsed = JSON.parse(raw)
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}

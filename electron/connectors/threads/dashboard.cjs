@@ -13,7 +13,8 @@
  * post that did not answer is left out of the report, and a window where *no* post
  * answered is a refusal with a sentence rather than an empty table.
  */
-const { accessToken } = require('../_shared.cjs')
+const { withFreshToken } = require('../_shared.cjs')
+const oauthAccounts = require('../../oauth-accounts.cjs')
 const { createStore } = require('../_read-cache.cjs')
 const {
   text,
@@ -41,6 +42,21 @@ const cache = createStore({ ttlMs: CACHE_MS, slots: CACHE_KEYS })
 /* A month of posts is a list, not an archive: past fifty the insight calls become the
    hourly budget rather than the report. */
 const POSTS = 50
+
+/**
+ * Record what a read just proved — **only when it is news**.
+ *
+ * `markRow` rewrites `oauth-accounts.json` and stamps `refreshedAt`, which the card
+ * prints as `refreshed X ago`. A dashboard read is not a paste: stamping it on every
+ * refresh would turn that line into "last tab visit" and rewrite the store on a read
+ * path. So the row is touched on a **transition** and left alone otherwise, and
+ * `Test all accounts` keeps its own habit of stamping every checked row.
+ */
+function noteRead(localpart, ok) {
+  const row = (oauthAccounts.list().threads || []).find((entry) => entry.localpart === localpart)
+  const status = ok ? 'connected' : 'needs sign-in'
+  if (row && row.status !== status) oauthAccounts.markRow('threads', localpart, ok)
+}
 
 /* A row with no account is a programming error, not a person's: the pane and the
    mention both always name one. */
@@ -73,31 +89,57 @@ async function read({ account, days = 30, force = false } = {}) {
   const held = cache.answer(key, { force })
   if (held) return held
 
-  const token = await accessToken('threads', localpart)
   const since = windowSince(span)
-  const recent = await recentPosts(token, { limit: POSTS })
-  /* The window is a filter over the posts the API already returned, newest first:
-     Threads' `since` parameter is not honoured by every version of the endpoint, and
-     a total about a month therefore cannot depend on it. */
-  const inside = recent
-    .filter((post) => post.timestamp.slice(0, 10) >= since)
-    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-  const counted = await Promise.all(
-    inside.map(async (post) => {
-      try {
-        return rowOf(post, await postInsights(token, post.id))
-      } catch {
-        return null
-      }
-    }),
-  )
+  /* Every Graph read of one attempt goes through the same retry, and a retry starts at
+     the top: a token Meta refuses refuses the whole read, not the one call, so the
+     second attempt asks for the posts again with the re-pasted token. Reusing the post
+     list from the failed attempt would report a month listed under one token against
+     counts read with another.
+     `inside` and `counted` live outside the callback because the loop below reads them
+     after it, and the catch is on the *read*: a token that would not even mint never
+     gets as far as one. */
+  let inside = []
+  let counted = []
+  try {
+    await withFreshToken('threads', localpart, async (token) => {
+      const recent = await recentPosts(token, { limit: POSTS })
+      /* The window is a filter over the posts the API already returned, newest first:
+         Threads' `since` parameter is not honoured by every version of the endpoint, and
+         a total about a month therefore cannot depend on it. */
+      inside = recent
+        .filter((post) => post.timestamp.slice(0, 10) >= since)
+        .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      counted = await Promise.all(
+        inside.map(async (post) => {
+          try {
+            return rowOf(post, await postInsights(token, post.id))
+          } catch {
+            return null
+          }
+        }),
+      )
+    })
+  } catch (problem) {
+    /* A token that was dead **and** that no re-paste has replaced: the account, not
+       this tab, is what needs fixing — so the row says so instead of claiming
+       `connected` while every read answers `OAuthException`. */
+    noteRead(localpart, false)
+    throw problem
+  }
   const posts = counted.filter(Boolean)
   if (!posts.length && inside.length) {
+    /* The token answered `/me/threads` and was refused `/insights` on every post:
+       that is a scope the grant does not carry, not a post that said nothing. */
+    noteRead(localpart, false)
     throw coded(
       'threads-upstream',
       `Threads listed ${inside.length} post${inside.length === 1 ? '' : 's'} for @${localpart} in the last ${span} days but refused the counts for every one — the token may not include the insights scope.`,
     )
   }
+  /* A read that answered puts the row back: a token re-pasted on Overview heals the
+     account without anyone having to remember to press `Test all accounts`. Written
+     only on the transition, so a healthy refresh does not restamp `refreshed X ago`. */
+  noteRead(localpart, true)
 
   const totals = { posts: posts.length, ...sumMetrics(posts) }
   const window = { since, until: new Date().toISOString().slice(0, 10) }

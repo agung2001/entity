@@ -1380,6 +1380,37 @@ async function refresh(connector, config, connectorId, entry) {
   return { ok, reason }
 }
 
+/**
+ * Renew one grant of a token-only provider **and throw** when the provider refuses.
+ *
+ * `refreshOne` answers a verdict because `Test all accounts` prints one. A reader
+ * mid-read needs the opposite: the failure, so it can stop and say so. The row is
+ * marked for the same reason — a renewal that fails is the moment an account stops
+ * being `connected`, and the card's whole job is to say which one.
+ *
+ * Only the token-only shape (`tokenRefresh`) is a renewal here: every other provider
+ * renews with a client, and a reader that wants that calls `refresh()`.
+ */
+async function renewFor(connector, localpart) {
+  const provider = providerOf(connector)
+  const config = providerConfig(provider)
+  if (!config?.tokenRefresh) {
+    throw new Error(`@${connector}:${localpart} has no token-only renewal.`)
+  }
+  const token = secrets.tokenFor({ connector, localpart })
+  if (!token?.refreshToken) {
+    throw new Error(`@${connector}:${localpart} has no token to renew.`)
+  }
+  try {
+    const answer = await renewWithToken(config, provider, connector, localpart, token)
+    markRow(connector, localpart, true)
+    return answer
+  } catch (problem) {
+    markRow(connector, localpart, false)
+    throw problem
+  }
+}
+
 /** One stored grant's refresh. `token` carries its own `channel`, so the renewed
  *  access token is written back to the key it was read from. */
 async function refreshOne(config, connectorId, localpart, token) {
@@ -1387,8 +1418,7 @@ async function refreshOne(config, connectorId, localpart, token) {
   /* The token-only shape pays no client: that is the whole point of it. */
   if (config.tokenRefresh) {
     try {
-      const provider = providerOf(connectorId)
-      await renewWithToken(config, provider, connectorId, localpart, token)
+      await renewFor(connectorId, localpart)
       return { ok: true, reason: 'refresh_ok' }
     } catch (problem) {
       return { ok: false, reason: text(problem?.message || 'refresh_failed', 80) }
@@ -1693,4 +1723,6 @@ module.exports = {
   /* read by the mention resolvers */
   accessTokenFor,
   connectedAccounts,
+  /* `connected` vs `needs sign-in`, written by the one read that just proved it */
+  markRow,
 }

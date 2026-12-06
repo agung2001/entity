@@ -76,6 +76,36 @@ function forgetToken(connector, localpart) {
   }
 }
 
+/**
+ * A read, with the one retry a **re-pasted** token earns.
+ *
+ * A Threads token is the whole credential, and the ordinary repair is to paste a new
+ * one on Overview. `adopt` writes that new token to the store — but the read path holds
+ * the previous one in `tokenCache` for fifty minutes, so the tab kept answering
+ * `OAuthException` for up to an hour after a paste that had already worked. Nothing
+ * called `forgetToken`, which was written for exactly this.
+ *
+ * So a refusal Meta blames on *this token* (`code: '<connector>-token'`) buys **one**
+ * retry, and only when the store now holds a *different* token: that is a re-paste, and
+ * the retry is the paste taking effect. When the store holds the same token there is
+ * nothing new to try, and the refusal is reported as-is rather than refreshed into a
+ * second identical no — a dead grant is fixed by a person, not by a loop.
+ */
+async function withFreshToken(connector, localpart, run) {
+  const first = await accessToken(connector, localpart)
+  try {
+    return await run(first)
+  } catch (problem) {
+    if (problem?.code !== `${connector}-token`) throw problem
+    /* Read the store directly: the cache is the thing under suspicion. */
+    const stored = await oauthAccounts.accessTokenFor(connector, localpart)
+    const next = String(stored?.accessToken || stored || '')
+    if (!next || next === first) throw problem
+    forgetToken(connector, localpart)
+    return await run(next)
+  }
+}
+
 /** The connector id a resolver kind reads accounts from (`drive` → `google-drive`). */
 const CONNECTOR_OF = { drive: 'google-drive', calendar: 'google-calendar' }
 const connectorOfKind = (kind) => CONNECTOR_OF[kind] || kind
@@ -216,6 +246,7 @@ function queryInsert(text, max = 60) {
 module.exports = {
   TOKEN_TTL_MS,
   accessToken,
+  withFreshToken,
   forgetToken,
   connectorOfKind,
   accountsOf,
