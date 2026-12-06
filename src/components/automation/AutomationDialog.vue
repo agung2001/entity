@@ -1,6 +1,8 @@
 <script setup>
 /**
- * New automation — one dialog, two branches (§2.3).
+ * An automation's form — one dialog, two branches (§2.3), and **one surface for
+ * both verbs**: the page's properties panel opens this on a record, the list opens
+ * it empty, and the fields cannot drift into two ideas of an automation.
  *
  * The five fields are the whole object: a name, the entity the turn runs as, the
  * prompt that turn is sent, a reason to start it, and where the answer goes. The
@@ -9,8 +11,9 @@
  *
  * `Esc`, the scrim and `.mo-x` all call the same `close()`, through the one
  * dismiss stack (`useDialogDismiss`); the picker inside pushes its own entry, so
- * one `Esc` closes the menu and the next closes the dialog. The form is not live:
- * nothing exists until `Create`, which is what the foot says.
+ * one `Esc` closes the menu and the next closes the dialog. A create is not live:
+ * nothing exists until the foot's verb, which is what the foot says. An edit is a
+ * patch of the same fields, and the foot names the one thing it writes.
  *
  * The entity field is the app's own picker (`PickMenu` with `icons="entity"`), not
  * a second one written here: an entity is a face everywhere, and a native select
@@ -23,27 +26,38 @@ import SlashComposer from '@/components/SlashComposer.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
+import ModelInput from '@/components/ModelInput.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { SAMPLES } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { canFire, CATCH_UP_WINDOWS, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 import { entityChoices } from '@/stores/automations'
+import { loadFleet, machineChoices } from '@/stores/fleet'
+import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
 
 const props = defineProps({
   workspace: { type: String, default: '' },
   /** a starting point from the empty state — prefill, never create */
   template: { type: Object, default: null },
+  /** the record this form edits; `null` and the dialog creates one */
+  automation: { type: Object, default: null },
   /** names already in use: the rotate confirmation asks a person to type one */
   taken: { type: Array, default: () => [] },
   /** the write, owned by the page so it can close this surface first (§F3). A
       function prop rather than an event: the dialog has to *await* it to know
       whether the form was refused, and `emit` returns nothing. */
   create: { type: Function, required: true },
+  /** the same shape, for the record this dialog was opened on */
+  update: { type: Function, default: null },
 })
-const emit = defineEmits(['close', 'created'])
+const emit = defineEmits(['close', 'created', 'saved'])
 
-const seed = props.template
+const editing = computed(() => Boolean(props?.automation))
+/* The one record that seeds the form: a sample, or the automation being edited. A
+   sample fills the five fields; the entity is the one it leaves alone, because a
+   sample names a job and this workspace names who runs it. */
+const seed = props?.automation || props?.template
 const allDays = WEEKDAYS.map((day) => day.n)
 const seedDays = seed?.trigger?.days?.kind === 'weekly' ? [...seed.trigger.days.daysOfWeek] : allDays
 
@@ -59,6 +73,8 @@ const form = reactive({
   catchUp: seed?.catchUp !== false,
   catchUpWindow: seed?.catchUpWindow ?? 24,
   icon: seed?.icon || '📝',
+  model: seed?.model || '',
+  machine: seed?.machine || 'local',
   kind: seed?.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
   schedule: {
     time: seed?.trigger?.time?.kind === 'at' ? seed.trigger.time.time : DEFAULT_TIME,
@@ -85,7 +101,9 @@ const name = computed(() => form.name.trim())
 const windows = CATCH_UP_WINDOWS.filter(Boolean).concat(0)
 const windowWords = computed(() => (Number(form.catchUpWindow) === 0 ? 'any time' : `${form.catchUpWindow} h`))
 const duplicate = computed(
-  () => Boolean(name.value) && props.taken.some((entry) => String(entry).toLowerCase() === name.value.toLowerCase()),
+  () =>
+    Boolean(name.value) &&
+    props.taken.some((entry) => String(entry).toLowerCase() === name.value.toLowerCase()),
 )
 const scheduleTrigger = computed(() => ({
   kind: 'schedule',
@@ -113,6 +131,21 @@ const complete = computed(
 
 /* The goal's own options, field for field — one list, shared with the page's edit. */
 const entities = entityChoices
+/* A record's own field is `''` for "this machine"; the picker names it `local`,
+   which is how the fleet does (`src/stores/fleet.js`), and the write maps it back. */
+const machines = computed(() =>
+  machineChoices.value.map((entry) => ({ id: entry.remote ? entry.id : 'local', label: entry.label, meta: entry.meta })),
+)
+/* the machine field's list is the fleet's; a create that never opened it still
+   reads the one entry the dialog can name without a probe */
+loadFleet().catch(() => {})
+const harness = computed(
+  () => hub.agents.find((entry) => entry.name === form.entity)?.harness || '',
+)
+const modelChoices = computed(() => harnesses.models[harness.value]?.models || [])
+/* The suggestion list is a hint, not a whitelist: the harness keeps changing its
+   models, and an edit must open with the one the record already carries. */
+watch(harness, (id) => loadModels(id).catch(() => {}), { immediate: true })
 
 /* The roster can land after the dialog opens; the default fills in then, and only
    while nobody has picked anything. */
@@ -190,6 +223,22 @@ function onPrompt(value) {
 }
 
 const dirty = computed(() => {
+  if (editing.value) {
+    const now = trigger.value
+    return (
+      name.value !== seed.name ||
+      form.entity !== seed.entity ||
+      form.prompt !== seed.prompt ||
+      form.output !== seed.output ||
+      form.icon !== seed.icon ||
+      form.model !== (seed.model || '') ||
+      form.machine !== (seed.machine || 'local') ||
+      form.catchUp !== (seed.catchUp !== false) ||
+      Number(form.catchUpWindow) !== (Number(seed.catchUpWindow) || 24) ||
+      now.kind !== seed.trigger?.kind ||
+      (now.kind === 'schedule' && now.time.time !== seed.trigger?.time?.time)
+    )
+  }
   if (!seed) return Boolean(name.value || form.entity || form.prompt.trim())
   return (
     name.value !== seed.name ||
@@ -199,7 +248,13 @@ const dirty = computed(() => {
   )
 })
 const why = computed(() =>
-  dirty.value ? 'Esc closes and nothing is kept · Create writes it' : 'Esc cancels · nothing exists until Create',
+  editing.value
+    ? dirty.value
+      ? 'Esc closes and nothing is kept · Save writes these fields'
+      : 'Esc closes · nothing changed yet'
+    : dirty.value
+      ? 'Esc closes and nothing is kept · Create writes it'
+      : 'Esc cancels · nothing exists until Create',
 )
 
 async function submit() {
@@ -211,9 +266,10 @@ async function submit() {
   }
   busy.value = true
   try {
-    /* the parent owns the write, so it can close this surface before the row
-       settles into its sorted position (§F3) */
-    const answer = await props.create({
+    /* One payload, both verbs: a create carries every field, an edit is the same
+       fields through `automations.update`. `machine` stays out of the create — that
+       door has never written one — and an edit sends '' for this machine. */
+    const payload = {
       name: name.value,
       entity: form.entity,
       prompt: form.prompt,
@@ -221,15 +277,28 @@ async function submit() {
       catchUp: form.catchUp,
       catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
+      model: form.model,
       trigger: trigger.value,
-      createdBy: hub.session?.name || '',
-    })
-    const created = (answer?.automations || []).find((row) => row.name === name.value) || null
-    emit('created', created)
+    }
+    /* the parent owns the write, so it can close this surface before the row
+       settles into its sorted position (§F3) */
+    if (editing.value) {
+      const answer = await props.update?.({
+        ...payload,
+        machine: form.machine === 'local' ? '' : form.machine,
+      })
+      const saved = (answer?.automations || []).find((row) => row.id === seed.id) || null
+      emit('saved', saved)
+    } else {
+      const answer = await props.create({ ...payload, createdBy: hub.session?.name || '' })
+      const created = (answer?.automations || []).find((row) => row.name === name.value) || null
+      emit('created', created)
+    }
   } catch (problem) {
     /* A refused write keeps the dialog open and puts the message where the form
        is, never in the foot: the foot is a promise, not a place to report. */
-    failure.value = problem?.message || 'The automation was not written.'
+    failure.value =
+      problem?.message || (editing.value ? 'Those changes were not saved.' : 'The automation was not written.')
   } finally {
     busy.value = false
   }
@@ -251,7 +320,7 @@ function onFieldKey(event) {
   if (matchesShortcut('automation-create', event)) {
     event.preventDefault()
     event.stopPropagation()
-    if (complete.value && !busy.value) submit()
+    if (complete.value && !busy.value && !editing.value) submit()
     return
   }
   const target =
@@ -333,8 +402,8 @@ onMounted(() =>
       @keydown.capture="onFieldKey"
     >
       <header class="mo-head">
-        <h2 id="automation-t">New automation</h2>
-        <p>A saved turn with a reason to start it.</p>
+        <h2 id="automation-t">{{ editing ? 'Edit automation' : 'New automation' }}</h2>
+        <p>{{ editing ? 'One save writes every field on this sheet.' : 'A saved turn with a reason to start it.' }}</p>
         <button class="mo-x" type="button" aria-label="Close" @click="close">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -346,7 +415,9 @@ onMounted(() =>
         <!-- A bar, not a sentence with a link glued to the end: the door to the six
              starting points is a control with its own row, so the subtitle stays one
              clean line and the affordance is where a person looks for one. -->
-        <div class="samples-bar">
+        <!-- The samples are the empty form's starting points; a record already has
+             every field, so the bar would be a second thing to read on an edit. -->
+        <div v-if="!editing" class="samples-bar">
           <button
             class="btn btn-sm"
             type="button"
@@ -384,7 +455,7 @@ onMounted(() =>
 
         <div v-if="failure" class="errbar" role="status">
           <div>
-            <b>The automation was not written</b>
+            <b>{{ editing ? 'Those changes were not saved' : 'The automation was not written' }}</b>
             <p>{{ failure }}</p>
           </div>
         </div>
@@ -457,6 +528,21 @@ onMounted(() =>
           <span v-else class="hint">
             The turn runs in this entity's own directory, with its own instructions.
           </span>
+        </div>
+
+        <!-- The two fields the properties panel used to keep to itself. An override
+             is the one part of the turn an automation owns; the harness and its
+             instructions stay the entity's, so empty is the honest default. -->
+        <div class="fld">
+          <label>Model</label>
+          <ModelInput v-model="form.model" :options="modelChoices" label="Model" />
+          <span class="hint">Empty means the entity's own model.</span>
+        </div>
+
+        <div v-if="editing" class="fld">
+          <label>Machine</label>
+          <PickMenu v-model="form.machine" class="field-select" head="Machine" icons="machine" :options="machines" />
+          <span class="hint">This machine, or an ssh host from your fleet.</span>
         </div>
 
         <div class="fld">
@@ -613,10 +699,11 @@ onMounted(() =>
           class="btn btn-primary"
           type="button"
           :disabled="!complete || busy"
-          :title="`Create (${keys.create})`"
+          :title="editing ? 'Save' : `Create (${keys.create})`"
           @click="submit"
         >
-          {{ busy ? 'Creating…' : 'Create' }} <kbd class="btn-kbd">{{ keys.create }}</kbd>
+          <template v-if="editing">{{ busy ? 'Saving…' : 'Save' }}</template>
+          <template v-else>{{ busy ? 'Creating…' : 'Create' }} <kbd class="btn-kbd">{{ keys.create }}</kbd></template>
         </button>
       </footer>
     </div>

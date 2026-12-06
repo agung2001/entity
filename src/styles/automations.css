@@ -1819,48 +1819,43 @@
    word eight times and pushed the two columns that differ into the margins. The
    head and the rows are the list's grammar — `.ahead` over `.arow` — so the log
    reads as part of this page rather than a table inside a panel. */
-/* the edit form: one column of labelled controls, in the panel it replaces */
-.automations-page .pedit .pf {
-  display: grid;
-  gap: 5px;
-  margin: 0 0 12px;
+/* A property that opens the form is a button: the whole value is the target, so
+   a person does not have to aim at the word. It keeps the `dd` voice it had. */
+.automations-page .prop-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.automations-page .pedit .pf > span,
-.automations-page .pedit .pf > label {
+.automations-page .prop dd.mono .prop-open {
   font-family: var(--mono);
   font-size: var(--fs-micro);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--ink-2);
 }
-.automations-page .pedit .pf-h {
+.automations-page .prop-open:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.automations-page .prop-open:disabled {
+  cursor: default;
+}
+.automations-page .prop-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.automations-page .prop-sub {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
   font-size: var(--fs-micro);
-  letter-spacing: 0;
-  text-transform: none;
   color: var(--muted);
-}
-.automations-page .pedit .acct-input {
-  width: 100%;
-  height: 36px;
-}
-.automations-page .pedit .sched {
-  margin-top: 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-}
-.automations-page .pedit .pf-err {
-  margin: 0 0 10px;
-  font-size: var(--fs-secondary);
-  color: var(--danger);
-}
-.automations-page .pedit .pf-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
 }
 .automations-page .runs {
   --rt: 132px minmax(0, 1fr) 138px 72px;
