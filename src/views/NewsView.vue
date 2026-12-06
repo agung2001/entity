@@ -782,51 +782,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <h2 id="news-items-head" class="sr-only">{{ itemsHead }}</h2>
 
                 <!-- One set, two drawings. `paged` is the same slice in both: the
-                     mode changes what a row becomes, never what it says. -->
-                <ul v-if="view === 'grid'" class="nv-grid">
-                <template v-if="skel">
-                  <li v-for="n in 9" :key="`skg${n}`" aria-hidden="true">
-                    <div class="nv-card">
+                     mode changes what a row becomes, never what it says. Cold is
+                     always the list's shape — one lead block and five rows is what
+                     the read is about to draw, whichever mode is selected. -->
+                <ul v-if="view === 'grid' && !skel" class="nv-grid">
+                  <li v-for="row in paged" :key="`${row.feedId}-${row.rank}`">
+                    <component :is="cardIs(row)" class="nv-card" v-bind="cardLink(row)" :title="row.title">
                       <p class="nv-top">
-                        <span class="dsh-skel" style="width: 16px; height: 16px"></span>
-                        <span class="dsh-skel" style="width: 72px; height: 9px"></span>
-                        <span class="tm dsh-skel" style="width: 44px; height: 9px"></span>
+                        <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
+                        <span class="fl">{{ row.feed }}</span>
+                        <span class="tm">{{ ago(row.published) }}</span>
                       </p>
-                      <h3><span class="dsh-skel" style="width: 88%; height: 11px"></span></h3>
-                      <span v-if="tab === 'trends'" class="nv-meter"><i style="width: 40%"></i></span>
-                      <p class="foot"><span class="dsh-skel" style="width: 104px; height: 9px"></span></p>
-                    </div>
+                      <h3>{{ row.title }}</h3>
+                      <!-- The rank and the figure are already printed below; this is
+                           the same volume, drawn, so rising rows read as a shape. -->
+                      <span v-if="tab === 'trends'" class="nv-meter" aria-hidden="true"><i :style="{ width: volumeWidth(row) }"></i></span>
+                      <p class="foot">
+                        <template v-if="tab === 'trends'">
+                          rank {{ row.rank }} · volume
+                          <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
+                        </template>
+                        <!-- The store's `provenance` is the feed's own label on an RSS
+                             row, so printing both read `BBC World · BBC World`. The
+                             kind is what the second slot is for (spec §5). -->
+                        <template v-else>{{ row.feed }} · rss</template>
+                      </p>
+                    </component>
                   </li>
-                </template>
-                <li v-for="row in skel ? [] : paged" :key="`${row.feedId}-${row.rank}`">
-                  <component :is="cardIs(row)" class="nv-card" v-bind="cardLink(row)" :title="row.title">
-                    <p class="nv-top">
-                      <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
-                      <span class="fl">{{ row.feed }}</span>
-                      <span class="tm">{{ ago(row.published) }}</span>
-                    </p>
-                    <h3>{{ row.title }}</h3>
-                    <!-- The rank and the figure are already printed below; this is
-                         the same volume, drawn, so rising rows read as a shape. -->
-                    <span v-if="tab === 'trends'" class="nv-meter" aria-hidden="true"><i :style="{ width: volumeWidth(row) }"></i></span>
-                    <p class="foot">
-                      <template v-if="tab === 'trends'">
-                        rank {{ row.rank }} · volume
-                        <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
-                      </template>
-                      <!-- The store's `provenance` is the feed's own label on an RSS
-                           row, so printing both read `BBC World · BBC World`. The
-                           kind is what the second slot is for (spec §5). -->
-                      <template v-else>{{ row.feed }} · rss</template>
-                    </p>
-                  </component>
-                </li>
-              </ul>
+                </ul>
 
               <!-- The list: one lead band for the newest item, then one row per
                    item. Both are drawn by `cardIs`/`cardLink`, so the lead and the
-                   rows can never disagree about where a click goes. -->
-              <template v-else>
+                   rows can never disagree about where a click goes. Zero rows draw
+                   neither — the `.cxn-empty` line above already said why. -->
+              <template v-else-if="skel || paged.length">
                 <!-- Cold is the same shape as warm: one lead block, five rows. -->
                 <div v-if="skel" class="lead" aria-hidden="true">
                   <p class="lead-kicker">
@@ -838,7 +827,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 </div>
 
                 <component
-                  v-else
+                  v-else-if="paged.length"
                   :is="cardIs(paged[0])"
                   class="lead"
                   v-bind="cardLink(paged[0])"

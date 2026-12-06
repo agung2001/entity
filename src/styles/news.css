@@ -192,7 +192,6 @@
   display: grid;
   gap: 14px;
   align-content: start;
-  order: 2;
 }
 .panel {
   padding: 12px;
