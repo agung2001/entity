@@ -213,7 +213,7 @@ export const stampRun = (id, runId, workspace, extra = {}) =>
 export const automationById = (id) =>
   automations.items.find((entry) => entry.id === String(id || '')) || null
 
-/** The filter's four numbers, in the order the seg draws them. */
+/** The filter's five numbers, in the order the seg draws them. */
 export function statusCounts() {
   const rows = automations.items
   const count = (name) => rows.filter((row) => row.status === name).length
@@ -222,6 +222,8 @@ export function statusCounts() {
     active: count('active') - rows.filter((row) => row.blocked).length,
     paused: count('paused'),
     blocked: rows.filter((row) => row.blocked).length,
+    /* all three causes: the bar counts every firing the promise did not keep. */
+    missed: rows.filter((row) => owedFiring(row)?.cause).length,
     archived: count('archived'),
   }
 }

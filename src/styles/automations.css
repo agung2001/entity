@@ -263,6 +263,17 @@
   font-style: normal;
   color: var(--muted);
 }
+/* the two facts that are not a duration: a firing owed (`late`) and one the
+   automation already discharged (`caught`) */
+.automations-page .c-last .when em.is-late {
+  color: var(--late);
+}
+.automations-page .c-last .when em.is-caught {
+  color: var(--ink-2);
+}
+.automations-page .arow.is-late {
+  box-shadow: inset 2px 0 0 var(--late);
+}
 .automations-page .c-last .state {
   display: inline-flex;
 }
@@ -303,6 +314,25 @@
 .automation-dialog .tag[data-st='archived'] {
   color: var(--muted);
   background: transparent;
+}
+/* Missed is neither a fault (`--danger`, the dashed edge) nor a live fill
+   (`--accent`, the amber chip): a solid late edge and a dot, because it is a
+   promise that broke and is still owed. */
+.automations-page .tag[data-st='missed'],
+.automation-dialog .tag[data-st='missed'] {
+  color: var(--late);
+  background: transparent;
+  border: 1px solid var(--late-edge);
+  padding-left: 4px;
+  gap: 4px;
+}
+.automations-page .tag[data-st='missed']::before,
+.automation-dialog .tag[data-st='missed']::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* ── the row's menu ───────────────────────────────────────────────────── */
@@ -556,6 +586,39 @@
 }
 .automations-page .notebar .grow-r {
   margin-left: auto;
+}
+/* The counted bar. No button and no verb: the recovery is the automation's own
+   job, and a button here would be the failure this deletes. */
+.automations-page .notebar.late {
+  align-items: flex-start;
+  border: 1px solid var(--late-edge);
+  background: color-mix(in oklab, var(--late-soft) 56%, var(--surface));
+  box-shadow: inset 2px 0 0 var(--late);
+}
+.automations-page .notebar.late svg {
+  margin-top: 2px;
+  color: var(--late);
+}
+.automations-page .notebar.late .nb-b {
+  flex: 1;
+  min-width: 0;
+}
+.automations-page .notebar.late .nb-b b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+}
+.automations-page .notebar.late .nb-b span {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+/* the reason, one line lower, once the last-run column is gone */
+.automations-page .trg-late {
+  display: none;
 }
 .automations-page .pempty {
   margin: 0;
@@ -2236,6 +2299,13 @@
   .automations-page .c-agent,
   .automations-page .c-last {
     display: none;
+  }
+  .automations-page .trg-late {
+    display: block;
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: var(--fs-micro);
+    color: var(--late);
   }
 }
 

@@ -28,7 +28,7 @@ import VoxelMark from '@/components/VoxelMark.vue'
 import { isEditable } from '@/lib/dom'
 import { stampOf } from '@/lib/schedule'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { triggerLine } from '@/lib/schedule'
+import { lastRunText, owedFiring, triggerLine } from '@/lib/schedule'
 import { SAMPLES } from '@/lib/automationSamples'
 import { ARTIFACT_RULE } from '@/lib/runlog'
 import {
@@ -55,6 +55,7 @@ const FILTERS = [
   { id: 'active', label: 'Active' },
   { id: 'paused', label: 'Paused' },
   { id: 'blocked', label: 'Blocked' },
+  { id: 'missed', label: 'Missed' },
 ]
 const filter = ref('all')
 const query = ref('')
@@ -68,10 +69,38 @@ const fresh = ref('')
 const deleting = ref(null)
 
 const counts = computed(() => statusCounts())
+/* The three ways the promise breaks, counted apart because each has a different
+   repair — and none of them gets a button here: the repair is the automation's. */
+const missed = computed(() => {
+  const groups = { no_machine: 0, skipped: 0, too_old: 0, total: 0 }
+  let window = 0
+  for (const row of automations.items) {
+    const cause = owedFiring(row)?.cause
+    if (!cause) continue
+    groups[cause] += 1
+    groups.total += 1
+    if (cause === 'too_old') {
+      const hours = Number(row.catchUpWindow)
+      window = window ? Math.min(window, hours) : hours
+    }
+  }
+  /* the records that are too old share a window in practice; if they disagree,
+     the smallest is the one that is true for all of them. */
+  return { ...groups, window: window || 24 }
+})
+const missedBits = computed(() => {
+  const m = missed.value
+  const bits = []
+  if (m.no_machine) bits.push(`${m.no_machine} ${m.no_machine === 1 ? 'needs' : 'need'} a machine`)
+  if (m.skipped) bits.push(`${m.skipped} ${m.skipped === 1 ? 'has' : 'have'} catch up off`)
+  if (m.too_old) bits.push(`${m.too_old} ${m.too_old === 1 ? 'is' : 'are'} older than the ${m.window} h window`)
+  return bits.join(' · ')
+})
 const rows = computed(() =>
   automations.items.filter((row) => {
     if (filter.value === 'all') return true
     if (filter.value === 'blocked') return row.blocked
+    if (filter.value === 'missed') return Boolean(owedFiring(row)?.cause)
     if (filter.value === 'active') return row.status === 'active' && !row.blocked
     return row.status === filter.value
   }),
@@ -97,8 +126,8 @@ const activePct = computed(() =>
 const meterFoot = computed(() => {
   if (reading.value) return '—'
   if (!counts.value.all) return 'no automation yet'
-  if (!counts.value.blocked) return `${counts.value.paused} paused`
-  return `${counts.value.blocked} blocked · needs a machine`
+  if (!counts.value.blocked && !counts.value.missed) return `${counts.value.paused} paused`
+  return `${counts.value.blocked} blocked · ${counts.value.missed} missed`
 })
 const nextFiring = computed(() => {
   if (reading.value || automations.error) return '—'
@@ -116,7 +145,7 @@ const shown = computed(() => {
   const q = needle.value
   if (!q) return rows.value
   return rows.value.filter((row) =>
-    [row.name, row.entity, triggerLine(row).when, triggerLine(row).time, triggerLine(row).detail, row.status].some(
+    [row.name, row.entity, triggerLine(row).when, triggerLine(row).time, triggerLine(row).detail, row.status, lastRunText(row).detail].some(
       (field) => String(field || '').toLowerCase().includes(q),
     ),
   )
@@ -300,6 +329,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <dt>Active</dt>
             <dd><b>{{ dash(counts.active) }}</b> · {{ dash(counts.paused) }} paused</dd>
           </div>
+          <div v-if="!reading && counts.missed">
+            <dt>Missed</dt>
+            <dd><b>{{ counts.missed }}</b> {{ word(counts.missed, 'row', 'rows') }}</dd>
+          </div>
           <div v-if="!reading && counts.blocked">
             <dt>Blocked</dt>
             <dd><b>{{ counts.blocked }}</b> {{ word(counts.blocked, 'row needs', 'rows need') }} a machine</dd>
@@ -425,6 +458,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
                 every row, archived included.
               </template>
             </p>
+          </div>
+
+          <div v-if="missed.total" class="notebar late" role="status">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.6" />
+              <path d="M8 7.2v3.4M8 5.4v.1" />
+            </svg>
+            <div class="nb-b">
+              <b>{{ missed.total === 1 ? 'One firing was missed and not caught up.' : `${missed.total} firings were missed and not caught up.` }}</b>
+              <span>{{ missedBits }}</span>
+            </div>
           </div>
 
           <div v-if="counts.blocked" class="notebar" role="status">

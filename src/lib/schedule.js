@@ -429,8 +429,13 @@ export function duration(ms) {
  * there is no duration. Never `null`, never `Never`, never a raw ISO stamp.
  */
 export function lastRunText(record, now = new Date()) {
+  const owed = owedFiring(record, now)
   if (record?.blocked === true || record?.status === 'blocked') {
-    return { when: '—', detail: 'needs a machine' }
+    /* a blocked row keeps its own words — nothing can run here — unless a firing
+       was actually missed, which is the fact this cell must not swallow. */
+    return owed?.cause
+      ? { when: '—', detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
+      : { when: '—', detail: 'needs a machine' }
   }
   const last = record?.lastRun
   if (!last || !last.at) return { when: '—', detail: 'never ran' }
@@ -450,9 +455,8 @@ export function lastRunText(record, now = new Date()) {
   if (Number.isFinite(Date.parse(last.caughtUpFrom || ''))) {
     return { when: stamp, detail: `caught up ${clockOf(last.caughtUpFrom)}`, caught: true }
   }
-  /* `blocked` returned above with its own words; here a cause is the record's own
-     answer (`skipped`) or the window's (`too_old`) winning over `ok · 41 s`. */
-  const owed = owedFiring(record, now)
+  /* a cause is the record's own answer (`skipped`) or the window's (`too_old`)
+     winning over `ok · 41 s`: the cell says what did not happen yet. */
   if (owed?.cause) return { when: stamp, detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
   const detail = last.ok === false
     ? `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
