@@ -65,13 +65,15 @@ const FOLDERS = [
   'github',
   'youtrack',
   'lynk',
-  /* The two credentialless feeds News reads. They are connectors like the rest —
+  /* The three credentialless feeds News reads. They are connectors like the rest —
      a row with a URL and no credential — so they install, list and uninstall with
      the same verbs; nothing here resolves a mention or answers a call. Kept last
-     because neither is something a workspace attaches on purpose on day one: a
-     person installs the one they want to read. */
+     because none is something a workspace attaches on purpose on day one: a person
+     installs the one they want to read. `entity-releases` is the exception a new
+     workspace gets for free — the app's own release notes. */
   'google-trends',
   'reddit',
+  'entity-releases',
   /* The one row that is a **paper index**: `rest`, no credential, and a mention that
      spends a real search. Listed with the credentialless ones because that is what it
      is — a `rest` row with no oauth and no pasted key, whose binding is the words

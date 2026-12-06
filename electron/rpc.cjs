@@ -237,7 +237,18 @@ function createRpc({
       const owner = user
         ? { name: user.name || user.username, email: user.email }
         : args?.owner || null
-      return workspaces.create({ ...args, owner })
+      const record = workspaces.create({ ...args, owner })
+      /* The one connector a workspace is given without asking: the app's own release
+         notes are what the News page is for, so a new workspace opens on something to
+         read instead of an empty state. A feed that cannot be installed must never
+         fail a workspace creation — the workspace still lists it in Connectors →
+         Built-in, where a person can install it by hand. */
+      try {
+        connectorStore.install({ workspace: record.id, id: 'entity-releases' })
+      } catch {
+        /* a feed that cannot be installed is not a failed workspace */
+      }
+      return record
     },
     'workspace.update': (args) => workspaces.update(args),
     'workspace.samples': () => workspaces.samples(),

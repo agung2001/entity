@@ -168,8 +168,9 @@ const showOrcaIcon = computed(() => !failed.value)
     </g>
   </svg>
 
+  <!-- The releases feed wears the mark of the repository it publishes. -->
   <svg
-    v-else-if="name === 'github'"
+    v-else-if="name === 'github' || name === 'entity-releases'"
     class="int-mark-svg int-mark-mono"
     :width="size"
     :height="size"
