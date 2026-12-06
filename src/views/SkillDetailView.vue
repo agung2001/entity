@@ -320,7 +320,7 @@ async function attach() {
         </button>
         <button
           v-else-if="item"
-          class="btn btn-sm btn-ink"
+          class="btn btn-sm btn-primary"
           type="button"
           :disabled="busy || attached"
           @click="attach"

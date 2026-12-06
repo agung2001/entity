@@ -16,18 +16,27 @@
  * The Add-a-task dialog is the shipped `TaskDialog`, opened by `New task`, by the
  * empty state and by its key; the strip above the table is the one-field fast
  * path, and the row's own dialog is where priority, effort, entity and date live.
+ *
+ * The page wears the goals roster's band — the entities index's cabinet, facts,
+ * search and segments — because Tasks and Goals are two inventories in one
+ * workspace. The table keeps its own `.bt` grid (a task row carries a tick, a
+ * priority, a goal, an entity and a menu), bounded with the head and the footer
+ * outside one scroller. No backdrop: an animation behind a table is a second
+ * thing to read.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
 import PickMenu from '@/components/PickMenu.vue'
+import UiIcon from '@/components/UiIcon.vue'
+import VoxelMark from '@/components/VoxelMark.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import TasksSubnav from '@/components/goal/TasksSubnav.vue'
 import { dialogDepth } from '@/composables/useDialog'
-import { PRIORITY_ORDER, daysTo, priorityWord, taskChatText } from '@/lib/goals'
+import { PRIORITY_ORDER, day, daysTo, priorityWord, taskChatText } from '@/lib/goals'
+import { isEditable } from '@/lib/dom'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { plural } from '@/lib/transfer'
 import { hub } from '@/stores/hub'
@@ -75,6 +84,8 @@ watch(
 const strip = ref('')
 const stripEl = ref(null)
 const stripFocused = ref(false)
+const searchEl = ref(null)
+const searchKey = shortcutLabel('inventory-search')
 const saving = ref(false)
 const ticked = ref(new Set())
 const tickError = ref('')
@@ -93,6 +104,34 @@ const newKey = shortcutLabel('task-new')
 onMounted(() => {
   if (!goals.loaded || goals.workspace !== workspace.value) loadGoals(workspace.value)
 })
+
+/* ── the page's measures ────────────────────────────────────────────────
+   A count that has not answered is a dash, never a zero. The coverage meter
+   counts the open rows: a task with no date is the one thing the calendar cannot
+   place, so that is the gap the cabinet states. */
+const folder = computed(() => (hub.workspacePath ? `${hub.workspacePath}/goals.json` : 'goals.json'))
+const closed = computed(() => closedTasks().length)
+const reading = computed(() => !goals.error && (goals.loading || !goals.loaded))
+const dash = (value) => (reading.value || goals.error ? '—' : value)
+const datedPct = computed(() =>
+  totals.value.open ? Math.round((totals.value.dated / totals.value.open) * 100) : 0,
+)
+const meterFoot = computed(() => {
+  if (reading.value) return '—'
+  if (!totals.value.open) return 'no open task'
+  if (!totals.value.undated) return 'every open task has a date'
+  return `${totals.value.undated} without a date`
+})
+const nextDue = computed(() => {
+  if (reading.value || goals.error) return '—'
+  const dates = openTasks()
+    .map(({ task }) => task.date)
+    .filter(Boolean)
+    .sort()
+  return dates.length ? day(dates[0]) : 'none'
+})
+const word = (n, one, many) => (n === 1 ? one : many)
+const goalCount = computed(() => openGoals().length)
 
 const goalOptions = computed(() => [
   { id: '', label: 'All goals', meta: `${openGoals().length}` },
@@ -259,12 +298,29 @@ async function submitNew(title, entity) {
 function onKey(event) {
   if (event.defaultPrevented) return
   if (dialogDepth()) return
-  const el = event.target
-  if (el instanceof Element && el.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (isEditable(event.target)) return
+  if (matchesShortcut('inventory-search', event)) {
+    event.preventDefault()
+    focusSearch()
+    return
+  }
   if (matchesShortcut('task-new', event)) {
     event.preventDefault()
     openNew()
   }
+}
+
+/* The same field every roster keeps: the catalog's key focuses it, and the id is
+   the app-wide `inventory-search`. */
+function focusSearch() {
+  const input = searchEl.value
+  if (!(input instanceof HTMLInputElement)) return
+  input.focus()
+  input.select()
+}
+
+function reload() {
+  loadGoals(workspace.value).catch(() => {})
 }
 
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -370,31 +426,101 @@ async function remove(row) {
 </script>
 
 <template>
-  <div class="view detail-view goals-stage">
-    <GoalBackdrop variant="sky" />
-    <TasksSubnav />
-    <div class="goals-page">
+  <div class="view detail-view">
+    <!-- The bar and the band are siblings under `.detail-view`: `directory.css`
+         hands every other child the reading measure and a 20px margin, so the bar
+         must stay outside the band to run the window's full width. -->
+    <TasksSubnav>
+      <template #actions>
+        <button
+          class="btn btn-sm"
+          type="button"
+          :disabled="goals.loading"
+          :title="`Read ${folder} again`"
+          @click="reload"
+        >
+          <UiIcon name="refresh" />
+          {{ goals.loading ? 'Reading…' : 'Reload' }}
+        </button>
+        <button class="btn btn-sm btn-primary" type="button" @click="openNew">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 3.5v9M3.5 8h9" />
+          </svg>
+          New task<span class="btn-kbd">{{ newKey }}</span>
+        </button>
+      </template>
+    </TasksSubnav>
 
-      <header class="page-head">
-        <div>
-          <div class="board-eyebrow">
-            Tasks <b aria-hidden="true">·</b>
-            {{ goals.loaded ? `${totals.open} open` : 'reading' }}
-            <template v-if="goals.loaded && totals.late"><b aria-hidden="true">·</b> {{ totals.late }} late</template>
-            <template v-if="goals.loaded && totals.undated"><b aria-hidden="true">·</b> {{ totals.undated }} no date</template>
+    <div class="ent-band goals-page tasks-band">
+      <!-- The cabinet, in the entities index's material: what the backlog holds,
+           one measure for the rows a date can place, and the facts as keys. -->
+      <section class="ent-hero" aria-labelledby="tasks-title">
+        <div class="ent-hero-id">
+          <span class="ent-crest" aria-hidden="true"><VoxelMark shape="blade" /></span>
+          <div class="ent-hero-main">
+            <p class="eyebrow">Workspace · Tasks</p>
+            <h1 id="tasks-title">Tasks</h1>
+            <p class="ent-lede">
+              Every open task in <code class="mono">{{ folder }}</code>, grouped by priority and sorted
+              by date inside the group. A task can belong to a goal, or stand alone.
+            </p>
           </div>
-          <h1>Tasks</h1>
-          <p class="page-sub">
-            Every open task in this workspace, grouped by priority and sorted by date inside the group. A
-            task can belong to a goal, or stand alone.
-          </p>
         </div>
-        <div class="head-actions">
-          <button class="btn btn-primary" type="button" @click="openNew">
-            New task<span class="btn-kbd">{{ newKey }}</span>
-          </button>
+
+        <div v-if="!goals.error" class="ent-meter" role="group" aria-label="Dated tasks">
+          <div class="ent-meter-lv"><span>OPEN</span><b>{{ dash(totals.open) }}</b></div>
+          <div class="ent-meter-main">
+            <div class="ent-meter-head">
+              <span>Rows with a date</span>
+              <b>{{ dash(totals.dated) }} / {{ dash(totals.open) }}</b>
+            </div>
+            <div
+              class="ent-meter-track"
+              role="progressbar"
+              :aria-valuemin="0"
+              :aria-valuemax="Math.max(totals.open, 1)"
+              :aria-valuenow="totals.dated"
+              :aria-valuetext="`${totals.dated} of ${totals.open} open tasks have a date`"
+            >
+              <i :style="{ width: `${datedPct}%` }"></i>
+            </div>
+            <div class="ent-meter-foot"><span>{{ meterFoot }}</span></div>
+          </div>
         </div>
-      </header>
+      </section>
+
+      <section class="ent-strip" aria-label="This backlog">
+        <dl class="ent-facts">
+          <div>
+            <dt>Folder</dt>
+            <dd class="mono" :title="folder">{{ folder }}</dd>
+          </div>
+          <div>
+            <dt>Open</dt>
+            <dd><b>{{ dash(totals.open) }}</b> {{ word(totals.open, 'task', 'tasks') }}</dd>
+          </div>
+          <div v-if="!reading && totals.late">
+            <dt>Late</dt>
+            <dd><b>{{ totals.late }}</b> {{ word(totals.late, 'task', 'tasks') }}</dd>
+          </div>
+          <div>
+            <dt>Undated</dt>
+            <dd><b>{{ dash(totals.undated) }}</b> {{ word(totals.undated, 'task', 'tasks') }}</dd>
+          </div>
+          <div>
+            <dt>Ticked</dt>
+            <dd><b>{{ dash(closed) }}</b> {{ word(closed, 'task', 'tasks') }}</dd>
+          </div>
+          <div>
+            <dt>Goals</dt>
+            <dd><b>{{ dash(goalCount) }}</b> open</dd>
+          </div>
+          <div>
+            <dt>Next due</dt>
+            <dd>{{ nextDue }}</dd>
+          </div>
+        </dl>
+      </section>
 
       <div v-if="pageError" class="errbar" role="status">
         <b>That change was not saved.</b>
@@ -406,61 +532,68 @@ async function remove(row) {
         <p>{{ tickError }}</p>
       </div>
 
-      <div v-if="goals.error" class="errbar" role="status">
-        <b>Could not read the tasks.</b>
-        <p>{{ goals.error }} The file is still on disk and nothing was changed.</p>
+      <!-- Precedence: the read's failure > reading > nothing yet > no results >
+           the rows. The skeleton keeps the table's own grid. -->
+      <div v-if="goals.error" class="ent-ribbon" role="status">
+        <div class="ent-ribbon-b">
+          <b>Your tasks file could not be read</b>
+          <p class="mono">{{ goals.error }} The file is still on disk and nothing was changed.</p>
+        </div>
+        <button class="btn btn-sm" type="button" @click="reload">Try again</button>
       </div>
 
       <div v-else-if="!goals.loaded" class="bt" aria-busy="true" aria-label="Reading the tasks">
+        <div class="bt-head">
+          <span></span><span>Priority</span><span>Task</span><span class="h5">Goal</span><span>Entity</span><span class="r">Date</span><span></span>
+        </div>
         <div v-for="n in 5" :key="n" class="bt-row"><span class="skel" :style="{ width: `${68 - n * 6}%`, height: '10px' }"></span></div>
       </div>
 
-      <div v-else-if="state !== 'done' && !totals.open && !ticked.size" class="blank">
-        <h3>No open task</h3>
-        <p>
-          Nothing is waiting on you. A task arrives three ways: you add one, a goal you create writes its
-          plan into this page, or an agent hands one over at the end of a chat.
-        </p>
-        <div class="row">
-          <button class="btn btn-primary" type="button" @click="openNew">Add the first task</button>
-          <router-link class="btn" :to="{ name: 'goal-new', params: { workspace } }">Create a goal</router-link>
+      <div v-else-if="state !== 'done' && !totals.open && !ticked.size" class="empty-note">
+        <b>No open task</b>
+        Nothing is waiting on you. A task arrives three ways: you add one, a goal you create writes its
+        plan into this page, or an agent hands one over at the end of a chat.
+        <div class="empty-actions">
+          <button class="btn btn-sm" type="button" @click="openNew">Add the first task</button>
+          <router-link class="btn btn-sm" :to="{ name: 'goal-new', params: { workspace } }">Create a goal</router-link>
         </div>
       </div>
 
       <template v-else>
-        <div class="filters">
-          <label class="bt-search">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4L14 14" />
+        <div class="ent-tool">
+          <label class="ent-search">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.2" />
+              <path d="M10.2 10.2L14 14" />
             </svg>
             <input
+              id="inventory-search"
+              ref="searchEl"
               v-model="search"
               type="search"
               placeholder="Search tasks, entities, goals"
               aria-label="Search the tasks"
+              autocomplete="off"
+              spellcheck="false"
               @input="setSearch"
             />
+            <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
           </label>
           <PickMenu head="Goal" :options="goalOptions" :model-value="goalFilter" @update:model-value="setGoal" />
-          <button
-            class="tok"
-            type="button"
-            :aria-pressed="lateOnly ? 'true' : 'false'"
-            :data-state="lateOnly ? 'missing' : undefined"
-            @click="setLate(!lateOnly)"
-          >
-            <span class="l">late</span>
-          </button>
-          <span class="seg" role="group" aria-label="Which tasks">
-            <button type="button" :aria-pressed="state === 'open' ? 'true' : 'false'" @click="writeQuery({ state: '' })">
-              Open {{ totals.open }}
+          <div class="ent-seg" role="group" aria-label="Which tasks">
+            <button type="button" :aria-pressed="state === 'open'" @click="writeQuery({ state: '' })">
+              Open <b>{{ totals.open }}</b>
             </button>
-            <button type="button" :aria-pressed="state === 'done' ? 'true' : 'false'" @click="writeQuery({ state: 'done' })">
-              Done {{ goals.loaded ? closedTasks().length : 0 }}
+            <button type="button" :aria-pressed="state === 'done'" @click="writeQuery({ state: 'done' })">
+              Done <b>{{ closed }}</b>
             </button>
-          </span>
-          <span class="spacer"></span>
-          <span class="list-meta">showing <b>{{ filtered.length }}</b> of {{ filteredTotal }}</span>
+          </div>
+          <div class="ent-seg" role="group" aria-label="Late tasks">
+            <button type="button" :aria-pressed="lateOnly" @click="setLate(!lateOnly)">
+              Late <b>{{ totals.late }}</b>
+            </button>
+          </div>
+          <span class="ent-count">showing <b>{{ filtered.length }}</b> of {{ filteredTotal }}</span>
         </div>
 
         <div class="qadd" :data-focus="stripFocused ? '1' : undefined">
@@ -480,23 +613,21 @@ async function remove(row) {
           <span class="qadd-hint" aria-hidden="true">{{ saving ? 'saving…' : 'enter add' }}</span>
         </div>
 
-        <div v-if="!filtered.length" class="blank">
+        <div v-if="!filtered.length" class="empty-note">
           <template v-if="state === 'done' && !hasFilters">
-            <h3>Nothing ticked</h3>
-            <p>No task has been ticked yet. A tick moves a task here from the backlog, newest first.</p>
+            <b>Nothing ticked</b>
+            No task has been ticked yet. A tick moves a task here from the backlog, newest first.
           </template>
           <template v-else>
-            <h3>Nothing matches</h3>
-            <p>
-              No task answers
-              <template v-if="search.trim()">to “{{ search.trim() }}”</template>
-              <template v-else>to that filter</template>
-              <template v-if="goalName"> with the goal filter on {{ goalName }}</template>
-              <template v-if="lateOnly"> and the late filter</template>.
-              Clear them to see all {{ filteredTotal }}.
-            </p>
-            <div class="row">
-              <button class="btn" type="button" @click="clearFilters">Clear the filters</button>
+            <b>Nothing matches</b>
+            No task answers
+            <template v-if="search.trim()">to “{{ search.trim() }}”</template>
+            <template v-else>to that filter</template>
+            <template v-if="goalName"> with the goal filter on {{ goalName }}</template>
+            <template v-if="lateOnly"> and the late filter</template>.
+            Clear them to see all {{ filteredTotal }}.
+            <div class="empty-actions">
+              <button class="btn btn-sm" type="button" @click="clearFilters">Clear the filters</button>
             </div>
           </template>
         </div>
@@ -505,37 +636,39 @@ async function remove(row) {
           <div class="bt-head">
             <span></span><span>Priority</span><span>Task</span><span class="h5">Goal</span><span>Entity</span><span class="r">{{ state === 'done' ? 'Ticked' : 'Date' }}</span><span></span>
           </div>
-          <template v-for="group in groups" :key="group.priority">
-            <div class="bt-group">
-              <span :data-p="group.priority">{{ priorityWord(group.priority) }}</span>
-              <span class="c">
-                <template v-if="state === 'done'">{{ plural(group.rows.length, 'ticked', 'ticked') }}</template>
-                <template v-else>{{ group.rows.length }} open<template v-if="group.late"> · {{ group.late }} late</template></template>
-              </span>
-            </div>
-            <ul class="tasks bt-list">
-              <TaskRow
-                v-for="{ goal: parent, task } in group.rows"
-                :key="task.id"
-                :task="task"
-                show-goal
-                show-entity
-                :show-source="false"
-                :allow-brief="false"
-                :date-is-ticked="state === 'done'"
-                :goal-title="parent?.title || ''"
-                :editable="!readOnly(parent)"
-                :readonly="readOnly(parent)"
-                :readonly-owner="readOnly(parent) ? ownerName(parent) : ''"
-                :data-ticked="ticked.has(task.id) ? '1' : undefined"
-                allow-chat
-                @tick="tick({ goal: parent, task }, $event)"
-                @edit="editing = task"
-                @remove="remove({ goal: parent, task })"
-                @chat="chatAbout({ goal: parent, task })"
-              />
-            </ul>
-          </template>
+          <div class="bt-scroll">
+            <template v-for="group in groups" :key="group.priority">
+              <div class="bt-group">
+                <span :data-p="group.priority">{{ priorityWord(group.priority) }}</span>
+                <span class="c">
+                  <template v-if="state === 'done'">{{ plural(group.rows.length, 'ticked', 'ticked') }}</template>
+                  <template v-else>{{ group.rows.length }} open<template v-if="group.late"> · {{ group.late }} late</template></template>
+                </span>
+              </div>
+              <ul class="tasks bt-list">
+                <TaskRow
+                  v-for="{ goal: parent, task } in group.rows"
+                  :key="task.id"
+                  :task="task"
+                  show-goal
+                  show-entity
+                  :show-source="false"
+                  :allow-brief="false"
+                  :date-is-ticked="state === 'done'"
+                  :goal-title="parent?.title || ''"
+                  :editable="!readOnly(parent)"
+                  :readonly="readOnly(parent)"
+                  :readonly-owner="readOnly(parent) ? ownerName(parent) : ''"
+                  :data-ticked="ticked.has(task.id) ? '1' : undefined"
+                  allow-chat
+                  @tick="tick({ goal: parent, task }, $event)"
+                  @edit="editing = task"
+                  @remove="remove({ goal: parent, task })"
+                  @chat="chatAbout({ goal: parent, task })"
+                />
+              </ul>
+            </template>
+          </div>
           <div class="bt-foot">
             <template v-if="state === 'done'">
               {{ plural(base.length, 'ticked', 'ticked') }} · newest tick first · the tick re-opens the task

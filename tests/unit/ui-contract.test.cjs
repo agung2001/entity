@@ -1431,7 +1431,13 @@ test('the archive is a place, not a disappearance', () => {
   assert.match(subnav, /archivedGoalCount\(\)/, 'the count is the archive')
   assert.match(goals, /export const archivedGoals/, 'the page reads archived goals only')
   assert.match(view, /restoreGoal\(goal\.id, workspace\.value\)/, 'the row restores')
-  assert.match(view, /archived \{\{ day\(String\(goal\.archivedAt\)\.slice\(0, 10\)\) \}\}/, 'the archived day is a day, not an ISO stamp')
+  /* the row prints the day, never the ISO stamp it is stored as */
+  assert.match(
+    view,
+    /archived: day\(String\(goal\.archivedAt\)\.slice\(0, 10\)\)/,
+    'the archived day is a day, not an ISO stamp',
+  )
+  assert.match(view, /archived \{\{ row\.archived \}\}/, 'and the roster prints that day')
   assert.match(view, /Nothing archived/, 'the empty state says nothing was deleted')
   assert.match(goal, /const archived = computed/, 'the goal page knows it is archived')
   assert.match(goal, /v-if="editable && archived"[\s\S]{0,160}Restore/, 'and offers restore instead of archive')
@@ -1578,15 +1584,31 @@ test('a task brief is an artifact, linked not embedded', () => {
   assert.match(view, /el\.closest\('input, textarea, select, \[contenteditable="true"\]'\)/, 'and a key typed into a field is text')
 })
 
-test('the goals sub-pages share the stage and the calendar', () => {
+test('the goals sub-pages share one roster and one calendar', () => {
   const index = fs.readFileSync(path.join(SRC, 'views', 'GoalsView.vue'), 'utf8')
+  const archive = fs.readFileSync(path.join(SRC, 'views', 'GoalsArchiveView.vue'), 'utf8')
+  const create = fs.readFileSync(path.join(SRC, 'views', 'GoalCreateView.vue'), 'utf8')
   const backlog = fs.readFileSync(path.join(SRC, 'views', 'GoalsBacklogView.vue'), 'utf8')
   const calendarPage = fs.readFileSync(path.join(SRC, 'views', 'GoalsCalendarView.vue'), 'utf8')
   const calendar = fs.readFileSync(path.join(SRC, 'components', 'goal', 'DraftCalendar.vue'), 'utf8')
   const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
 
-  /* one stage behind all three, so a sub-page is not the only blank one */
-  for (const [name, source] of [['index', index], ['backlog', backlog], ['calendar', calendarPage]]) {
+  /* The index, the archive and the create step are the roster band — the
+     entities page's material — and none of them draws a scene behind the page.
+     A cabinet is the page's paper, not an animation under a table. */
+  for (const [name, source] of [['index', index], ['archive', archive], ['create', create]]) {
+    assert.match(source, /class="ent-band goals-page/, `${name} is on the roster band`)
+    assert.doesNotMatch(source, /<GoalBackdrop/, `${name} draws no backdrop`)
+  }
+  assert.match(index, /<GoalsSubnav>/, 'the index keeps the second tier')
+  assert.match(index, /class="ent-hero"/, 'and the cabinet')
+  assert.match(index, /class="ent-table goals-table"/, 'with a bounded roster')
+  assert.match(index, /id="inventory-search"/, 'the roster carries its one filter')
+  assert.match(styles, /\.goals-table \{[\s\S]{0,120}--cols:/, 'the column list is the page\'s')
+
+  /* The backlog and the calendar are still on the old stage: they left Goals for
+     Tasks but render under their old addresses with the backdrop they had. */
+  for (const [name, source] of [['backlog', backlog], ['calendar', calendarPage]]) {
     assert.match(source, /class="view detail-view goals-stage"/, `${name} is on the stage`)
     assert.match(source, /<GoalBackdrop variant="sky"/, `${name} draws the backdrop`)
   }
@@ -1606,6 +1628,136 @@ test('the goals sub-pages share the stage and the calendar', () => {
   assert.match(calendar, /entries: \{ type: Array/, 'the grid can span goals')
   assert.match(calendar, /dcal-chip-due/, 'a deadline is its own chip')
   assert.match(calendar, /emit\('update:month'/, 'the month can be owned by the page')
+})
+
+test('the tasks pages wear the goals roster band', () => {
+  const backlog = fs.readFileSync(path.join(SRC, 'views', 'TasksBacklogView.vue'), 'utf8')
+  const calendarPage = fs.readFileSync(path.join(SRC, 'views', 'TasksCalendarView.vue'), 'utf8')
+  const subnav = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TasksSubnav.vue'), 'utf8')
+  const calendar = fs.readFileSync(path.join(SRC, 'components', 'goal', 'DraftCalendar.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+
+  /* Both pages are the roster band, with no scene behind them — the same bargain
+     the goals index keeps. */
+  for (const [name, source] of [['backlog', backlog], ['calendar', calendarPage]]) {
+    assert.match(source, /class="ent-band goals-page tasks-band/, `${name} is on the roster band`)
+    assert.doesNotMatch(source, /<GoalBackdrop/, `${name} draws no backdrop`)
+    assert.match(source, /class="ent-hero"/, `${name} has the cabinet`)
+    assert.match(source, /class="ent-strip"/, `${name} states its facts as keys`)
+  }
+  assert.match(backlog, /id="inventory-search"/, 'the backlog carries its one filter')
+  assert.match(backlog, /class="ent-tool"/, 'and the roster toolbar')
+  assert.match(backlog, /class="ent-seg"/, 'with the state segments')
+  assert.match(backlog, /class="bt-scroll"/, 'the rows are one bounded scroller')
+  assert.match(styles, /\.tasks-band \.bt-scroll \{[\s\S]{0,120}max-height:/, 'bounded by the band')
+  assert.match(styles, /\.tasks-band \.bt-foot \{[\s\S]{0,80}border-radius/, 'the footer stays outside it')
+
+  /* the bar's verbs are the page's, and the calendar keeps `Today` there while
+     the month itself is still the shared `DraftCalendar` */
+  assert.match(subnav, /\$slots\.actions/, 'the tasks bar offers the page actions')
+  assert.match(calendarPage, /<TasksSubnav>/, 'the calendar mounts that bar')
+  assert.match(calendarPage, /@click="go\(stamp\(today\(\)\)\)"[\s\S]{0,40}Today/, 'with Today on it')
+  assert.match(calendarPage, /<DraftCalendar/, 'the calendar page mounts the shared calendar')
+  assert.match(calendarPage, /:due-goals="openGoals\(\)"/, 'goal deadlines are due chips')
+  assert.match(calendarPage, /v-model:month="monthModel"/, 'the month stays in the address')
+  assert.match(calendarPage, /class="agenda"/, 'a phone gets the agenda, not 53 px cells')
+  assert.match(calendar, /entries: \{ type: Array/, 'the grid can span goals')
+  assert.match(calendar, /dcal-chip-due/, 'a deadline is its own chip')
+  assert.match(calendar, /emit\('update:month'/, 'the month can be owned by the page')
+})
+
+test('a page\u2019s main verb in the top bar is the primary button', () => {
+  /* `btn-ink` is a screen whose whole purpose is one commit (an editor's Save),
+     not a page's main action. The second bar's main verb is the accent primary
+     on every destination that has one, so a reader cannot mistake the black
+     commit button for "this page does one thing". */
+  const bar = fs.readFileSync(path.join(SRC, 'styles', 'goals.css'), 'utf8')
+  const expectPrimary = (file, pattern, label) => {
+    const source = fs.readFileSync(path.join(SRC, 'views', file), 'utf8')
+    assert.match(source, pattern, label)
+  }
+
+  expectPrimary(
+    'EntitiesView.vue',
+    /class="btn btn-sm btn-primary" type="button" @click="newEntity"/,
+    'New entity is the page primary',
+  )
+  expectPrimary(
+    'EntityDetailView.vue',
+    /class="btn btn-primary" type="button" @click="chat"/,
+    'the entity page opens chat with the primary',
+  )
+  expectPrimary(
+    'GoalsView.vue',
+    /class="btn btn-sm btn-primary" :to="\{ name: 'goal-new'/,
+    'New goal is the page primary',
+  )
+  expectPrimary(
+    'TasksBacklogView.vue',
+    /class="btn btn-sm btn-primary" type="button" @click="openNew"/,
+    'New task is the page primary',
+  )
+  expectPrimary(
+    'TasksCalendarView.vue',
+    /class="btn btn-sm btn-primary" type="button" @click="go\(stamp\(today\(\)\)\)"/,
+    'Today is the calendar bar\u2019s one verb, and it is primary',
+  )
+  expectPrimary(
+    'AutomationsView.vue',
+    /class="btn btn-sm btn-primary" type="button" @click="openDialog\(\)"/,
+    'New automation is the page primary',
+  )
+  expectPrimary('AutomationView.vue', /class="btn btn-sm btn-primary"/, 'Run now is primary on the detail')
+  expectPrimary(
+    'ArtifactsIndexView.vue',
+    /class="btn btn-primary" type="button" :disabled="uploading" @click="pickUpload"/,
+    'Upload is the shelf\u2019s primary',
+  )
+  expectPrimary(
+    'MachineDetailView.vue',
+    /class="btn btn-primary" type="button" :disabled="Boolean\(busy\) \|\| missing" @click="scan"/,
+    'Test & scan is the machine primary',
+  )
+  expectPrimary('SkillDetailView.vue', /class="btn btn-sm btn-primary"[\s\S]{0,100}@click="attach"/, 'Attach is primary')
+  expectPrimary('OverviewView.vue', /class="btn btn-primary" type="button" @click="newThread"/, 'New conversation is primary')
+
+  /* one primary per surface: the empty state repeats the bar's verb, not the
+     accent */
+  assert.match(
+    fs.readFileSync(path.join(SRC, 'views', 'EntitiesView.vue'), 'utf8'),
+    /<button class="btn btn-sm" type="button" @click="newEntity">New entity<\/button>/,
+    'the empty state does not draw a second accent',
+  )
+  assert.match(bar, /\.tasks-band \.ent-tool/, 'the band keeps the toolbar grammar')
+})
+
+test('the automations pages wear the goals roster band', () => {
+  const list = fs.readFileSync(path.join(SRC, 'views', 'AutomationsView.vue'), 'utf8')
+  const month = fs.readFileSync(path.join(SRC, 'views', 'AutomationsCalendarView.vue'), 'utf8')
+  const subnav = fs.readFileSync(
+    path.join(SRC, 'components', 'automation', 'AutomationsSubnav.vue'),
+    'utf8',
+  )
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
+
+  /* The list and the month are the roster band with no scene behind them; the
+     record page keeps its own bar and panels, because a record is a detail page. */
+  for (const [name, source] of [['list', list], ['month', month]]) {
+    assert.match(source, /class="ent-band automations-page automations-band/, `${name} is on the roster band`)
+    assert.doesNotMatch(source, /<GoalBackdrop/, `${name} draws no backdrop`)
+    assert.match(source, /class="ent-hero"/, `${name} has the cabinet`)
+    assert.match(source, /class="ent-strip"/, `${name} states its facts as keys`)
+    assert.match(source, /<AutomationsSubnav>/, `${name} keeps the second tier`)
+  }
+  assert.match(list, /id="inventory-search"/, 'the list carries its one filter')
+  assert.match(list, /class="ent-seg"/, 'with the status segments')
+  assert.match(list, /class="alist"/, 'and the table')
+  assert.match(styles, /\.automations-band \.alist \{[\s\S]{0,120}border-radius/, 'the list is one box')
+  assert.match(styles, /\.automations-band \.arows \{[\s\S]{0,160}max-height:/, 'bounded by the band')
+  assert.match(subnav, /link\('automations-calendar'\)/, 'the month is a tab, not a second nav in the head')
+  assert.match(subnav, /\$slots\.actions/, 'the bar offers the page actions')
+  assert.match(month, /@click="go\(stamp\(now\)\)"[\s\S]{0,30}Today/, 'Today sits in the bar')
+  assert.match(month, /<AutomationsCalendar/, 'the month page mounts the shared calendar')
 })
 
 test('the backlog is searchable and names the entity', () => {

@@ -10,20 +10,31 @@
  *
  * The dialog is the page's, not the row's: `Run now`, `Pause`, `Delete…` and the
  * created toast all answer here, and the composer is one component with two branches.
+ *
+ * The page wears the goals roster's band — the entities index's cabinet, facts,
+ * search and status segments — because Automations, Tasks and Goals are three
+ * inventories in one workspace. No backdrop: an animation behind a table is a
+ * second thing to read.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationDialog from '@/components/automation/AutomationDialog.vue'
 import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
 import AutomationRow from '@/components/automation/AutomationRow.vue'
-import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
+import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
 import NavIcon from '@/components/NavIcon.vue'
+import UiIcon from '@/components/UiIcon.vue'
+import VoxelMark from '@/components/VoxelMark.vue'
+import { isEditable } from '@/lib/dom'
+import { stampOf } from '@/lib/schedule'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
+import { triggerLine } from '@/lib/schedule'
 import { SAMPLES } from '@/lib/automationSamples'
 import { ARTIFACT_RULE } from '@/lib/runlog'
 import {
   automate,
   automations,
+  firingsOf,
   loadAutomations,
   setAutomationStatus,
   stampRun,
@@ -32,7 +43,7 @@ import {
 import { loadEntities } from '@/stores/entities'
 import { startRun } from '@/stores/runs'
 import { loadFleet } from '@/stores/fleet'
-import { toast } from '@/stores/hub'
+import { hub, toast } from '@/stores/hub'
 import { plural } from '@/lib/transfer'
 
 const route = useRoute()
@@ -46,6 +57,9 @@ const FILTERS = [
   { id: 'blocked', label: 'Blocked' },
 ]
 const filter = ref('all')
+const query = ref('')
+const searchEl = ref(null)
+const searchKey = shortcutLabel('inventory-search')
 const dialog = ref(false)
 const template = ref(null)
 const fresh = ref('')
@@ -65,8 +79,48 @@ const rows = computed(() =>
 /* the skeleton is the first read, not every re-read: a second read keeps the
    rows it already has, so the table never blinks */
 const loading = computed(() => !automations.loaded)
+const reading = computed(() => !automations.error && (automations.loading || !automations.loaded))
 const total = computed(() => counts.value.all)
 const newKey = shortcutLabel('new-automation')
+
+/* ── the page's measures ────────────────────────────────────────────────
+   A count that has not answered is a dash, never a zero. The one ratio the
+   cabinet states is the page's question: how many rows can actually fire. */
+const dash = (value) => (reading.value || automations.error ? '—' : value)
+const word = (n, one, many) => (n === 1 ? one : many)
+const folder = computed(() =>
+  hub.workspacePath ? `${hub.workspacePath}/automations.json` : 'automations.json',
+)
+const activePct = computed(() =>
+  counts.value.all ? Math.round((counts.value.active / counts.value.all) * 100) : 0,
+)
+const meterFoot = computed(() => {
+  if (reading.value) return '—'
+  if (!counts.value.all) return 'no automation yet'
+  if (!counts.value.blocked) return `${counts.value.paused} paused`
+  return `${counts.value.blocked} blocked · needs a machine`
+})
+const nextFiring = computed(() => {
+  if (reading.value || automations.error) return '—'
+  const stamps = automations.items
+    .filter((row) => !row.blocked && row.status === 'active')
+    .flatMap((row) => firingsOf(row, 1))
+    .sort()
+  return stamps.length ? stampOf(stamps[0]) : 'none'
+})
+
+/* Search is a client pass over what a row prints — the name, the entity, the
+   trigger sentence and the status word. */
+const needle = computed(() => query.value.trim().toLowerCase())
+const shown = computed(() => {
+  const q = needle.value
+  if (!q) return rows.value
+  return rows.value.filter((row) =>
+    [row.name, row.entity, triggerLine(row).when, triggerLine(row).time, triggerLine(row).detail, row.status].some(
+      (field) => String(field || '').toLowerCase().includes(q),
+    ),
+  )
+})
 
 function openDialog(from = null) {
   template.value = from
@@ -137,11 +191,25 @@ function onDeleted(record) {
    capture phase and stops the event before the shell's bubble-phase handler sees
    it — one key, one dialog. Same rule as the entity page's chat key. */
 function onKey(event) {
-  if (!matchesShortcut('new-automation', event)) return
-  if (dialog.value) return
+  if (matchesShortcut('new-automation', event)) {
+    if (dialog.value) return
+    event.preventDefault()
+    event.stopPropagation()
+    openDialog()
+    return
+  }
+  if (!matchesShortcut('inventory-search', event)) return
+  if (dialog.value || isEditable(event.target)) return
   event.preventDefault()
-  event.stopPropagation()
-  openDialog()
+  const input = searchEl.value
+  if (input instanceof HTMLInputElement) {
+    input.focus()
+    input.select()
+  }
+}
+
+function reload() {
+  loadAutomations(workspace.value).catch(() => {})
 }
 
 onMounted(() => {
@@ -154,62 +222,137 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 </script>
 
 <template>
-  <div class="view detail-view automations-stage">
-    <!-- The same stage Goals stands on — one sky in the app, not a second one. It is
-         decoration: `aria-hidden`, no pointer events, every loop stops under
-         `prefers-reduced-motion`. -->
-    <GoalBackdrop variant="sky" />
-    <div class="automations-page">
-      <header class="page-head">
-        <div>
-          <div class="board-eyebrow">Automations</div>
-          <h1>Automations</h1>
-          <p class="page-sub">
-            {{ automations.loaded ? `${total} on this workspace` : 'Reading the list' }}. A saved turn with a
-            reason to start it — once on a clock or on a webhook, and the run lands in the entity's own history.
-            <b>Blocked first</b>, then the soonest firing.
-          </p>
-        </div>
-        <div class="head-actions">
-          <!-- The two views of these records, in the same corner on both pages: the
-               month is the list transposed, so getting from one to the other must not
-               need the address bar. Links, not buttons — they change the route, so
-               the pressed one is `aria-current`, not `aria-pressed`. -->
-          <nav class="seg automations-seg" aria-label="View">
-            <router-link :to="{ name: 'automations', params: { workspace } }" aria-current="page">
-              List <span class="n">{{ total }}</span>
-            </router-link>
-            <router-link :to="{ name: 'automations-calendar', params: { workspace } }">Month</router-link>
-          </nav>
-          <div class="seg automations-seg" role="group" aria-label="Filter by status">
-            <button
-              v-for="entry in FILTERS"
-              :key="entry.id"
-              type="button"
-              :aria-pressed="filter === entry.id ? 'true' : 'false'"
-              @click="filter = entry.id"
-            >
-              {{ entry.label }} <span class="n">{{ counts[entry.id] }}</span>
-            </button>
+  <div class="view detail-view">
+    <!-- The bar and the band are siblings under `.detail-view`: `directory.css`
+         hands every other child the reading measure and a 20px margin, so the bar
+         must stay outside the band to run the window's full width. -->
+    <AutomationsSubnav>
+      <template #actions>
+        <button
+          class="btn btn-sm"
+          type="button"
+          :disabled="automations.loading"
+          :title="`Read ${folder} again`"
+          @click="reload"
+        >
+          <UiIcon name="refresh" />
+          {{ automations.loading ? 'Reading…' : 'Reload' }}
+        </button>
+        <button class="btn btn-sm btn-primary" type="button" @click="openDialog()">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M8 3.5v9M3.5 8h9" />
+          </svg>
+          New automation <span class="btn-kbd">{{ newKey }}</span>
+        </button>
+      </template>
+    </AutomationsSubnav>
+
+    <div class="ent-band automations-page automations-band">
+      <!-- The cabinet, in the roster's material: what the workspace has saved, one
+           measure for the rows that can actually fire, and the facts as keys. -->
+      <section class="ent-hero" aria-labelledby="automations-title">
+        <div class="ent-hero-id">
+          <span class="ent-crest" aria-hidden="true"><VoxelMark shape="station" /></span>
+          <div class="ent-hero-main">
+            <p class="eyebrow">Workspace · Automations</p>
+            <h1 id="automations-title">Automations</h1>
+            <p class="ent-lede">
+              A saved turn with a reason to start it — once on a clock or on a webhook, and the run lands
+              in <code class="mono">{{ folder }}</code>. <b>Blocked first</b>, then the soonest firing.
+              Opening a row is how you read the rest.
+            </p>
           </div>
-          <button class="btn btn-primary" type="button" @click="openDialog()">
-            New automation <span class="btn-kbd">{{ newKey }}</span>
+        </div>
+
+        <div v-if="!automations.error" class="ent-meter" role="group" aria-label="Active automations">
+          <div class="ent-meter-lv"><span>LIVE</span><b>{{ dash(counts.active) }}</b></div>
+          <div class="ent-meter-main">
+            <div class="ent-meter-head">
+              <span>Rows that can fire</span>
+              <b>{{ dash(counts.active) }} / {{ dash(total) }}</b>
+            </div>
+            <div
+              class="ent-meter-track"
+              role="progressbar"
+              :aria-valuemin="0"
+              :aria-valuemax="Math.max(total, 1)"
+              :aria-valuenow="counts.active"
+              :aria-valuetext="`${counts.active} of ${total} automations can fire`"
+            >
+              <i :style="{ width: `${activePct}%` }"></i>
+            </div>
+            <div class="ent-meter-foot"><span>{{ meterFoot }}</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="ent-strip" aria-label="These automations">
+        <dl class="ent-facts">
+          <div>
+            <dt>Folder</dt>
+            <dd class="mono" :title="folder">{{ folder }}</dd>
+          </div>
+          <div>
+            <dt>Rows</dt>
+            <dd><b>{{ dash(total) }}</b> {{ word(total, 'automation', 'automations') }}</dd>
+          </div>
+          <div>
+            <dt>Active</dt>
+            <dd><b>{{ dash(counts.active) }}</b> · {{ dash(counts.paused) }} paused</dd>
+          </div>
+          <div v-if="!reading && counts.blocked">
+            <dt>Blocked</dt>
+            <dd><b>{{ counts.blocked }}</b> {{ word(counts.blocked, 'row needs', 'rows need') }} a machine</dd>
+          </div>
+          <div>
+            <dt>Next firing</dt>
+            <dd>{{ nextFiring }}</dd>
+          </div>
+          <div>
+            <dt>Archived</dt>
+            <dd><b>{{ dash(counts.archived) }}</b> {{ word(counts.archived, 'row', 'rows') }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <div class="ent-tool">
+        <label class="ent-search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.2" />
+            <path d="M10.2 10.2L14 14" />
+          </svg>
+          <input
+            id="inventory-search"
+            ref="searchEl"
+            v-model="query"
+            type="search"
+            placeholder="Search name, entity, trigger…"
+            aria-label="Search automations"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
+        </label>
+        <div class="ent-seg" role="group" aria-label="Filter by status">
+          <button
+            v-for="entry in FILTERS"
+            :key="entry.id"
+            type="button"
+            :aria-pressed="filter === entry.id"
+            @click="filter = entry.id"
+          >
+            {{ entry.label }} <b>{{ reading ? '—' : counts[entry.id] }}</b>
           </button>
         </div>
-      </header>
+        <span class="ent-count">{{ shown.length }} of {{ rows.length }}</span>
+      </div>
 
-      <div v-if="automations.error" class="errbar" role="status">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <path d="M8 2.6l5.8 10.8H2.2z" />
-          <path d="M8 6.4v3.1M8 11.4v.1" />
-        </svg>
-        <div>
+      <div v-if="automations.error" class="ent-ribbon" role="status">
+        <div class="ent-ribbon-b">
           <b>Could not read the automation list</b>
-          <p>{{ automations.error }}</p>
-          <div class="err-actions">
-            <button class="btn btn-sm" type="button" @click="loadAutomations(workspace)">Retry</button>
-          </div>
+          <p class="mono">{{ automations.error }}</p>
         </div>
+        <button class="btn btn-sm" type="button" @click="reload">Try again</button>
       </div>
 
       <div v-if="loading" class="alist" aria-busy="true" aria-label="Reading the automation list">
@@ -240,7 +383,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
               every word of it before it exists.
             </p>
             <div class="row">
-              <button class="btn btn-primary" type="button" @click="openDialog()">New automation</button>
+              <button class="btn" type="button" @click="openDialog()">New automation</button>
             </div>
           </div>
 
@@ -265,9 +408,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <div class="ahead">
               <span></span><span>Name</span><span>Entity</span><span>Trigger</span><span>Status</span><span>Last run</span><span></span>
             </div>
-            <div v-if="rows.length" class="arows">
+            <div v-if="shown.length" class="arows">
               <AutomationRow
-                v-for="row in rows"
+                v-for="row in shown"
                 :key="row.id"
                 :automation="row"
                 :fresh="fresh === row.id"
@@ -276,8 +419,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
               />
             </div>
             <p v-else class="pempty">
-              No automation is <b>{{ filter }}</b>. The filter is still the one you set — <b>All</b> shows every
-              row, archived included.
+              <template v-if="query.trim()">No automation matches <b>{{ query.trim() }}</b>.</template>
+              <template v-else>
+                No automation is <b>{{ filter }}</b>. The filter is still the one you set — <b>All</b> shows
+                every row, archived included.
+              </template>
             </p>
           </div>
 
@@ -304,7 +450,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             and its history.
           </p>
         </template>
-
       </template>
     </div>
 

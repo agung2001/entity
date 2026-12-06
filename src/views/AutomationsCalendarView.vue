@@ -12,15 +12,20 @@
  *
  * The month lives in the address (`?month=YYYY-MM`) and is validated against the
  * closed set, so a shared link opens the month it names.
+ *
+ * The page is the list's band: the same bar, cabinet and facts, the shared grid
+ * below them, `Today` in the bar, and no backdrop.
  */
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
-import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
-import { clockOf, gap, monthDayOf, runsBetween } from '@/lib/schedule'
-import { automations, loadAutomations } from '@/stores/automations'
+import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
+import VoxelMark from '@/components/VoxelMark.vue'
+import { clockOf, gap, monthDayOf, runsBetween, stampOf } from '@/lib/schedule'
+import { automations, firingsOf, loadAutomations, statusCounts } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
+import { hub } from '@/stores/hub'
 
 const route = useRoute()
 const router = useRouter()
@@ -90,6 +95,35 @@ const agenda = computed(() => {
     })
 })
 
+/* ── the page's measures ────────────────────────────────────────────────
+   The cabinet asks the list's question on the month too — how many rows can
+   actually fire — and states the month's own count in the facts strip. */
+const counts = computed(() => statusCounts())
+const reading = computed(() => !automations.error && (automations.loading || !automations.loaded))
+const dash = (value) => (reading.value || automations.error ? '—' : value)
+const word = (n, one, many) => (n === 1 ? one : many)
+const folder = computed(() =>
+  hub.workspacePath ? `${hub.workspacePath}/automations.json` : 'automations.json',
+)
+const activePct = computed(() =>
+  counts.value.all ? Math.round((counts.value.active / counts.value.all) * 100) : 0,
+)
+const meterFoot = computed(() => {
+  if (reading.value) return '—'
+  if (!counts.value.all) return 'no automation yet'
+  if (!counts.value.blocked) return `${counts.value.paused} paused`
+  return `${counts.value.blocked} blocked · needs a machine`
+})
+const monthCount = computed(() => agenda.value.reduce((sum, day) => sum + day.rows.length, 0))
+const nextFiring = computed(() => {
+  if (reading.value || automations.error) return '—'
+  const stamps = automations.items
+    .filter((row) => !row.blocked && row.status === 'active')
+    .flatMap((row) => firingsOf(row, 1))
+    .sort()
+  return stamps.length ? stampOf(stamps[0]) : 'none'
+})
+
 onMounted(() => {
   loadFleet().catch(() => {})
   if (!automations.loaded || automations.workspace !== workspace.value) loadAutomations(workspace.value)
@@ -97,29 +131,83 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="view detail-view automations-stage">
-    <GoalBackdrop variant="sky" />
-    <div class="automations-page">
-      <header class="page-head">
-        <div>
-          <div class="board-eyebrow">Automations <b aria-hidden="true">·</b> {{ title }}</div>
-          <h1>The month</h1>
-          <p class="page-sub">
-            Every firing the list's triggers add up to, on the day it lands. Paused and archived automations
-            are in the list and nowhere here — a month of a thing that will not fire is a month of nothing.
-          </p>
+  <div class="view detail-view">
+    <!-- The bar and the band are siblings under `.detail-view`, the same shape the
+         list keeps: the month is a page of this destination, not a modal. -->
+    <AutomationsSubnav>
+      <template #actions>
+        <button class="btn btn-sm btn-primary" type="button" @click="go(stamp(now))">Today</button>
+      </template>
+    </AutomationsSubnav>
+
+    <div class="ent-band automations-page automations-band automations-month-band">
+      <section class="ent-hero" aria-labelledby="automations-month-title">
+        <div class="ent-hero-id">
+          <span class="ent-crest" aria-hidden="true"><VoxelMark shape="station" /></span>
+          <div class="ent-hero-main">
+            <p class="eyebrow">
+              Workspace <span class="sep" aria-hidden="true">·</span> Automations
+              <span class="sep" aria-hidden="true">·</span> {{ title }}
+            </p>
+            <h1 id="automations-month-title">The month</h1>
+            <p class="ent-lede">
+              Every firing the list's triggers add up to, on the day it lands. Paused and archived
+              automations are in the list and nowhere here — a month of a thing that will not fire is a
+              month of nothing.
+            </p>
+          </div>
         </div>
-        <div class="head-actions">
-          <nav class="seg automations-seg" aria-label="View">
-            <router-link :to="{ name: 'automations', params: { workspace } }">
-              List <span class="n">{{ automations.items.length }}</span>
-            </router-link>
-            <router-link :to="{ name: 'automations-calendar', params: { workspace } }" aria-current="page">
-              Month
-            </router-link>
-          </nav>
+
+        <div v-if="!automations.error" class="ent-meter" role="group" aria-label="Active automations">
+          <div class="ent-meter-lv"><span>LIVE</span><b>{{ dash(counts.active) }}</b></div>
+          <div class="ent-meter-main">
+            <div class="ent-meter-head">
+              <span>Rows that can fire</span>
+              <b>{{ dash(counts.active) }} / {{ dash(counts.all) }}</b>
+            </div>
+            <div
+              class="ent-meter-track"
+              role="progressbar"
+              :aria-valuemin="0"
+              :aria-valuemax="Math.max(counts.all, 1)"
+              :aria-valuenow="counts.active"
+              :aria-valuetext="`${counts.active} of ${counts.all} automations can fire`"
+            >
+              <i :style="{ width: `${activePct}%` }"></i>
+            </div>
+            <div class="ent-meter-foot"><span>{{ meterFoot }}</span></div>
+          </div>
         </div>
-      </header>
+      </section>
+
+      <section class="ent-strip" aria-label="This month">
+        <dl class="ent-facts">
+          <div>
+            <dt>Folder</dt>
+            <dd class="mono" :title="folder">{{ folder }}</dd>
+          </div>
+          <div>
+            <dt>This month</dt>
+            <dd><b>{{ dash(monthCount) }}</b> {{ word(monthCount, 'firing', 'firings') }}</dd>
+          </div>
+          <div>
+            <dt>Active</dt>
+            <dd><b>{{ dash(counts.active) }}</b> · {{ dash(counts.paused) }} paused</dd>
+          </div>
+          <div v-if="!reading && counts.blocked">
+            <dt>Blocked</dt>
+            <dd><b>{{ counts.blocked }}</b> {{ word(counts.blocked, 'row needs', 'rows need') }} a machine</dd>
+          </div>
+          <div>
+            <dt>Next firing</dt>
+            <dd>{{ nextFiring }}</dd>
+          </div>
+          <div>
+            <dt>Archived</dt>
+            <dd><b>{{ dash(counts.archived) }}</b> {{ word(counts.archived, 'row', 'rows') }}</dd>
+          </div>
+        </dl>
+      </section>
 
       <div class="calbar">
         <div class="calnav">
@@ -134,7 +222,6 @@ onMounted(() => {
               <path d="M6 3.4L10.6 8 6 12.6" />
             </svg>
           </button>
-          <button class="btn btn-sm" type="button" @click="go(stamp(now))">Today</button>
         </div>
       </div>
 

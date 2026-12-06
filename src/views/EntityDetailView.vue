@@ -338,7 +338,7 @@ async function copyPath() {
         <span class="entp-crumb">{{ agent.name }}</span>
         <span class="spacer"></span>
         <div class="entp-actions">
-          <button class="btn btn-ink" type="button" @click="chat">
+          <button class="btn btn-primary" type="button" @click="chat">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
               <path d="M2.2 3.6h11.6v7.2H8l-3.2 2.4v-2.4H2.2z" />
             </svg>

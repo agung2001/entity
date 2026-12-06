@@ -498,7 +498,7 @@ function tabKey(event) {
         <button class="btn" type="button" :disabled="Boolean(busy) || missing" @click="reload">
           {{ busy === 'reload' ? 'Reading…' : 'Reload' }}
         </button>
-        <button class="btn btn-ink" type="button" :disabled="Boolean(busy) || missing" @click="scan">
+        <button class="btn btn-primary" type="button" :disabled="Boolean(busy) || missing" @click="scan">
           {{ busy === 'scan' ? 'Testing…' : 'Test & scan' }}
         </button>
         <button v-if="facts" class="btn" type="button" :disabled="Boolean(busy)" @click="forget">

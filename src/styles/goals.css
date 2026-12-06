@@ -18,7 +18,7 @@
 .goals-subnav {
   gap: 18px;
 }
-.goals-subnav a {
+.goals-subnav > a {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -30,14 +30,14 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.goals-subnav a:hover {
+.goals-subnav > a:hover {
   color: var(--ink);
 }
-.goals-subnav a[aria-current='page'] {
+.goals-subnav > a[aria-current='page'] {
   color: var(--ink);
   font-weight: 500;
 }
-.goals-subnav a[aria-current='page']::after {
+.goals-subnav > a[aria-current='page']::after {
   content: '';
   position: absolute;
   left: 0;
@@ -100,31 +100,16 @@
   font-weight: 500;
 }
 
-/* ── the index: a goal is a line, not a card ──────────────────────────── */
-.goals-page .ghead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content 264px 92px 26px;
-  gap: 12px;
-  padding: 7px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-bottom: 0;
-  border-radius: var(--r) var(--r) 0 0;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+/* ── the index: a goal is a line, not a card ────────────────────────────
+   The goals index itself is a roster now (see "the goals roster" at the end of
+   this sheet, in `entities-page.css`'s material). What stays here is the row the
+   backlog and the calendar draw: a single line per goal with its count and its
+   bar. */
 .goals-page .glist {
   border: 1px solid var(--border);
   border-radius: var(--r);
   overflow: hidden;
   background: var(--bg);
-}
-.goals-page .ghead + .glist {
-  border-top: 0;
-  border-radius: 0 0 var(--r) var(--r);
 }
 .goals-page .grow {
   display: grid;
@@ -1060,10 +1045,8 @@
 /* ── step 2: the report ──────────────────────────────────────────────────
    A decision screen, so it reads like a report rather than a form: the
    verdict (paragraph + shape) on one band, the plan as a single table, and the
-   schedule full-width underneath. Step 1 stays an 820 px form. */
-.view.detail-view.goals-new > .goals-page.goals-wide {
-  width: min(100% - (2 * var(--view-pad)), 1180px);
-}
+   schedule full-width underneath. Step 1 stays an 820 px form. The band is the
+   1180 px measure on both steps, so there is no width to switch. */
 
 .goals-page .draft-brief {
   display: grid;
@@ -2252,12 +2235,10 @@
   }
 }
 
-/* ── the create flow ──────────────────────────────────────────────────── */
-/* the head, the step track and the plan take the page's full band; step 1's
-   form keeps its own 820 px reading column inside it */
-.goals-page .goal-wiz {
-  max-width: none;
-}
+/* ── the create flow ────────────────────────────────────────────────────
+   The wizard's head is the same cabinet the index wears (`.goal-wiz-hero`),
+   and the form below is a card of its own. The step track and the plan take the
+   band's full width; step 1's form keeps its 820 px reading column, centred. */
 .goals-page .steps {
   display: flex;
   align-items: center;
@@ -2914,9 +2895,6 @@
   .goals-page .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .goals-page .ghead {
-    display: none;
-  }
   .goals-page .grow {
     grid-template-columns: minmax(0, 1fr) 96px;
     row-gap: 3px;
@@ -3101,32 +3079,13 @@
   }
 }
 
-/* ── the create page's stage ────────────────────────────────────────────
-   The sign-in screen's bargain — a full warm sky, a centred white card — in a
-   goal's own language: the skyline is the work left, the rings are today's pace,
-   the ticks are tasks closing. It fills the whole content area; the wizard is a
-   narrower card over it, so the animation has room instead of living in the two
-   margins of an 1180 band. */
+/* ── the create page ────────────────────────────────────────────────────
+   The page is the band, the wizard's cabinet and the form. There is no scene
+   behind it: an animation behind a form is a second thing to read. */
 .view.detail-view.goals-new {
-  position: relative;
   min-height: calc(100vh - var(--appbar-h));
   /* no `overflow` here: a clipping ancestor would anchor the sticky sub-nav to
-     this box and it would scroll away. The scene clips its own children. */
-}
-/* `directory.css` hands every `.detail-view` child the reading measure; the
-   scene is not reading content, so it takes the whole page back. */
-.view.detail-view.goals-new > .goals-sky {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  margin: 0;
-  z-index: 0;
-}
-.view.detail-view.goals-new > .goals-page {
-  position: relative;
-  z-index: 1;
-  width: min(100% - (2 * var(--view-pad)), 820px);
-  margin: 26px auto 48px;
+     this box and it would scroll away. */
 }
 .goals-sky {
   overflow: hidden;
@@ -3284,23 +3243,14 @@
   }
 }
 
-/* the wizard is the card over the scene: near-opaque paper and a blur, so the
-   form is read, not the animation behind it */
+/* the wizard is a card of its own: plain paper, the same border every panel
+   has. There is no scene behind it to read through, so it is not translucent. */
 .goals-page.goals-create {
   position: relative;
-  isolation: isolate;
 }
 .goals-create > .goal-wiz {
   position: relative;
   z-index: 1;
-}
-.goals-create .wiz {
-  background: color-mix(in oklab, var(--bg) 92%, transparent);
-  -webkit-backdrop-filter: blur(10px) saturate(1.05);
-  backdrop-filter: blur(10px) saturate(1.05);
-  /* The stage is the one surface that lifts its card off a picture; the shadow is
-     the skyline's warm ink, not a grey drop shadow. */
-  box-shadow: 0 18px 50px color-mix(in oklab, var(--accent-ink) 12%, transparent);
 }
 @media (max-width: 700px) {
   .gs-sonar {
@@ -3310,9 +3260,6 @@
   }
   .gs-bars {
     height: 96px;
-  }
-  .view.detail-view.goals-new > .goals-page {
-    margin-top: 18px;
   }
 }
 
@@ -4503,108 +4450,189 @@
   }
 }
 
-/* ── the archive ─────────────────────────────────────────────────────────
-   The index's row without the progress bar: a title you can open, the count it
-   stopped at, its deadline and the day it was archived. */
-.goals-page .arch-head,
-.goals-page .arch-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 130px 110px 200px;
-  align-items: center;
-  gap: 12px;
-  padding: 0 14px;
+/* ── the goals roster ──────────────────────────────────────────────────
+   The index and the archive are the entities page's table (`entities-page.css`):
+   one bounded scroller, a sticky head and the same four cells. These rules only
+   state the goals' own column list and the two facts the goal bar carries — the
+   fill is the dated tasks closed, the tick is where today sits between the
+   start and the deadline. Everything else is the shared roster grammar. */
+.goals-table {
+  --cols: minmax(0, 1fr) 124px 150px 128px 116px 44px;
 }
-.goals-page .arch-head {
-  min-height: 30px;
+/* the row's mark: the goal's own emoji, or the rail's glyph until somebody picks
+   one. A roster that draws a character's face for an entity draws a goal's own
+   mark for a goal. */
+.ent-mk--goal {
   border: 1px solid var(--border);
-  border-bottom: 0;
-  border-radius: var(--r) var(--r) 0 0;
+  border-radius: var(--r-sm);
   background: var(--surface);
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
-.goals-page .arch-list {
-  border: 1px solid var(--border);
-  border-radius: 0 0 var(--r) var(--r);
-  background: var(--bg);
-  overflow: hidden;
-}
-.goals-page .arch-list .arch-row:first-child {
-  border-top: 0;
-}
-.goals-page .arch-row {
-  min-height: 56px;
-  border-top: 1px solid var(--border);
-}
-.goals-page .arch-row .nm {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-.goals-page .arch-row .nm b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ent-mk--goal .gicon {
   font-size: var(--fs-small);
-  font-weight: 500;
-  color: var(--ink);
+  font-style: normal;
+  line-height: 1;
 }
-.goals-page .arch-row .nm > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
+.ent-mk--goal svg {
+  width: 16px;
+  height: 16px;
   color: var(--muted);
 }
-.goals-page .arch-row .cnt,
-.goals-page .arch-row .due {
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--muted);
+/* Where today sits, inside the same track the fill uses. 2 px of ink, never a
+   second bar: the fill answers "how much work", the tick answers "how much
+   time", and they are read against each other. */
+.goals-table .gtick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  opacity: 0.45;
 }
-.goals-page .arch-acts {
+/* The fill is work, so its colour is the state's: closed rows are green when the
+   goal is met, the danger ink once the calendar has been missed, and a goal the
+   page has not read is grey rather than a confident accent. */
+.goals-table .ent-track[data-state='missed'] i,
+.goals-table .ent-track[data-state='behind'] i {
+  background: var(--danger);
+}
+.goals-table .ent-track[data-state='met'] i {
+  background: var(--ok);
+}
+.goals-table .ent-track[data-state='unread'] i,
+.goals-table .ent-track[data-state='stale'] i {
+  background: var(--muted);
+}
+/* a pace that slipped is the accent, not the danger ink: only a passed deadline
+   is red */
+.goals-table .state[data-s='behind'] i {
+  background: var(--accent);
+}
+.goals-table .ent-thn[data-late='1'] b {
+  color: var(--danger);
+}
+
+/* the empty state's one drawing, in the rail's materials: the goal glyph, not a
+   second mark traced into the page */
+.goals-page .goals-blank-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.goals-page .goals-blank-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The hero's verbs sit under the lede on New goal, where the cabinet's meter is
+   the step track instead of an inventory fact. */
+.goal-wiz-hero .head-actions {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
+  margin-top: 14px;
+}
+.goal-wiz-hero + .steps {
+  margin-top: 18px;
+}
+/* step 1's form is a reading column; the band is 1180, so it is centred under
+   the cabinet rather than left hanging off it */
+.goals-create .wiz {
+  margin: 0 auto;
+}
+
+/* the archive is a roster too: the same table, one column narrower — the count,
+   the day it was archived, and the row's two verbs. The index's bar is not here:
+   a goal that has left the index is not being paced any more. */
+.goals-arch-table {
+  --cols: minmax(0, 1fr) 124px 128px 172px;
+}
+.goals-arch-acts {
   gap: 6px;
 }
-.goals-page .arch-row .btn {
-  justify-self: end;
+
+/* The roster's own tiers, on the band's width — the same ladder the entities
+   page takes, with the goals' column list at each step. */
+@container entpage (max-width: 1000px) {
+  .goals-table {
+    --cols: minmax(0, 1fr) 112px 136px 120px 108px 40px;
+  }
+  .goals-arch-table {
+    --cols: minmax(0, 1fr) 112px 118px 168px;
+  }
 }
-@media (max-width: 760px) {
-  .goals-page .arch-head {
+@container entpage (max-width: 880px) {
+  /* The state chip leaves before the progress bar: the bar is what the page is
+     about, and the pace word already sits in its cell. The columns re-map by
+     hand, because a hidden track would otherwise leave the hole it occupied. */
+  .goals-table {
+    --cols: minmax(0, 1fr) 118px 140px 112px 40px;
+  }
+  .goals-table .ent-xp {
+    display: flex;
+  }
+  .goals-table .ent-st {
     display: none;
   }
-  .goals-page .arch-list {
-    border-radius: var(--r);
+  /* the archive's fourth cell is its verbs, not a count: it stays in the last
+     track the table declares instead of the shared state column's slot */
+  .goals-arch-table .ent-acts {
+    grid-column: auto;
   }
-  .goals-page .arch-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 4px;
-    padding: 12px;
-  }
-  .goals-page .arch-row .nm {
+}
+@container entpage (max-width: 700px) {
+  /* cards: name and chevron on the first line, then the count, the bar and the
+     deadline. `entpage` already hides the head and stretches the name. */
+  .goals-table .ent-id {
     grid-column: 1;
     grid-row: 1;
   }
-  .goals-page .arch-acts {
+  .goals-table .ent-acts {
     grid-column: 2;
     grid-row: 1;
-    justify-self: end;
   }
-  .goals-page .arch-row .cnt {
-    grid-column: 1;
+  .goals-table .ent-th:nth-child(2) {
+    grid-column: 1 / -1;
     grid-row: 2;
   }
-  .goals-page .arch-row .due {
-    grid-column: 2;
+  .goals-table .ent-xp {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .goals-table .ent-th:nth-child(5) {
+    grid-column: 1 / -1;
+    grid-row: 4;
+  }
+  .goals-table .ent-xp .ent-lvl {
+    min-width: 36px;
+  }
+  .goals-table .ent-track {
+    height: 8px;
+  }
+  .goals-arch-table .ent-id {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .goals-arch-table .ent-th:nth-child(2) {
+    grid-column: 1 / -1;
     grid-row: 2;
-    justify-self: end;
+  }
+  .goals-arch-table .ent-th:nth-child(3) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .goals-arch-table .goals-arch-acts {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    justify-content: flex-start;
+  }
+  .goals-arch-table .goals-arch-acts .btn {
+    height: 44px;
   }
 }
 
@@ -5413,4 +5441,114 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   white-space: nowrap;
+}
+
+/* ── the tasks band ─────────────────────────────────────────────────────
+   The backlog and the calendar wear the goals roster's band, which is the
+   entities page's material. The backlog keeps its own `.bt` grid, because a task
+   row carries controls a generic cell does not; the band bounds it, keeps the
+   footer outside the scroll and makes the toolbar one row of the app's shapes. */
+.tasks-band .ent-tool {
+  margin-top: 20px;
+}
+.tasks-band .ent-tool .pickwrap {
+  align-items: stretch;
+}
+.tasks-band .ent-tool .pickbtn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-label);
+}
+.tasks-band .ent-tool .pickbtn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.tasks-band .ent-count b {
+  color: var(--ink);
+  font-weight: 500;
+}
+/* the quick-add strip sits under the filters, on the band's own measure */
+.tasks-band .qadd {
+  margin: 10px 0 0;
+}
+/* One bounded scroller with the head above it and the footer below: a hundred
+   rows are the same page as five, and `Undo` never scrolls out of reach. The
+   priority bands stay — they are the sheet's order, not a card grid — and each
+   one holds its place while its own rows pass under it. */
+.tasks-band .bt {
+  margin-top: 12px;
+  border-radius: var(--r-md);
+}
+.tasks-band .bt-scroll {
+  max-height: min(62vh, 620px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tasks-band .bt-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.tasks-band .bt-foot {
+  border-radius: 0 0 var(--r-md) var(--r-md);
+}
+
+/* ── the tasks calendar ─────────────────────────────────────────────────
+   The month is a panel under the same cabinet; the agenda is its phone
+   reading. Both start 14 px below the facts, the gap the roster's table takes. */
+.tasks-calendar-band .calendar-card {
+  margin-top: 14px;
+}
+.tasks-calendar-band .agenda {
+  margin-top: 14px;
+}
+.tasks-calendar-band .tasks-cal-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+  margin-top: 14px;
+  padding: 18px;
+}
+.tasks-calendar-band .tasks-cal-skel .skel {
+  display: block;
+  background: var(--skel);
+  border-radius: var(--r-2xs);
+  animation: goal-pulse 1.4s ease-in-out infinite;
+}
+
+@container entpage (max-width: 700px) {
+  /* the goal picker is a field on a phone, not a 200 px chip beside a full-width
+     search */
+  .tasks-band .ent-tool .pickwrap {
+    flex: 1 1 100%;
+  }
+  .tasks-band .ent-tool .pickbtn {
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    font-size: var(--fs-small);
+  }
+  /* the two segment groups share a line: Open/Done grows, Late stays its own
+     width, so a phone is not three full rows of filters */
+  .tasks-band .ent-tool .ent-seg {
+    flex: 1 1 auto;
+  }
+  /* a phone scrolls the page, not a box inside the page */
+  .tasks-band .bt-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+  .tasks-band .bt-group {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tasks-calendar-band .tasks-cal-skel .skel {
+    animation: none;
+  }
 }

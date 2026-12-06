@@ -382,7 +382,7 @@ async function deleteOne(record) {
           </svg>
           {{ importing ? 'Importing…' : 'Import one' }}
         </button>
-        <button class="btn btn-ink" type="button" @click="newWorkspace">New workspace</button>
+        <button class="btn btn-primary" type="button" @click="newWorkspace">New workspace</button>
         <input ref="fileInput" class="hidden-file" type="file" accept="application/json,.json" @change="importFile" />
       </div>
     </header>
@@ -508,7 +508,7 @@ async function deleteOne(record) {
     <div v-else class="wsl-empty">
       <b>No workspaces on this machine.</b>
       <p>Create one, or import a bundle someone exported from another machine.</p>
-      <button class="btn btn-ink" type="button" @click="newWorkspace">New workspace</button>
+      <button class="btn" type="button" @click="newWorkspace">New workspace</button>
     </div>
 
     <p class="wsl-footer">

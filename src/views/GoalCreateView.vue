@@ -1,14 +1,14 @@
 <script setup>
 /**
- * The create step's page: the sub-nav and the write (§F2).
+ * The create step's page: the sub-nav, the cabinet and the write (§F2).
  *
  * The wizard owns the fields; the view owns the store and the route, so a refusal
  * from `goals.create` lands beside the button that caused it and nothing is
- * created twice.
+ * created twice. The page wears the goals index's material — the same bar, the
+ * same band — and has no backdrop: the form is the thing to read.
  */
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import GoalCreate from '@/components/goal/GoalCreate.vue'
 import GoalsSubnav from '@/components/goal/GoalsSubnav.vue'
 import { hub } from '@/stores/hub'
@@ -20,7 +20,6 @@ const router = useRouter()
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
 const initialSentence = computed(() => String(route.query.sentence || ''))
 const initialTitle = computed(() => String(route.query.title || ''))
-const step = ref(1)
 
 async function save(payload) {
   /* `planBrief` and `taskBriefs` are decisions for the page we land on, not
@@ -54,14 +53,12 @@ function cancel() {
 <template>
   <div class="view detail-view goals-new">
     <GoalsSubnav />
-    <GoalBackdrop />
-    <div class="goals-page goals-create" :class="{ 'goals-wide': step === 2 }">
+    <div class="ent-band goals-page goals-create">
       <GoalCreate
         :save="save"
         :initial-sentence="initialSentence"
         :initial-title="initialTitle"
         @cancel="cancel"
-        @update:step="step = $event"
       />
     </div>
   </div>

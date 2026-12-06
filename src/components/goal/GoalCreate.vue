@@ -23,6 +23,7 @@ import GoalFields from '@/components/goal/GoalFields.vue'
 import GoalChatDrawer from '@/components/goal/GoalChatDrawer.vue'
 import RemoveTaskDialog from '@/components/goal/RemoveTaskDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
+import VoxelMark from '@/components/VoxelMark.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskDialog from '@/components/goal/TaskDialog.vue'
 import DraftShape from '@/components/goal/DraftShape.vue'
@@ -928,20 +929,53 @@ async function create() {
 
 <template>
   <div class="goal-wiz" :class="{ 'chat-open': chatOpen && step === 2 }">
-    <header class="page-head">
-      <div>
-        <div class="board-eyebrow">
-          Goals <b aria-hidden="true">·</b> new
-          <template v-if="step === 2"><b aria-hidden="true">·</b> step 2 of 3 <b aria-hidden="true">·</b> draft</template>
+    <!-- The page's cabinet, the entities index's material: the crest, the one
+         sentence that says what the flow is, the verbs, and a meter that states
+         which of the three steps is on screen. The wizard below is the form. -->
+    <header class="ent-hero goal-wiz-hero">
+      <div class="ent-hero-id">
+        <span class="ent-crest" aria-hidden="true"><VoxelMark shape="case" /></span>
+        <div class="ent-hero-main">
+          <p class="eyebrow">
+            Goals <span class="sep" aria-hidden="true">·</span> new
+            <template v-if="step === 2"><span class="sep" aria-hidden="true">·</span> draft</template>
+          </p>
+          <h1>{{ step === 2 ? titleOf : 'New goal' }}</h1>
+          <p class="ent-lede">
+            One sentence and one date. The agent drafts the tasks from the sentence; you edit every
+            row before anything is stored, and nothing appears in Wake Space.
+          </p>
+          <div class="head-actions">
+            <button v-if="step === 2" class="btn" type="button" :disabled="creating" @click="step = 1">Back</button>
+            <button v-if="step === 1" class="btn" type="button" @click="cancel()">Cancel</button>
+            <button v-else class="btn btn-primary" type="button" :disabled="!canCreate" @click="openAdjust">
+              Create goal<span class="btn-kbd">{{ draftKey }}</span>
+            </button>
+          </div>
         </div>
-        <h1>{{ step === 2 ? titleOf : 'New goal' }}</h1>
       </div>
-      <div class="head-actions">
-        <button v-if="step === 2" class="btn" type="button" :disabled="creating" @click="step = 1">Back</button>
-        <button v-if="step === 1" class="btn" type="button" @click="cancel()">Cancel</button>
-        <button v-else class="btn btn-primary" type="button" :disabled="!canCreate" @click="openAdjust">
-          Create goal<span class="btn-kbd">{{ draftKey }}</span>
-        </button>
+
+      <div class="ent-meter" role="group" aria-label="Step progress">
+        <div class="ent-meter-lv"><span>STEP</span><b>{{ step }}</b></div>
+        <div class="ent-meter-main">
+          <div class="ent-meter-head">
+            <span>{{ step === 2 ? 'Draft the tasks' : 'Describe the goal' }}</span>
+            <b>{{ step }} / 3</b>
+          </div>
+          <div
+            class="ent-meter-track"
+            role="progressbar"
+            :aria-valuemin="0"
+            aria-valuemax="3"
+            :aria-valuenow="step"
+            :aria-valuetext="`Step ${step} of 3`"
+          >
+            <i :style="{ width: `${(step / 3) * 100}%` }"></i>
+          </div>
+          <div class="ent-meter-foot">
+            <span>{{ step === 2 ? plural(tasks.length, 'task') + ' drafted' : `${required} of 2 required` }}</span>
+          </div>
+        </div>
       </div>
     </header>
 

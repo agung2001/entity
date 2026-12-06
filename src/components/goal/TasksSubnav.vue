@@ -7,6 +7,9 @@
  * feature's bar, copied rather than re-styled: `.entp-bar` is sticky glass that
  * pays `--view-pad` itself and spans the whole content area, so the band below
  * keeps the reading measure and the first link lines up with the `h1`.
+ *
+ * The `actions` slot is the page's own verbs on the right of the same bar, the
+ * position `.entp-bar` gives them on the roster it was drawn for.
  */
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
@@ -27,5 +30,9 @@ const link = (name) => ({ name, params: { workspace: workspace.value } })
     <router-link :to="link('tasks-calendar')" :aria-current="at === 'tasks-calendar' ? 'page' : undefined">
       Calendar
     </router-link>
+    <template v-if="$slots.actions">
+      <span class="spacer"></span>
+      <div class="entp-actions"><slot name="actions" /></div>
+    </template>
   </nav>
 </template>

@@ -393,7 +393,7 @@ watch(shelf, (value) => {
           </svg>
           Reveal folder
         </button>
-        <button class="btn btn-ink" type="button" :disabled="uploading" @click="pickUpload">
+        <button class="btn btn-primary" type="button" :disabled="uploading" @click="pickUpload">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <path d="M8 11.5V3M4.5 6.5L8 3l3.5 3.5M3 12.5v1h10v-1" />
           </svg>
@@ -686,7 +686,7 @@ watch(shelf, (value) => {
             Anything an entity writes to this shelf lands here as a work — a folder, or a single
             file if it never got one.
             <div class="ash-empty-actions">
-              <button class="btn btn-ink" type="button" :disabled="uploading" @click="pickUpload">Upload a file</button>
+              <button class="btn" type="button" :disabled="uploading" @click="pickUpload">Upload a file</button>
             </div>
           </template>
         </div>

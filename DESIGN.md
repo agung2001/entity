@@ -1726,18 +1726,50 @@ thread**:
   hidden behind the panel it opened with. Under it, the drawer overlays and its
   own `x mo-x` is the exit.
 
-## Three sub-pages, one stage, one calendar
+## Three sub-pages, one roster, one calendar
 
-The index, the backlog and the calendar were the only goals pages with a blank
-background. They now sit on the create page's stage (`GoalBackdrop`, the `sky`
-variant): the backdrop is behind the page (`z-index: 0`), the subnav and the
-content above it, and nothing on it is focusable.
+The goals index, the archive and the create step now speak the entities
+roster's language: the same bar, cabinet, facts strip, search field and bounded
+table (`entities-page.css`), with `goals.css` declaring only each page's column
+list and the facts its own bar carries. A goal is one line — mark and sentence,
+the dated tasks it closed, where the work sits against the clock, its state and
+deadline — because six goals drawn as cards were mostly empty paper. Tasks and
+Automations wear the same band, one destination over.
 
-**The stage fills the scroller, not its content.** An absolutely positioned sky
-inside a view that shrinks to its content ends where the last row does, leaving
-a white strip under a page with one goal. `min-height: 100%` on the stage views
-(and the goal and create pages, which have the same sky) makes the view as tall
-as the scroller at minimum; tall content still grows it.
+**There is no scene behind a roster.** The backdrop is a goal's own clothes on
+its detail page (`sky` / `stars` / `image`); a table, a form and an archive read
+it as a second thing to look at. The create step lost the sky too, so the wizard
+is plain paper with the same cabinet as the index.
+
+- **A roster is the band, not a second list language.** `.ent-band`'s container
+  queries are the ladder; a page that reuses the band gets the tiers. The goals
+  tables declare their own `--cols`, and the tier that drops a column keeps the
+  progress bar on the goals roster — the bar is what the page is about, and the
+  state chip repeats it.
+- **The sub-nav carries the page's verbs.** `GoalsSubnav` is the bar the goals
+  pages already had; its `actions` slot is where `Reload` and `New goal` sit, the
+  position `.entp-bar` gives them on the roster it was drawn for. The goal detail
+  passes nothing and keeps the bar it had.
+- **Tasks wears the same band.** The backlog keeps its own `.bt` grid — a task
+  row carries a tick, a priority, a goal, an entity and a menu that a generic
+  cell cannot — but the band bounds it: the head and the footer stay outside one
+  scroller (a hundred rows are the same page as five, and `Undo` never scrolls
+  out of reach), each priority band pins while its rows pass under it, and the
+  toolbar is the roster's search plus two segment groups. The calendar is a
+  panel under the same cabinet, with `Today` in the bar. The old
+  `goals/backlog` and `goals/calendar` views are redirects now and only they
+  still render the stage.
+- **Automations wears it too, and keeps its record page.** The list keeps its own
+  `.alist` grid (seven tracks, a 59 px row and a menu that is a link's child) in
+  one bounded box, with the search and the status segments in the toolbar; the
+  month is a calendar panel under the same cabinet, with `Today` in the bar. The
+  single record page is a *detail* page, so it keeps its own `.entp-bar`, its
+  panels and its run log.
+- **The stage fills the scroller, not its content.** An absolutely positioned sky
+  inside a view that shrinks to its content ends where the last row does, leaving
+  a white strip under a page with one goal. `min-height: 100%` on the stage views
+  (and the goal detail, which keeps the goal's own backdrop) makes the view as
+  tall as the scroller at minimum; tall content still grows it.
 
 - **One calendar, not two.** The calendar page mounts `DraftCalendar` instead of
   its own 42-cell grid: the same month/week toggle, range heading, stepping and
@@ -1956,6 +1988,7 @@ child of it.
 | Two different actions share (or nearly share) one drawing | Vendored iconoir glyphs, one meaning each; a fleet verb never reuses a row verb's shape | `npm test` (`ui-contract`) |
 | A section head repeats a count the hero already states | Drop it, and let the field open the table with no gap | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A page-wide verb sits in a card above the roster | `.entp-bar`: back-crumb, where you are, and the page's own actions | `npm test` (`ui-contract`), `tests/e2e/full/24-machines-fleet.spec.js` |
+| A page's main verb in the second bar is the black commit button (`.btn-ink`) | A bar's main verb is `.btn-primary`; `btn-ink` is a screen whose whole purpose is one commit (an editor's Save), so the page primary is never black. An empty state that repeats the bar's verb is a plain `.btn` — one accent per view | `npm test` (`ui-contract`: *a page's main verb in the top bar is the primary button*) |
 | The page is inset by 56px and the bar is on a different measure than the table | One `.detail-view`, owned by the parent; an embedded page brings no shell of its own | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A bar action vanishes below 760px | `directory.css` hides the first `.entp-actions` button; a page whose first action is not a duplicate must override it | `tests/e2e/full/24-machines-fleet.spec.js` |
 | The hero is a white rectangle with a `currentColor` border | A page rendering `.entp-hero` must publish `--hero`; a missing custom property invalidates every `color-mix()` inside it | `tests/e2e/full/24-machines-fleet.spec.js` |
@@ -1978,6 +2011,8 @@ child of it.
 | A task row's `⋯` offers only Edit and Remove | `Chat with…` opens the shipped New-thread dialog with the task written into `First message`; one `taskChatText` builds it on the goal page and Tasks, so the two cannot drift | `npm test` (`ui-contract`: *a task starts a session…*) |
 | The same destination has three drawings for one icon | One definition in `NavIcon.vue`; the empty state and notes render `<NavIcon name="…" />` instead of copying the path | `npm test` (`ui-contract`: *a goal's selector and mark*) |
 | A roster is drawn as a three-up card gallery | A table with one bounded scroller, 60 px rows and five fixed cells | `npm test` (`ui-contract`) |
+| A destination's list speaks a second roster language beside the entities page | Reuse the roster band — `.ent-band`, `.ent-hero` + `.ent-meter`, `.ent-strip`, `.ent-tool`, `.ent-table` — and declare only the page's `--cols` in its own sheet | `npm test` (`ui-contract`: *the goals sub-pages share one roster and one calendar*) |
+| A table, a form or an archive is drawn over an animated scene | A backdrop is a goal's clothes on its detail page, not a page's paper: a roster and a form get the cabinet, and no `<GoalBackdrop>` | `npm test` (`ui-contract`: *the goals sub-pages…*, *the tasks pages wear the goals roster band*), browser pass |
 | A sweep control appears on a machine that cannot run a pass | The button only where the capability is; a word (`owner decides`) everywhere else | `tests/e2e/full/24-machines-fleet.spec.js` |
 | A settings card mixes two populations that have different rules | One shelf per tab, in the URL as a second axis (`?tab=artifacts&shelf=personal`), and the rule renders only on the shelf it governs | `npm test` (`ui-contract`), `tests/e2e/full/23-artifact-shelves.spec.js` |
 | An artifact reaches a teammate although nobody shared it | A path is not consent: the scope is the index entry, and the sync manifest carries only what `.scope.json` claims. Files found in the shared tree with no entry are `unclaimed` — personal, and taken back on the shelf's next read | `npm test` (`artifact-scope`) |

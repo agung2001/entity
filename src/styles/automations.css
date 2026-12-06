@@ -41,54 +41,13 @@
   position: relative;
   z-index: 1;
 }
-/* The header arrives once, then stays still: a page whose title keeps moving is a
-   page you cannot read, and motion under a sticky glass bar is the app's answer to
-   "alive" — the sky already drifts behind it. */
-.automations-page .page-head {
-  animation: automation-head-in 220ms ease-out both;
-}
-@keyframes automation-head-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-
-/* ── the page and its head ────────────────────────────────────────────── */
+/* ── the page ──────────────────────────────────────────────────────────── */
 .automations-page {
   display: grid;
   gap: 0;
   /* a containing block, so nothing on this page measures itself against the
      window by accident (the draft's toast bug, §2.9) */
   position: relative;
-}
-.automations-page .board-eyebrow {
-  margin: 0 0 5px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.automations-page .board-eyebrow b {
-  font-weight: 400;
-  padding: 0 2px;
-}
-/* Over the stage's sky, not on a white card: `--muted` on the brightest part of
-   the gradient is 4.3:1, and this copy is the page's only explanation. `--ink-2`
-   is the app's secondary ink and clears 8:1 on the same bed. */
-.automations-page .page-sub {
-  margin: 4px 0 0;
-  font-size: var(--fs-small);
-  color: var(--ink-2);
-  max-width: 68ch;
-}
-.automations-page .page-sub b {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.automations-page .head-actions {
-  flex-wrap: wrap;
 }
 .automations-page .ctx-note {
   margin: 8px 0 0;
@@ -2191,9 +2150,6 @@
   .automations-page .c-last {
     display: none;
   }
-  .automations-page .page-head {
-    margin-bottom: 18px;
-  }
 }
 
 /* ── 720: the month becomes an agenda ────────────────────────────────── */
@@ -2262,13 +2218,6 @@
   .automations-page .arow .c-trg {
     margin-top: 2px;
   }
-  .automations-page .head-actions {
-    width: 100%;
-  }
-  .automations-page .automations-seg {
-    overflow-x: auto;
-    max-width: 100%;
-  }
   .automation-dialog {
     width: min(100% - 20px, 620px);
   }
@@ -2306,8 +2255,67 @@
     animation: none;
   }
   .automations-page .arow.is-new,
-  .automations-page .page-head,
   .automation-toast {
     animation: none;
   }
+}
+
+/* ── the automations band ───────────────────────────────────────────────
+   The list and the month wear the roster band (the entities page's material,
+   the same grammar the goals and tasks rosters use). The list keeps its own
+   `.alist` grid — seven tracks, a 59 px row and a menu that is a link's child —
+   but the band bounds it: the head and the rows scroll as one box, and the month
+   is the panel under the same cabinet. */
+.automations-band .ent-tool {
+  margin-top: 20px;
+}
+.automations-band .alist {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg);
+}
+.automations-band .ahead {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.automations-band .arows {
+  border: 0;
+  border-radius: 0;
+  /* one bounded scroller: a hundred saved turns are the same page as six, and
+     the head stays above the rows it names */
+  max-height: min(62vh, 620px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.automations-band .pempty {
+  border: 0;
+  border-radius: 0;
+}
+.automations-band .blank {
+  margin-top: 12px;
+}
+.automations-band .ctx-note {
+  margin-top: 10px;
+}
+/* the month: the calendar's own controls sit under the facts, on the band */
+.automations-month-band .calbar {
+  margin-top: 14px;
+}
+@media (max-width: 820px) {
+  /* the head is gone at this tier, so the rows are the box: no second border,
+     and the page scrolls rather than a box inside it */
+  .automations-band .arows {
+    border-top: 0;
+    border-radius: 0;
+    max-height: none;
+    overflow: visible;
+  }
+}
+/* the empty state's one drawing is a block, so `text-align` alone leaves it at
+   the card's left edge */
+.automations-band .blank svg {
+  margin-inline: auto;
 }

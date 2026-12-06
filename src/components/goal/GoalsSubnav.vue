@@ -12,6 +12,10 @@
  * sticky glass that pays `--view-pad` itself and spans the whole content area,
  * so the band below keeps the reading measure. A strip inside the measure had a
  * hairline that stopped short of the window and did not stick.
+ *
+ * The `actions` slot is the page's own verbs (Reload, New goal) on the right of
+ * the same bar, the position `.entp-bar` gives them on the roster it was drawn
+ * for. A page that passes nothing — the goal detail — keeps the bar it had.
  */
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
@@ -33,5 +37,9 @@ const inGoals = computed(() => ['goals', 'goal', 'goal-new'].includes(at.value))
     <router-link :to="link('goals-archive')" :aria-current="at === 'goals-archive' ? 'page' : undefined">
       Archive<span class="n">{{ goals.loaded ? archivedGoalCount() : '—' }}</span>
     </router-link>
+    <template v-if="$slots.actions">
+      <span class="spacer"></span>
+      <div class="entp-actions"><slot name="actions" /></div>
+    </template>
   </nav>
 </template>

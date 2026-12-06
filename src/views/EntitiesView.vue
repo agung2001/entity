@@ -275,7 +275,7 @@ function onRowKey(row, event) {
           <UiIcon name="refresh" />
           {{ entities.loading ? 'Reading…' : 'Reload' }}
         </button>
-        <button class="btn btn-sm btn-ink" type="button" @click="newEntity">
+        <button class="btn btn-sm btn-primary" type="button" @click="newEntity">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <path d="M8 3.5v9M3.5 8h9" />
           </svg>
@@ -410,7 +410,7 @@ function onRowKey(row, event) {
         An entity is a markdown file in <code class="mono">{{ folder }}</code> — a harness, a
         model and the directory it works in.
         <div class="empty-actions">
-          <button class="btn btn-sm btn-ink" type="button" @click="newEntity">New entity</button>
+          <button class="btn btn-sm" type="button" @click="newEntity">New entity</button>
         </div>
       </div>
 

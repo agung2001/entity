@@ -225,7 +225,7 @@ const heatLegend = computed(() => [
       <span class="ovc-barcrumb">Workspace</span>
       <span class="spacer"></span>
       <button class="btn btn-sm" type="button" @click="newEntity">New entity</button>
-      <button class="btn btn-ink" type="button" @click="newThread">
+      <button class="btn btn-primary" type="button" @click="newThread">
         New conversation
         <kbd class="btn-kbd">{{ newThreadKey }}</kbd>
       </button>

@@ -867,7 +867,7 @@ async function archive() {
             <button v-if="editable && archived" class="btn btn-primary" type="button" :disabled="busy || refreshing" @click="restore">
               Restore
             </button>
-            <button class="btn btn-ink" type="button" :disabled="busy || refreshing" @click="refresh">
+            <button class="btn" type="button" :disabled="busy || refreshing" @click="refresh">
               <UiIcon name="refresh" />
               {{ refreshing ? 'Reading…' : 'Refresh' }}
             </button>
