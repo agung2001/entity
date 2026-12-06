@@ -797,32 +797,88 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </li>
             </ul>
 
-            <ul v-else class="nv-list">
-              <template v-if="skel">
-                <li v-for="n in 6" :key="`skl${n}`" class="nv-row" aria-hidden="true">
-                  <span class="dsh-skel" style="width: 16px; height: 16px"></span>
-                  <div>
-                    <span class="dsh-skel" style="width: 78%; height: 11px"></span>
-                    <span class="dsh-skel" style="display: block; width: 96px; height: 9px; margin-top: 6px"></span>
-                  </div>
-                  <span class="tm dsh-skel" style="width: 44px; height: 9px"></span>
-                </li>
-              </template>
-              <li v-for="row in skel ? [] : paged" :key="`${row.feedId}-${row.rank}`" class="nv-row">
-                <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
-                <div>
-                  <component :is="cardIs(row)" class="nv-rt" v-bind="cardLink(row)" :title="row.title">{{ row.title }}</component>
-                  <p class="nv-prov">
+            <!-- The list: one lead band for the newest item, then one row per
+                 item. Both are drawn by `cardIs`/`cardLink`, so the lead and the
+                 rows can never disagree about where a click goes. -->
+            <template v-else>
+              <!-- Cold is the same shape as warm: one lead block, five rows. -->
+              <div v-if="skel" class="lead" aria-hidden="true">
+                <p class="lead-kicker">
+                  <span class="dsh-skel" style="width: 68px; height: 9px"></span>
+                  <span class="dsh-skel" style="width: 112px; height: 9px"></span>
+                </p>
+                <span class="dsh-skel" style="display: block; width: 84%; height: 16px"></span>
+                <span class="dsh-skel" style="display: block; width: 132px; height: 9px; margin-top: 16px"></span>
+              </div>
+
+              <component
+                v-else
+                :is="cardIs(paged[0])"
+                class="lead"
+                v-bind="cardLink(paged[0])"
+                :title="paged[0].title"
+              >
+                <div class="lead-id">
+                  <p class="lead-kicker">
+                    <span class="pin">Latest</span>
+                    <span>{{ paged[0].feed }}</span>
+                    <span class="dot" aria-hidden="true"></span>
+                    <span>{{ ago(paged[0].published) }}</span>
+                  </p>
+                  <h2 class="lead-title">{{ paged[0].title }}</h2>
+                  <p class="lead-meta">
+                    <span class="who">{{ paged[0].feed }}</span>
+                    <span class="dot" aria-hidden="true"></span>
                     <template v-if="tab === 'trends'">
-                      {{ row.feed }} · rank {{ row.rank }} ·
-                      <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
+                      <span>rank {{ paged[0].rank }}</span>
+                      <span class="dot" aria-hidden="true"></span>
+                      <span>
+                        volume
+                        <span class="vol" :data-none="paged[0].volume ? undefined : '1'">{{ paged[0].volume || '—' }}</span>
+                      </span>
                     </template>
-                    <template v-else>{{ row.feed }} · rss</template>
+                    <template v-else><span>rss</span></template>
                   </p>
                 </div>
-                <span class="tm">{{ ago(row.published) }}</span>
-              </li>
-            </ul>
+              </component>
+
+              <!-- One item is a lead and nothing else: an empty `<ul>` would put
+                   a rule and an empty list in the DOM over it. -->
+              <ul v-if="skel || paged.length > 1" class="rows">
+                <template v-if="skel">
+                  <li v-for="n in 5" :key="`skr${n}`" class="row" aria-hidden="true">
+                    <span class="dsh-skel" style="width: 34px; height: 34px"></span>
+                    <span class="row-id">
+                      <span class="dsh-skel" style="display: block; width: 78%; height: 13px"></span>
+                      <span class="dsh-skel" style="display: block; width: 96px; height: 9px; margin-top: 6px"></span>
+                    </span>
+                    <span class="row-age"><span class="dsh-skel" style="width: 44px; height: 9px"></span></span>
+                  </li>
+                </template>
+                <li v-for="row in skel ? [] : paged.slice(1)" :key="`${row.feedId}-${row.rank}`">
+                  <component :is="cardIs(row)" class="row" v-bind="cardLink(row)" :title="row.title">
+                    <span class="src" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></span>
+                    <span class="row-id">
+                      <span class="row-title">{{ row.title }}</span>
+                      <span class="row-meta">
+                        <span class="fl">{{ row.feed }}</span>
+                        <span class="dot" aria-hidden="true"></span>
+                        <template v-if="tab === 'trends'">
+                          <span>rank {{ row.rank }}</span>
+                          <span class="dot" aria-hidden="true"></span>
+                          <span>
+                            volume
+                            <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
+                          </span>
+                        </template>
+                        <template v-else><span>rss</span></template>
+                      </span>
+                    </span>
+                    <span class="row-age">{{ ago(row.published) }}</span>
+                  </component>
+                </li>
+              </ul>
+            </template>
 
             <div class="nv-foot">
               <span class="lab" aria-live="polite">{{ pagerLabel }}</span>

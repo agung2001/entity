@@ -439,70 +439,193 @@
   background: color-mix(in oklab, var(--hue, var(--accent)) 72%, var(--border-strong));
 }
 
-/* ── the list ─────────────────────────────────────────────────────────────────
-   The same read with the card's breathing room removed: one row per item, the
-   age on the right so the eye scans one edge. This is the mode that survives the
-   phone unchanged. */
-.nv-list {
+/* ── the lead band ────────────────────────────────────────────────────────────
+   The newest visible item, at the page's only feed-level `h2`. It is an anchor
+   like every row, so the whole band is the one hit target and the one tab stop.
+   One column: the store has no summary and no image, so there is nothing to put
+   beside the headline. */
+.lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 16px;
+  margin: 0 0 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background:
+    radial-gradient(120% 130% at 0% 0%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 62%),
+    linear-gradient(180deg, var(--bg), color-mix(in oklab, var(--accent) 4%, var(--bg)));
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.14s ease-out, box-shadow 0.14s ease-out;
+}
+.lead:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 22px color-mix(in oklab, var(--ink) 7%, transparent);
+}
+.lead:hover .lead-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lead:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.lead-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lead-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lead-kicker .pin {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--accent) 26%, transparent);
+  color: var(--accent-ink);
+  font-weight: 500;
+}
+.lead-title {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--fs-h3);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.lead-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: auto 0 0;
+  padding-top: 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.lead-meta .who {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+/* The separator is a dot, and the same dot the rows use: one shape for one
+   meaning, drawn rather than typed so it never becomes a text node. */
+.lead-meta .dot,
+.row-meta .dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+/* ── the rows ─────────────────────────────────────────────────────────────────
+   One row per item: the feed's mark in a tile, the headline, one mono meta line,
+   the age pinned to the right edge. The title never clamps — a headline is the
+   whole point of the row and an ellipsis would hide part of the one fact it
+   carries. */
+.rows {
   margin: 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--border);
 }
-.nv-row {
+.row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 96px;
-  gap: 12px;
+  grid-template-columns: 34px minmax(0, 1fr) 92px;
+  gap: 13px;
   align-items: start;
-  padding: 11px 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  padding: 14px 8px 14px 6px;
+  margin: 0 -8px 0 -6px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 62%, transparent);
+  border-radius: var(--r-sm);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.14s ease-out;
 }
-.nv-row:last-child {
-  border-bottom: 0;
-}
-.nv-row:hover {
+.row:hover {
   background: var(--surface);
 }
-.nv-row .nv-gl {
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-}
-.nv-row .nv-gl svg {
-  width: 14px;
-  height: 14px;
-}
-.nv-row:hover .nv-rt {
+.row:hover .row-title {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.nv-rt {
+.row:hover .src {
+  border-color: var(--border-strong);
+}
+.row:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* The feed's mark in the feed's own hue. The mark always sits beside the feed's
+   name, so the tint is a convenience and never the only signal. */
+.src {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  transition: border-color 0.14s ease-out;
+}
+.src svg {
+  width: 16px;
+  height: 16px;
+}
+.src[data-s='gt'] {
+  background: color-mix(in oklab, #4285f4 16%, var(--surface));
+}
+.src[data-s='rd'] {
+  background: color-mix(in oklab, #ff4500 16%, var(--surface));
+}
+.row-id {
+  min-width: 0;
+}
+.row-title {
   display: block;
   font-family: var(--font);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  letter-spacing: -0.008em;
-  line-height: 1.4;
+  font-size: var(--fs-h5);
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.3;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.nv-prov {
-  margin: 1px 0 0;
+.row-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 5px 0 0;
   font-family: var(--mono);
   font-size: var(--fs-meta);
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.nv-row .tm {
+.row-meta .fl {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.row-age {
+  padding-top: 3px;
   font-family: var(--mono);
   font-size: var(--fs-meta);
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  padding-top: 2px;
 }
 
 /* ── the pager ────────────────────────────────────────────────────────────── */
@@ -710,8 +833,17 @@
     gap: 12px;
     grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
   }
+  .lead-title {
+    font-size: var(--fs-h4);
+  }
+  .row {
+    grid-template-columns: 32px minmax(0, 1fr) 84px;
+    gap: 11px;
+  }
 }
 
+/* The phone: the age folds under the headline, the tile and the title step down
+   one rung, and the lead loses its padding. Every value is the mockup's. */
 @container newsband (max-width: 640px) {
   .nv-banner {
     padding: 16px;
@@ -726,51 +858,39 @@
   .nv-id h1 {
     font-size: var(--fs-h3);
   }
-  .nv-bar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'search search search'
-      'chips chips chips'
-      'sort when view';
-    gap: 8px;
+  .lead {
+    padding: 13px;
+    gap: 13px;
+    border-radius: var(--r-md);
   }
-  .nv-bar > .cxn-search {
-    grid-area: search;
-    min-width: 0;
+  .lead-title {
+    font-size: var(--fs-h5);
   }
-  .nv-bar > .dsh-chips {
-    grid-area: chips;
+  .lead-meta {
+    padding-top: 11px;
   }
-  .nv-bar > .seg {
-    grid-area: sort;
+  .row {
+    grid-template-columns: 30px minmax(0, 1fr);
+    column-gap: 11px;
+    row-gap: 3px;
+    padding: 13px 6px 13px 4px;
+    margin: 0 -2px;
   }
-  .nv-bar > .nv-when {
-    grid-area: when;
-    justify-self: start;
+  .row .src {
+    width: 30px;
+    height: 30px;
   }
-  .nv-bar > .nv-seg {
-    grid-area: view;
-    justify-self: end;
+  .row .src svg {
+    width: 14px;
+    height: 14px;
   }
-  /* A wrapped chip row is three lines of controls above one and a half lines of
-     content on a phone; a scrolling row is one. */
-  .dsh-chips {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-    padding-bottom: 2px;
-    -ms-overflow-style: none;
-    scrollbar-width: none;
+  .row-age {
+    grid-column: 2;
+    padding-top: 0;
+    text-align: left;
   }
-  .dsh-chips::-webkit-scrollbar {
-    display: none;
-  }
-  .dsh-chip {
-    scroll-snap-align: start;
-  }
-  .nv-row {
-    grid-template-columns: 18px minmax(0, 1fr) 84px;
-    gap: 10px;
+  .row-title {
+    font-size: var(--fs-h6);
   }
 }
 
@@ -793,34 +913,6 @@
   }
   .nv-card .foot {
     padding-top: 9px;
-  }
-  .nv-row {
-    grid-template-columns: 16px minmax(0, 1fr);
-    gap: 10px;
-    row-gap: 2px;
-  }
-  .nv-row .nv-gl {
-    width: 16px;
-    height: 16px;
-  }
-  .nv-row .nv-gl svg {
-    width: 12px;
-    height: 12px;
-  }
-  .nv-row .tm {
-    grid-column: 2;
-    text-align: left;
-    padding-top: 0;
-  }
-  .nv-rt {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-  }
-  .nv-when {
-    flex-wrap: wrap;
-    white-space: normal;
   }
   .nv-foot .btns {
     margin-left: 0;
