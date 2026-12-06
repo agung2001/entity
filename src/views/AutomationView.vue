@@ -59,6 +59,7 @@ import { loadFleet, machineChoices } from '@/stores/fleet'
 import { harnesses, loadModels } from '@/stores/harnesses'
 import { hub, openArtifactPreview, toast } from '@/stores/hub'
 import {
+  CATCH_UP_WINDOWS,
   clockOf,
   DEFAULT_TIME,
   duration,
@@ -171,6 +172,29 @@ const scheduleMeta = computed(() => {
   if (scheduleNext.value) return `next ${stampOf(scheduleNext.value)}`
   return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
 })
+
+/* The catch-up row reads the record's two fields and writes them one at a time;
+   `Save edit` is still the one place the whole record lands. */
+const catchUpOn = computed(() => record.value?.catchUp !== false)
+const catchUpWindow = computed(() => {
+  const hours = Number(record.value?.catchUpWindow)
+  return CATCH_UP_WINDOWS.includes(hours) ? hours : 24
+})
+const catchUpLine = computed(() => {
+  if (!catchUpOn.value) return 'a missed firing stays missed · the next one runs on the clock'
+  if (!catchUpWindow.value) return 'caught up once when the machine is free'
+  return `caught up once when the machine is free · only if under ${catchUpWindow.value} h old`
+})
+
+/** One field, the same verb `saveEdit` calls: a second store verb would drift. */
+async function setCatchUp(patch) {
+  failure.value = ''
+  try {
+    await updateAutomation(id.value, patch, workspace.value)
+  } catch (problem) {
+    failure.value = problem?.message || 'Those changes were not saved.'
+  }
+}
 
 /** `''` is "this machine" on the record and `local` is how the fleet names it. */
 const machineOptions = computed(() =>
@@ -464,7 +488,7 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Triggers</span>
-                <span class="sm">1</span>
+                <span class="sm">{{ webhook ? 1 : 2 }}</span>
               </div>
               <div class="panel-b">
                 <div v-if="!webhook" class="trgrow">
@@ -480,6 +504,54 @@ onMounted(() => {
                   </span>
                   <span class="r">
                     <span class="tag" :data-st="scheduleChip.status">{{ scheduleChip.word }}</span>
+                  </span>
+                </div>
+
+                <!-- The second trigger: what happens to a firing this machine
+                     was not awake for. No button here starts one — that is the
+                     automation's own job (`sweepCatchUp`). -->
+                <div v-if="!webhook" class="trgrow">
+                  <span class="mk2" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                      <path d="M4.2 7a3.8 3.8 0 0 1 7.6 0v3l1.1 1.1H3.1L4.2 10V7z" />
+                      <path d="M6.7 12.9a1.5 1.5 0 0 0 2.6 0" />
+                    </svg>
+                  </span>
+                  <span class="b">
+                    <b>If a firing is missed</b>
+                    <span>{{ catchUpLine }}</span>
+                  </span>
+                  <span class="r">
+                    <span class="cx-seg" role="group" aria-label="If a firing is missed">
+                      <button
+                        type="button"
+                        :disabled="readOnly"
+                        :aria-pressed="catchUpOn ? 'true' : 'false'"
+                        @click="setCatchUp({ catchUp: true })"
+                      >
+                        Catch up
+                      </button>
+                      <button
+                        type="button"
+                        :disabled="readOnly"
+                        :aria-pressed="catchUpOn ? 'false' : 'true'"
+                        @click="setCatchUp({ catchUp: false })"
+                      >
+                        Skip
+                      </button>
+                    </span>
+                    <select
+                      class="win-sel"
+                      aria-label="Catch-up window"
+                      :disabled="readOnly"
+                      :value="catchUpWindow"
+                      @change="setCatchUp({ catchUpWindow: Number($event.target.value) })"
+                    >
+                      <option :value="6">6 h</option>
+                      <option :value="24">24 h</option>
+                      <option :value="72">72 h</option>
+                      <option :value="0">any time</option>
+                    </select>
                   </span>
                 </div>
 
@@ -532,7 +604,13 @@ onMounted(() => {
                       :aria-label="`Open the run started ${stampOf(run.startedAt)}`"
                       @click="openedRun = run.id"
                     ></button>
-                    <span>{{ run.startedAt ? stampOf(run.startedAt) : '—' }}</span>
+                    <span>
+                      {{ run.startedAt ? stampOf(run.startedAt) : '—' }}
+                      <em
+                        v-if="run.id === record.lastRun?.runId && record.lastRun?.caughtUpFrom"
+                        class="caught-up"
+                      >caught up {{ clockOf(record.lastRun.caughtUpFrom) }}</em>
+                    </span>
                     <span class="why">
                       <span class="state" :data-s="run.status === 'ok' ? 'ok' : run.status === 'running' ? 'live' : 'fail'">
                         <i aria-hidden="true"></i>{{ run.status === 'canceled' ? 'stopped' : run.status }}

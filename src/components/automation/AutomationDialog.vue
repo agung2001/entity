@@ -26,7 +26,7 @@ import WebhookSection from '@/components/automation/WebhookSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { SAMPLES } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { canFire, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
+import { canFire, CATCH_UP_WINDOWS, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 import { entityChoices } from '@/stores/automations'
 import { hub } from '@/stores/hub'
 
@@ -56,6 +56,8 @@ const form = reactive({
   entity: seed?.entity || firstEntity(),
   prompt: seed?.prompt || '',
   output: seed?.output || 'run_only',
+  catchUp: seed?.catchUp !== false,
+  catchUpWindow: seed?.catchUpWindow ?? 24,
   icon: seed?.icon || '📝',
   kind: seed?.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
   schedule: {
@@ -78,6 +80,10 @@ const iconDrawer = ref(null)
 const iconButton = ref(null)
 
 const name = computed(() => form.name.trim())
+/* `0` is any time, so it is a word and not `0 h`. The four values come from the
+   one list the derivation reads, in the order a person reads them. */
+const windows = CATCH_UP_WINDOWS.filter(Boolean).concat(0)
+const windowWords = computed(() => (Number(form.catchUpWindow) === 0 ? 'any time' : `${form.catchUpWindow} h`))
 const duplicate = computed(
   () => Boolean(name.value) && props.taken.some((entry) => String(entry).toLowerCase() === name.value.toLowerCase()),
 )
@@ -212,6 +218,8 @@ async function submit() {
       entity: form.entity,
       prompt: form.prompt,
       output: form.output,
+      catchUp: form.catchUp,
+      catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
       trigger: trigger.value,
       createdBy: hub.session?.name || '',
@@ -543,6 +551,57 @@ onMounted(() =>
                 <span>The prompt says where. The run row links to the file it wrote.</span>
               </span>
             </button>
+          </div>
+        </div>
+
+        <div class="fld">
+          <label>If a firing is missed</label>
+          <div class="radios" role="radiogroup" aria-label="If a firing is missed">
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.catchUp ? 'true' : 'false'"
+              @click="form.catchUp = true"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Catch up</b>
+                <span>Runs the most recent missed firing once, as soon as the machine is free.</span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.catchUp ? 'false' : 'true'"
+              @click="form.catchUp = false"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Skip</b>
+                <span>A missed firing stays missed. The next one runs on the clock.</span>
+              </span>
+            </button>
+          </div>
+          <p class="under-card">
+            Only if the firing is under
+            <select v-model.number="form.catchUpWindow" class="win-sel" aria-label="Catch-up window">
+              <option v-for="hours in windows" :key="hours" :value="hours">
+                {{ hours === 0 ? 'any time' : `${hours} h` }}
+              </option>
+            </select>
+            old — older ones stay in Missed.
+          </p>
+          <div class="cx-said">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.6" />
+              <path d="M8 4.9V8l2.2 1.6" />
+            </svg>
+            <p>
+              <b>A missed firing</b> runs once, when the machine is free —
+              {{ form.catchUpWindow ? `skipped if older than ${windowWords}.` : 'however old it is.' }}
+            </p>
           </div>
         </div>
       </div>

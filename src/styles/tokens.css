@@ -29,6 +29,11 @@
   --mk-h: 78;
   --danger: oklch(52% 0.19 27);
   --danger-soft: oklch(96.5% 0.025 27);
+  /* `--danger` means cannot run; `--late` means should have run and did not.
+     A missed firing is not a fault, so it never borrows the danger ink. */
+  --late: #9c5606;
+  --late-soft: #fbf0de;
+  --late-edge: color-mix(in oklab, var(--late) 32%, var(--border));
   --ok: oklch(58% 0.13 152);
   /* The boundary a control is allowed to keep. `--border-strong` measures
      1.53:1 against `--bg`, well under the 3:1 a control edge needs. */
@@ -108,6 +113,9 @@
   --on-accent: #0a0a0a;
   --danger: oklch(70% 0.17 27);
   --danger-soft: #331b18;
+  --late: #edab63;
+  --late-soft: #2c2116;
+  --late-edge: #4a3722;
   --ok: oklch(70% 0.13 152);
   --field-edge: #827a6b;
   --on-accent: #171407;

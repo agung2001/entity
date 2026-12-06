@@ -1168,6 +1168,93 @@
   color: var(--muted);
 }
 
+/* ── the catch-up setting, and the receipt it leaves ──────────────────── */
+/* ponytail: a dialog field is a full-width control (`.acct-input` is 100 %), but
+   this select is a value inside a sentence — `Only if the firing is under 24 h
+   old` — so it is sized to its own word. The upgrade path, if a second such
+   select ever appears, is a `.fld select` rule that opts out by default. */
+.win-sel {
+  width: auto;
+  display: inline-block;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+}
+.win-sel:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.under-card {
+  margin: 7px 0 0;
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.under-card .win-sel {
+  margin: 0 2px;
+}
+.cx-said {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.cx-said svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--muted);
+}
+.cx-said p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.cx-said b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.cx-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.cx-seg button {
+  height: 23px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.cx-seg button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--ink) 6%, transparent);
+}
+.cx-seg button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+/* the run that was late, under the timestamp it was late from */
+.caught-up {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+
 /* ── the webhook branch ───────────────────────────────────────────────── */
 .webhook-section .hook {
   display: flex;
