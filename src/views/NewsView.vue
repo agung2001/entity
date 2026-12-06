@@ -367,6 +367,10 @@ const cardLink = (row) => {
    Three verbs, and not one of them writes a feed: read again, narrow the list,
    or leave for the page that owns the list. */
 const filtering = computed(() => Boolean(query.value || chip.value || sort.value !== 'rising'))
+/* How many of the three filters are on, for the one button that clears them. */
+const filterCount = computed(
+  () => (query.value ? 1 : 0) + (chip.value ? 1 : 0) + (sort.value !== 'rising' ? 1 : 0),
+)
 
 function reset() {
   query.value = ''
@@ -668,230 +672,264 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </template>
 
         <template v-else-if="shape !== 'dead'">
-          <div v-if="shape === 'list'" class="nv-bar">
-            <label class="cxn-search">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                <circle cx="7" cy="7" r="4.2" />
-                <path d="M10.2 10.2l3 3" />
-              </svg>
-              <input
-                ref="searchField"
-                v-model="query"
-                type="search"
-                :placeholder="tab === 'trends' ? 'topic…' : 'headline…'"
-                :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
-                @input="narrow"
-              />
-              <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
-            </label>
+          <div class="body">
+            <!-- The filters first in the DOM and on the right of the page: the
+                 keyboard reaches search before the rows, which is the only order
+                 in which typing a query is cheaper than scanning a page. -->
+            <aside class="aside" aria-label="Filters">
+              <div class="panel">
+                <p class="panel-k">Search</p>
+                <label class="cxn-search">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <circle cx="7" cy="7" r="4.2" />
+                    <path d="M10.2 10.2l3 3" />
+                  </svg>
+                  <input
+                    ref="searchField"
+                    v-model="query"
+                    type="search"
+                    :placeholder="tab === 'trends' ? 'topic…' : 'headline…'"
+                    :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
+                    @input="narrow"
+                  />
+                  <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
+                </label>
 
-            <div v-if="tab === 'general' && newsFeeds.length" class="dsh-chips" role="group" aria-label="Filter by feed">
-              <button
-                class="dsh-chip"
-                type="button"
-                :aria-pressed="chip ? 'false' : 'true'"
-                @click="chip = ''; narrow()"
-              >
-                All <span class="n">{{ generalItems.length }}</span>
-              </button>
-              <template v-for="feed in newsFeeds" :key="feed.id">
-                <!-- A feed the read could not answer keeps its chip, dashed: removing
-                     it would hide which feed is broken. It does nothing, so it is not
-                     a button and Tab walks past it. -->
-                <span v-if="feed.status === 'failed'" class="dsh-chip" aria-disabled="true">
-                  <span class="dot"></span>{{ feed.label }} <span class="n">failed</span>
-                </span>
-                <button
-                  v-else
-                  class="dsh-chip"
-                  type="button"
-                  :data-leaving="feed.status === 'removed' ? '1' : undefined"
-                  :aria-pressed="chip === feed.id ? 'true' : 'false'"
-                  @click="chip = chip === feed.id ? '' : feed.id; narrow()"
-                >
-                  <span class="dot" :data-on="feed.status === 'ok' ? '1' : undefined"></span>{{ feed.label }}
-                  <span class="n">{{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }}</span>
-                </button>
-              </template>
-            </div>
+                <p class="panel-k">Sort</p>
+                <!-- General has no sort control: the store's order is publish time
+                     and the page states it rather than offering a toggle that
+                     would do nothing. Trends has two real orders. -->
+                <div v-if="tab === 'trends'" class="seg" role="group" aria-label="Sort">
+                  <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
+                    Rising
+                  </button>
+                  <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
+                    Newest
+                  </button>
+                </div>
+                <p v-else class="order">{{ orderLabel }}</p>
 
-            <div v-if="tab === 'trends'" class="seg" role="group" aria-label="Sort">
-              <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
-                Rising
-              </button>
-              <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
-                Newest
-              </button>
-            </div>
-
-            <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
-
-            <div class="nv-when">
-              <span v-if="reading">reading…</span>
-              <span v-else-if="readAt">read {{ ago(readAt) }}</span>
-              <span v-else>not read yet</span>
-              <template v-if="until && !reading">
-                <span class="sep" aria-hidden="true">·</span>
-                <span>next read {{ until }}</span>
-              </template>
-              <button v-if="filtering" class="dsh-jump" type="button" @click="reset">Reset</button>
-            </div>
-          </div>
-
-          <section aria-labelledby="news-items-head">
-            <h2 id="news-items-head" class="sr-only">{{ itemsHead }}</h2>
-            <p class="nv-meta">{{ headCount }}</p>
-
-            <!-- Zero rows after a filter is not an empty feed, and it names both.
-                 It carries no verb: `Reset` lives in the read line above, once. -->
-            <div v-if="!skel && !filtered.length" class="cxn-empty">
-              <template v-if="query && chip">
-                No {{ tab === 'trends' ? 'topic' : 'headline' }} matches “{{ query }}” in {{ chipLabel }}.
-              </template>
-              <template v-else-if="query">
-                No {{ tab === 'trends' ? 'topic' : 'headline' }} matches “{{ query }}”.
-              </template>
-              <template v-else-if="chip">{{ chipLabel }} has no item in this read.</template>
-              <template v-else>This read answered with no item.</template>
-            </div>
-
-            <!-- One set, two drawings. `paged` is the same slice in both: the
-                 mode changes what a row becomes, never what it says. -->
-            <ul v-else-if="view === 'grid'" class="nv-grid">
-              <template v-if="skel">
-                <li v-for="n in 9" :key="`skg${n}`" aria-hidden="true">
-                  <div class="nv-card">
-                    <p class="nv-top">
-                      <span class="dsh-skel" style="width: 16px; height: 16px"></span>
-                      <span class="dsh-skel" style="width: 72px; height: 9px"></span>
-                      <span class="tm dsh-skel" style="width: 44px; height: 9px"></span>
-                    </p>
-                    <h3><span class="dsh-skel" style="width: 88%; height: 11px"></span></h3>
-                    <span v-if="tab === 'trends'" class="nv-meter"><i style="width: 40%"></i></span>
-                    <p class="foot"><span class="dsh-skel" style="width: 104px; height: 9px"></span></p>
-                  </div>
-                </li>
-              </template>
-              <li v-for="row in skel ? [] : paged" :key="`${row.feedId}-${row.rank}`">
-                <component :is="cardIs(row)" class="nv-card" v-bind="cardLink(row)" :title="row.title">
-                  <p class="nv-top">
-                    <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
-                    <span class="fl">{{ row.feed }}</span>
-                    <span class="tm">{{ ago(row.published) }}</span>
-                  </p>
-                  <h3>{{ row.title }}</h3>
-                  <!-- The rank and the figure are already printed below; this is
-                       the same volume, drawn, so rising rows read as a shape. -->
-                  <span v-if="tab === 'trends'" class="nv-meter" aria-hidden="true"><i :style="{ width: volumeWidth(row) }"></i></span>
-                  <p class="foot">
-                    <template v-if="tab === 'trends'">
-                      rank {{ row.rank }} · volume
-                      <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
-                    </template>
-                    <!-- The store's `provenance` is the feed's own label on an RSS
-                         row, so printing both read `BBC World · BBC World`. The
-                         kind is what the second slot is for (spec §5). -->
-                    <template v-else>{{ row.feed }} · rss</template>
-                  </p>
-                </component>
-              </li>
-            </ul>
-
-            <!-- The list: one lead band for the newest item, then one row per
-                 item. Both are drawn by `cardIs`/`cardLink`, so the lead and the
-                 rows can never disagree about where a click goes. -->
-            <template v-else>
-              <!-- Cold is the same shape as warm: one lead block, five rows. -->
-              <div v-if="skel" class="lead" aria-hidden="true">
-                <p class="lead-kicker">
-                  <span class="dsh-skel" style="width: 68px; height: 9px"></span>
-                  <span class="dsh-skel" style="width: 112px; height: 9px"></span>
+                <p class="clock">
+                  <span v-if="reading"><b>reading…</b></span>
+                  <span v-else-if="readAt"><b>read {{ ago(readAt) }}</b></span>
+                  <span v-else><b>not read yet</b></span>
+                  <span v-if="until && !reading">next read {{ until }}</span>
                 </p>
-                <span class="dsh-skel" style="display: block; width: 84%; height: 16px"></span>
-                <span class="dsh-skel" style="display: block; width: 132px; height: 9px; margin-top: 16px"></span>
               </div>
 
-              <component
-                v-else
-                :is="cardIs(paged[0])"
-                class="lead"
-                v-bind="cardLink(paged[0])"
-                :title="paged[0].title"
-              >
-                <div class="lead-id">
-                  <p class="lead-kicker">
-                    <span class="pin">Latest</span>
-                    <span>{{ paged[0].feed }}</span>
-                    <span class="dot" aria-hidden="true"></span>
-                    <span>{{ ago(paged[0].published) }}</span>
-                  </p>
-                  <h2 class="lead-title">{{ paged[0].title }}</h2>
-                  <p class="lead-meta">
-                    <span class="who">{{ paged[0].feed }}</span>
-                    <span class="dot" aria-hidden="true"></span>
-                    <template v-if="tab === 'trends'">
-                      <span>rank {{ paged[0].rank }}</span>
-                      <span class="dot" aria-hidden="true"></span>
-                      <span>
-                        volume
-                        <span class="vol" :data-none="paged[0].volume ? undefined : '1'">{{ paged[0].volume || '—' }}</span>
+              <div class="panel panel--sources">
+                <template v-if="tab === 'general' && newsFeeds.length">
+                  <p class="panel-k">Feeds<span class="count">{{ newsFeeds.length }}</span></p>
+                  <div class="sources" role="group" aria-label="Filter by feed">
+                    <button class="source" type="button" :aria-pressed="chip ? 'false' : 'true'" @click="chip = ''; narrow()">
+                      <span class="dot" data-on="1" aria-hidden="true" />
+                      <span class="nm">All</span><span class="n">{{ generalItems.length }}</span>
+                    </button>
+                    <template v-for="feed in newsFeeds" :key="feed.id">
+                      <!-- A feed the read could not answer keeps its row, dashed: removing
+                           it would hide which feed is broken. It does nothing, so it is
+                           not a button and Tab walks past it. -->
+                      <span v-if="feed.status === 'failed'" class="source" aria-disabled="true">
+                        <span class="dot" data-bad="1" aria-hidden="true" />
+                        <span class="nm">{{ feed.label }}</span><span class="n">failed</span>
                       </span>
+                      <button
+                        v-else
+                        class="source"
+                        type="button"
+                        :aria-pressed="chip === feed.id ? 'true' : 'false'"
+                        @click="chip = chip === feed.id ? '' : feed.id; narrow()"
+                      >
+                        <span class="dot" :data-on="feed.status === 'ok' ? '1' : undefined" aria-hidden="true" />
+                        <span class="nm">{{ feed.label }}</span>
+                        <span class="n">{{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }}</span>
+                      </button>
                     </template>
-                    <template v-else><span>rss</span></template>
-                  </p>
-                </div>
-              </component>
+                  </div>
+                </template>
 
-              <!-- One item is a lead and nothing else: an empty `<ul>` would put
-                   a rule and an empty list in the DOM over it. -->
-              <ul v-if="skel || paged.length > 1" class="rows">
+                <div class="panel-foot">
+                  <!-- The one verb that clears a filter, with how many are active:
+                       it resets the query, the feed and the sort at once. -->
+                  <button v-if="filtering" class="clear" type="button" @click="reset">
+                    Clear filters <span class="n">{{ filterCount }}</span>
+                  </button>
+                  <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
+                </div>
+              </div>
+
+              <p class="clock">
+                <span>Feeds are installed in
+                  <button class="dsh-jump" type="button" @click="openConnectors">Connectors → RSS</button></span>
+              </p>
+            </aside>
+
+            <div class="feed">
+              <!-- Zero rows after a filter is not an empty feed, and it names what is
+                   empty and which filter emptied it. The verb is in the aside. -->
+              <div v-if="!skel && !filtered.length" class="cxn-empty">
+                <template v-if="query && chip">
+                  No {{ tab === 'trends' ? 'topic' : 'headline' }} matches “{{ query }}” in {{ chipLabel }}.
+                </template>
+                <template v-else-if="query">
+                  No {{ tab === 'trends' ? 'topic' : 'headline' }} matches “{{ query }}”.
+                </template>
+                <template v-else-if="chip">{{ chipLabel }} has no item in this read.</template>
+                <template v-else>This read answered with no item.</template>
+              </div>
+
+              <section aria-labelledby="news-items-head">
+                <h2 id="news-items-head" class="sr-only">{{ itemsHead }}</h2>
+
+                <!-- One set, two drawings. `paged` is the same slice in both: the
+                     mode changes what a row becomes, never what it says. -->
+                <ul v-if="view === 'grid'" class="nv-grid">
                 <template v-if="skel">
-                  <li v-for="n in 5" :key="`skr${n}`" class="row" aria-hidden="true">
-                    <span class="dsh-skel" style="width: 34px; height: 34px"></span>
-                    <span class="row-id">
-                      <span class="dsh-skel" style="display: block; width: 78%; height: 13px"></span>
-                      <span class="dsh-skel" style="display: block; width: 96px; height: 9px; margin-top: 6px"></span>
-                    </span>
-                    <span class="row-age"><span class="dsh-skel" style="width: 44px; height: 9px"></span></span>
+                  <li v-for="n in 9" :key="`skg${n}`" aria-hidden="true">
+                    <div class="nv-card">
+                      <p class="nv-top">
+                        <span class="dsh-skel" style="width: 16px; height: 16px"></span>
+                        <span class="dsh-skel" style="width: 72px; height: 9px"></span>
+                        <span class="tm dsh-skel" style="width: 44px; height: 9px"></span>
+                      </p>
+                      <h3><span class="dsh-skel" style="width: 88%; height: 11px"></span></h3>
+                      <span v-if="tab === 'trends'" class="nv-meter"><i style="width: 40%"></i></span>
+                      <p class="foot"><span class="dsh-skel" style="width: 104px; height: 9px"></span></p>
+                    </div>
                   </li>
                 </template>
-                <li v-for="row in skel ? [] : paged.slice(1)" :key="`${row.feedId}-${row.rank}`">
-                  <component :is="cardIs(row)" class="row" v-bind="cardLink(row)" :title="row.title">
-                    <span class="src" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></span>
-                    <span class="row-id">
-                      <span class="row-title">{{ row.title }}</span>
-                      <span class="row-meta">
-                        <span class="fl">{{ row.feed }}</span>
-                        <span class="dot" aria-hidden="true"></span>
-                        <template v-if="tab === 'trends'">
-                          <span>rank {{ row.rank }}</span>
-                          <span class="dot" aria-hidden="true"></span>
-                          <span>
-                            volume
-                            <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
-                          </span>
-                        </template>
-                        <template v-else><span>rss</span></template>
-                      </span>
-                    </span>
-                    <span class="row-age">{{ ago(row.published) }}</span>
+                <li v-for="row in skel ? [] : paged" :key="`${row.feedId}-${row.rank}`">
+                  <component :is="cardIs(row)" class="nv-card" v-bind="cardLink(row)" :title="row.title">
+                    <p class="nv-top">
+                      <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
+                      <span class="fl">{{ row.feed }}</span>
+                      <span class="tm">{{ ago(row.published) }}</span>
+                    </p>
+                    <h3>{{ row.title }}</h3>
+                    <!-- The rank and the figure are already printed below; this is
+                         the same volume, drawn, so rising rows read as a shape. -->
+                    <span v-if="tab === 'trends'" class="nv-meter" aria-hidden="true"><i :style="{ width: volumeWidth(row) }"></i></span>
+                    <p class="foot">
+                      <template v-if="tab === 'trends'">
+                        rank {{ row.rank }} · volume
+                        <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
+                      </template>
+                      <!-- The store's `provenance` is the feed's own label on an RSS
+                           row, so printing both read `BBC World · BBC World`. The
+                           kind is what the second slot is for (spec §5). -->
+                      <template v-else>{{ row.feed }} · rss</template>
+                    </p>
                   </component>
                 </li>
               </ul>
-            </template>
 
-            <div class="nv-foot">
-              <span class="lab" aria-live="polite">{{ pagerLabel }}</span>
-              <span class="btns">
-                <button class="btn btn-sm" type="button" :disabled="skel || atPage <= 1" @click="page -= 1">
-                  Previous
-                </button>
-                <button class="btn btn-sm" type="button" :disabled="skel || atPage >= pages" @click="page += 1">
-                  Next
-                </button>
-              </span>
+              <!-- The list: one lead band for the newest item, then one row per
+                   item. Both are drawn by `cardIs`/`cardLink`, so the lead and the
+                   rows can never disagree about where a click goes. -->
+              <template v-else>
+                <!-- Cold is the same shape as warm: one lead block, five rows. -->
+                <div v-if="skel" class="lead" aria-hidden="true">
+                  <p class="lead-kicker">
+                    <span class="dsh-skel" style="width: 68px; height: 9px"></span>
+                    <span class="dsh-skel" style="width: 112px; height: 9px"></span>
+                  </p>
+                  <span class="dsh-skel" style="display: block; width: 84%; height: 16px"></span>
+                  <span class="dsh-skel" style="display: block; width: 132px; height: 9px; margin-top: 16px"></span>
+                </div>
+
+                <component
+                  v-else
+                  :is="cardIs(paged[0])"
+                  class="lead"
+                  v-bind="cardLink(paged[0])"
+                  :title="paged[0].title"
+                >
+                  <div class="lead-id">
+                    <p class="lead-kicker">
+                      <span class="pin">Latest</span>
+                      <span>{{ paged[0].feed }}</span>
+                      <span class="dot" aria-hidden="true"></span>
+                      <span>{{ ago(paged[0].published) }}</span>
+                    </p>
+                    <h2 class="lead-title">{{ paged[0].title }}</h2>
+                    <p class="lead-meta">
+                      <span class="who">{{ paged[0].feed }}</span>
+                      <span class="dot" aria-hidden="true"></span>
+                      <template v-if="tab === 'trends'">
+                        <span>rank {{ paged[0].rank }}</span>
+                        <span class="dot" aria-hidden="true"></span>
+                        <span>
+                          volume
+                          <span class="vol" :data-none="paged[0].volume ? undefined : '1'">{{ paged[0].volume || '—' }}</span>
+                        </span>
+                      </template>
+                      <template v-else><span>rss</span></template>
+                    </p>
+                  </div>
+                </component>
+
+                <!-- One item is a lead and nothing else: an empty `<ul>` would put
+                     a rule and an empty list in the DOM over it. -->
+                <ul v-if="skel || paged.length > 1" class="rows">
+                  <template v-if="skel">
+                    <li v-for="n in 5" :key="`skr${n}`" class="row" aria-hidden="true">
+                      <span class="dsh-skel" style="width: 34px; height: 34px"></span>
+                      <span class="row-id">
+                        <span class="dsh-skel" style="display: block; width: 78%; height: 13px"></span>
+                        <span class="dsh-skel" style="display: block; width: 96px; height: 9px; margin-top: 6px"></span>
+                      </span>
+                      <span class="row-age"><span class="dsh-skel" style="width: 44px; height: 9px"></span></span>
+                    </li>
+                  </template>
+                  <li v-for="row in skel ? [] : paged.slice(1)" :key="`${row.feedId}-${row.rank}`">
+                    <component :is="cardIs(row)" class="row" v-bind="cardLink(row)" :title="row.title">
+                      <span class="src" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></span>
+                      <span class="row-id">
+                        <span class="row-title">{{ row.title }}</span>
+                        <span class="row-meta">
+                          <span class="fl">{{ row.feed }}</span>
+                          <span class="dot" aria-hidden="true"></span>
+                          <template v-if="tab === 'trends'">
+                            <span>rank {{ row.rank }}</span>
+                            <span class="dot" aria-hidden="true"></span>
+                            <span>
+                              volume
+                              <span class="vol" :data-none="row.volume ? undefined : '1'">{{ row.volume || '—' }}</span>
+                            </span>
+                          </template>
+                          <template v-else><span>rss</span></template>
+                        </span>
+                      </span>
+                      <span class="row-age">{{ ago(row.published) }}</span>
+                    </component>
+                  </li>
+                </ul>
+              </template>
+
+              <!-- The scope line: the same `headCount` data the old count line
+                   carried, plus what a chip narrowed it to and what orders it. -->
+              <p v-if="!skel" class="scope">
+                <b>{{ headCount }}</b>
+                <template v-if="chip">
+                  <span class="sep">·</span>filtered to <b>{{ chipLabel }}</b> ({{ filtered.length }})
+                </template>
+                <span class="sep">·</span>{{ orderLabel }}
+              </p>
+
+              <div class="nv-foot">
+                <span class="lab" aria-live="polite">{{ pagerLabel }}</span>
+                <span class="btns">
+                  <button class="btn btn-sm" type="button" :disabled="skel || atPage <= 1" @click="page -= 1">
+                    Previous
+                  </button>
+                  <button class="btn btn-sm" type="button" :disabled="skel || atPage >= pages" @click="page += 1">
+                    Next
+                  </button>
+                </span>
+              </div>
+              </section>
             </div>
-          </section>
+          </div>
 
           <p v-if="foot" class="dsh-foot">{{ foot }}</p>
         </template>

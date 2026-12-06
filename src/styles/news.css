@@ -170,65 +170,196 @@
   outline-offset: 2px;
 }
 
-/* ── the bar: an information band, not a soup ─────────────────────────────────
-   The shipped `.dsh-bar` is a flex wrap whose row count depends on the width of
-   its own controls; here the four controls and the chip row are *placed* — search
-   and the three controls on row one, the feed filter on a full row of its own.
-   Two rows on every desktop band, one on Trends (no chips), three at 328 px.
-   `.dsh-bar` itself is untouched: Connectors keeps its own bar. */
-.nv-bar {
+/* ── the body: the feed, and a named filter panel beside it ───────────────────
+   Two columns on a wide band: the rows get everything the panel does not need.
+   The aside is first in the DOM and second on the page — `order` moves it, and
+   the reading order stays the keyboard order: search, a feed, then the rows. */
+.body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  gap: 10px;
-  align-items: center;
-  margin: 0 0 16px;
+  grid-template-columns: minmax(0, 1fr) 252px;
+  gap: 26px;
+  align-items: start;
 }
-.nv-bar > .cxn-search {
-  grid-row: 1;
-  grid-column: 1;
-}
-.nv-bar > .seg {
-  grid-row: 1;
-  grid-column: 2;
-}
-.nv-bar > .nv-seg {
-  grid-row: 1;
-  grid-column: 3;
-}
-.nv-bar > .nv-when {
-  grid-row: 1;
-  grid-column: 4;
-  justify-self: end;
-}
-.nv-bar > .dsh-chips {
-  grid-row: 2;
-  grid-column: 1 / -1;
+.feed {
+  min-width: 0;
 }
 
-/* The read line: what the last read was, when the next one is due, and the one
-   verb that clears a filter. Mono, because it is a timestamp, not a sentence. */
-.nv-when {
+/* ── the aside ────────────────────────────────────────────────────────────────
+   One panel per question: what am I looking at, and which feeds are in it. A
+   panel is a labelled box, not a borderless stack, because there is no second
+   column to hide that these controls are one instrument. */
+.aside {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  order: 2;
+}
+.panel {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.panel-k {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  margin: 0 0 9px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.panel-k .count {
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.aside .cxn-search {
+  margin: 0 0 12px;
+}
+/* The order, as a fact: General's order is the store's and there is no control
+   to change it, so the panel states it instead of drawing a dead toggle. */
+.order {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+}
+/* The read clock: what the last read was and when the next one is due. Mono,
+   because it is two timestamps and not a sentence. */
+.clock {
+  display: grid;
+  gap: 3px;
   font-family: var(--mono);
   font-size: var(--fs-meta);
   color: var(--muted);
-  white-space: nowrap;
 }
-.nv-when .sep {
-  opacity: 0.6;
+.panel .clock {
+  margin: 8px 0 0;
 }
-.nv-when .dsh-jump {
+.clock b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.clock .dsh-jump {
   font-size: var(--fs-meta);
-  border-bottom-color: var(--border-strong);
 }
 
-/* The shared grid/list toggle (`ViewToggle.vue`, `.seg-toggle` is its own
-   geometry in `directory.css`). News only adds the two things a placed grid
-   needs — no shrink, and the ring every control on this page wears. */
-.nv-bar .nv-seg {
+/* The feed rows: the shipped three states of a chip, laid out as named rows so
+   the count has a column and a long name has somewhere to ellipsise. */
+.sources {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 4px;
+}
+.source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.source:hover {
+  background: color-mix(in oklab, var(--ink) 5%, transparent);
+  color: var(--ink);
+}
+.source[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.source .dot {
   flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.source .dot[data-on='1'] {
+  background: var(--ok);
+}
+.source .dot[data-bad='1'] {
+  background: var(--danger);
+}
+.source .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source .n {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* A feed the read could not answer keeps its row and says `failed` in words; it
+   is a `<span>`, so Tab walks past a control that does nothing. */
+.source[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.source[aria-disabled='true'] .n {
+  color: var(--danger);
+}
+.source:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+
+/* The one verb that clears a filter, and the mode switch, on one line. */
+.panel-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
+.clear:hover {
+  background: var(--surface-2);
+}
+.clear .n {
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+/* The shared grid/list toggle (`ViewToggle.vue`; `.seg-toggle` is its own
+   geometry in `directory.css`). News adds the ring every control here wears and
+   pushes it to the far edge of the panel's foot. */
+.nv-seg {
+  flex: none;
+  margin-left: auto;
 }
 .nv-seg button {
   transition: background-color 0.14s ease, color 0.14s ease;
@@ -246,13 +377,24 @@
   opacity: 0.5;
 }
 
-/* ── the set: how many, drawn how ─────────────────────────────────────────── */
-.nv-meta {
-  margin: 0 0 10px;
+/* ── the scope: how many, narrowed to what, ordered how ───────────────────── */
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 0 0 10px;
   font-family: var(--mono);
   font-size: var(--fs-meta);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+.scope b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.scope .sep {
+  opacity: 0.5;
 }
 
 /* ── the grid ─────────────────────────────────────────────────────────────────
@@ -818,20 +960,28 @@
   font-weight: 500;
 }
 
-/* ── the three widths this band has ───────────────────────────────────────────
+/* ── the four widths this band has ────────────────────────────────────────────
    Container-relative, measured on the band rather than the window: the rail is
    not this page's, and the bar above it keeps the app's own 820 px rule.
+
+   At 1000 the two-column body is the first thing to go: a 252px panel beside a
+   feed whose headline measure was under 300px is a panel that has eaten the page.
+   The aside becomes a band above the feed, and the feed rows become pills.
+
    At 900 the title steps down and the card floor drops so 736 still holds two
-   columns. At 640 the bar becomes three stacked areas and the chip row scrolls
-   instead of wrapping. At 560 one card per row has nothing to align to, so the
-   reserved height goes and the list folds its age under the headline. */
-@container newsband (max-width: 900px) {
-  .nv-id h1 {
-    font-size: var(--fs-h3);
+   columns. At 640 the phone layout lands: the lead loses its padding, the age
+   folds under the headline and the tile and title step down a rung. At 560 the
+   tab strip drops its note and the pager stacks. */
+@container newsband (max-width: 1000px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
-  .nv-grid {
-    gap: 12px;
-    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  .aside {
+    order: -1;
+  }
+  .panel {
+    padding: 10px;
   }
   .lead-title {
     font-size: var(--fs-h4);
@@ -839,6 +989,41 @@
   .row {
     grid-template-columns: 32px minmax(0, 1fr) 84px;
     gap: 11px;
+  }
+  /* One horizontal band: the sources scroll sideways as pills, and the count
+     stays on the row's own line rather than costing a second line. */
+  .panel--sources {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+  }
+  .panel--sources .panel-k {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+  .sources {
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+    gap: 6px;
+  }
+  .source {
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--bg);
+  }
+}
+
+@container newsband (max-width: 900px) {
+  .nv-id h1 {
+    font-size: var(--fs-h3);
+  }
+  .nv-grid {
+    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
   }
 }
 
@@ -929,13 +1114,19 @@
   }
 }
 
-/* A pointer that cannot be precise gets a bigger box: the shipped chip is 28 px
-   and the toggle cell 26, fine for a mouse and under a thumb's floor. Scoped to
-   this band, so Connectors keeps the shipped geometry. */
+/* A pointer that cannot be precise gets a bigger box: a 30px feed row and a 26px
+   toggle cell are fine for a mouse and under a thumb's floor. Scoped to this band,
+   so Connectors keeps the shipped geometry. */
 @media (pointer: coarse) {
-  .news-band .dsh-chip {
+  .news-band .source {
     height: 36px;
     padding: 0 13px;
+  }
+  .news-band .clear {
+    min-height: 36px;
+  }
+  .news-band .lead {
+    min-height: 36px;
   }
   .news-band .nv-seg {
     padding: 5px;
