@@ -656,9 +656,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div class="news-none">
             <b>No RSS connector is installed in this workspace.</b>
             <p>
-              Any RSS or Atom URL — including <b>Google Trends</b> and a <b>Reddit</b> feed — is installed in
-              <b>Configurations → Connectors</b>. Once one is installed it is read for the whole workspace and
-              appears here — for every member, not only the person who installed it.
+              Any RSS or Atom URL — including the <b>Entity releases</b> feed, <b>Google Trends</b> and a
+              <b>Reddit</b> feed — is installed in <b>Configurations → Connectors</b>. Once one is installed it
+              is read for the whole workspace and appears here — for every member, not only the person who
+              installed it.
             </p>
             <button class="btn btn-sm" type="button" @click="openConnectors">Open Connectors</button>
           </div>
