@@ -87,6 +87,8 @@ const edit = ref({
   entity: '',
   model: '',
   output: 'run_only',
+  catchUp: true,
+  catchUpWindow: 24,
   machine: 'local',
   time: DEFAULT_TIME,
   days: [],
@@ -215,6 +217,8 @@ function startEdit() {
     entity: current.entity,
     model: current.model || '',
     output: current.output,
+    catchUp: current.catchUp !== false,
+    catchUpWindow: current.catchUpWindow ?? 24,
     machine: current.machine || 'local',
     time: trigger.time?.kind === 'at' ? trigger.time.time : DEFAULT_TIME,
     days: weekly ? [...trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n),
@@ -248,6 +252,8 @@ async function saveEdit() {
         entity: edit.value.entity,
         model: edit.value.model,
         output: edit.value.output,
+        catchUp: edit.value.catchUp,
+        catchUpWindow: Number(edit.value.catchUpWindow),
         machine: edit.value.machine === 'local' ? '' : edit.value.machine,
         trigger:
           record.value.trigger?.kind === 'webhook'
@@ -669,6 +675,23 @@ onMounted(() => {
                     <button type="button" :aria-pressed="edit.output === 'run_only' ? 'true' : 'false'" @click="edit.output = 'run_only'">Run only</button>
                     <button type="button" :aria-pressed="edit.output === 'artifact' ? 'true' : 'false'" @click="edit.output = 'artifact'">Write an artifact</button>
                   </div>
+                </div>
+                <div class="pf">
+                  <span>If a firing is missed</span>
+                  <div class="seg" role="group" aria-label="If a firing is missed">
+                    <button type="button" :aria-pressed="edit.catchUp ? 'true' : 'false'" @click="edit.catchUp = true">Catch up</button>
+                    <button type="button" :aria-pressed="edit.catchUp ? 'false' : 'true'" @click="edit.catchUp = false">Skip</button>
+                  </div>
+                  <p class="under-card">
+                    Only if the firing is under
+                    <select v-model.number="edit.catchUpWindow" class="win-sel" aria-label="Catch-up window">
+                      <option :value="6">6 h</option>
+                      <option :value="24">24 h</option>
+                      <option :value="72">72 h</option>
+                      <option :value="0">any time</option>
+                    </select>
+                    old — older ones stay in Missed.
+                  </p>
                 </div>
                 <div class="pf">
                   <span>Machine</span>
