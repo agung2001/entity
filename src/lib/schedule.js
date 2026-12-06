@@ -437,6 +437,9 @@ export function lastRunText(record, now = new Date()) {
       ? { when: '—', detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
       : { when: '—', detail: 'needs a machine' }
   }
+  /* a record that never ran can still owe its first firing: the chip says
+     `Missed`, so the cell must say why rather than `never ran` at it. */
+  if (owed?.cause) return { when: '—', detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
   const last = record?.lastRun
   if (!last || !last.at) return { when: '—', detail: 'never ran' }
   const when = new Date(last.at)
