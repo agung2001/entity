@@ -228,19 +228,22 @@ const CATALOG = {
      that same answer instead of asking again. */
   threads: CONNECTORS.threads,
 
-  /* ── the two credentialless feeds ────────────────────────────────────────
+  /* ── the three credentialless feeds ──────────────────────────────────────
      A feed is a URL and nothing else: no resolver, no account, no call, no token,
-     so neither entry carries a `work` block and neither offers a mention. They are
+     so no entry here carries a `work` block and none offers a mention. They are
      installable all the same — `connector.install` writes the row, `news-store`
      fetches it in the main process, and News is the only page that reads it.
 
-     Two, not one, because the News tabs read disjoint sets: `google-trends` is the
-     single feed the Trends tab will ever read (its host is the rule `isTrends()`
-     matches) and `reddit` is an ordinary news feed for General. Any other feed —
-     another subreddit, another country's trends, a blog — is a feed a person adds
-     with `kind: 'rss'`, which is why the add sheet keeps its own card for it. */
+     Three, not one, because the News tabs read disjoint sets: `google-trends` is
+     the single feed the Trends tab will ever read (its host is the rule
+     `isTrends()` matches) while `reddit` and `entity-releases` are ordinary news
+     feeds for General — the app's own release notes are the one a new workspace
+     is given. Any other feed — another subreddit, another country's trends, a
+     blog — is a feed a person adds with `kind: 'rss'`, which is why the add sheet
+     keeps its own card for it. */
   'google-trends': CONNECTORS['google-trends'],
   reddit: CONNECTORS.reddit,
+  'entity-releases': CONNECTORS['entity-releases'],
 
   /* ── a paper index, and the first row with no credential at all ────────────
      arXiv is `rest` with **neither** an `oauth` grant nor a `credential: 'token'`
