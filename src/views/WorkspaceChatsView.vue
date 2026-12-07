@@ -10,12 +10,21 @@ import {
   setRetention,
 } from '@/stores/retention'
 import {
-  defaultMinutes,
+  idleMaxMinutes,
+  idleMinMinutes,
+  idleMinutes,
   loadTurn,
   maxMinutes,
   minMinutes,
+  resetIdle,
+  resetToolIdle,
   resetTurn,
+  setIdleMinutes,
+  setToolIdleMinutes,
   setTurnMinutes,
+  toolIdleMaxMinutes,
+  toolIdleMinMinutes,
+  toolIdleMinutes,
   turn,
   turnLabel,
   turnMinutes,
@@ -56,6 +65,9 @@ const open = ref(false)
 /* A typed number is a burst of keystrokes; the store is asked once they stop. */
 let timer = null
 const typed = ref(null)
+/* The three clocks keep one timer each: typing in one field must not swallow a
+   save owed by another. */
+const clockTimers = new Map()
 
 const UNITS = ['days', 'weeks', 'months', 'never']
 const EVENTS = [
@@ -222,24 +234,91 @@ async function runNow() {
   )
 }
 
-/** The turn deadline: one number, machine-wide, saved when the field pauses. */
-function typeTurn(minutes) {
-  const n = Number(minutes)
-  if (!Number.isFinite(n) || n <= 0) return
-  typed.value = 'turn'
-  if (timer) clearTimeout(timer)
-  timer = setTimeout(() => {
-    typed.value = null
-    setTurnMinutes(n).catch((problem) => toast(problem?.message || 'Could not save that'))
-  }, 450)
+/* One timer per clock: the store is asked once the keystrokes stop, and typing in
+   one field must not swallow a save owed by another. */
+function typeClock(which, value) {
+  const n = Number(value)
+  const save = CLOCK_SAVERS[which]
+  if (!Number.isFinite(n) || n <= 0 || !save) return
+  typed.value = which
+  const running = clockTimers.get(which)
+  if (running) clearTimeout(running)
+  clockTimers.set(
+    which,
+    setTimeout(() => {
+      clockTimers.delete(which)
+      typed.value = null
+      save(n).catch((problem) => toast(problem?.message || 'Could not save that'))
+    }, 450),
+  )
 }
 
-async function resetTurnNow() {
+/* One row per clock, so the three cannot drift apart: the deadline, silence while
+   the harness is thinking, and silence while a tool call it started is still
+   running. They are the same shape of number and three different sentences. */
+const clocks = computed(() => [
+  {
+    key: 'turn',
+    label: 'Stop a turn after',
+    tail: 'minutes from spawn',
+    env: 'ENTITY_TURN_TIMEOUT_MS',
+    minutes: turnMinutes(),
+    min: minMinutes(),
+    max: maxMinutes(),
+    choices: turn.choices || [],
+    source: turn.source,
+    editable: turn.editable,
+    dirty: turn.editable && turn.source !== 'default',
+  },
+  {
+    key: 'idle',
+    label: 'Stop a silent turn after',
+    tail: 'minutes with no output',
+    env: 'ENTITY_IDLE_TIMEOUT_MS',
+    minutes: idleMinutes(),
+    min: idleMinMinutes(),
+    max: idleMaxMinutes(),
+    choices: turn.idle?.choices || [],
+    source: turn.idle?.source,
+    editable: turn.idle?.editable !== false,
+    dirty: turn.idle?.editable !== false && turn.idle?.source !== 'default',
+  },
+  {
+    key: 'toolIdle',
+    label: 'Stop a waiting tool after',
+    tail: 'minutes with no result',
+    env: 'ENTITY_TOOL_IDLE_TIMEOUT_MS',
+    minutes: toolIdleMinutes(),
+    min: toolIdleMinMinutes(),
+    max: toolIdleMaxMinutes(),
+    choices: turn.toolIdle?.choices || [],
+    source: turn.toolIdle?.source,
+    editable: turn.toolIdle?.editable !== false,
+    dirty: turn.toolIdle?.editable !== false && turn.toolIdle?.source !== 'default',
+  },
+])
+
+const CLOCK_SAVERS = {
+  turn: setTurnMinutes,
+  idle: setIdleMinutes,
+  toolIdle: setToolIdleMinutes,
+}
+const CLOCK_RESETS = { turn: resetTurn, idle: resetIdle, toolIdle: resetToolIdle }
+const anyClockDirty = computed(() => clocks.value.some((clock) => clock.dirty))
+
+/** Back to the three numbers this build ships with — one button, because
+    "I changed something and cannot remember what it was" arrives all at once. */
+async function resetAllClocks() {
   try {
-    await resetTurn()
-    toast(`A turn gets ${turnLabel()} again`)
+    for (const clock of clocks.value) {
+      if (!clock.dirty) continue
+      await CLOCK_RESETS[clock.key]()
+    }
+    toast(
+      `Defaults again · ${turnLabel(turn.turnTimeoutMs)} · ${turnLabel(turn.idle?.ms)} · ${turnLabel(turn.toolIdle?.ms)}`,
+    )
   } catch (problem) {
-    toast(problem?.message || 'Could not reset the turn limit')
+    toast(problem?.message || 'Could not reset those clocks')
   }
 }
 
@@ -321,6 +400,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer)
+  for (const running of clockTimers.values()) clearTimeout(running)
+  clockTimers.clear()
 })
 </script>
 
@@ -568,80 +649,86 @@ onBeforeUnmount(() => {
       </p>
 
       <div class="acct-sep">
-        How long a turn may run
+        How long a turn may run, and how long it may stay silent
         <small>
-          Machine-wide, and the same clock for every conversation — it is armed when a
-          harness is spawned, not when a thread goes quiet.
+          Machine-wide, and the same clocks for every conversation. The deadline is armed
+          when a harness is spawned; the two silence clocks are what stop a harness that has
+          stopped answering, and they are a different question — see the note below.
         </small>
       </div>
 
       <div class="rule-rows turn-rows">
-        <div class="rule-row turn-row">
-          <span class="rule-who"><span class="rule-label">Stop a turn after</span></span>
+        <div v-for="clock in clocks" :key="clock.key" class="rule-row turn-row">
+          <span class="rule-who"><span class="rule-label">{{ clock.label }}</span></span>
           <input
             class="acct-input rule-num"
             type="number"
-            :min="minMinutes()"
-            :max="maxMinutes()"
+            :min="clock.min"
+            :max="clock.max"
             step="5"
-            :value="turnMinutes()"
-            :disabled="!canEdit || turn.saving || !turn.editable || turn.loading"
-            aria-label="Stop a turn after this many minutes"
-            @input="typeTurn($event.target.value)"
+            :value="clock.minutes"
+            :disabled="!canEdit || turn.saving || !clock.editable || turn.loading"
+            :aria-label="clock.label + ' this many minutes'"
+            @input="typeClock(clock.key, $event.target.value)"
           />
           <select
             class="acct-input rule-unit turn-unit"
-            :value="turnMinutes()"
-            :disabled="!canEdit || turn.saving || !turn.editable || turn.loading"
-            aria-label="Suggested turn deadlines"
-            @change="typeTurn($event.target.value)"
+            :value="clock.minutes"
+            :disabled="!canEdit || turn.saving || !clock.editable || turn.loading"
+            :aria-label="'Suggested values for ' + clock.label.toLowerCase()"
+            @change="typeClock(clock.key, $event.target.value)"
           >
             <!-- `choices` is already in minutes, like the field it fills -->
             <option
-              v-for="choice in turn.choices"
+              v-for="choice in clock.choices"
               :key="choice"
               :value="choice"
-              :selected="choice === turnMinutes()"
+              :selected="choice === clock.minutes"
             >
               {{ turnLabel(choice * 60000) }}
             </option>
           </select>
-          <span class="rule-tail">minutes from spawn</span>
+          <span class="rule-tail">{{ clock.tail }}</span>
           <span class="rule-effect turn-effect">
             <template v-if="turn.loading">
               <span class="skel skel--line" style="width: 96px"></span>
             </template>
-            <template v-else-if="turn.source === 'environment'"
-              >set by ENTITY_TURN_TIMEOUT_MS</template
-            >
-            <template v-else-if="turn.source === 'default'">this build's default</template>
+            <template v-else-if="clock.source === 'environment'">
+              set by <code>{{ clock.env }}</code>
+            </template>
+            <template v-else-if="clock.source === 'default'">this build's default</template>
             <template v-else>saved in <code>~/.entity/{{ turn.file }}</code></template>
           </span>
         </div>
 
-        <p class="mnote turn-note">
+        <!-- The numbers are only true once the store has read them: a note that
+             prints "0 min" for the first paint is a claim nobody made. -->
+        <p v-if="turn.loaded" class="mnote turn-note">
+          A turn is stopped at <b>{{ turnLabel() }}</b> from spawn, wherever the work is — that
+          clock is armed once and progress does not move it. The two silence clocks are what
+          catch a harness that has stopped answering: <b>{{ turnLabel(turn.idle?.ms) }}</b> with
+          no output at all while it thinks, and
+          <b>{{ turnLabel(turn.toolIdle?.ms) }}</b> while a tool call it started has not
+          returned. A build, an install or a test suite prints nothing between its first line
+          and its last, which is why that second number is the larger one.
           <template v-if="!turn.editable">
-            This app was started with <code>ENTITY_TURN_TIMEOUT_MS</code> = {{ turnLabel() }}, so
-            the deadline is that environment's. Restart it without the variable to choose one
-            here.
+            This app was started with <code>ENTITY_TURN_TIMEOUT_MS</code>, so the deadline is
+            that environment's; restart it without the variable to choose one here.
           </template>
           <template v-else-if="turn.source === 'default'">
-            Nothing has been chosen, so a turn gets {{ turnLabel() }}. Changing it saves on the
-            next message — a turn that is already running keeps the clock it was armed with.
-          </template>
-          <template v-else>
-            A turn is stopped at <b>{{ turnLabel() }}</b> from spawn, wherever the work is. The
-            silence timer is separate: a harness that prints nothing for 15 minutes is stopped
-            whether or not the deadline has passed.
+            Nothing has been chosen yet, so these are this build's defaults. A change saves on
+            the next message — a turn that is already running keeps the clocks it was armed
+            with.
           </template>
           <button
-            v-if="turn.editable && turn.source !== 'default' && canEdit"
+            v-if="anyClockDirty && canEdit"
             type="button"
             class="turn-reset"
             :disabled="turn.saving"
-            @click="resetTurnNow"
+            @click="resetAllClocks"
           >
-            Use the default · {{ turnLabel(turn.defaultMs) }}
+            Use the defaults · {{ turnLabel(turn.defaultMs) }} ·
+            {{ turnLabel(turn.idle?.defaultMs) }} · {{ turnLabel(turn.toolIdle?.defaultMs) }}
           </button>
         </p>
       </div>

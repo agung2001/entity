@@ -425,7 +425,8 @@ function createRpc({
       return { file: tilde(file) }
     },
 
-    /* how long a turn may run: one machine-wide number, read when a turn starts */
+    /* how long a turn may run and how long it may stay silent: three
+       machine-wide numbers, read when a turn starts */
     'turn.status': () => turnTimeout.status(),
     'turn.set': (args) => turnTimeout.set(args),
 

@@ -87,17 +87,30 @@ A turn is stopped by a wall clock, and that number used to be `ENTITY_TURN_TIMEO
 an environment variable nobody sets. The complaint was exact: "there are no options to
 control the maximum chat timeout limit".
 
+**Three clocks, three questions, and only one of them was ever a setting.**
+
+| clock | stops | default | range |
+| --- | --- | --- | --- |
+| `turnTimeoutMs` | a turn that is working and will not finish | 3 h | 10 min – 6 h |
+| `idleTimeoutMs` | a harness that says nothing while it thinks | 15 min | 5 – 120 min |
+| `toolIdleTimeoutMs` | a harness waiting on a tool it started | 45 min | 10 min – 3 h |
+
 - **A clock is a setting, and it lives on the card it bounds.** Workspace → Chats carries
-  *How long a turn may run* under the two retention thresholds: same card, because both are
-  about threads; a separate block, because one counts *silence* and the other counts *wall
-  time*. Never on the same list.
+  *How long a turn may run, and how long it may stay silent* under the two retention
+  thresholds: same card, because both are about threads; a separate block, because one
+  counts *silence* and the other counts *wall time* — and because the two silence budgets
+  are a third question again. Never on the same list.
 - **Read it when the turn starts.** A deadline resolved at `require` time cannot move until
   the app restarts, which is not a setting. `turnTimeoutMs()` is called at spawn, so the
-  next message is the first one that gets the new clock.
-- **The environment still wins, and the field goes read-only.** `ENTITY_TURN_TIMEOUT_MS`
-  pins the number in the E2E suite; a page that silently ignores every edit is worse than
-  one that says "this app was started with it". The row states its source: `this build's
-  default` / `saved in ~/.entity/turn.json` / `set by ENTITY_TURN_TIMEOUT_MS`.
+  next message is the first one that gets the new clock. The two silence budgets are read
+  **once, together** (`turnTimeout.silence()`): the timers are re-armed on every chunk of
+  stdout, and a file read there would be a cost paid a thousand times a turn.
+- **The environment still wins, per clock, and only that field goes read-only.**
+  `ENTITY_TURN_TIMEOUT_MS`, `ENTITY_IDLE_TIMEOUT_MS` and `ENTITY_TOOL_IDLE_TIMEOUT_MS` pin
+  the numbers in the E2E suite; a page that silently ignores every edit is worse than one
+  that says "this app was started with it". Each row states its own source: `this build's
+  default` / `saved in ~/.entity/turn.json` / `set by ENTITY_…`. Pinning the deadline is
+  not a statement about the silence budgets, so it must not lock them.
 - **Refuse, do not clamp.** 7 minutes or 9 hours is an error the field can show; snapping it
   to the nearest legal step saves a number the person never chose.
 - **Zero is not "no limit".** A turn is always bounded — an unbounded one is a leaked
@@ -110,8 +123,25 @@ control the maximum chat timeout limit".
   came from.
 - **Offer the steps, keep the field typeable.** A picker of 10 · 15 · 20 · 30 · 45 · 60 · 90 …
   for the common case, and 25 or 50 still works.
-- **The silence timer is a different clock and says so.** Fifteen minutes with no output is
-  not the same sentence as a whole turn's deadline, and the card must not blur them.
+- **The silence timer is a different clock and says so — and it is two clocks.** Fifteen
+  minutes with no output is not the same sentence as a whole turn's deadline, and the card
+  must not blur them.
+- **Silence while a tool is in flight is a different wait.** A `bash` call prints nothing at
+  all between `tool_execution_start` and `tool_execution_end`, so a turn running its own
+  test suite is *indistinguishable from a wedged process* by byte count alone — and the
+  15-minute thinking budget killed it mid-suite. The budget therefore follows what the
+  parser holds: an unresolved `tool_use` step switches the clock to `toolIdleTimeoutMs`,
+  its result switches it back. `parser.pendingTool()` is the one fact the timer is allowed
+  to act on, and it is read at fire time as well as at arm time, because a chunk can carry
+  a tool start inside the same bytes that reset the clock.
+- **A stop says what it was doing.** `no output for 15 minutes` is arithmetic, not
+  evidence: it sent a person looking for a hung harness when the truth was a `npm test`
+  that never returned. `stoppedNote(steps)` appends `Last event: bash “npm test”, which
+  never returned.` from the same steps the trace draws, so the card and the trace cannot
+  disagree. It applies to the deadline message too, not only to the silence one.
+- **The sentence quotes the budget that fired, not a constant.** A stopped turn once said
+  "15 minutes" whatever the clock was set to; the number on the card and the number in the
+  sentence are the same number.
 ## An erase-all is a dialog, and the scope is the button
 
 Workspace settings → Chats and → Artifacts each carry the one control on the page
@@ -172,7 +202,10 @@ loading state.
   that was still going. So the row and the `sending` lock are written first, the
   mention fills the row in when it resolves, and a refusal takes it back off.
   The file is the transcript; a transcript that is empty while the turn is alive
-  is a lie the next reader has no way to catch.
+  is a lie the next reader has no way to catch. The turn's *steps* are the other
+  half of the same promise, and they live in the checkpoint below — in their own
+  file, because rewriting a long conversation every few seconds would cost more
+  than the lie did.
 - **A refresh is not a cancel.** The window's `sending` map is memory, so after a
   reload only the summary carries the truth. `isSending(id)` is therefore the
   **union** of that memory and the summary's `working` field, which the main
@@ -183,6 +216,36 @@ loading state.
   read before the turn finished still says `working`, so the one place that learns
   it first-hand (the `done` event) records that it settled, and only a new send
   clears it.
+- **The turn in flight is on the disk, in its own file.** The thread file only grew
+  when a turn *ended* — steps and the answer were written in the turn's `finally` —
+  so a crash, a force-quit, or a quit that raced that write left the question with
+  nothing under it: an hour of work, no trace, `working: false`, and no evidence of
+  what to retry. A running turn now checkpoints its own steps to
+  `chats/.live/<threadId>.json`.
+  - **It is a separate file because the thread is huge.** A long conversation reaches
+    megabytes (6.7 MB on a real profile); rewriting that every few seconds — in the
+    process that also answers the window — is the cost this design exists to avoid.
+    The checkpoint holds the newest steps only, capped by bytes, and costs the turn.
+  - **Freshness is the liveness test.** A running turn refreshes it every few seconds,
+    so one older than 30 s belongs to a process that is gone — including a second app
+    instance, which this process's `sending` map cannot see. An in-flight turn is live
+    by definition, whatever the clock says.
+  - **A stale one is repaired on open, not by a boot sweep.** `chat.read` folds it into
+    the transcript as an `interrupted` turn that keeps the steps it produced and names
+    the tool it was waiting on, then drops the session underneath it: a session a
+    process wrote while dying mid-call is not one to resume. A fresh one is served as
+    `live`, which is what a window that reloaded mid-turn paints instead of an empty
+    bubble.
+  - **It goes when the record lands.** The turn writes the thread, then deletes the
+    checkpoint, so a read never folds a turn in twice; and an erase-all takes the
+    folder with it, or the erase would leave the trace it promises to remove.
+- **A replay drops whole messages, keeps the first ask, and says so.** The cap on the
+  replayed conversation was `text.slice(-48_000)` on the joined string, which cut
+  whichever message straddled the boundary — mid-sentence, sometimes mid-`@mention` —
+  and dropped the original instruction without a word. Whole messages go now, oldest
+  first; the first message stays because it is what the work is *for*, the newest stays
+  because it is what the answer stands on, and the turn records the count
+  (`execution.promptTrimmed`) beside `stepsDropped` and `compactions`.
 - **A turn that settles never moves the reader.** Finishing is an event about a
   thread, not about the person: store the new content, update the rail row and
   let the notification policy speak — never assign the active thread from a

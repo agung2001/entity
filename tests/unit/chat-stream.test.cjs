@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { createParser } = require('../../electron/chat-transcript.cjs')
+const { createParser, stoppedNote } = require('../../electron/chat-transcript.cjs')
 
 test('text updates carry a delta instead of the whole accumulated answer', () => {
   const events = []
@@ -144,6 +144,58 @@ test('an ordinary turn carries no compaction record at all', () => {
   const done = parser.finish()
   assert.equal(done.compactions, undefined, 'a zero is a claim nobody made')
   assert.equal(done.stepsDropped, undefined)
+})
+
+/* ── what a silence clock is allowed to act on ───────────────────────
+   A tool call with no `endedAt` is the one fact the timers can act on: it is the
+   difference between a model that has nothing to say and a job that is running.
+   The same steps feed the sentence a stopped turn ends with, so the card and the
+   trace cannot disagree about what was in flight. */
+
+test('an unanswered tool call is in flight until its result lands', () => {
+  const parser = createParser('pi')
+  parser.push(
+    `${JSON.stringify({ type: 'tool_execution_start', toolName: 'bash', toolCallId: 'c1', args: { command: 'npm test' } })}\n`,
+  )
+  assert.equal(parser.pendingTool().tool, 'bash', 'started and not finished is in flight')
+
+  parser.push(
+    `${JSON.stringify({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'bash', result: { content: 'ok' } })}\n`,
+  )
+  assert.equal(parser.pendingTool(), null, 'answered means nothing is in flight')
+})
+
+test('two tools in flight are both reported, and closing one leaves the other', () => {
+  const parser = createParser('pi')
+  for (const id of ['a', 'b']) {
+    parser.push(
+      `${JSON.stringify({ type: 'tool_execution_start', toolName: 'bash', toolCallId: id, args: { command: `echo ${id}` } })}\n`,
+    )
+  }
+  assert.ok(parser.pendingTool(), 'still waiting on one')
+  parser.push(
+    `${JSON.stringify({ type: 'tool_execution_end', toolCallId: 'b', toolName: 'bash', result: { content: 'ok' } })}\n`,
+  )
+  assert.equal(parser.pendingTool().callId, 'a', 'the other one is still in flight')
+})
+
+test('the note names the command, not just the tool', () => {
+  const note = stoppedNote([
+    { seq: 1, type: 'tool_use', tool: 'bash', callId: 'c1', input: { command: 'npm test' }, at: '' },
+  ])
+  assert.match(note, /Last event: bash/)
+  assert.match(note, /npm test/, 'the command is the whole evidence')
+  assert.match(note, /never returned/)
+})
+
+test('a note with no tool in flight does not invent one', () => {
+  assert.match(stoppedNote([]), /never reported a step/)
+  assert.match(stoppedNote([{ type: 'thinking', at: '' }]), /thinking step/)
+  assert.match(stoppedNote([{ type: 'text', at: '' }]), /assistant text/)
+  assert.match(
+    stoppedNote([{ type: 'tool_use', tool: 'bash', callId: 'c', endedAt: 'x', at: '' }]),
+    /result of bash/,
+  )
 })
 
 test('a trace past its cap says how many steps it could not keep', () => {

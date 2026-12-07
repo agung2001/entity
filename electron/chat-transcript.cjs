@@ -84,6 +84,61 @@ function eventAt(event) {
   return new Date().toISOString()
 }
 
+/** The tool's own name, and the first thing about it a person would recognise. */
+function stepLabel(step) {
+  const tool = String(step?.tool || '').trim() || 'a tool'
+  const input = step?.input
+  const hint =
+    input && typeof input === 'object'
+      ? String(
+          input.command ||
+            input.path ||
+            input.file_path ||
+            input.pattern ||
+            input.query ||
+            input.url ||
+            input.description ||
+            '',
+        )
+          .replace(/\s+/g, ' ')
+          .trim()
+      : ''
+  const clipped = hint.length > 80 ? `${hint.slice(0, 80)}…` : hint
+  return clipped ? `${tool} “${clipped}”` : tool
+}
+
+/**
+ * What a turn stopped by a clock was doing — one sentence, appended to the
+ * reason it was stopped.
+ *
+ * The first sentence of that error is arithmetic: it says how long the silence
+ * was. It is not evidence, and it sent a person looking for a wedged harness when
+ * the truth was a `npm test` that never returned. This reads the same `steps` the
+ * trace shows, so the card and the trace cannot disagree about what the last
+ * event was — and a tool call with no `endedAt` is the one fact a clock can act
+ * on, which is why it is also the budget switch above.
+ */
+function stoppedNote(steps) {
+  const list = Array.isArray(steps) ? steps : []
+  const pending = list.filter((step) => step?.type === 'tool_use' && !step.endedAt)
+  if (pending.length === 1) return ` Last event: ${stepLabel(pending[0])}, which never returned.`
+  if (pending.length > 1) {
+    const names = pending.slice(0, 3).map(stepLabel)
+    const more = pending.length > 3 ? ` and ${pending.length - 3} more` : ''
+    return ` Waiting on ${pending.length} tool calls that never returned: ${names.join(', ')}${more}.`
+  }
+  const last = list[list.length - 1]
+  if (!last) return ' It never reported a step, so there is no trace to read.'
+  /* a call that came back and then nothing: the harness had its answer and went
+     quiet, which is a different failure from a tool that never returned */
+  if (last.type === 'tool_use' || last.type === 'tool_result') {
+    return ` Last event: the result of ${stepLabel(last)} came back, and nothing followed.`
+  }
+  if (last.type === 'thinking') return ' Last event: a thinking step.'
+  if (last.type === 'text') return ' Last event: assistant text.'
+  return ` Last event: ${last.type || 'an unknown step'}.`
+}
+
 function stepDuration(step) {
   if (Number.isFinite(step.durationMs)) return Math.max(0, step.durationMs)
   if (!step.at || !step.endedAt) return undefined
@@ -585,6 +640,18 @@ function createParser(harness, { onStep = () => {} } = {}) {
   }
 
   return {
+    /**
+     * The tool call this harness started and has not finished, or `null`.
+     *
+     * It is the difference between *thinking* and *working*: a wait on a tool is
+     * a job with its own runtime, and holding it to the budget for silence would
+     * kill a turn that is running its own test suite. Read from `steps`, so it is
+     * always the trace the person is looking at.
+     */
+    pendingTool() {
+      const step = steps.find((entry) => entry.type === 'tool_use' && !entry.endedAt)
+      return step ? { ...step } : null
+    },
     push(chunk) {
       buffer += String(chunk || '')
       const lines = buffer.split('\n')
@@ -618,4 +685,4 @@ function createParser(harness, { onStep = () => {} } = {}) {
   }
 }
 
-module.exports = { createParser }
+module.exports = { createParser, stoppedNote }

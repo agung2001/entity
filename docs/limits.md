@@ -82,6 +82,15 @@ The whole feature, and the seven use cases, are in [Teams](team.md).
   it, which is how the E2E suite pins it. The delegated run is `ENTITY_MENTION_TIMEOUT_MS`.
   The turn is also **told** the number, because a deadline the harness cannot see only costs
   the work it was about to land.
+- **Silence is a second pair of clocks, and they are settings too.** A harness that prints
+  nothing for 15 minutes is stopped (`idleTimeoutMs`, 5 – 120 min), and one waiting on a tool
+  call it started gets 45 minutes (`toolIdleTimeoutMs`, 10 min – 3 h) — a `npm test`, a build
+  or a clone prints nothing at all while it runs, so one number cannot answer both waits.
+  Both are saved in the same `turn.json`, both are read once when a turn starts, and
+  `ENTITY_IDLE_TIMEOUT_MS` / `ENTITY_TOOL_IDLE_TIMEOUT_MS` pin each one separately.
+- **A stopped turn names what it was doing** — `Last event: bash “npm test”, which never
+  returned` — read from the same steps the trace draws. Not a per-tool timeout and not a
+  promise the work survived; it is the evidence the person needs to look in the right place.
 - **Spend is only what the harness reports.** A turn without a price still counts as
   a turn and as tokens, but contributes nothing to the dollar total; the charts never
   estimate a price.

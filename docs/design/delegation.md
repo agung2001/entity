@@ -296,7 +296,8 @@ team is the other thing:
 - **A mailbox, and `send_message` delivers instead of awaiting.** The recipient's
   turn starts in the background; the sender's turn goes on. `wait_for_messages`
   is how a leader collects, and it is deliberately shorter than the harness's
-  15-minute silence guard — a wait that outlives it reads as a hung turn.
+  silence budget (15 minutes by default, never below 5) — a wait that outlives it
+  reads as a hung turn.
 - **The plan is the approval; the board is the state.** `plan.json` holds what
   the person agreed to. Approving it writes `tasks.json`: one task per step, with
   an owner, a state, dependencies and a report. A task cannot start while

@@ -215,9 +215,19 @@ test('the turn deadline is a setting the page actually offers', () => {
   assert.match(chat, /turnTimeout\.turnTimeoutMs\(\)/, 'the deadline is not read from the store')
   assert.doesNotMatch(chat, /const HARNESS_TURN_MS/, 'the deadline is a constant again')
 
-  /* the environment still wins, and a refusal may not look like a save */
-  assert.match(backend, /source: 'environment'/, 'the environment case is not reported')
-  assert.match(view, /turn\.editable/, 'the field does not follow the read-only case')
+  /* the silence budgets are the second half of the same sentence, and they are
+     read the same way: once per turn, from the store, never a constant */
+  assert.match(chat, /turnTimeout\.silence\(\)/, 'the silence budgets are not read from the store')
+  assert.doesNotMatch(chat, /const HARNESS_IDLE_MS/, 'the silence clock is a constant again')
+  assert.match(chat, /pendingTool\(\)/, 'the silence clock ignores whether a tool is in flight')
+  assert.match(view, /Stop a silent turn after/, 'no thinking-silence row')
+  assert.match(view, /Stop a waiting tool after/, 'no tool-silence row')
+  assert.match(store, /setIdleMinutes|setToolIdleMinutes/, 'the silence rows never write')
+
+  /* the environment still wins per clock, and a refusal may not look like a save */
+  assert.match(backend, /'environment'/, 'the environment case is not reported')
+  assert.match(backend, /editable: !env/, 'a clock the environment pinned must not stay editable')
+  assert.match(view, /clock\.editable/, 'the fields do not follow the read-only case')
   assert.match(backend, /RANGE_MS/, 'nothing bounds the number')
 })
 
@@ -2507,6 +2517,20 @@ test('a turn that is still running survives a refresh', () => {
   assert.match(store, /settled:\s*\{\}/, 'the store keeps no memory of what it saw settle')
   assert.match(store, /export function markSettled/, 'a settled turn cannot overrule a stale summary')
   assert.match(chat, /markSettled\(id\)/, 'the done event does not record that the turn settled')
+
+  /* A send that arrives while the thread is answering must say so. Returning
+     quietly cleared the composer and left the words nowhere: the view only
+     restores a draft for a falsy result *with* `hub.chat.error` set. */
+  assert.match(
+    store,
+    /isSending\(thread\.id\)\)\s*\{\s*hub\.chat\.error\s*=/,
+    'a refused send says nothing, so the words are lost',
+  )
+  assert.match(store, /already answering/, 'the refusal does not name the reason')
+
+  /* and the turn in flight leaves its steps where a reload can find them */
+  const live = store.match(/thread\.live/) && true
+  assert.ok(live, 'a reload mid-turn paints an empty bubble')
 })
 
 /* A stopped turn still delegated.

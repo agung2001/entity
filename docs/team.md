@@ -133,8 +133,8 @@ Every member has `inboxes/<name>.jsonl`. It is how work is dispatched:
   answer arrives in the sender's inbox. A leader that awaited an answer inside one call
   would hold its turn for the length of the slowest teammate.
 - **`wait_for_messages` blocks until something arrives, or two minutes pass** — comfortably
-  under a harness's own 15-minute silence guard, which is why a waiting lead is not a dead
-  lead.
+  under the harness's own silence budget (15 minutes by default, never below 5), which is
+  why a waiting lead is not a dead lead.
 - **Only a message starts a turn.** A task notice that lands mid-turn is bookkeeping: it is
   read with the next real message. Waking on it is how one dispatch became two turns, the
   second with nothing to do.

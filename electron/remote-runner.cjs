@@ -21,8 +21,9 @@ const skillRef = require('./skill-ref.cjs')
 const platform = require('./platform-brief.cjs')
 const remoteConnectors = require('./remote-connectors.cjs')
 const remoteMcp = require('./remote-mcp.cjs')
+const turnTimeout = require('./turn-timeout-store.cjs')
 const { chatInvocation } = require('./runner-local.cjs')
-const { createParser } = require('./chat-transcript.cjs')
+const { createParser, stoppedNote } = require('./chat-transcript.cjs')
 
 const SSH_OPTIONS = [
   '-T',
@@ -40,7 +41,6 @@ const SSH_OPTIONS = [
   'LogLevel=ERROR',
 ]
 const SCP_OPTIONS = ['-q', '-r', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'LogLevel=ERROR']
-const HARNESS_IDLE_MS = 15 * 60 * 1000
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 const MAX_OUTPUT_CHARS = 240_000
 
@@ -639,6 +639,37 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
       let err = ''
       let settled = false
       let idle = null
+      /* The same two budgets a local turn uses, and for the same reason: a tool
+         call the far side started prints nothing between start and end, and a
+         `npm install` over there is not a wedged ssh session. */
+      const silence = turnTimeout.silence()
+      let silentFrom = Date.now()
+      const budgetMs = () => (parser.pendingTool() ? silence.toolIdleMs : silence.idleMs)
+      const checkSilence = () => {
+        const budget = budgetMs()
+        const silent = Date.now() - silentFrom
+        if (silent < budget) {
+          idle = setTimeout(checkSilence, budget - silent)
+          if (typeof idle.unref === 'function') idle.unref()
+          return
+        }
+        const minutes = Math.max(1, Math.round(budget / 60_000))
+        /* `finish()` is safe to read here: the run is over, and reading it again
+           in `done` returns the same steps. */
+        let note = ''
+        try {
+          note = stoppedNote(parser.finish().steps)
+        } catch {
+          /* no trace is not a reason to lose the clock's own sentence */
+        }
+        killTree(child, 'SIGTERM')
+        finish(
+          null,
+          `The remote harness produced no output for ${minutes} ${
+            minutes === 1 ? 'minute' : 'minutes'
+          }.${note}`,
+        )
+      }
       const finish = (code, error) => {
         if (settled) return
         settled = true
@@ -677,10 +708,8 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
       }
       const armIdle = () => {
         if (idle) clearTimeout(idle)
-        idle = setTimeout(() => {
-          killTree(child, 'SIGTERM')
-          finish(null, 'The remote harness produced no output for 15 minutes.')
-        }, HARNESS_IDLE_MS)
+        silentFrom = Date.now()
+        idle = setTimeout(checkSilence, budgetMs())
         if (typeof idle.unref === 'function') idle.unref()
       }
       child.on('error', (error) => finish(null, error?.message || 'ssh could not start.'))

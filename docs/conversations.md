@@ -218,11 +218,16 @@ The turn that contains the delegation has its own clock, and it is the one that 
 you. A turn gets **three hours by default** from spawn, whatever it is doing — it is armed
 once and progress does not extend it. The number is a setting (Workspace → Chats → *How
 long a turn may run*), so it is read when the turn starts; `ENTITY_TURN_TIMEOUT_MS` still
-outranks it. The other clock only catches a
-*silent* harness (15 minutes with no output), and a harness that keeps printing thinking
-steps is never silent: one turn here streamed for 7.5 hours because the silence timer was
-the only bound. When the deadline fires the row says `The turn ran past its 180-minute
-limit and was stopped`, which is the truth, instead of blaming a lack of output.
+outranks it. The other clocks catch a **silent** harness, and they are two, because a
+silent model and a running tool are not the same wait: 15 minutes with no output while the
+harness thinks (`idleTimeoutMs`), and 45 minutes while a tool call it started has not
+returned (`toolIdleTimeoutMs`) — a `npm test` or a build prints nothing at all until it is
+done. Both are settings on the same card, both are read once when the turn starts, and a
+harness that keeps printing thinking steps is never silent: one turn here streamed for 7.5
+hours because the silence timer was the only bound. When a clock fires the row says which
+one and what the harness was doing — `The harness produced no output for 15 minutes. Last
+event: bash “npm test”, which never returned.` — or `The turn ran past its 180-minute limit
+and was stopped`, which is the truth, instead of blaming a lack of output.
 
 **The turn is told its deadline** (`platform.turnBudget`) — a stop the harness cannot see
 is only a way to lose the work, because it lands wherever the turn happens to be. The

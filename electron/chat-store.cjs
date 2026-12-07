@@ -33,7 +33,7 @@ const auth = require('./auth-store.cjs')
 const platform = require('./platform-brief.cjs')
 const teamStore = require('./team-store.cjs')
 const turnTimeout = require('./turn-timeout-store.cjs')
-const { createParser } = require('./chat-transcript.cjs')
+const { createParser, stoppedNote } = require('./chat-transcript.cjs')
 const { digestSteps } = require('./mention-digest.cjs')
 const { expandHome } = require('./frontmatter.cjs')
 
@@ -55,10 +55,58 @@ const MAX_TAG_CHARS = 32
    The number is a setting now (`Account → Chats` writes `~/.entity/turn.json`),
    read **per turn** rather than at require time — a deadline that cannot move
    until the app restarts is not a setting. `ENTITY_TURN_TIMEOUT_MS` still wins,
-   which is what pins it in the E2E suite. */
+   which is what pins it in the E2E suite.
+
+   The silence clock underneath it is the second half of the same sentence, and
+   it is two numbers now, not one: a model with nothing to show yet, and a tool
+   call the harness started and has not finished. A 15-minute `npm test` used to
+   satisfy the first and be stopped for it — see `silence` in the store. */
 const turnLimitMs = () => turnTimeout.turnTimeoutMs()
-const HARNESS_IDLE_MS = 15 * 60 * 1000
+/** `1 minute`, not `1 minutes` — the sentence a stopped turn is read in. */
+const minutesText = (ms) => {
+  const minutes = Math.max(1, Math.round(Number(ms) / 60_000))
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+}
 const THREAD_ID = /^[a-z0-9][a-z0-9_-]{0,80}$/i
+
+/* ── the turn in flight, on disk ────────────────────────────────────
+ *
+ * The thread file is the record, but until this existed the record only grew
+ * when a turn **ended**: steps and the answer were written in the turn's own
+ * `finally`. A crash, a force-quit, or a quit that raced that write left the
+ * question with nothing under it — an hour of tool work with no trace, no
+ * error, and `working: false`. There was not even anything to say about what to
+ * retry.
+ *
+ * A checkpoint is not a second transcript. It is *this* turn's steps in
+ * `chats/.live/<threadId>.json`, and it exists only while a turn runs. Four
+ * rules, and the first one is why it is a separate file:
+ *
+ *   1. **A checkpoint costs the turn, not the thread.** A long conversation
+ *      reaches megabytes (6.7 MB was the largest on a real profile), and "save
+ *      the thread every few seconds" would rewrite that a hundred times a turn —
+ *      in the process that also answers the window. This writes the newest steps
+ *      and nothing else, capped by `LIVE_PREVIEW_CHARS`.
+ *   2. **Freshness is the liveness test.** A running turn refreshes its
+ *      checkpoint every `LIVE_CHECKPOINT_MS`, so one older than `LIVE_STALE_MS`
+ *      belongs to a process that is gone — including a second app instance,
+ *      which this process's `sending` map cannot see.
+ *   3. **Recovery is a read, not a boot sweep.** Opening the thread folds a
+ *      stale checkpoint in as an interrupted turn, keeping the steps it did
+ *      produce and naming the tool it was waiting on. Nothing is lost by an app
+ *      that was never reopened.
+ *   4. **The session under it goes.** A session a process wrote while dying
+ *      mid-call is not one to resume; the next turn replays from the transcript,
+ *      which is the version the app can vouch for.
+ */
+const LIVE_CHECKPOINT_MS = 8_000
+/* Three checkpoints of silence, and only ever consulted for a turn this process
+   is not running: an in-flight turn is live by definition. */
+const LIVE_STALE_MS = 30_000
+const LIVE_PREVIEW_CHARS = 160_000
+const LIVE_PREVIEW_STEPS = 400
+/** threadId → the running turn's `flush`, so a quit can write the trace first. */
+const liveFlushers = new Map()
 
 const sending = new Map()
 /* A thread created with its first message already has a turn that is *promised*
@@ -774,6 +822,213 @@ function writeThread(record, thread) {
   return thread
 }
 
+/** `<ws>/chats/.live/<threadId>.json` — '' when the id cannot name a file. */
+function liveFile(record, id) {
+  return THREAD_ID.test(String(id || '')) ? path.join(chatsDir(record), '.live', `${id}.json`) : ''
+}
+
+/** The newest steps that fit a preview — evidence, not the record. */
+function previewSteps(steps) {
+  const kept = []
+  let size = 0
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i]
+    const weight = JSON.stringify(step).length + 2
+    if (kept.length && (kept.length >= LIVE_PREVIEW_STEPS || size + weight > LIVE_PREVIEW_CHARS)) {
+      break
+    }
+    kept.push(step)
+    size += weight
+  }
+  return kept.reverse()
+}
+
+function writeLive(record, id, payload) {
+  const file = liveFile(record, id)
+  if (!file) return false
+  const tmp = `${file}.${process.pid}.tmp`
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(tmp, `${JSON.stringify(payload)}\n`, 'utf8')
+    fs.renameSync(tmp, file)
+    return true
+  } catch {
+    /* a checkpoint that cannot be written is a missing receipt, not a failed turn */
+    try {
+      fs.unlinkSync(tmp)
+    } catch {
+      /* nothing was staged */
+    }
+    return false
+  }
+}
+
+/** Is this pid still running? Signal 0 asks; EPERM means somebody else's. */
+function pidAlive(pid) {
+  if (!Number.isFinite(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
+}
+
+/** This thread's checkpoint and how old it is, or `null`. One stat, one read. */
+function readLive(record, id) {
+  const file = liveFile(record, id)
+  if (!file) return null
+  try {
+    const stat = fs.statSync(file)
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!doc || doc.threadId !== id) return null
+    return { doc, ageMs: Date.now() - stat.mtimeMs }
+  } catch {
+    return null
+  }
+}
+
+function clearLive(record, id) {
+  const file = liveFile(record, id)
+  if (!file) return
+  try {
+    fs.rmSync(file, { force: true })
+  } catch {
+    /* already gone, or a folder this process cannot write */
+  }
+}
+
+/**
+ * One checkpoint per turn: the newest steps, every few seconds.
+ *
+ * The step objects are the parser's own, kept by reference, so this costs one
+ * map entry per step and nothing per token. `flush` is also what `closeAll`
+ * calls before it kills the harness, so a quit leaves the trace as fresh as it
+ * can be.
+ */
+function startCheckpoint(record, thread, messageId, execution) {
+  const steps = new Map()
+  let timer = null
+  let stopped = false
+  /* Two cadences, because they answer two different deaths: the clock covers a
+     harness that has nothing to say, and the step count covers a burst that
+     happens between two ticks. The *first* step is written on its own, so a
+     crash in the opening seconds still names what the turn was doing. */
+  let seen = 0
+  let unflushed = 0
+  const flush = () => {
+    if (stopped) return
+    unflushed = 0
+    writeLive(record, thread.id, {
+      schema: 1,
+      threadId: thread.id,
+      messageId,
+      /* who wrote it: the reader asks whether that process is still there */
+      pid: process.pid,
+      execution,
+      steps: previewSteps([...steps.values()]),
+      at: now(),
+    })
+  }
+  liveFlushers.set(thread.id, flush)
+  return {
+    step(event) {
+      const step = event?.step
+      if (!step || !Number.isFinite(step.seq)) return
+      if (!steps.has(step.seq)) {
+        seen += 1
+        unflushed += 1
+      }
+      steps.set(step.seq, step)
+      /* the preview is the tail: dropping the oldest keeps a long turn's
+         checkpoint the size of a short one */
+      while (steps.size > LIVE_PREVIEW_STEPS + 80) {
+        const oldest = steps.keys().next().value
+        if (oldest === undefined) break
+        steps.delete(oldest)
+      }
+      if (seen === 1 || unflushed >= 25) flush()
+    },
+    start() {
+      flush()
+      timer = setInterval(flush, LIVE_CHECKPOINT_MS)
+      if (typeof timer.unref === 'function') timer.unref()
+    },
+    stop() {
+      stopped = true
+      if (timer) clearInterval(timer)
+      timer = null
+      liveFlushers.delete(thread.id)
+    },
+  }
+}
+
+/**
+ * A checkpoint, as the window wants it: the running turn's steps, or `null`.
+ *
+ * Freshness is the liveness test. A turn that is running refreshes its own
+ * checkpoint every `LIVE_CHECKPOINT_MS`; one that is older than `LIVE_STALE_MS`
+ * — and that this process is not running — belongs to a process that is gone,
+ * including a second app instance, which `sending` cannot see.
+ *
+ * A stale one is folded into the transcript, once, as an interrupted turn that
+ * keeps the steps it did produce, and the session underneath it is dropped: a
+ * session written by a process that died mid-call is not one to resume.
+ */
+function adoptLive(record, thread) {
+  const live = readLive(record, thread.id)
+  if (!live) return null
+  const preview =
+    live.doc && Array.isArray(live.doc.steps)
+      ? {
+          messageId: live.doc.messageId || '',
+          execution: live.doc.execution || {},
+          steps: live.doc.steps,
+        }
+      : null
+  if (sending.has(thread.id)) return preview
+  /* Another instance, still working: leaving it alone is the point of the pid.
+     Repairing a *live* turn would write a second row for work that is still
+     going and drop a session out from under it. */
+  const writer = Number(live.doc?.pid)
+  const owned = writer !== process.pid && pidAlive(writer) && live.ageMs < LIVE_STALE_MS
+  if (owned) return preview
+
+  const steps = Array.isArray(live.doc?.steps) ? live.doc.steps : []
+  const at = live.doc?.at || now()
+  const settled = thread.messages.some((message) => message.id === live.doc?.messageId)
+  if (!settled) {
+    const started = Date.parse(live.doc?.execution?.startedAt || '')
+    const ended = Date.parse(at)
+    thread.messages.push({
+      who: 'sys',
+      id: String(live.doc?.messageId || `m_${Date.now().toString(36)}`),
+      text: `The app closed while this turn was running.${stoppedNote(steps)}`,
+      at,
+      error: true,
+      steps,
+      execution: {
+        ...(live.doc?.execution || {}),
+        status: 'interrupted',
+        endedAt: at,
+        ...(Number.isFinite(started) && Number.isFinite(ended)
+          ? { ms: Math.max(0, ended - started) }
+          : {}),
+      },
+    })
+    thread.updatedAt = at
+    try {
+      writeThread(record, thread)
+    } catch {
+      /* the checkpoint stays, so the next read tries again */
+      return null
+    }
+    clearSession(record, thread.id)
+  }
+  clearLive(record, thread.id)
+  return null
+}
+
 function readThread(record, id) {
   let raw
   try {
@@ -1076,7 +1331,12 @@ function list({ workspace }) {
 function read({ workspace, id }) {
   const record = workspaces.open(workspace)
   const thread = readThread(record, id)
-  return thread && canAccess(thread) ? attachArtifactsByTurn(thread) : null
+  if (!thread || !canAccess(thread)) return null
+  /* The turn in flight, or the receipt for one this app never got to finish —
+     see `adoptLive`. One stat when nothing is running, which is most reads. */
+  const live = adoptLive(record, thread)
+  const out = attachArtifactsByTurn(thread)
+  return live ? { ...out, live } : out
 }
 
 /**
@@ -1591,6 +1851,7 @@ function remove({ workspace, id }) {
   const file = threadFile(record, id)
   const existed = fs.existsSync(file)
   if (existed) fs.rmSync(file, { force: true })
+  clearLive(record, id)
   /* the harness's copy of this conversation goes with it: a deleted thread that
      leaves its session behind is still on the disk somebody just cleaned */
   clearSession(record, id)
@@ -1642,6 +1903,13 @@ function eraseAll({ workspace } = {}) {
       /* a file removed mid-walk costs a byte count, never the erase */
     }
     fs.rmSync(file, { force: true })
+  }
+  /* the checkpoints are the other half of a thread: an erase that left the
+     running turn's trace behind would be the half-truth this button avoids */
+  try {
+    fs.rmSync(path.join(dir, '.live'), { recursive: true, force: true })
+  } catch {
+    /* a folder this process cannot remove is not a thread that survived */
   }
 
   windowCache.delete(record.id)
@@ -2489,22 +2757,33 @@ function promptFor(messages) {
     (message) => (message.who === 'me' || message.who === 'agent') && !message.error,
   )
   const latest = turns[turns.length - 1]
-  if (!latest) return ''
-  if (turns.length === 1) return latest.sent || latest.text
+  if (!latest) return { text: '', trimmed: null }
+  const line = (message) =>
+    `${message.who === 'me' ? 'User' : 'Assistant'}: ${message.sent || message.text}`
+  if (turns.length === 1) return { text: latest.sent || latest.text, trimmed: null }
 
-  let text = [
-    'Continue this conversation. Answer the latest user message as the assistant.',
-    '',
-    ...turns.map(
-      (message) =>
-        `${message.who === 'me' ? 'User' : 'Assistant'}: ${message.sent || message.text}`,
-    ),
-  ].join('\n\n')
-
-  if (text.length > MAX_PROMPT_CHARS) {
-    text = `(Earlier turns were trimmed.)\n\n${text.slice(-MAX_PROMPT_CHARS)}`
+  const head = 'Continue this conversation. Answer the latest user message as the assistant.'
+  const first = turns.length > 1 ? line(turns[0]) : ''
+  const last = line(latest)
+  /* Whole messages go, oldest first, and the first message stays: it is what the
+     work is *for*. A `slice(-48_000)` on the joined string cut whichever message
+     straddled the boundary — mid-sentence, sometimes mid-`@mention` — and dropped
+     the original ask without a word about it. The count comes back so the turn
+     can say what it cost. */
+  let budget = MAX_PROMPT_CHARS - (head.length + first.length + last.length + 200)
+  const middle = []
+  for (let i = turns.length - 2; i >= 1; i -= 1) {
+    const row = line(turns[i])
+    if (row.length > budget) break
+    middle.unshift(row)
+    budget -= row.length + 2
   }
-  return text
+  const dropped = Math.max(0, turns.length - 2 - middle.length)
+  const elided = dropped
+    ? `(${dropped} ${dropped === 1 ? 'message was' : 'messages were'} left out here.)`
+    : ''
+  const text = [head, '', first, ...(elided ? [elided] : []), ...middle, last].join('\n\n')
+  return { text, trimmed: dropped ? { messages: dropped } : null }
 }
 
 /** The command in the transcript is useful; the system prompt in it is not. */
@@ -2735,6 +3014,10 @@ async function runHarness(
       record = null
     }
     let spec
+    /* The deadline, read **once**: the number the timer is armed with is the
+       number the stop sentence quotes, even if the file moves while the turn
+       runs. Same rule as the store's — a change lands on the next message. */
+    const turnLimit = turnLimitMs()
     /* Declared out here because the execution record — built after the spawn —
        says whether this turn continued a session or started one. */
     let session = null
@@ -2795,7 +3078,7 @@ async function runHarness(
         /* The turn is stopped by `deadlineTimer` below. Telling the harness how
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */
-        budget: platform.turnBudget(turnLimitMs() / 60_000),
+        budget: platform.turnBudget(turnLimit / 60_000),
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
@@ -2904,13 +3187,40 @@ async function runHarness(
     let idleTimer = null
     let deadlineTimer = null
     let timedOut = false
+    /* which budget was in force when the silence clock fired — the sentence the
+       person reads has to quote the number that actually stopped the turn */
+    let idledFor = 0
     let overdue = false
+    /* Two budgets, and which one applies depends on what the harness is doing.
+       A model with nothing to show yet looks exactly like a wedged process; a
+       tool call it started is a job with its own runtime and prints nothing
+       between `tool_execution_start` and `tool_execution_end`, which is how a
+       15-minute `npm test` got the turn killed mid-suite. Read **once, at
+       spawn**: the timers are re-armed on every chunk of stdout, and a file read
+       there would be a cost paid a thousand times a turn. */
+    const silence = turnTimeout.silence()
+    const budgetMs = () => (parser.pendingTool() ? silence.toolIdleMs : silence.idleMs)
+    let silentFrom = Date.now()
+    /* Re-read the budget when it fires rather than only when it was armed: a
+       harness that was thinking may have started a tool inside the same chunk
+       that reset the clock, and the tool's budget is the one that applies to the
+       wait it is now inside. */
+    const checkSilence = () => {
+      const budget = budgetMs()
+      const silent = Date.now() - silentFrom
+      if (silent < budget) {
+        idleTimer = setTimeout(checkSilence, budget - silent)
+        if (typeof idleTimer.unref === 'function') idleTimer.unref()
+        return
+      }
+      timedOut = true
+      idledFor = budget
+      stopProcess(child)
+    }
     const armIdle = () => {
       clearTimeout(idleTimer)
-      idleTimer = setTimeout(() => {
-        timedOut = true
-        stopProcess(child)
-      }, HARNESS_IDLE_MS)
+      silentFrom = Date.now()
+      idleTimer = setTimeout(checkSilence, budgetMs())
       if (typeof idleTimer.unref === 'function') idleTimer.unref()
     }
     /* Armed once, at spawn: progress does not extend it. `armIdle` is reset by
@@ -2919,7 +3229,7 @@ async function runHarness(
     deadlineTimer = setTimeout(() => {
       overdue = true
       stopProcess(child)
-    }, turnLimitMs())
+    }, turnLimit)
     if (typeof deadlineTimer.unref === 'function') deadlineTimer.unref()
 
     const finish = (code, error) => {
@@ -2934,7 +3244,24 @@ async function runHarness(
       const canceled = canceling.delete(thread.id)
       const parsed = parser.finish()
       const endedAt = now()
-      const failed = canceled ? '' : error ? String(error?.message || error) : parsed.error
+      /* A clock that stopped the turn knows what the harness was doing, and says
+         it. "No output for 15 minutes" is arithmetic, not evidence: it sent a
+         person looking for a wedged harness when the truth was a `npm test` that
+         never returned. The note comes from the same steps the trace shows. When
+         both clocks have fired the deadline is the honest one — saying "no
+         output" about a harness that was talking the whole time is the wrong
+         bug to send someone looking for. */
+      const stoppedByClock = overdue || timedOut
+      const stoppedText = !stoppedByClock
+        ? ''
+        : `${
+            overdue
+              ? `The turn ran past its ${Math.round(turnLimit / 60_000)}-minute limit and was stopped.`
+              : `The harness produced no output for ${minutesText(idledFor)}.`
+          }${stoppedNote(parsed.steps)}`
+      const failed = canceled
+        ? ''
+        : stoppedText || (error ? String(error?.message || error) : parsed.error)
       const exitFailure =
         !canceled && !failed && typeof code === 'number' && code !== 0
           ? friendlyError(err || parsed.answer || out, spec.cmd)
@@ -3009,21 +3336,7 @@ async function runHarness(
       if (err.length > MAX_OUTPUT_CHARS) err = err.slice(-MAX_OUTPUT_CHARS)
       armIdle()
     })
-    child.on('close', (code) =>
-      finish(
-        typeof code === 'number' ? code : null,
-        /* The deadline is the honest message: saying "no output" about a harness
-           that was talking the whole time sends the reader looking for the wrong
-           bug. */
-        overdue
-          ? new Error(
-              `The turn ran past its ${Math.round(turnLimitMs() / 60_000)}-minute limit and was stopped.`,
-            )
-          : timedOut
-            ? new Error('The harness produced no output for 15 minutes.')
-            : null,
-      ),
-    )
+    child.on('close', (code) => finish(typeof code === 'number' ? code : null, null))
 
     child.stdin?.on('error', () => {
       /* a harness that exits before reading stdin is reported by `close` */
@@ -3218,6 +3531,16 @@ async function send({
   const record = workspaces.open(workspace)
   const thread = readThread(record, id)
   if (!thread || !canAccess(thread)) throw new Error('That thread no longer exists.')
+  /* Two turns on one file, and the second one used to win silently: it took the
+     same `sending` key and both harnesses wrote the transcript. A send that
+     arrives while a turn is running is refused **here** — before the archive is
+     un-set, before a mention resolves, and before its question reaches the disk —
+     so the words can go back into the composer instead of vanishing under a turn
+     nobody was told about. The window's own guard covers the common case; this is
+     the one that holds across a reload, a retry and a second window. */
+  if (sending.has(thread.id)) {
+    throw new Error('This thread is already answering. Stop the turn before sending another message.')
+  }
   /* Answering brings a thread back into the working list. The archive is a quiet
      place, not a lock: an archived thread is unreachable from the rail's working
      list but a deep link still opens it, and replying there must not leave a live
@@ -3243,7 +3566,6 @@ async function send({
   let turnPlan = null
   const message = String(text || '').trim()
   if (!retryTurn && !message) throw new Error('Write a message first.')
-  if (sending.has(thread.id)) throw new Error('This thread is already answering.')
   /* The resolved mention and the rewritten prompt, read by the Stop path below
      as well as by the writes at the end of resolution — so they are declared
      here, not inside the try. */
@@ -3618,7 +3940,11 @@ async function send({
       pendingStep = null
     }
   }
+  /* Assigned once the turn is real (below); the parser's step objects are
+     recorded here because this is the one place that sees every one of them. */
+  let checkpoint = null
   const onStep = (event) => {
+    checkpoint?.step(event)
     const at = Date.now()
     if (event.action === 'add' || at - stepEmittedAt >= 80) {
       flushStep()
@@ -3652,6 +3978,10 @@ async function send({
      retry has no early row, so it takes the lock here, right before the prompt
      that replays the question it already owns. */
   sending.set(thread.id, true)
+  /* The turn is real: from here on, what it does reaches the disk every few
+     seconds, so a process that dies leaves a trace instead of a bare question. */
+  checkpoint = startCheckpoint(record, thread, messageId, baseExecution)
+  checkpoint.start()
   let turnMessage = null
   try {
     /* Work a failed turn left behind is invisible to `promptFor`, which can only
@@ -3675,7 +4005,8 @@ async function send({
        message, not about the history. */
     const block = (body) =>
       `${readBlock ? `${readBlock}\n\n` : ''}${body}${savedFiles(record, alreadySaved)}`
-    const prompt = block(promptFor(thread.messages))
+    const replayed = promptFor(thread.messages)
+    const prompt = block(replayed.text)
     const latest = block(latestQuestion(thread.messages))
     const turnStartedMs = Date.now()
     const run = await runHarness(entity, thread, prompt, {
@@ -3726,6 +4057,9 @@ async function send({
       ...run.execution,
       id: messageId,
       harness: thread.harness,
+      /* a replay that had to leave messages out says so on the record, the way
+         `stepsDropped` and `compactions` already do */
+      ...(replayed.trimmed ? { promptTrimmed: replayed.trimmed } : {}),
       ...(readReceipt.length ? { connectors: readReceipt } : {}),
       ...(outside.length ? { explored: outside } : {}),
       ...(Array.isArray(run.execution?.mentions)
@@ -3803,6 +4137,10 @@ async function send({
     sending.delete(thread.id)
     thread.updatedAt = now()
     saveTurn(record, thread, baseline)
+    /* the record is on disk: the running copy goes, so the next read does not
+       write this turn down a second time */
+    checkpoint?.stop()
+    clearLive(record, thread.id)
     if (turnMessage) emitTurn('done', { message: turnMessage })
   }
 
@@ -3909,6 +4247,16 @@ module.exports = {
        turn write its own row instead of vanishing with the process. */
     for (const held of [...holds.values()]) held.settle({ action: 'cancel', reason: 'interrupted' })
     holds.clear()
+    /* before the kill: a quit leaves the trace the person would otherwise have
+       to reconstruct from nothing */
+    for (const flush of [...liveFlushers.values()]) {
+      try {
+        flush()
+      } catch {
+        /* a checkpoint that cannot be written must not block a quit */
+      }
+    }
+    liveFlushers.clear()
     for (const child of inFlight.values()) killTree(child, 'SIGTERM')
     for (const kids of mentionChildren.values()) {
       for (const kid of kids) killTree(kid, 'SIGTERM')
