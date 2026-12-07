@@ -2469,65 +2469,31 @@
   background: var(--accent);
 }
 
-/* the artifact block's stack: the page, then the file card */
-.taskedit .td-plan {
-  display: grid;
-  gap: 8px;
-}
-
-/* the artifact is a page, so the artifact block draws the page: its own body
-   rules, its own media queries, bounded so the dialog stays a dialog */
-.taskedit .td-artifact-frame {
-  max-height: 420px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: #fff;
-}
-.taskedit .td-artifact-frame .artifact-preview {
-  display: block;
-  width: 100%;
-  min-height: 360px;
-  border: 0;
-}
-/* the annotate dock is a review tool for the reader, not for this dialog */
-.taskedit .td-artifact-frame .annotate-dock {
-  display: none;
-}
-
-/* editing: the page's sections as words; Save writes this same file *//* the plan's own editor: the same five sections as words, not a second page */
-.taskedit .td-plan-edit {
-  display: block;
-}
-.taskedit .td-plan-edit textarea {
-  width: 100%;
-  min-height: 220px;
-  padding: 10px 11px;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--r);
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: var(--fs-small);
-  line-height: 1.6;
-  resize: vertical;
-}
-.taskedit .td-plan-edit textarea:focus-visible {
-  outline: none;
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-/* a document the plan links to, not the document itself */
+/* the artifact card: one button that is the file's door — the name, the kind, and
+   the reader behind it. No preview, no second scroll, no verbs of its own. */
 .taskedit .td-doc {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin-top: 8px;
-  padding: 7px 9px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.taskedit .td-doc:hover {
+  border-color: var(--field-edge);
+}
+.taskedit .td-doc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.taskedit .td-doc .open {
+  font-size: var(--fs-small);
+  color: var(--accent-ink);
 }
 .taskedit .td-doc .ico {
   display: grid;

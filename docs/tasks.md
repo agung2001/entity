@@ -103,12 +103,12 @@ automatic on create — a plan behind every new row is a queue nobody asked for 
 row that stands alone is planned too (the turn reads the row and the brief; there is
 no goal to read).
 
-The artifact block draws **the page**, not a transcription of it: the same rendered
-preview the goal page gives its brief, bounded so the dialog stays a dialog, with the
-file card under it. **`Edit`** is the one door that shows the page's words as a text
-box, and Save writes them back into the same file — no turn is spent, and the page
-keeps its own design. `Open` hands the document to the artifact reader. `Copy` takes
-its plain text. A read-only row prints the brief and draws no verb.
+The artifact block is **one card and nothing else** — the file's name, its kind, and
+the reader behind it. No preview: a page inside a 760 px dialog is a second reader
+with its own scroll and its own blur, and the file is one click away. Opening it hands
+the document to the artifact reader, which is where a document is read, annotated and
+edited (source editor, save shortcut, unsaved-changes mark). A read-only row prints
+the brief and draws no verb.
 
 The row says it has an artifact with a quiet mark, and the menu grows one verb — **Read
 the detail** — which is a free read.
