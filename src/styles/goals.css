@@ -2503,6 +2503,29 @@
   overflow-wrap: anywhere;
 }
 
+/* the plan's own editor: the same five sections as words, not a second page */
+.taskedit .td-plan-edit {
+  display: block;
+}
+.taskedit .td-plan-edit textarea {
+  width: 100%;
+  min-height: 220px;
+  padding: 10px 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  resize: vertical;
+}
+.taskedit .td-plan-edit textarea:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 /* a document the plan links to, not the document itself */
 .taskedit .td-doc {
   display: flex;

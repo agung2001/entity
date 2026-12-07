@@ -22,6 +22,7 @@ import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { EFFORT_WORDS, PRIORITY_ORDER, day, lateBy, numberOf, priorityMeaning, priorityWord } from '@/lib/goals'
 import { hub, openArtifactPreview, ago } from '@/stores/hub'
+import { writeArtifactText } from '@/stores/artifacts'
 import { writeTaskDetail } from '@/stores/goals'
 
 const props = defineProps({
@@ -76,6 +77,14 @@ const plan = ref('')
 const planError = ref('')
 const planName = ref('')
 const copied = ref(false)
+/* The plan is edited where it is read: an inline box over the five sections, so
+   "I changed my mind about this plan" costs a keystroke rather than a new turn.
+   The artifact reader stays the editor for the whole page. */
+const editingPlan = ref(false)
+const planDraft = ref('')
+const planSaving = ref(false)
+const planEditError = ref('')
+const planTruncated = ref(false)
 /* The detail this dialog's own turn just wrote. The store answers a write with a
    whole new document, so the parent's `task` prop is a record from before the
    turn — reading only the prop would leave the dialog showing "no plan yet"
@@ -132,15 +141,30 @@ function sectionsOf(html) {
   }
   return found.map((entry, index) => ({
     title: entry.title,
+    /* the two offsets are the editor's splice points: after the heading, and at
+       the next heading (or the end of the page) */
+    from: entry.from,
+    at: index + 1 < found.length ? found[index + 1].at : undefined,
     body: plainOf(source.slice(entry.from, index + 1 < found.length ? found[index + 1].at : undefined)),
   }))
 }
 
 /** The page's own text, with the tags off. Nothing from the artifact is injected
-    as HTML: a plan is read here, and the file is opened to be seen. */
+    as HTML: a plan is read here, and the file is opened to be seen.
+
+    List items keep their marker — `- ` for a bullet, `1. ` for a step — because
+    the editor writes the same convention back (`planHtmlOf`). A round trip through
+    this dialog must not turn a checklist into a paragraph. */
 function plainOf(html) {
   return String(html || '')
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    /* numbered items are numbered *before* the tags go, or every step would come
+       back a bullet and lose the order the plan was written in */
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (whole, inner) => {
+      let n = 0
+      return inner.replace(/<li\b[^>]*>/gi, () => `${(n += 1)}. `)
+    })
+    .replace(/<li\b[^>]*>/gi, '- ')
     .replace(/<\/(p|li|div|h[1-6]|tr)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
@@ -150,6 +174,70 @@ function plainOf(html) {
     .replace(/&gt;/g, '>')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+}
+
+/**
+ * The editor's text back to HTML — paragraphs, bullets, numbered steps.
+ *
+ * ponytail: this is the one shape the reader produces (`<p>`, `<ul>`, `<ol>`), so
+ * the editor writes the same shape and nothing else. A person who wants links,
+ * tables or a chart edits the page in the artifact reader, which is the editor
+ * for a whole document; this box is for changing the words.
+ */
+function planHtmlOf(text) {
+  const escape = (value) =>
+    String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const blocks = []
+  for (const chunk of String(text || '').split(/\n{2,}/)) {
+    const lines = chunk.split('\n').map((line) => line.trim()).filter(Boolean)
+    if (!lines.length) continue
+    const bullets = lines.filter((line) => /^[-•]\s+/.test(line))
+    const numbers = lines.filter((line) => /^\d+[.)]\s+/.test(line))
+    if (bullets.length === lines.length) {
+      blocks.push(`<ul>${lines.map((line) => `<li>${escape(line.replace(/^[-•]\s+/, ''))}</li>`).join('')}</ul>`)
+    } else if (numbers.length === lines.length) {
+      blocks.push(`<ol>${lines.map((line) => `<li>${escape(line.replace(/^\d+[.)]\s+/, ''))}</li>`).join('')}</ol>`)
+    } else {
+      blocks.push(`<p>${escape(lines.join(' '))}</p>`)
+    }
+  }
+  return `\n${blocks.join('\n')}\n`
+}
+
+/** The plan, as the editor shows it: the five headings, then their words. */
+function planDraftText(list) {
+  return list.map((section) => `${section.title}\n${section.body}`).join('\n\n')
+}
+
+/** The editor's text, cut at the same five headings. Text above the first
+    heading is the page's own header, which this box does not touch. */
+function planDraftSections(text) {
+  const found = new Map()
+  let at = ''
+  for (const line of String(text || '').split('\n')) {
+    const key = PLAN_SECTIONS.find((title) => title.toLowerCase() === line.trim().toLowerCase())
+    if (key) {
+      at = key
+      found.set(key, [])
+      continue
+    }
+    if (at) found.get(at).push(line)
+  }
+  return found
+}
+
+/** The stored page with its five bodies replaced. Spliced from the last section
+    backwards so an earlier replacement cannot move a later range. */
+function withPlanBodies(page, list, bodies) {
+  let next = String(page || '')
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const section = list[index]
+    const body = bodies.get(section.title)
+    if (body === undefined) continue
+    const end = section.at === undefined ? next.length : section.at
+    next = next.slice(0, section.from) + planHtmlOf(body.join('\n').trim()) + next.slice(end)
+  }
+  return next
 }
 
 const elapsedLabel = computed(() => {
@@ -255,6 +343,9 @@ async function readPlan() {
     const artifact = await call('artifact.read', { workspace: hub.workspace, id: brief.id })
     plan.value = String(artifact?.text || '')
     planName.value = String(artifact?.name || '')
+    /* a truncated read is half a page: saving the box back would delete the half
+       that was never loaded, so the inline editor is not offered */
+    planTruncated.value = artifact?.truncated === true
   } catch (problem) {
     planError.value = problem?.message || 'The plan could not be read.'
   }
@@ -379,6 +470,48 @@ async function copyPlan() {
   } catch {
     /* a clipboard the browser refuses is not a reason to lose the plan */
     copied.value = false
+  }
+}
+
+/** Editing starts from the words on screen, with the five headings included, so
+    the box reads as the document it is. */
+function startPlanEdit() {
+  if (!plannable.value || planTruncated.value) return
+  planEditError.value = ''
+  planDraft.value = sections.value.length ? planDraftText(sections.value) : plainOf(plan.value)
+  editingPlan.value = true
+}
+
+function cancelPlanEdit() {
+  editingPlan.value = false
+  planEditError.value = ''
+  planDraft.value = ''
+}
+
+/**
+ * Write the box back into the page it came from.
+ *
+ * Only the five bodies change: the page's own header, palette and every other
+ * element stay byte for byte, which is why this splices the stored text instead
+ * of regenerating a document from scratch. The row's link does not move — the same
+ * file is overwritten, so `Plan again` stays the only thing that allocates a new one.
+ */
+async function savePlanEdit() {
+  const brief = detail.value?.brief
+  if (!brief?.id || planSaving.value) return
+  planSaving.value = true
+  planEditError.value = ''
+  try {
+    const list = sectionsOf(plan.value)
+    const next = withPlanBodies(plan.value, list, planDraftSections(planDraft.value))
+    await writeArtifactText(brief.id, next)
+    await readPlan()
+    editingPlan.value = false
+    planDraft.value = ''
+  } catch (problem) {
+    planEditError.value = problem?.message || 'The plan could not be saved.'
+  } finally {
+    planSaving.value = false
   }
 }
 
@@ -699,42 +832,78 @@ function tokenOfAttachments() {
 
             <!-- the plan: five fixed sections, read as text, plus the artifact card -->
             <template v-if="planBrief && !writing">
-              <div v-if="planError" class="td-stop" role="alert"><div><span class="b">The plan could not be read.</span><p>{{ planError }}</p></div></div>
-              <div class="td-plan">
-                <div v-for="section in sections" :key="section.title" class="td-plan-sec">
-                  <h4>{{ section.title }}</h4>
-                  <p>{{ section.body }}</p>
+              <div v-if="planError || planEditError" class="td-stop" role="alert">
+                <div>
+                  <span class="b">{{ planEditError ? 'The plan was not saved.' : 'The plan could not be read.' }}</span>
+                  <p>{{ planEditError || planError }}</p>
                 </div>
-                <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
-                  {{ plan ? 'The page has no headings this dialog recognises — open it to read it whole.' : 'Reading the plan…' }}
+              </div>
+
+              <!-- editing: the same five sections, as words. The headings stay in the
+                   box so a section can be rewritten whole, and they are matched back
+                   by name when the page is written. -->
+              <template v-if="editingPlan">
+                <label class="td-plan-edit">
+                  <span class="sr-only">The plan, as text</span>
+                  <textarea
+                    v-model="planDraft"
+                    spellcheck="true"
+                    rows="14"
+                    aria-label="The plan, as text"
+                  ></textarea>
+                </label>
+                <p class="hint">
+                  A blank line starts a paragraph. A line beginning “- ” is a bullet, and “1. ”
+                  numbers a step. The page keeps its own design; the row keeps this file.
                 </p>
-                <div class="td-doc">
-                  <span class="ico" aria-hidden="true">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-                      <path d="M3 2h6l4 4v8H3z" /><path d="M9 2v4h4M5.5 8.5h5M5.5 11h3.5" />
-                    </svg>
-                  </span>
-                  <span class="nm"><b>{{ planName || 'The plan' }}</b><span>artifact · html</span></span>
+                <div class="td-ask">
+                  <button class="btn btn-sm btn-primary" type="button" :disabled="planSaving" @click="savePlanEdit">
+                    {{ planSaving ? 'Saving…' : 'Save plan' }}
+                  </button>
+                  <button class="btn btn-sm" type="button" :disabled="planSaving" @click="cancelPlanEdit">Cancel</button>
                   <span class="sp"></span>
-                  <!-- The plan is a document, so it is edited where documents are
-                       edited: the artifact reader has the source editor and Save.
-                       `Plan again` is a new turn, never the way to fix a word. -->
+                  <span class="opt">This is not a new turn</span>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="td-plan">
+                  <div v-for="section in sections" :key="section.title" class="td-plan-sec">
+                    <h4>{{ section.title }}</h4>
+                    <p>{{ section.body }}</p>
+                  </div>
+                  <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
+                    {{ plan ? 'The page has no headings this dialog recognises — open it to read it whole.' : 'Reading the plan…' }}
+                  </p>
+                  <div class="td-doc">
+                    <span class="ico" aria-hidden="true">
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                        <path d="M3 2h6l4 4v8H3z" /><path d="M9 2v4h4M5.5 8.5h5M5.5 11h3.5" />
+                      </svg>
+                    </span>
+                    <span class="nm"><b>{{ planName || 'The plan' }}</b><span>artifact · html</span></span>
+                    <span class="sp"></span>
+                    <button class="btn btn-sm" type="button" title="Read the plan in the artifact reader" @click="openPlan">
+                      Open
+                    </button>
+                  </div>
+                </div>
+                <div class="td-ask">
                   <button
+                    v-if="plannable && !planTruncated"
                     class="btn btn-sm"
                     type="button"
-                    :title="readonly ? 'Read the plan' : 'Edit the plan in the artifact reader'"
-                    @click="openPlan"
-                  >{{ readonly ? 'Open' : 'Edit' }}</button>
+                    title="Change the plan's words — no new turn"
+                    @click="startPlanEdit"
+                  >Edit</button>
+                  <button class="btn btn-sm" type="button" :disabled="!canPlan" @click="planDetail">
+                    Plan again
+                  </button>
+                  <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
+                  <span class="sp"></span>
+                  <span class="opt">Edit changes this file · Plan again costs one turn</span>
                 </div>
-              </div>
-              <div class="td-ask">
-                <button class="btn btn-sm" type="button" :disabled="!canPlan" @click="planDetail">
-                  Plan again
-                </button>
-                <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
-                <span class="sp"></span>
-                <span class="opt">Edit in the reader · a new plan costs one turn</span>
-              </div>
+              </template>
             </template>
 
             <!-- the door: no plan yet, and the note is not an obstacle -->

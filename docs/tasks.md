@@ -96,11 +96,13 @@ goal to read.
   the row, the goal and the context the goal already named. The ceiling is 1200
   characters, refused at the box and at Save rather than truncated quietly.
 - **The plan is a document on the shelf.** The row keeps `{ note, by, harness, at,
-  brief }` — four small fields and one id, never the page itself. `Edit` opens the
-  file in the app's one artifact reader, which is also its editor: the page's source
-  in the code editor, Save, and an unsaved-changes mark. Closing the reader returns
-  to the row with the edited sections already re-read. `Copy` takes the plan's plain
-  text, and reading either costs nothing.
+  brief }` — four small fields and one id, never the page itself. **`Edit` changes
+  its words in place**: the five sections open as one box, and Save writes them back
+  into the same file — the page keeps its own header and design, the row keeps its
+  link, and no turn is spent. A blank line starts a paragraph, a line beginning
+  “- ” is a bullet, and “1. ” numbers a step. For links, tables or a chart, `Open`
+  hands the whole page to the artifact reader, which is the app's editor for a
+  document. `Copy` takes the plan's plain text; reading either costs nothing.
 - **Planning is one turn per row, and never automatic.** Creating a goal does not
   plan its rows; a re-plan replaces the document and keeps the note. `Plan again`
   is a small button on purpose: a plan behind every row of a fresh plan is a queue
