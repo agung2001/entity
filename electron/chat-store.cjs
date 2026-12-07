@@ -2684,6 +2684,28 @@ async function runHarness(
         }),
       }
     : null
+  /* **The proposal door, and every thread gets it.** A harness that can write
+     nothing is a harness that answers "I can't post" — which is what this app
+     said for a week. So each local turn is handed the endpoint that lets it
+     *propose* a draft, keyed to this thread: it can stage words, and only a
+     person's click sends them. Same listener as the team tools, same bearer, and
+     the thread id is what stops a card from one conversation appearing in
+     another. A spawned session has no person to press the card, so it is skipped.
+     A failure here is not fatal: a turn without its proposal tools still answers,
+     it just cannot offer a draft. */
+  let proposalExtra = null
+  if (!thread.spawnedFrom) {
+    try {
+      proposalExtra = {
+        entity_propose: await require('./mcp-server.cjs').threadEntry({
+          record: workspaces.open(thread.workspace),
+          threadId: thread.id,
+        }),
+      }
+    } catch {
+      proposalExtra = null
+    }
+  }
   return new Promise((resolve) => {
     let dir
     try {
@@ -2730,7 +2752,9 @@ async function runHarness(
         record,
         harness: thread.harness,
         only: mcpOnly || null,
-        ...(teamExtra ? { extra: teamExtra } : {}),
+        ...(teamExtra || proposalExtra
+          ? { extra: { ...(teamExtra || {}), ...(proposalExtra || {}) } }
+          : {}),
       })
       const instructions = platform.compose({
         record,

@@ -6,6 +6,7 @@ import ChatHarnessDialog from '@/components/ChatHarnessDialog.vue'
 import ChatMcpDialog from '@/components/ChatMcpDialog.vue'
 import CloneConsentCard from '@/components/CloneConsentCard.vue'
 import DefinitionWriteCard from '@/components/DefinitionWriteCard.vue'
+import ThreadsProposalCard from '@/components/ThreadsProposalCard.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import MessageList from '@/components/MessageList.vue'
@@ -24,7 +25,7 @@ import ThreadTagsDialog from '@/components/ThreadTagsDialog.vue'
 import EntityDeleteDialog from '@/components/EntityDeleteDialog.vue'
 import TimelineDialog from '@/components/TimelineDialog.vue'
 import VoiceChatDialog from '@/components/VoiceChatDialog.vue'
-import { onRunEvent } from '@/composables/localBridge'
+import { call, onRunEvent } from '@/composables/localBridge'
 import { colorById, markFor, playReaction } from '@/composables/entityMark'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { isDesktopApp, matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
@@ -107,6 +108,14 @@ let pendingCloneToken = 0
 /* An instruction rewrite a run proposed, waiting in this workspace. The card
    renders it, so this keeps only the request and a re-fetch of a settled one. */
 const pendingWrite = ref(null)
+/* Threads drafts a harness proposed in this thread. They live in the main process
+   (`threads-proposals.cjs`), keyed by thread, with a deadline — so this is a read on
+   turn end, not a queue the window owns. */
+const pendingThreads = ref([])
+/* The account that would post, resolved the same way the Dashboard tab resolves it:
+   the first usable one, so the card can say whose name the post carries. */
+const threadsAccount = ref('')
+let pendingThreadsToken = 0
 let pendingWriteToken = 0
 const composer = ref(null)
 /* A draft handed over by another page (annotations on an artifact preview).
@@ -1157,6 +1166,46 @@ async function loadPendingWrite() {
   }
 }
 
+/**
+ * The Threads drafts waiting on this thread.
+ *
+ * Read when a turn ends and when the thread opens. A proposal has a deadline in the
+ * main process, so an old one simply is not returned — the card never needs to know
+ * how long it has left.
+ */
+async function loadThreadsProposals() {
+  const id = thread.value?.id || ''
+  if (!id) {
+    pendingThreads.value = []
+    return
+  }
+  const token = ++pendingThreadsToken
+  try {
+    const rows = await call('chat.threadsProposals', { id })
+    if (token !== pendingThreadsToken) return
+    pendingThreads.value = Array.isArray(rows) ? rows : []
+    if (pendingThreads.value.length && !threadsAccount.value) {
+      /* One read, only when there is something to post: the account list is the
+         connector's own store and the card needs nothing else from it. */
+      const accounts = await call('connector.accounts')
+      const usable = (accounts?.threads || []).filter((entry) => entry.status === 'connected')
+      if (token === pendingThreadsToken) threadsAccount.value = usable[0]?.localpart || ''
+    }
+  } catch {
+    if (token === pendingThreadsToken) pendingThreads.value = []
+  }
+}
+
+/** A posted draft becomes a receipt row instead of a card. */
+function postedThreads(answer, proposal) {
+  pendingThreads.value = pendingThreads.value.filter((held) => held.id !== proposal.id)
+  toast(`Posted to Threads${answer?.url ? ' — open it from the thread' : ''}`)
+}
+
+function dismissedThreads(proposalId) {
+  pendingThreads.value = pendingThreads.value.filter((held) => held.id !== proposalId)
+}
+
 async function approvePendingClone() {
   const request = pendingClone.value
   if (!request || cloneBusy.value) return
@@ -1373,6 +1422,9 @@ function onLiveEvent(event) {
        instruction rewrite for approval */
     loadPendingClone()
     loadPendingWrite()
+    /* a harness that proposed a post wrote nothing to Threads: the card is where
+       the person's click happens */
+    loadThreadsProposals()
   }
 }
 
@@ -1405,6 +1457,7 @@ onMounted(async () => {
   consumeNewQuery()
   loadPendingClone()
   loadPendingWrite()
+  loadThreadsProposals()
 })
 
 onBeforeUnmount(() => {
@@ -1866,6 +1919,19 @@ watch(
               @dragleave.prevent="onDockDragLeave"
               @drop.prevent="onDockDrop"
             >
+              <!-- A proposed post sits above the composer, in the same slot the
+                   other proposals use: it is a question about this turn's answer,
+                   not a second transcript. -->
+              <ThreadsProposalCard
+                v-for="held in pendingThreads"
+                :key="held.id"
+                class="cp-threads-card"
+                :thread-id="thread?.id || ''"
+                :proposal="held"
+                :account="threadsAccount"
+                @posted="(answer) => postedThreads(answer, held)"
+                @dismissed="dismissedThreads"
+              />
               <DefinitionWriteCard
                 v-if="pendingWrite"
                 :workspace="hub.workspace"

@@ -25,6 +25,7 @@ const entities = require('./entity-store.cjs')
 const chats = require('./chat-store.cjs')
 const artifacts = require('./artifact-store.cjs')
 const teamStore = require('./team-store.cjs')
+const threadsProposals = require('./threads-proposals.cjs')
 
 const CONFIG_FILE = path.join(workspaces.ROOT, 'mcp-server.json')
 const DEFAULT_PORT = 4781
@@ -221,6 +222,33 @@ const TOOL_DEFS = [
       },
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'threads_propose',
+    title: 'Propose a Threads post',
+    description:
+      'Offer a draft Thread to the person as a card they can send. This publishes nothing: the post goes out only when they press Post on the card. Use it when asked to write a Threads post — never claim it is posted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'The post, exactly as it should appear. 500 characters is the limit.' },
+        source: { type: 'string', description: 'Where these words came from, e.g. "drafted from the README".' },
+        replyTo: { type: 'string', description: 'A Threads post id, when this is a reply rather than a new post.' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    /* Not a write: nothing leaves this machine until a person presses Post. The
+       honest annotation is what keeps a client from painting it as a mutation. */
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'threads_proposals',
+    title: 'Read your pending Threads drafts',
+    description:
+      'The drafts you proposed on this thread that the person has not sent or dismissed yet, with their ids.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
@@ -665,6 +693,42 @@ async function callTool(name, args = {}, ctx = {}) {
         return { messages: result.messages, ...(result.waiting ? { waiting: true } : {}) }
       }
       return { messages: teamStore.takeInbox(record, threadId, lead) }
+    }
+
+    case 'threads_propose': {
+      const threadId = String(ctx?.team || '')
+      if (!threadId) {
+        throw new Error(
+          'A Threads draft is proposed inside a conversation, and this request names none.',
+        )
+      }
+      const proposal = threadsProposals.propose({
+        threadId,
+        workspace: String(ctx?.ws || ''),
+        text: args.text,
+        source: args.source,
+        replyTo: args.replyTo,
+      })
+      /* The card is painted by the window from the turn's proposals, so the harness
+         only needs to know it landed — and that saying "posted" would be a lie. */
+      return {
+        ok: true,
+        proposal: { id: proposal.id, characters: [...proposal.text].length },
+        note: 'Proposed. It appears as a card the person can post; nothing has been sent to Threads.',
+      }
+    }
+
+    case 'threads_proposals': {
+      const threadId = String(ctx?.team || '')
+      if (!threadId) return { proposals: [] }
+      return {
+        proposals: threadsProposals.listFor(threadId).map((held) => ({
+          id: held.id,
+          characters: [...held.text].length,
+          text: held.text,
+          source: held.source,
+        })),
+      }
     }
 
     case 'wait_for_messages': {
@@ -1179,6 +1243,28 @@ async function teamEntry({ record, threadId, member = '' }) {
   }
 }
 
+/**
+ * The proposal endpoint for an **ordinary** thread turn.
+ *
+ * `teamEntry` carries a per-thread team token because a teammate must not write as
+ * the lead. A plain turn needs none of that: it gets the shared bearer and a `?t=`
+ * that names only the thread, which is enough to scope `threads_propose` to the
+ * conversation it was made in and to refuse a call that names another.
+ *
+ * The listener is the team one — an OS-assigned port this process owns — because a
+ * turn's tools must not depend on whether the external MCP switch is on. A person who
+ * never enabled that endpoint still gets a card they can post.
+ */
+async function threadEntry({ record, threadId }) {
+  await start({ team: true })
+  if (!listeners.team) throw new Error(state.error || 'The proposal tools could not start.')
+  return {
+    type: 'http',
+    url: `${urlFor(state.teamPort)}?team=${encodeURIComponent(String(threadId || ''))}&ws=${encodeURIComponent(String(record?.id || ''))}`,
+    headers: { Authorization: `Bearer ${config.token}` },
+  }
+}
+
 if (config.enabled) start().catch(() => {})
 
 module.exports = {
@@ -1193,4 +1279,5 @@ module.exports = {
   test,
   callTool,
   teamEntry,
+  threadEntry,
 }

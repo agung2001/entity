@@ -254,6 +254,35 @@ const SCOPE_CATALOG = {
     ],
   },
 
+  /* Threads is a **pasted** token, so these tiers are what the app calls: `read` is
+     every GET in the connector, `full` adds `threads_content_publish`, which is what
+     creating a container needs. Meta has no `write` rung between them — publish is the
+     single write the API offers — so the ladder is two steps, and `read` is the
+     default for an account nobody has pushed further. */
+  threads: {
+    tiers: [
+      {
+        id: 'read',
+        label: 'Read posts',
+        detail: 'Read your posts, their counts and the replies. Cannot post or reply.',
+        scopes: [
+          { wire: 'threads_basic', display: 'threads_basic' },
+          { wire: 'threads_manage_insights', display: 'threads_manage_insights' },
+        ],
+      },
+      {
+        id: 'full',
+        label: 'Read and post',
+        detail: 'Read, and post or reply as you. The only write the Threads API offers.',
+        scopes: [
+          { wire: 'threads_basic', display: 'threads_basic' },
+          { wire: 'threads_manage_insights', display: 'threads_manage_insights' },
+          { wire: 'threads_content_publish', display: 'threads_content_publish' },
+        ],
+      },
+    ],
+  },
+
   x: {
     tiers: [
       {

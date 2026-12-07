@@ -246,6 +246,7 @@ module.exports = {
   text,
   numberOf,
   coded,
+  saidOf,
   get,
   recentPosts,
   postInsights,

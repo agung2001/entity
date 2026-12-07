@@ -5897,3 +5897,163 @@ table.dsh-tbl {
     color: var(--muted);
   }
 }
+
+/* ── Post to Threads ──────────────────────────────────────────────────
+   The connector's one write. It wears the app's `.modal` (surfaces.css) and adds
+   only what a text field needs: a body that can breathe to eight rows, the counter,
+   and the refusal. `--r-xs`/mono on the id because an id is read, not looked at. */
+.threads-compose-text {
+  height: auto;
+  min-height: 148px;
+  padding: 10px 11px;
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  resize: vertical;
+}
+/* `surfaces.css` owns `.hint` as a **pill control** (the harness picker), so a field's
+   hint has to reset it back to a sentence — the same collision `goals.css` documents
+   and fixes the same way: locally, at the surface that has the field, never by
+   redefining the app-wide class. */
+.threads-compose .hint {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.threads-compose-over {
+  color: var(--danger);
+  font-weight: 600;
+}
+.threads-compose-err {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in oklab, var(--danger) 34%, var(--border));
+  border-radius: var(--r);
+  background: var(--danger-soft);
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+}
+.threads-compose-done,
+.threads-compose-link,
+.threads-compose-id {
+  margin: 0 0 8px;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.threads-compose-link a {
+  word-break: break-all;
+}
+.threads-compose-id {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.threads-compose-id code {
+  color: var(--ink-2);
+}
+.threads-compose-id:last-child {
+  margin-bottom: 0;
+}
+/* `Reply` sits inside the post's cell, so it is a quiet pill under the text rather
+   than a sixth column: the table already has five numbers to read across. */
+.threads-reply {
+  margin-top: 6px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--fs-micro);
+  opacity: 0;
+}
+tr:hover .threads-reply,
+.threads-reply:focus-visible {
+  opacity: 1;
+}
+/* The confirm step quotes the whole post, which may be a paragraph: the app's
+   `.prompt-retry-quote` caps at 8.5em for a *question*, and a post being confirmed
+   has to fit — a clipped confirmation hides exactly what is being agreed to. */
+.threads-compose-quote {
+  max-height: 15em;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+/* `.confirm-modal` pads its body for a question; this one carries a list and a quote. */
+.threads-compose .confirm-modal-body {
+  padding-top: 12px;
+}
+
+/* ── a Threads draft on the composer ──────────────────────────────────
+   A proposal, not a dialog: it sits in the dock above the field, where the other
+   "this turn wants your permission" cards sit. The body is the whole post, so the
+   person reads the words they are agreeing to — never an excerpt. */
+.tw-card {
+  margin-bottom: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.tw-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.tw-kicker {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tw-meta {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.tw-meta .sep {
+  opacity: 0.6;
+  margin: 0 4px;
+}
+.tw-body {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tw-source {
+  margin: 7px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.tw-error {
+  margin: 8px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.tw-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.tw-hint {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}

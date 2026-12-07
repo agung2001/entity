@@ -40,10 +40,59 @@ A post whose counts could not be read is left out of the totals instead of count
 zero, and a window where no post answered is a refusal with a sentence rather than an
 empty table.
 
-**Read-only.** Every call is a `GET`: nothing here posts, replies or deletes. The
-browser-cookie path a separate cron uses to comment as an account is deliberately
-absent — a paused read is a broken report, and a write made with someone's session is
-a message in their name.
+**Every read is a `GET`.** Nothing in this file posts, replies or deletes, and that is
+still true: the one write lives in `publish.cjs` and is reached by a button, never by a
+mention (see below). The browser-cookie path a separate cron uses to comment as an
+account stays deliberately absent — a write made with somebody's stolen session is a
+message in their name.
+
+## Posting
+
+`**Post to Threads**` on the Dashboard tab is the connector's only write, and it is a
+dialog rather than an `@threads:` verb on purpose. A mention is context an agent reads;
+a post is a message to an audience in the account holder's name. Making it reachable
+from a sentence an agent was given is how a model gets to speak for someone, so it is a
+button a person presses.
+
+**Three steps, and the middle one is the point:**
+
+1. **drafting** — the field, a counter, `Next`. Nothing here sends.
+2. **confirming** — the post read back as **facts**: the account, whether it is a post
+   or a reply, how many characters, and the words themselves in full. There is no
+   editable field, and focus starts on **Back to draft**, not on `Post`.
+3. **posted** — the permalink and the post id, because "posted" with nothing to click is
+   indistinguishable from a lie.
+
+The first version of this shipped with two steps and the field doubling as the consent.
+That is the mistake DESIGN.md names — *a form in a dialog is not a confirmation, it is
+the same form twice* — and it is why the confirmation carries no fields: the draft is
+where the words are edited, and this step is only where they are agreed to. A refusal
+lands back on the draft, where the text it is about still is, and a `Back to draft` never
+loses a character. `npm test` pins the gate structurally: `sendPost` has exactly one
+call site, inside the confirm step.
+
+Meta's flow is **two calls**, and the first is not the post:
+
+| call | what it does |
+| --- | --- |
+| `POST /{user_id}/threads` | creates a **container** — media type, text, `reply_to_id`. Publishes nothing. |
+| `POST /{user_id}/threads_publish` | the container id. This is the post. |
+
+So a container is a draft on Meta's side, and a publish that fails after the container
+exists carries that id back on the error: retrying creates a second draft, and a second
+draft is a second post. A reply is the same two calls with `reply_to_id` on the
+container.
+
+**The URL is not built from the id.** Meta answers `id: 1813984…` for a post living at
+`/post/DgoFNsvEoi8` — the id is internal, the shortcode is what the site uses, and a URL
+assembled from the id is a 404. The permalink only exists on a read, so a successful
+post costs one extra `GET`; a failed read falls back to the account's profile rather
+than reporting a send that actually happened as a failure.
+
+The 500-character limit is checked before the request, and the dialog's counter warns
+*before* a round trip. Publishing needs `threads_content_publish`: an account added with
+just `threads_basic` reads fine and is refused by the button, which is what the scope
+tier on the accounts card is for.
 
 ## The token
 

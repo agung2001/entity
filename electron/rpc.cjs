@@ -221,6 +221,26 @@ function createRpc({
   chats.setIdentityResolver(() => currentUser())
 
   const handlers = {
+    /* The cards a harness proposed on a thread. Reading and dismissing are the
+       window's business; **sending** is not here — it is `threads.postProposal` in
+       the connector's own call table, reached through the registry, so no path in
+       this file names a connector module. */
+    /* Dev-only: stage a draft as a harness would, so the card can be exercised
+       without spending a model turn. The e2e/smoke packs and a manual check use
+       it; nothing in the app calls it. */
+    'chat.threadsStage': ({ id, text, source, replyTo, workspace } = {}) =>
+      require('./threads-proposals.cjs').propose({
+        threadId: String(id || ''),
+        workspace: String(workspace || ''),
+        text,
+        source,
+        replyTo,
+      }),
+    'chat.threadsProposals': ({ id } = {}) =>
+      require('./threads-proposals.cjs').listFor(String(id || '')),
+    'chat.threadsDismiss': ({ id, proposal } = {}) => ({
+      dismissed: require('./threads-proposals.cjs').drop(String(id || ''), String(proposal || '')),
+    }),
     /* Every connector's own calls, from the registry: one entry per call name, so
        this table never learns a connector's module path and a connector cannot be
        registered in one place and forgotten in another. The functions require their
