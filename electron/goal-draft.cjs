@@ -447,11 +447,6 @@ const INSTRUCTION = [
   '- Every row says which signal it moves: "moves" is the 1-based position in',
   '  "signals", or null. A row that moves no signal is allowed; if most of them are',
   '  null, the plan is not about the goal, and "summary" has to say so.',
-  '- Every row also states "impact": the share of the gap to the metric it closes,',
-  '  as a number 0–100. Be honest and be steep: about four rows in five are the',
-  '  vital few that carry roughly 80% of the total impact, and at most one in five',
-  '  is consistency or polish. A plan that spreads impact evenly has no vital few,',
-  '  and that is a worse plan than a short one.',
   '- The priority column has to show the same shape: most rows are Critical or',
   '  Major — the outcome does not happen without them — and at most one in five is',
   '  Normal or Minor. "Critical" is not only a defect: an ambitious change that',
@@ -495,7 +490,7 @@ const INSTRUCTION = [
   '  make it miss. No marketing, no restating the rows one by one.',
   '',
   'Answer with JSON only, no prose and no code fences:',
-  '{"summary":"…","signals":[{"text":"…","notice":"…"}],"metrics":[{"label":"…","from":"…","baseline":4,"target":1,"unit":"…","note":"…"}],"tasks":[{"title":"…","priority":"Critical","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…","moves":1,"impact":45}]}',
+  '{"summary":"…","signals":[{"text":"…","notice":"…"}],"metrics":[{"label":"…","from":"…","baseline":4,"target":1,"unit":"…","note":"…"}],"tasks":[{"title":"…","priority":"Critical","date":"YYYY-MM-DD","entity":"…","effort":"Medium","token":"…","moves":1}]}',
 ].join('\n')
 
 const REVISE_INSTRUCTION = [
@@ -598,9 +593,6 @@ function cleanTasks(list, { today, deadline, entities = [], scope = 'auto', sign
     /* the gate: "moves" is a position in the plan's own signals */
     const movesAt = Number(item?.moves)
     const signal = Number.isInteger(movesAt) && movesAt >= 1 ? signals[movesAt - 1]?.id || '' : ''
-    /* Pareto, by the row's own claim: a share of the gap, clamped to 0–100 */
-    const impactAt = numOf(item?.impact)
-    const impact = impactAt === null ? null : Math.max(0, Math.min(100, Math.round(impactAt)))
     tasks.push({
       id: crypto.randomUUID(),
       priority: PRIORITIES.has(priority) ? priority : 'normal',
@@ -611,7 +603,6 @@ function cleanTasks(list, { today, deadline, entities = [], scope = 'auto', sign
       entity,
       effort: EFFORTS.has(effort) ? effort : '',
       signal,
-      impact,
     })
     if (tasks.length >= MAX_TASKS) break
   }

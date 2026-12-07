@@ -1307,12 +1307,14 @@ this is what the feature took from it.
   metric the script never returns is not "unread" — it is unimplemented, and the
   definitions dialog says so. `baseline` is what a person counted, `target` is what
   the goal promises, and the read is the only thing that may overrule the first.
-- **A row's `impact` is its share of the goal, and the priority column is asked for
-  the same shape** — most rows Critical or Major — which is why `Critical` reads
-  *the outcome does not happen without it*: broken today, **or** the change that
-  closes most of the gap. The 80/20 line that used to add those shares up went with
-  the card that printed it; the shares and the prompt that asks for them stayed,
-  because the brief still writes the plan out row by row.
+- **One ranking per row, and it is the priority column** — most rows Critical or
+  Major — which is why `Critical` reads *the outcome does not happen without it*:
+  broken today, **or** the change that closes most of the gap. A second number for
+  the same judgement (`impact`, "share of the gap") was asked of the planner, printed
+  in the brief and edited in the row dialog, and it is gone: two scales for one
+  decision disagree the moment either moves, and the person choosing a row read both.
+  The goal's own *The impact* section is the metrics table — a measurement, not a
+  ranking — and stays.
 - **The read reports both.** `readOf()` gained `signals[]` (label + note: a line
   of evidence) and `metrics[]` (label, value, target, unit) next to `sources[]`,
   which was already the provenance ledger. `Refresh` stores the whole object, and
@@ -2178,7 +2180,7 @@ child of it.
 | An answer renders markdown as asterisks, backticks and hyphen bullets | Assistant prose is a document: render it with `MessageBody` (the chat's reader), not by splitting on blank lines into `<p>`. Plain-text rules (`white-space: pre-wrap`, a `44ch` cap) must target the rail's own paragraphs (`> p`), never `.msg-md p`, or a real paragraph inherits preserved blank lines | `AskRail`, `WelcomeView`, `MessageList` |
 | A panel's width is whatever the stylesheet decided | A panel beside content owns one property (`--ask-w`, `--rail-w`) declared on the **page root** it takes width from, and a drag handle writes that property: pointer events, arrow keys on the focused `role="separator"`, double-click to reset, `localStorage` to remember. The handle hides below the breakpoint where the panel stops being a column | `AskRail` (`.ar-resize`), `AppRail` (`.rail-resize`), `useAsk` |
 | A caption, a picker and a piece of metadata share one 30 px row, so the name is clipped the moment the panel narrows | A picker is a **row**, not a fragment: give it the panel's width with the chevron at the far edge, put its caption on a line above it, and let metadata ride that caption. The rail's `Asking` band and the goal drawer's `Talk about the plan` header are the same shape for this reason — a narrow panel is the normal case, not the exception | `AskRail` (`.ar-who`), `GoalChatDrawer` (`.gc-pick`) |
-| A dialog offers a field that the write throws away, and the row reopens without it | A verb that rebuilds a row from its own destructured argument list loses every field it does not name: `impact` and `signal` reached `goals.update` but not `taskUpdate`, so the same dialog kept them on a goal and dropped them on a loose task. A field a control can set is in every verb that can save that control's row, or the control is not drawn — and the normalisation it is written with is the one the read uses (`impactOf`), so a patch and a reload cannot disagree | `tests/e2e/full/25-tasks-destination.spec.js` (*an impact typed on a standalone task survives Save*) — ENTITY-91 |
+| A dialog offers a field that the write throws away, and the row reopens without it | A verb that rebuilds a row from its own destructured argument list loses every field it does not name: two fields reached `goals.update` but not `taskUpdate`, so the same dialog kept them on a goal and dropped them on a loose task. A field a control can set is in every verb that can save that control's row, or the control is not drawn — and the normalisation it is written with is the one the read uses, so a patch and a reload cannot disagree | `tests/unit/ui-contract.test.cjs` (the row dialog's fields reach `goals.taskUpdate`) — ENTITY-91 |
 | A row is reachable at one breakpoint and inert at another | `TaskRow` draws the title as a button only when `editable`, and suppresses the whole menu for `compact`: a page that renders a row at a breakpoint where no chip is readable has to pass `editable` and listen for `edit`, or the surface it calls *the reading* cannot open the thing it draws — a `compact` title that ignored `editable` made the phone agenda read-only apart from the tick | `tests/e2e/full/25-tasks-destination.spec.js` (*the agenda row opens the task's own dialog*) — ENTITY-92 |
 
 ## Surfaces and where they live

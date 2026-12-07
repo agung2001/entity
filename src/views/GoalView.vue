@@ -652,6 +652,12 @@ function openBriefFromEdit() {
   else writeBrief(task)
 }
 
+/** Reading a detail is the same free read a brief is: one file, one reader. */
+function openDetail(task) {
+  const id = task?.detail?.brief?.id
+  if (id) openArtifactPreview(id)
+}
+
 function openTaskEdit(task) {
   if (!editable.value || !task || task.locked) return
   editingTask.value = task
@@ -1140,6 +1146,7 @@ async function archive() {
                 @update="patchTask(task, $event)"
                 @edit="openTaskEdit(task)"
                 @brief="openBrief(task)"
+                @detail="openDetail(task)"
                 @write-brief="writeBrief(task)"
                 @lock="toggleLock(task)"
                 @remove="askRemove(task)"
@@ -1271,6 +1278,7 @@ async function archive() {
       <TaskEditDialog
         :open="Boolean(editingTask)"
         :task="editingTask"
+        :goal="goal"
         :entity-options="taskEntityOptions"
         :harness="goal?.harness || agent.harness || ''"
         :agent="agent"

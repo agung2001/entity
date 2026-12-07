@@ -2048,41 +2048,261 @@
 .taskdlg .taskedit-body {
   padding: 14px 20px 6px;
 }
-.taskdlg .taskedit-body .fld-solo {
-  margin-bottom: 14px;
-}
-.taskdlg .task-title {
-  min-height: 0;
-}
-.taskdlg .task-title .slash-input {
-  min-height: 44px;
-  padding: 0;
-  font-size: var(--fs-small);
-}
-.taskdlg .taskedit-body .fld-row {
-  gap: 12px;
-}
 .goals-page .seg-pri button {
   flex: 1 1 0;
   justify-content: center;
   padding: 0 8px;
 }
-.taskdlg .taskedit-body .fld-row .fld-solo {
-  margin-bottom: 14px;
-}
-.taskdlg .taskedit-body .opt {
-  margin-left: 4px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--muted);
-}
 /* the close button sits over the head's top-right corner; the lede has to end
    before it, or a wrapped line runs under the X */
 .taskdlg .tasklede {
   padding-right: 26px;
+}
+
+/* ══ the edit dialog, rebuilt as the record of one row ══════════════════════
+   Seven stacked field blocks with eight label rhythms became: an identity band,
+   one title line, one property list. Everything below is `.td-*` and nothing
+   shipped was renamed, so no other surface moved. 760 px is the drawing's width:
+   past it extra width buys a slab, and the property values are the widest thing
+   in the dialog. */
+.modal.taskedit {
+  width: min(760px, 94vw);
+}
+.taskedit .mo-head {
+  padding-bottom: 0;
+}
+.taskedit .mo-body {
+  padding: 12px 20px 16px;
+}
+
+/* ① the identity band: the number a person points at, its goal, late, due */
+.taskedit .td-ident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-right: 30px;
+}
+.taskedit .td-n {
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--muted);
+}
+.taskedit .td-goal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 44%;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.taskedit .td-goal:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+/* the goal sentence ellipsises at the band's 44 %: one line, never a wrapped
+   link that pushes the due date off the row */
+.taskedit .td-goal span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskedit .td-due {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.taskedit .td-due[data-late='1'] {
+  color: var(--danger);
+}
+.taskedit .tag {
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  padding: 0 7px;
+  font-size: var(--fs-micro);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+.taskedit .tag--danger {
+  border-color: var(--danger);
+  background: none;
+  color: var(--danger);
+}
+
+/* ② the title: the shipped composer, drawn as a line instead of a box — the
+   header already says which row this is, so the field is the sentence itself */
+.taskedit .td-title {
+  margin-top: 10px;
+  border-color: transparent;
+  border-bottom-color: transparent;
+  border-radius: 0;
+}
+.taskedit .td-title:hover {
+  border-color: transparent;
+  border-bottom-color: var(--border);
+}
+.taskedit .td-title:focus-within {
+  border-color: transparent;
+  border-bottom-color: var(--field-edge);
+  box-shadow: none;
+}
+.taskedit .td-title .cm-composer {
+  padding: 2px 0 4px;
+}
+.taskedit .td-title .slash-input {
+  min-height: 0;
+  font-family: var(--font);
+  font-size: var(--fs-h6);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.taskedit .td-title-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+/* a fieldset is a grouping, not a drawn box: the read-only state needs one
+   element that disables every field under it */
+.taskedit .td-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* ③ one property list: a mono label column, values in the next */
+.taskedit .td-props {
+  min-width: 0;
+  margin: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+.taskedit .td-prop {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.taskedit .td-prop:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+.taskedit .td-prop > dt {
+  padding-top: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taskedit .td-prop > dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0;
+}
+/* the consequence sentence sits under its control, at the field's own voice */
+.taskedit .td-prop > dd .hint {
+  flex: 1 1 100%;
+  font-size: var(--fs-micro);
+}
+.taskedit .td-props .seg {
+  max-width: 100%;
+}
+/* `PickMenu` is still the app's entity selector: full width in the value track
+   is the property list's own rhythm, not the dialog's old 248 px column */
+.taskedit .td-pick {
+  max-width: 260px;
+}
+.taskedit .td-fld {
+  width: 100%;
+  max-width: 200px;
+  height: 31px;
+  padding: 0 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--font-body);
+  font-size: var(--fs-small);
+  color: var(--ink);
+}
+.taskedit .td-fld:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+/* a source path ellipsises in the middle so the extension stays visible */
+.taskedit .td-src {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskedit .td-muted {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.taskedit .task-signal {
+  max-width: 100%;
+}
+
+/* the footer states the write, in words */
+.taskedit .td-why {
+  margin-right: auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* A disabled submit is painted, not faded. `context.css`'s `opacity: .5` puts the
+   primary label at 2.41:1; `--muted` on `--surface-2` measures 4.53:1 light and
+   4.70:1 dark. Scoped to this dialog so no other disabled button in the app
+   changes under it. */
+.taskedit .btn:disabled {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  /* the goal link leaves the band — it is a tap away on the page behind — and
+     the label sits above its value instead of beside it */
+  .taskedit .td-goal {
+    max-width: 100%;
+  }
+  .taskedit .td-prop {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .taskedit .td-prop > dt {
+    padding-top: 0;
+  }
+  .taskedit .td-due {
+    margin-left: 0;
+  }
 }
 @media (max-width: 600px) {
   .taskdlg .mo-foot {
@@ -2094,6 +2314,270 @@
   }
   .taskdlg .taskex {
     margin-top: 9px;
+  }
+  /* at 360 the verbs are full width, so nothing is clipped */
+  .taskedit .mo-foot .btn {
+    flex: 1 1 100%;
+  }
+}
+/* the brief's link row sits under the property list: a document, not a property.
+   Its two classes are the shipped ones, so the row keeps its grammar. */
+.taskedit .brief-field {
+  margin-top: 12px;
+}
+
+/* ══ ④ the detail: one row's plan ══════════════════════════════════════════
+   Four readings of one block — no plan (a door), planning (a turn), failed (two
+   exits), a plan (a document) — plus a fifth that draws no verb at all. */
+.taskedit .td-detail {
+  margin-top: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.taskedit .td-detail-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.taskedit .td-detail-h .t {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.taskedit .td-detail-h .sp {
+  flex: 1;
+}
+.taskedit .td-detail-h .by {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* the state in words, and its tint second: nothing here is read by colour alone */
+.taskedit .td-detail-h .tag[data-tone='ok'] {
+  border-color: var(--ok);
+  color: var(--ok-ink);
+}
+.taskedit .td-detail-h .tag[data-tone='run'] {
+  border-color: var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.taskedit .td-detail-h .tag[data-tone='bad'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.taskedit .td-detail-h .tag[data-tone='ro'] {
+  border-color: transparent;
+  background: none;
+  padding: 0 2px;
+  color: var(--muted);
+}
+.taskedit .td-detail-b {
+  padding: 13px 14px 14px;
+}
+
+/* the optional note: the question the plan answers, in the app's composer — so
+   a skill (`/`) and a mention (`@`) reach the turn, not just prose. Its box, its
+   padding and its text size are the goals composer's own scale, inherited. */
+.taskedit .td-note {
+  display: block;
+}
+/* a box the turn owns: it takes no typing while the plan is being written */
+.taskedit .td-note .cm[data-disabled='1'] {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.taskedit .td-note .c {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  text-align: right;
+  color: var(--muted);
+}
+/* over the ceiling the field says so before Save has to refuse it */
+.taskedit .td-note[data-over='1'] .cm {
+  border-color: var(--danger);
+}
+.taskedit .td-note[data-over='1'] .c {
+  color: var(--danger);
+}
+
+/* the turn: four lines, a clock, and the one control that stops it */
+.taskedit .td-run {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 8px;
+}
+.taskedit .td-run .spin {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: td-spin 0.9s linear infinite;
+}
+@keyframes td-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.taskedit .td-run .st {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.taskedit .td-run .clk {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-steps {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.taskedit .td-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-steps li[data-on='1'] {
+  color: var(--ink-2);
+}
+.taskedit .td-steps .b {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.taskedit .td-steps li[data-on='1'] .b {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* the artifact card: one button that is the file's door — the name, the kind, and
+   the reader behind it. No preview, no second scroll, no verbs of its own. */
+.taskedit .td-doc {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.taskedit .td-doc:hover {
+  border-color: var(--field-edge);
+}
+.taskedit .td-doc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.taskedit .td-doc .open {
+  font-size: var(--fs-small);
+  color: var(--accent-ink);
+}
+.taskedit .td-doc .ico {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.taskedit .td-doc .nm {
+  min-width: 0;
+}
+.taskedit .td-doc .nm b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskedit .td-doc .nm span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-doc .sp {
+  flex: 1;
+}
+
+/* the failure: the harness, what it answered, how long, and two exits */
+.taskedit .td-stop {
+  display: flex;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+}
+.taskedit .td-stop .b {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--danger);
+}
+.taskedit .td-stop p {
+  margin: 2px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.taskedit .td-stop code {
+  font-family: var(--mono);
+}
+
+/* the verbs, and what they cost */
+.taskedit .td-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.taskedit .td-ask .sp {
+  flex: 1;
+}
+.taskedit .td-ask .opt {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-ask .opt b {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* read-only: one line, and no verb that could lie */
+.taskedit .td-ro {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  /* the spinner becomes a still ring; every word stays */
+  .taskedit .td-run .spin {
+    animation: none;
   }
 }
 
@@ -3770,6 +4254,23 @@
 }
 .goals-page .tbrief-btn:hover {
   color: var(--ink);
+}
+/* A row that carries a plan says so in one quiet word, the way the lock pin says
+   it with one glyph: present draws, absent draws nothing. `--ok-ink` on the
+   row's own paper measures 5.32:1, and the word carries the meaning on its own —
+   the tint is the second signal, never the only one. */
+.goals-page .tdetail {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid var(--ok);
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ok-ink);
+  white-space: nowrap;
+  cursor: default;
 }
 
 /* ── the customize dialog ─────────────────────────────────────────────── */

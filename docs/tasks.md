@@ -74,9 +74,44 @@ Two doors, and they are not two designs of the same form:
 
 A row is edited in **`TaskEditDialog`**, opened by clicking its title. It writes that
 one task: no other row is re-dated and no planning turn is spent. Its fields are the
-task's own — title, priority, effort, impact, the signal it moves (on a goal that
-declares signals), entity, due — plus the source, which is the first attachment in
-the title's composer rather than a second field.
+task's own — title, priority, effort, the signal it moves (on a goal that declares
+signals), entity, due — plus the source, which is the first attachment in the
+title's composer rather than a second field.
+
+## The brief and its artifact
+
+A task row has two things, and they are separate on purpose.
+
+- **The brief — `Task brief`** — is the row's own instruction: *create a poem about
+  three islands*. It is an input, always on screen, and it is the app's composer, so
+  `/` picks a skill and `@` points at a project or a reference. It is a field of the
+  row (`briefText`), so it survives a reload, it can be rewritten whenever the person
+  changes their mind, and rewriting it does not touch the artifact they already have.
+  The ceiling is 1200 characters, refused at the box and at Save.
+- **The artifact** — is what a turn made from that brief: one HTML page,
+  `electron/goal-brief.cjs`'s writer, saved on the artifact shelf and linked from the
+  row as `detail`. It is **the work itself, not a plan about it**: a brief that asks
+  for a poem produces the poem, one that asks for a screen draws the screen
+  (`INSTRUCTION_DELIVERABLE`, which keeps the page's design rule and drops the
+  brief's five headings — a frame around the work is not the work). The row keeps
+  `{ note, by, harness, at, brief }` — the brief it answered, who wrote it, and an
+  id — never the page.
+
+`Plan the artifact` is the step between them: one harness turn, a streamed step, a
+clock, `Stop`, and a failure that names the harness and keeps the brief. It is never
+automatic on create — a plan behind every new row is a queue nobody asked for — and a
+row that stands alone is planned too (the turn reads the row and the brief; there is
+no goal to read).
+
+The artifact block is **one card and nothing else** — the file's name, its kind, and
+the reader behind it. No preview: a page inside a 760 px dialog is a second reader
+with its own scroll and its own blur, and the file is one click away. Opening it hands
+the document to the artifact reader, which is where a document is read, annotated and
+edited (source editor, save shortcut, unsaved-changes mark). A read-only row prints
+the brief and draws no verb.
+
+The row says it has an artifact with a quiet mark, and the menu grows one verb — **Read
+the detail** — which is a free read.
 
 ## The month
 
@@ -104,8 +139,11 @@ function, so a field means the same thing in either home.
 | `title`, `priority`, `effort`, `date`, `entity` | what the row asks for, and who it is for |
 | `done`, `doneAt` | one boolean and the day it became true; an un-tick clears the day, and re-ticking a done row keeps the day it was finished |
 | `goalId`, `origin` | which goal wrote the row (`''` for a loose one), and where it came from — `manual`, `goal`, `chat`, `connector`. Provenance is not a filter |
-| `signal`, `impact` | which of the goal's signals the row claims to move, and the share of the gap it closes |
-| `token`, `brief` | where it came from (a file, a connector read) and its brief, as a reference to the shelf — never the document |
+| `signal` | which of the goal's signals the row claims to move |
+| `briefText` | the row's **Task brief**: the instruction a person wrote, in their own words, and what the artifact is planned from |
+| `token` | where it came from — a file, a connector read |
+| `brief` | the per-task brief document's reference `{ id, format, at }`, on the goal surfaces that offer one — never the document |
+| `detail` | the row's artifact: `{ note, by, harness, at, brief: { id, format, at } }` — the brief it answered, who wrote it, and an id on the shelf, never the page. `null` when there is none |
 | `locked` | the planner's pin: a locked row survives a re-draft, a re-plan and a plan conversation |
 
 Archiving a goal keeps its rows. They are drawn as goal-less in the backlog — no task
@@ -137,11 +175,12 @@ Both defects found against the first release of the destination are closed, and
 `tests/e2e/full/25-tasks-destination.spec.js` asserts each one rather than
 expected it to fail:
 
-- **ENTITY-91** — a standalone task's **Impact** was offered by its row dialog and
-dropped by the loose-task write, so the field reopened empty. `goals.taskUpdate`
-now names `impact` and `signal` and normalises them exactly as `taskOf` does, which
-is what the goal-owned path already got by replacing the whole task list. A field
-a control can set is in every verb that can save that control's row.
+- **ENTITY-91** — a field the row dialog offered was dropped by the loose-task
+write, so it reopened empty. `goals.taskUpdate` now names every field that dialog
+still has — the signal a row moves among them — and normalises each exactly as
+`taskOf` does, which is what the goal-owned path already got by replacing the whole
+task list. A field a control can set is in every verb that can save that control's
+row.
 - **ENTITY-92** — on a phone the agenda row could not be opened, so the month's only
 readable reading was inert apart from the tick. `TaskRow` now draws a `compact`
 row's title as a button when `editable` (the same door the table's row uses), and
