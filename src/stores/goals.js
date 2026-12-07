@@ -295,19 +295,18 @@ export async function linkTaskBrief(id, taskId, artifactId, workspace = hub.work
   return answer
 }
 
-/* ── a task's detail ────────────────────────────────────────────────────────
-   The same turn as a brief, about a different question: "what does doing this
-   row mean". It is saved as its own artifact and linked from the row, so a plan
-   read never carries a document — and it is only ever written by a click, never
-   on create, because N turns over a plan nobody has read yet is the shape the
-   goal brief was built to avoid. */
+/* ── a task's artifact, planned from its brief ──────────────────────────────
+   One turn over the brief the person wrote, saved as a real HTML page on the
+   shelf and linked from the row — the row keeps the link and the brief, never the
+   document. It is only ever written by a click, never on create: N turns over a
+   plan nobody has read yet is the shape the goal brief was built to avoid. */
 export async function writeTaskDetail(
   id,
   taskId,
-  { note = '', harness = '', model = '' } = {},
+  { brief = '', harness = '', model = '' } = {},
   workspace = hub.workspace,
 ) {
-  const answer = await call('goals.detail', { workspace, goalId: id, taskId, note, harness, model })
+  const answer = await call('goals.detail', { workspace, goalId: id, taskId, brief, harness, model })
   applyGoals(workspace, answer)
   return answer
 }

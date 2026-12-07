@@ -2034,11 +2034,13 @@ test('a task can be edited where it is read, and in full from its menu', () => {
   assert.match(edit, /<PickMenu[\s\S]{0,220}?icons="entity"/, 'the entity is the app\'s picker')
   assert.match(edit, /id="taskedit-date"/, 'the edit dialog owns the due date')
   assert.doesNotMatch(edit, /id="taskedit-source"/, 'the source is the composer\'s attachments')
-  /* the title is the app's composer, and the note is one too: a skill (`/`) and a
-     mention (`@`) reach the plan from either, and the title keeps the row's own
-     source as its first attachment */
+  /* A task brief is an input that is always there — the title is the app's composer,
+     and so is the brief, because a skill (`/`) and a mention (`@`) describe what to
+     produce as often as a sentence does */
   assert.match(edit, /<SlashComposer[\s\S]{0,400}?label="Task — \/ for a skill, @ to mention"/, 'the title is the shared composer')
-  assert.match(edit, /label="Note — \/ for a skill, @ to mention"/, 'and so is the note')
+  assert.match(edit, /label="Task brief — \/ for a skill, @ to mention"/, 'and so is the brief')
+  assert.match(edit, /class="t">Task brief</, 'the brief is named, always on screen')
+  assert.match(edit, /class="t">Artifact</, 'and the artifact is its own thing, not the input')
   assert.match(edit, /:show-enhance="false"/, 'the composer does not duplicate the dialog\'s Enhance')
   assert.match(edit, /class="x mo-x"/, 'the close control is the shell\'s')
   assert.match(edit, /role="group" aria-label="Priority"/, 'priority is a group of words, not a code field')

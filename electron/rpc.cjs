@@ -617,13 +617,13 @@ function createRpc({
        question in the same five sections; a second instruction string would be two
        documents that drift the first time one is edited. */
     'goals.detail': async (args) => {
-      const { workspace, goalId = '', taskId, note = '', harness, model } = args || {}
+      const { workspace, goalId = '', taskId, brief = '', harness, model } = args || {}
       const document = goalsStore.read({ workspace })
       const goal = goalId ? document.goals.find((entry) => entry.id === String(goalId)) : null
       if (goalId && !goal) throw new Error('That goal is not in this workspace. Nothing was written.')
       /* A row can stand alone — every task added from the Tasks strip does — and its
-         plan is still written from the row and the note. The goal is what the plan
-         reads, not what it requires. */
+         artifact is still written from the brief and the row. The goal is what the
+         page reads, not what it requires. */
       const task = goal
         ? goal.tasks.find((entry) => entry.id === String(taskId || ''))
         : document.tasks.find((entry) => entry.id === String(taskId || ''))
@@ -634,13 +634,13 @@ function createRpc({
             : 'That task is not in this workspace. Nothing was written.',
         )
       }
-      /* A `@` in the note is a mention, and a mention is a read: `@orca:project`
+      /* A `@` in the brief is a mention, and a mention is a read: `@orca:project`
          is digested exactly as the planner digests the goal's own sentence, so the
          composer's mention menu is a promise this turn keeps. No mention is no
          context (`digest` answers '' rather than an empty heading). */
       const context = [
         goal ? await goalContextFor(goal, 30_000, workspace) : '',
-        await goalDraft.digest(note, []),
+        await goalDraft.digest(brief, []),
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -650,7 +650,8 @@ function createRpc({
         model,
         goal: goal || null,
         task,
-        note,
+        /* the brief is what the person asked for, in their own words */
+        note: brief,
         level: goal?.level || '',
         context,
         emit,
@@ -661,7 +662,9 @@ function createRpc({
          alone has no goal to follow, so its plan stays on the personal shelf. */
       if (goal?.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
       const detail = {
-        note,
+        /* the brief this artifact answered, kept as a snapshot: the row's brief can
+           be rewritten afterwards without rewriting what this page was made from */
+        note: brief,
         /* who planned it: the row's owner, and the planner as the fallback — the
            same two names a task brief attributes itself to */
         by: task.entity || goal?.plannedBy || '',
@@ -671,9 +674,11 @@ function createRpc({
       }
       /* One row, one field — not the whole list from the copy read before the turn:
          two plans land at once and the last one home would erase the other. */
+      /* the artifact and the brief in one write: a page without its instruction is
+         a document nobody can ask a second question about */
       const next = goal
-        ? goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail })
-        : goalsStore.taskUpdate({ workspace, id: task.id, detail })
+        ? goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail, briefText: brief })
+        : goalsStore.taskUpdate({ workspace, id: task.id, detail, briefText: brief })
       return { ...next, artifact, taskId: task.id, detail }
     },
     'goals.image': (args) => goalsStore.image(args),

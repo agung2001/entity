@@ -261,6 +261,9 @@ function taskOf(raw, { goalId = '', origin = '' } = {}) {
     /* the signal this row moves, by id — the gate against cosmetic work. Empty
        is allowed and is the honest answer for a row that is just tidying. */
     signal: text(raw.signal, 80),
+    /* the row's own instruction — what a person wrote in TaskBrief, and what the
+       artifact below was planned from. A row's brief outlives any one artifact. */
+    briefText: text(raw.briefText, 1200),
     /* a reference to the shelf, never the document */
     brief: briefOf(raw.brief),
     /* the row's plan, beside its brief rather than instead of it: the detail is
@@ -682,16 +685,18 @@ function briefTask({ workspace, id, task, brief } = {}) {
   return writeDocument(workspace, document)
 }
 
-/** One task's detail reference — the same shape as `briefTask`, for the same
-    reason: a plan is also a turn, and two rows planned at once must not write
-    each other's field back empty. */
-function detailTask({ workspace, id, task, detail } = {}) {
+/** One task's artifact and the brief that produced it — the same shape as
+    `briefTask`, for the same reason: a plan is also a turn, and two rows planned
+    at once must not write each other's field back empty. The brief is written in
+    the same call so a failed Save never leaves a page without its instruction. */
+function detailTask({ workspace, id, task, detail, briefText } = {}) {
   const document = readDocument(workspace)
   const goal = document.goals.find((entry) => entry.id === String(id || ''))
   if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
   const row = goal.tasks.find((entry) => entry.id === String(task || ''))
   if (!row) throw refusal('That task is not in this goal.', 'not_found')
   row.detail = detailOf(detail)
+  if (briefText !== undefined) row.briefText = text(briefText, 1200)
   return writeDocument(workspace, document)
 }
 
@@ -866,7 +871,7 @@ function taskAdd({ workspace, task } = {}) {
 }
 
 /** Patch one loose task: the fields its own row dialog asks for. */
-function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, signal, detail } = {}) {
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, signal, detail, briefText } = {}) {
   const document = readDocument(workspace)
   const at = document.tasks.findIndex((task) => task.id === String(id || ''))
   if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
@@ -891,6 +896,7 @@ function taskUpdate({ workspace, id, title, priority, date, entity, effort, toke
      no other way to keep one */
   if (token !== undefined) row.token = tokenOf(token)
   if (detail !== undefined) row.detail = detailOf(detail)
+  if (briefText !== undefined) row.briefText = text(briefText, 1200)
   if (done !== undefined) stampDone(row, done === true)
   document.tasks[at] = row
   return writeDocument(workspace, document)

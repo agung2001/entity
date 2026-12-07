@@ -78,43 +78,35 @@ task's own — title, priority, effort, the signal it moves (on a goal that decl
 signals), entity, due — plus the source, which is the first attachment in the
 title's composer rather than a second field.
 
-## The detail
+## The brief and its artifact
 
-A row can carry a plan — the answer to *what does doing this mean*, written for
-somebody who is about to do it. It is the same document a task brief is: five fixed
-sections (`What this is · Steps · Done when · Risks and open questions · Context`),
-written by one harness turn in `electron/goal-brief.cjs`, saved as an artifact and
-linked from the row. It works for a goal's row and for a task that stands alone; a
-standalone row's plan is written from the row and the note, because there is no
-goal to read.
+A task row has two things, and they are separate on purpose.
 
-- **The note is optional.** Anything the row does not already say — the cutover
-  window, the services involved, the thing that went wrong last time — goes in one
-  box before you press **Plan the detail**. It is the app's composer, so `/` picks a
-  skill and `@` points at a project or a reference, and an `@orca:` mention there is
-  read into the turn. An empty box is a real answer: the plan is then written from
-  the row, the goal and the context the goal already named. The ceiling is 1200
-  characters, refused at the box and at Save rather than truncated quietly.
-- **The plan is a document on the shelf.** The row keeps `{ note, by, harness, at,
-  brief }` — four small fields and one id, never the page itself. **`Edit` changes
-  its words in place**: the sections open as one box, and Save writes them back into
-  the same file — the page keeps its own header and design, the row keeps its link,
-  and no turn is spent. The box follows **the page's own headings**: the five a plan
-  is asked for when it has them, whatever the page actually wrote when it does not,
-  and the page itself when it has no headings to cut on. A blank line starts a
-  paragraph, a line beginning “- ” is a bullet, and “1. ” numbers a step. For links,
-  tables or a chart, `Open` hands the whole page to the artifact reader. `Copy`
-  takes the plan's plain text; reading either costs nothing.
-- **Planning is one turn per row, and never automatic.** Creating a goal does not
-  plan its rows; a re-plan replaces the document and keeps the note. `Plan again`
-  is a small button on purpose: a plan behind every row of a fresh plan is a queue
-  nobody asked for.
-- **A read-only row draws none of it.** No note, no plan verb, no Save — the header
-  says `read only` and the footer's second button is `Close`. A control that cannot
-  act is not drawn.
+- **The brief — `Task brief`** — is the row's own instruction: *create a poem about
+  three islands*. It is an input, always on screen, and it is the app's composer, so
+  `/` picks a skill and `@` points at a project or a reference. It is a field of the
+  row (`briefText`), so it survives a reload, it can be rewritten whenever the person
+  changes their mind, and rewriting it does not touch the artifact they already have.
+  The ceiling is 1200 characters, refused at the box and at Save.
+- **The artifact** — is what a turn made from that brief: one HTML page,
+  `electron/goal-brief.cjs`'s writer, saved on the artifact shelf and linked from the
+  row as `detail`. The row keeps `{ note, by, harness, at, brief }` — the brief it
+  answered, who wrote it, and an id — never the page.
 
-The row says it has one with a quiet `detail` mark, the way the lock pin says it is
-pinned, and the menu grows one verb — **Read the detail** — which is a free read.
+`Plan the artifact` is the step between them: one harness turn, a streamed step, a
+clock, `Stop`, and a failure that names the harness and keeps the brief. It is never
+automatic on create — a plan behind every new row is a queue nobody asked for — and a
+row that stands alone is planned too (the turn reads the row and the brief; there is
+no goal to read).
+
+The artifact is read as text in the row, with its own headings, and **`Edit` changes
+its words in place**: Save writes them back into the same file, so the page keeps its
+own design and no turn is spent. For a link, a table or a chart, `Open` hands the page
+to the artifact reader, which is the app's editor for a document. `Copy` takes its
+plain text. A read-only row prints the brief and draws no verb.
+
+The row says it has an artifact with a quiet mark, and the menu grows one verb — **Read
+the detail** — which is a free read.
 
 ## The month
 
@@ -143,8 +135,10 @@ function, so a field means the same thing in either home.
 | `done`, `doneAt` | one boolean and the day it became true; an un-tick clears the day, and re-ticking a done row keeps the day it was finished |
 | `goalId`, `origin` | which goal wrote the row (`''` for a loose one), and where it came from — `manual`, `goal`, `chat`, `connector`. Provenance is not a filter |
 | `signal` | which of the goal's signals the row claims to move |
-| `token`, `brief` | where it came from (a file, a connector read) and its brief, as a reference to the shelf — never the document |
-| `detail` | the row's plan: `{ note, by, harness, at, brief }` — the note that produced it and an id on the shelf, never the page. `null` when there is none |
+| `briefText` | the row's **Task brief**: the instruction a person wrote, in their own words, and what the artifact is planned from |
+| `token` | where it came from — a file, a connector read |
+| `brief` | the per-task brief document's reference `{ id, format, at }`, on the goal surfaces that offer one — never the document |
+| `detail` | the row's artifact: `{ note, by, harness, at, brief: { id, format, at } }` — the brief it answered, who wrote it, and an id on the shelf, never the page. `null` when there is none |
 | `locked` | the planner's pin: a locked row survives a re-draft, a re-plan and a plan conversation |
 
 Archiving a goal keeps its rows. They are drawn as goal-less in the backlog — no task

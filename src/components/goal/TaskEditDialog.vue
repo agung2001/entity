@@ -62,13 +62,14 @@ const date = ref('')
 const attachments = ref([])
 const enhanceOpen = ref(false)
 
-/* ── the detail ─────────────────────────────────────────────────────────
-   The row's plan is a *turn*, so it has the four things a turn has: a note the
-   person writes first, a streamed step, a clock, and a way to stop. Reading it
-   afterwards is free: the section text is the stored artifact, and `Open` hands
-   the file to the app's one reader. */
+/* ── the brief, and the artifact it produces ───────────────────────────────
+   Two things, not one. The **brief** is the row's own instruction — `create a
+   poem about three islands` — a field a person writes and rewrites, always on
+   screen. The **artifact** is what a turn made from it: an HTML page on the
+   shelf, linked from the row. Planning is the step between them: a turn, a
+   clock, a stop, and a failure that keeps the brief. */
 const NOTE_MAX = 1200
-const note = ref('')
+const briefText = ref('')
 const writing = ref(false)
 const seconds = ref(0)
 const steps = ref([])
@@ -115,7 +116,7 @@ const planBrief = computed(() => detail.value?.brief || null)
    it here. Rendering the artifact's HTML inside the dialog would put a document's
    own `<style>` and markup a keystroke from this surface. */
 const sections = computed(() => sectionsOf(plan.value))
-const overNote = computed(() => note.value.length > NOTE_MAX)
+const overBrief = computed(() => briefText.value.length > NOTE_MAX)
 
 /**
  * The stored page, cut at its own headings.
@@ -265,24 +266,22 @@ const stateWord = computed(() => {
   if (writing.value) return 'planning'
   if (failure.value) return 'the turn failed'
   if (detail.value) return `written ${ago(detail.value.at)}`
-  return 'no plan yet'
+  return 'no artifact yet'
 })
 
 const priorities = PRIORITY_ORDER
 const efforts = Object.entries(EFFORT_WORDS)
 
-const canSave = computed(() => Boolean(title.value.trim()) && !writing.value && !overNote.value)
+const canSave = computed(() => Boolean(title.value.trim()) && !writing.value && !overBrief.value)
 /* Planning needs a stored row: the plan is written from the row, and the goal it
    belongs to is read when there is one. A row that stands alone — every task
    added from the Tasks strip — can be planned too. */
 const plannable = computed(() => props.stored && !props.readonly)
 /* the goal's id, when the row has one: the plan reads it and the band links to it */
 const goalOf = computed(() => String(props.goal?.id || props.task?.goalId || ''))
-/* the section itself: a plan to read, a verb that can run, or the read-only line */
-const hasDetailBlock = computed(() => Boolean(detail.value) || plannable.value || props.readonly)
-const canPlan = computed(() => plannable.value && Boolean(planHarness.value) && !overNote.value)
-/* whose turn it is when the note is empty: the row's owner, defaulting to the
-   goal's planner, which is who the detail attributes the plan to */
+const canPlan = computed(() => plannable.value && Boolean(planHarness.value) && !overBrief.value)
+/* who writes the artifact: the row's owner, defaulting to the goal's planner,
+   which is who the artifact attributes itself to */
 const detailOwner = computed(() => String(planBy.value || 'the planner'))
 const footerWhy = computed(() => {
   if (props.readonly) return 'Read only · nothing is written from here.'
@@ -325,9 +324,9 @@ watch(
     attachments.value = linked
       ? [{ kind: String(token.kind || 'file'), name: String(token.label || token.value || ''), value: String(token.value || '') }]
       : []
-    /* the note is the person's own words: kept while this dialog stays open on
-       this row, and re-read from the record when it opens on another */
-    note.value = String(props.task.detail?.note || '')
+    /* the brief is the row's own field, so it comes back with the row — the note a
+       landed artifact recorded is only a snapshot of it */
+    briefText.value = String(props.task.briefText || props.task.detail?.note || '')
     written.value = null
     failure.value = null
     plan.value = ''
@@ -397,7 +396,7 @@ function onDetailEvent(event) {
 
 async function planDetail() {
   if (writing.value || !plannable.value || !props.task) return
-  if (overNote.value) return
+  if (overBrief.value) return
   failure.value = null
   steps.value = []
   writing.value = true
@@ -415,7 +414,7 @@ async function planDetail() {
     const answer = await writeTaskDetail(
       goalOf.value,
       props.task.id,
-      { note: note.value.trim(), harness: planHarness.value },
+      { brief: briefText.value.trim(), harness: planHarness.value },
       hub.workspace,
     )
     if (draftId !== mine) return
@@ -571,7 +570,7 @@ watch(
 function save() {
   const next = title.value.trim()
   if (!next || writing.value || props.readonly) return
-  if (overNote.value) return
+  if (overBrief.value) return
   emit('save', {
     title: next,
     priority: priority.value,
@@ -580,6 +579,8 @@ function save() {
     effort: effort.value,
     date: date.value,
     token: tokenOfAttachments(),
+    /* the brief travels with the row, so a plan can be made from it later */
+    briefText: briefText.value.trim(),
   })
 }
 
@@ -776,105 +777,132 @@ function tokenOfAttachments() {
           </div>
         </div>
 
-        <!-- ④ the detail: the plan a harness writes for this one row. Four
-             readings of one block — no plan (a door), planning (a turn), failed
-             (two exits), a plan (a document) — and a fifth that draws none of
-             the verbs, because a row somebody else owns is read and nothing more. -->
-        <section v-if="hasDetailBlock" class="td-detail" :data-state="writing ? 'running' : failure ? 'failed' : detail ? 'written' : 'empty'">
+        <!-- ④ the brief — the row's own instruction, always on screen. A person
+             writes it, rewrites it, and presses the one verb that turns it into a
+             file: this is the input, never the result. -->
+        <section v-if="plannable || readonly" class="td-detail td-briefblock">
           <div class="td-detail-h">
-            <span class="t">Detail</span>
-            <span class="tag" :data-tone="readonly ? 'ro' : writing ? 'run' : failure ? 'bad' : detail ? 'ok' : undefined">{{ stateWord }}</span>
+            <span class="t">Task brief</span>
             <span class="sp"></span>
-            <span v-if="detail" class="by">{{ detail.by || 'the planner' }} · {{ detail.harness || 'a harness' }}</span>
-            <span v-else-if="!readonly" class="by">optional · one turn when you ask for it</span>
+            <span class="by">{{ readonly ? 'read only' : `${detailOwner} ${planBrief ? 'wrote the artifact below' : 'writes the artifact'}` }}</span>
           </div>
-
           <div class="td-detail-b">
-            <!-- read-only: one line, whose row it is, and no verb that could lie -->
-            <p v-if="readonly" class="td-ro">
-              Read only · this row belongs to someone else. Nothing is written from here.
-            </p>
-
-            <!-- the note: what the person knows that the row does not say. Optional,
-                 because an empty box is a real answer — and the app's composer,
-                 because what fills it is a skill and a mention as often as it is
-                 a sentence: ``/`` describes how to read, ``@`` points at what. -->
-            <div v-if="plannable && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
-              <div class="cm cm-composer" :data-disabled="writing ? '1' : undefined">
-                <SlashComposer
-                  label="Note — / for a skill, @ to mention"
-                  :agent="agent"
-                  :show-send="false"
-                  :show-enhance="false"
-                  :show-attach="false"
-                  :disabled="writing"
-                  machine="local"
-                  base-dir=""
-                  placeholder="What do you already know that this row does not say? The cutover window, the services involved, the thing that went wrong last time — anything you would tell the person doing it."
-                  :draft="note"
-                  @update:draft="note = $event"
-                />
-              </div>
-              <span class="c">{{ note.length }} / {{ NOTE_MAX }}</span>
-            </div>
-
-            <!-- planning: the four streamed lines, a clock, and Stop -->
-            <div v-if="writing" class="td-run" role="status">
-              <span class="spin" aria-hidden="true"></span>
-              <span class="st">Thinking</span>
-              <span class="clk">{{ elapsedLabel }}</span>
-            </div>
-            <ol v-if="writing && steps.length" class="td-steps">
-              <li v-for="(line, at) in steps" :key="`${at}-${line}`" :data-on="at === steps.length - 1 ? '1' : undefined">
-                <span class="b" aria-hidden="true"></span>{{ line }}
-              </li>
-            </ol>
-            <div v-if="writing" class="td-ask">
-              <button class="btn btn-sm" type="button" @click="stop">Stop</button>
-              <span class="sp"></span>
-              <span class="opt">Nothing is written until the plan lands</span>
-            </div>
-
-            <!-- the failure: which harness answered, what it said, how long; one exit.
-                 The turn belongs to the entity, so "try another harness" is not an
-                 exit this dialog can offer — Retry runs it again as the same voice. -->
-            <template v-if="failure && !writing">
-              <div class="td-stop" role="alert">
-                <div>
-                  <span class="b">The harness exited before it wrote a plan.</span>
-                  <p>
-                    <code>{{ failure.harness }}</code> answered “{{ failure.message }}” after
-                    {{ failure.seconds }}s. The row is unchanged and nothing was written to the shelf.
-                  </p>
-                </div>
-              </div>
-              <div class="td-ask">
-                <button class="btn btn-sm btn-primary" type="button" @click="planDetail">Retry</button>
-                <span class="sp"></span>
-                <span class="opt">{{ detailOwner }} still writes it</span>
-              </div>
+            <!-- read-only: the brief is still information, so it is printed -->
+            <template v-if="readonly">
+              <p class="td-ro">Read only · this row belongs to someone else. Nothing is written from here.</p>
+              <p v-if="briefText" class="td-brieftext">{{ briefText }}</p>
             </template>
 
-            <!-- the plan: five fixed sections, read as text, plus the artifact card -->
+            <template v-else>
+              <!-- the same composer the goal's own form uses: `/` a skill, `@` a
+                   mention, and native undo and IME in the box -->
+              <div class="td-note" :data-over="overBrief ? '1' : undefined">
+                <div class="cm cm-composer" :data-disabled="writing ? '1' : undefined">
+                  <SlashComposer
+                    label="Task brief — / for a skill, @ to mention"
+                    :agent="agent"
+                    :show-send="false"
+                    :show-enhance="false"
+                    :show-attach="false"
+                    :disabled="writing"
+                    machine="local"
+                    base-dir=""
+                    placeholder="What should this task produce? The brief the artifact is planned from — / for a skill, @ to mention."
+                    :draft="briefText"
+                    @update:draft="briefText = $event"
+                  />
+                </div>
+                <span class="c">{{ briefText.length }} / {{ NOTE_MAX }}</span>
+              </div>
+
+              <!-- planning: the streamed lines, a clock, and Stop -->
+              <div v-if="writing" class="td-run" role="status">
+                <span class="spin" aria-hidden="true"></span>
+                <span class="st">Thinking</span>
+                <span class="clk">{{ elapsedLabel }}</span>
+              </div>
+              <ol v-if="writing && steps.length" class="td-steps">
+                <li v-for="(line, at) in steps" :key="`${at}-${line}`" :data-on="at === steps.length - 1 ? '1' : undefined">
+                  <span class="b" aria-hidden="true"></span>{{ line }}
+                </li>
+              </ol>
+              <div v-if="writing" class="td-ask">
+                <button class="btn btn-sm" type="button" @click="stop">Stop</button>
+                <span class="sp"></span>
+                <span class="opt">Nothing is written until the artifact lands</span>
+              </div>
+
+              <!-- the failure: which harness answered, what it said, how long. The brief
+                   keeps what was typed — the row was never invalid. -->
+              <template v-else-if="failure">
+                <div class="td-stop" role="alert">
+                  <div>
+                    <span class="b">The harness exited before it wrote the artifact.</span>
+                    <p>
+                      <code>{{ failure.harness }}</code> answered “{{ failure.message }}” after
+                      {{ failure.seconds }}s. The row is unchanged and nothing was written to the shelf.
+                    </p>
+                  </div>
+                </div>
+                <div class="td-ask">
+                  <button class="btn btn-sm btn-primary" type="button" @click="planDetail">Retry</button>
+                  <span class="sp"></span>
+                  <span class="opt">{{ detailOwner }} still writes it</span>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="td-ask">
+                  <button class="btn btn-sm" type="button" :disabled="!canPlan" @click="planDetail">
+                    {{ planBrief ? 'Plan again' : 'Plan the artifact' }}
+                  </button>
+                  <span class="sp"></span>
+                  <span class="opt">{{ goalOf ? 'reads the goal and the row' : 'reads the row' }}</span>
+                </div>
+                <p class="hint">
+                  {{
+                    overBrief
+                      ? 'A brief is 1200 characters at most.'
+                      : !planHarness
+                        ? `${detailOwner} has no harness to write with — give the row an entity, or set one on the goal.`
+                        : planBrief
+                          ? 'Plan again spends one turn and keeps this artifact on the shelf; edit the artifact itself below to change a word without a turn.'
+                          : 'One turn turns this brief into an HTML page on the artifact shelf. The row keeps the link, never the document.'
+                  }}
+                </p>
+              </template>
+            </template>
+          </div>
+        </section>
+
+        <!-- ⑤ the artifact — what the turn made from the brief. Separate on purpose:
+             the brief is the question, this is the document. Read it here, edit its
+             words in place, or open the page in the app's artifact reader. -->
+        <section v-if="planBrief || writing" class="td-detail td-artifactblock">
+          <div class="td-detail-h">
+            <span class="t">Artifact</span>
+            <span class="tag" :data-tone="writing ? 'run' : failure ? 'bad' : detail ? 'ok' : undefined">{{ stateWord }}</span>
+            <span class="sp"></span>
+            <span v-if="detail" class="by">{{ detail.by || 'the planner' }} · {{ detail.harness || 'a harness' }}</span>
+          </div>
+          <div class="td-detail-b">
             <template v-if="planBrief && !writing">
               <div v-if="planError || planEditError" class="td-stop" role="alert">
                 <div>
-                  <span class="b">{{ planEditError ? 'The plan was not saved.' : 'The plan could not be read.' }}</span>
+                  <span class="b">{{ planEditError ? 'The artifact was not saved.' : 'The artifact could not be read.' }}</span>
                   <p>{{ planEditError || planError }}</p>
                 </div>
               </div>
 
-              <!-- editing: the same five sections, as words. The headings stay in the
-                   box so a section can be rewritten whole, and they are matched back
-                   by name when the page is written. -->
+              <!-- editing: the page's sections as words; Save writes this same file -->
               <template v-if="editingPlan">
                 <label class="td-plan-edit">
-                  <span class="sr-only">The plan, as text</span>
+                  <span class="sr-only">The artifact, as text</span>
                   <textarea
                     v-model="planDraft"
                     spellcheck="true"
                     rows="14"
-                    aria-label="The plan, as text"
+                    aria-label="The artifact, as text"
                   ></textarea>
                 </label>
                 <p class="hint">
@@ -889,7 +917,7 @@ function tokenOfAttachments() {
                 </p>
                 <div class="td-ask">
                   <button class="btn btn-sm btn-primary" type="button" :disabled="planSaving" @click="savePlanEdit">
-                    {{ planSaving ? 'Saving…' : 'Save plan' }}
+                    {{ planSaving ? 'Saving…' : 'Save artifact' }}
                   </button>
                   <button class="btn btn-sm" type="button" :disabled="planSaving" @click="cancelPlanEdit">Cancel</button>
                   <span class="sp"></span>
@@ -903,10 +931,10 @@ function tokenOfAttachments() {
                     <h4>{{ section.title }}</h4>
                     <p>{{ section.body }}</p>
                   </div>
-                  <!-- a page with no headings is still a plan: its words are drawn
+                  <!-- a page with no headings is still a document: its words are drawn
                        whole, and the editor below holds the page itself -->
                   <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
-                    {{ plan ? plainOf(plan) : 'Reading the plan…' }}
+                    {{ plan ? plainOf(plan) : 'Reading the artifact…' }}
                   </p>
                   <div class="td-doc">
                     <span class="ico" aria-hidden="true">
@@ -914,9 +942,9 @@ function tokenOfAttachments() {
                         <path d="M3 2h6l4 4v8H3z" /><path d="M9 2v4h4M5.5 8.5h5M5.5 11h3.5" />
                       </svg>
                     </span>
-                    <span class="nm"><b>{{ planName || 'The plan' }}</b><span>artifact · html</span></span>
+                    <span class="nm"><b>{{ planName || 'The artifact' }}</b><span>artifact · html</span></span>
                     <span class="sp"></span>
-                    <button class="btn btn-sm" type="button" title="Read the plan in the artifact reader" @click="openPlan">
+                    <button class="btn btn-sm" type="button" title="Read the page in the artifact reader" @click="openPlan">
                       Open
                     </button>
                   </div>
@@ -926,38 +954,16 @@ function tokenOfAttachments() {
                     v-if="plannable && !planTruncated && plan"
                     class="btn btn-sm"
                     type="button"
-                    title="Change the plan's words — no new turn"
+                    title="Change the artifact's words — no new turn"
                     @click="startPlanEdit"
                   >Edit</button>
-                  <button class="btn btn-sm" type="button" :disabled="!canPlan" @click="planDetail">
-                    Plan again
-                  </button>
                   <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
                   <span class="sp"></span>
                   <span class="opt">Edit changes this file · Plan again costs one turn</span>
                 </div>
               </template>
             </template>
-
-            <!-- the door: no plan yet, and the note is not an obstacle -->
-            <div v-if="plannable && !planBrief && !writing && !failure" class="td-ask">
-              <button class="btn btn-sm btn-primary" type="button" :disabled="!canPlan" @click="planDetail">
-                Plan the detail
-              </button>
-              <span class="sp"></span>
-              <span class="opt"><b>{{ detailOwner }}</b> · {{ goalOf ? 'reads the goal and the row' : 'reads the row and your note' }}</span>
-            </div>
-            <p v-if="plannable && !planBrief && !writing && !failure" class="hint">
-              {{
-                overNote
-                  ? 'A note is 1200 characters at most.'
-                  : !planHarness
-                    ? `${detailOwner} has no harness to write with — give the row an entity, or set one on the goal.`
-                    : goalOf
-                      ? 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.'
-                      : 'The note is optional. With none, the plan is written from the row alone.'
-              }}
-            </p>
+            <p v-else class="td-ro">The turn is writing the page — it lands on the shelf, then here.</p>
           </div>
         </section>
       </div>
