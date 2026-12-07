@@ -38,10 +38,18 @@ module.exports = {
   /* Which tab this connector draws, and what its lock is made of. */
   dashboard: { call: 'threads.dashboard', mode: 'oauth', kind: 'threads' },
 
-  /* The one verb the tab reads: one account's 30 days. Read-only, and the token is
-     minted on this side of the bridge by `oauth-accounts.cjs` — it never crosses. */
+  /* The tab's read, and the connector's one **write**.
+     Both mint the token on this side of the bridge (`oauth-accounts.cjs`), so it never
+     crosses to the renderer. `threads.post` is the only call in this folder with a
+     side effect a stranger can see; `publish.cjs` carries the whole argument for it. */
   calls: {
     'threads.dashboard': (args) => require('./dashboard.cjs').read(args),
+    'threads.post': (args) => require('./publish.cjs').publish(args),
+    'threads.publish': (args) => require('./publish.cjs').publishContainer(args),
+    /* A draft a harness proposed, sent by the person's click on its card. Same
+       `publish()` as the Dashboard verb above — one publish path, so one press cannot
+       become two posts. */
+    'threads.postProposal': (args) => require('./publish.cjs').publishProposal(args),
   },
 
   mentionModule: () => require('./mention.cjs'),
@@ -57,7 +65,7 @@ module.exports = {
       verify: null,
       work: {
         mention: '@threads:',
-        resolves: 'recent posts, their counts, and the replies under them',
+        resolves: 'recent posts, their counts, and the replies under them — and posts one',
         syntax: '@threads:<account|all>:[posts|replies|insights:]<query|post-id>',
         examples: ['@threads:all:posts', '@threads:all:insights', '@threads:avery:replies'],
         returns: 'the last 30 days of posts with views, likes, replies and reposts beside each one, the 30-day totals and the three rates, or the replies under the recent posts — text, author and date',
@@ -72,7 +80,7 @@ module.exports = {
           'The window is the last 30 days, filtered here rather than by the endpoint: a total about a month cannot depend on a parameter every version of the API honours.',
           'A post whose counts could not be read is left out of the totals instead of counting as zero, and a window where no post answered is a refusal with a sentence rather than an empty table.',
           'Each account’s token is pasted once on this page and verified against `GET /me` before it is written. A long-lived Threads token lasts about 60 days and renews itself with the token alone, which is what the app does before it reads; re-paste only when Threads refuses it.',
-          '**Read-only.** Every call is a GET: nothing here posts, replies or deletes.',
+          '`@threads:` reads. Posting is not a mention: it is **Post to Threads** on the Dashboard tab, which sends the text in its own field. A mention is context an agent reads; a post speaks to an audience in the account holder’s name, so it is a button a person presses and never a row an agent returns.',
         ],
         samples: [
           { code: '@threads:all:posts', then: 'the last 30 days of every account, each post with its views, likes, replies and reposts' },

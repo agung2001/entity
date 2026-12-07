@@ -128,3 +128,107 @@ export async function readReport({ account = threads.account, days = 30, force =
   }
   if (again) readReport({ account: threads.account, days, force: true }).catch(() => {})
 }
+
+/* ── posting ────────────────────────────────────────────────────────────
+   The one write on this connector, and the only thing here that a stranger can see.
+   It is **not a mention**: a mention is context an agent reads, and a post speaks to
+   an audience in the account holder's name. So it is a dialog a person opens, reads
+   the exact characters in, and commits. Nothing in this file posts on mount, on a
+   keystroke or from a model's answer.
+
+   The draft is held here rather than in the dialog so a refused publish keeps the
+   text: closing and reopening must not lose what someone wrote. */
+export const composer = reactive({
+  open: false,
+  /* `draft` → `confirm` → (sent) `result`. Three steps because a form is not a
+     confirmation: the field is the editor, and a separate read-back step is the
+     consent. DESIGN.md has the argument — "a form in a dialog is not a confirmation,
+     it is the same form twice". */
+  step: 'draft',
+  /* The account this draft posts as, by localpart. */
+  account: '',
+  text: '',
+  /* A post id when this is a reply rather than a new post. */
+  replyTo: '',
+  /* Published, so the tab can say so and offer the link. */
+  result: null,
+  /* The sentence a refusal printed, or '' */
+  problem: '',
+  sending: false,
+})
+
+/** The hard limit, mirrored from `publish.cjs` so the counter can warn before a
+    round trip. The main process still refuses an over-long draft — this is the
+    hint, not the gate. */
+export const TEXT_MAX = 500
+
+/** Open the composer for one account, or as a reply to one post. */
+export function openComposer({ account = threads.account, replyTo = '', text = '' } = {}) {
+  composer.account = String(account || threads.account || '')
+  composer.replyTo = String(replyTo || '')
+  composer.text = String(text || '')
+  composer.step = 'draft'
+  composer.result = null
+  composer.problem = ''
+  composer.open = true
+}
+
+/** The confirm step's `Back`: the draft is untouched, so this is a step, not a loss. */
+export function backToDraft() {
+  composer.step = 'draft'
+  composer.problem = ''
+}
+
+export function closeComposer() {
+  composer.open = false
+  /* Kept on purpose: a dismissal is not a discard. `resetComposer` is the discard. */
+}
+
+export function resetComposer() {
+  composer.text = ''
+  composer.replyTo = ''
+  composer.step = 'draft'
+  composer.result = null
+  composer.problem = ''
+}
+
+/**
+ * Send it. Resolves `true` when a post landed.
+ *
+ * The capture is the point: the answer carries the id and the permalink, and the tab
+ * shows them, because "posted" with nothing to click is indistinguishable from a lie.
+ * A refusal leaves the draft alone and keeps the sentence.
+ */
+export async function sendPost() {
+  if (composer.sending) return false
+  const body = String(composer.text || '')
+  if (!body.trim()) {
+    composer.problem = 'A Thread cannot be empty.'
+    return false
+  }
+  composer.sending = true
+  composer.problem = ''
+  try {
+    const answer = await call('threads.post', {
+      account: composer.account,
+      text: body,
+      replyTo: composer.replyTo || '',
+    })
+    composer.result = {
+      id: String(answer?.id || ''),
+      url: String(answer?.url || ''),
+      text: String(answer?.text || body),
+    }
+    composer.text = ''
+    /* A new post changes the report it would appear in, so the tab re-reads rather
+       than showing a month that is already out of date. `force` because the main
+       process holds that answer for ten minutes. */
+    readReport({ account: composer.account || threads.account, force: true }).catch(() => {})
+    return true
+  } catch (problem) {
+    composer.problem = String(problem?.message || problem)
+    return false
+  } finally {
+    composer.sending = false
+  }
+}

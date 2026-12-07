@@ -6,6 +6,8 @@ import { ago } from '@/stores/hub'
 import { chartTheme, formatTokens } from '@/lib/chart-math'
 import { themeMode } from '@/lib/theme'
 import { readReport, readState, threads, usableAccounts } from '@/connectors/threads/useThreads'
+import { openComposer } from '@/connectors/threads/useThreads'
+import ThreadsComposeDialog from '@/components/ThreadsComposeDialog.vue'
 
 /**
  * The Threads connector's Dashboard tab: the last 30 days of one account, read from
@@ -236,6 +238,16 @@ function goOverview() {
         <span class="sep" aria-hidden="true">·</span>
         <!-- One polite region for the one thing that changes on its own: the stamp. -->
         <span role="status" aria-live="polite">{{ stamp }}</span>
+        <!-- The connector's one write. It is a button and not a mention because a
+             post speaks in the account holder's name to an audience — the thing a
+             model must never be able to do from a sentence it was given. -->
+        <button
+          v-if="threads.account"
+          class="btn btn-sm btn-ink"
+          type="button"
+          :title="`Post to Threads as @${threads.account}`"
+          @click="openComposer({ account: threads.account })"
+        >Post</button>
         <button class="btn btn-sm" type="button" :disabled="threads.reading" @click="refresh">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 3v6h-6" /></svg>
           {{ threads.reading ? 'Reading…' : 'Refresh' }}
@@ -310,6 +322,12 @@ function goOverview() {
                     <a :href="post.permalink" target="_blank" rel="noopener noreferrer" :title="post.text">
                       {{ post.text || '(no text)' }}
                     </a>
+                    <button
+                      class="btn btn-sm btn-ghost threads-reply"
+                      type="button"
+                      :title="`Reply to this post as @${threads.account}`"
+                      @click="openComposer({ account: threads.account, replyTo: post.id })"
+                    >Reply</button>
                   </div>
                 </td>
                 <td class="mono">{{ dayText(post.date) }}</td>
@@ -323,5 +341,9 @@ function goOverview() {
         </div>
       </section>
     </template>
+
+    <!-- One dialog for the whole tab: the draft lives in the store so a refused post
+         keeps its text and a closed dialog is not a discarded one. -->
+    <ThreadsComposeDialog />
   </div>
 </template>
