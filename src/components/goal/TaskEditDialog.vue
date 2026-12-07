@@ -309,16 +309,18 @@ function save() {
         </dl>
 
         <!-- The brief stays: a detail is the row's reasoning, a brief is the
-             document a person works from, and neither replaces the other. It is
-             a link, not a field, so it keeps its shipped row instead of growing
-             the property list to eight. -->
-        <div v-if="stored && briefable" class="td-brief">
-          <span class="td-brief-state" :data-on="task?.brief ? '1' : undefined">
-            {{ task?.brief ? 'The brief' : 'No brief yet' }}
-          </span>
-          <button class="btn btn-sm" type="button" @click="emit('brief')">
-            {{ task?.brief ? 'Open brief' : 'Write or link a brief' }}
-          </button>
+             document a person works from, and neither replaces the other (spec §10.1
+             keeps them beside). It is a link, not a field, so it does not become
+             the property list's eighth row. -->
+        <div v-if="stored && briefable" class="brief-field">
+          <div class="brief-link-row">
+            <span class="brief-state" :data-on="task?.brief ? '1' : undefined">
+              {{ task?.brief ? 'The brief' : 'No brief yet' }}
+            </span>
+            <button class="btn btn-sm" type="button" @click="emit('brief')">
+              {{ task?.brief ? 'Open brief' : 'Write or link a brief' }}
+            </button>
+          </div>
         </div>
       </div>
 

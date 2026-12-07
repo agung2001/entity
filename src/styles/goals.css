@@ -2378,23 +2378,10 @@
     flex: 1 1 100%;
   }
 }
-/* the brief's link row, under the property list: a document, not a property */
-.taskedit .td-brief {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+/* the brief's link row sits under the property list: a document, not a property.
+   Its two classes are the shipped ones, so the row keeps its grammar. */
+.taskedit .brief-field {
   margin-top: 12px;
-}
-.taskedit .td-brief-state {
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.taskedit .td-brief-state[data-on='1'] {
-  color: var(--accent-ink);
 }
 
 /* the confirmation: a summary of what will be stored */
