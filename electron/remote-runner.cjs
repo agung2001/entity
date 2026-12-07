@@ -569,19 +569,12 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
     const connectorNote = remoteConnectors.brief({ alias, pool, delivered: mcp.servers })
     const mcpNote = mcp.notes.length ? `MCP: ${mcp.notes.join(' · ')}` : ''
     /* The memory index is local data, like the workspace context: it is read here
-       and quoted in the brief, not staged as a file the far side could edit. A
-       read that fails must not fail the run. */
-    let memory = ''
-    try {
-      memory = memoryStore.loaded(record, entity.name).block
-    } catch {
-      memory = ''
-    }
+       and quoted in the brief, not staged as a file the far side could edit. */
     const remoteInstructions = platform.compose({
       record,
       entity,
       remote: true,
-      memory,
+      memory: memoryStore.block(record, entity),
       extra: [connectorNote, mcpNote].filter(Boolean).join('\n\n'),
     })
     const { script, promptText } = buildScript({

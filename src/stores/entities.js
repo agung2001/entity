@@ -35,6 +35,8 @@ export function toAgent(entity) {
     dir,
     /* the entity's own bookmark order for the `/` menu; never a grant */
     prefer: Array.isArray(entity.prefer) ? entity.prefer : [],
+    /* `off` = the person turned this entity's memory off; `on` is the default */
+    memory: entity.memory === 'off' ? 'off' : 'on',
     status: 'sleep',
     desc: entity.summary || 'No description in the file yet.',
     /* the seed's first shape/colour/mood, before the picker writes its own */

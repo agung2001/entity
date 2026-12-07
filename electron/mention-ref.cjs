@@ -1200,19 +1200,13 @@ async function runEntity(record, mentioned, job, { onChild = null } = {}) {
   const dir = entities.resolveDir(mentioned)
   const mcp = mcpRuntime.materialise({ record, harness: mentioned.harness })
   /* A delegated turn is still that entity's turn, so it reads the same notes a
-     run would — one slot, one precedence. A memory read that fails must not fail
-     the job: memory is notes. */
-  let memory = ''
-  try {
-    memory = memoryStore.loaded(record, mentioned.name).block
-  } catch {
-    memory = ''
-  }
+     run would — or none, when the person turned memory off for it. One slot,
+     one precedence. */
   try {
     const instructions = platform.compose({
       record,
       entity: mentioned,
-      memory,
+      memory: memoryStore.block(record, mentioned),
       extra:
         'You were mentioned inside another entity\'s chat and are answering one job for it. ' +
         'Complete only that job. Do not ask questions; report what you changed and what you verified.',

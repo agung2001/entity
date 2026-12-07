@@ -115,6 +115,9 @@ function describeEntity(record, name) {
     name: entity.name,
     harness: entity.harness,
     model: entity.model,
+    /* whether this entity's own notes are quoted to its turns; `entity get` is
+       how a run finds out, so it is part of the description */
+    memory: entity.memory,
     dir: entity.dir,
     description: String(entity.frontmatter?.description || entity.summary || '').trim(),
     mark: entity.mark,

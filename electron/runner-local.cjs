@@ -389,16 +389,14 @@ function createRunner({ emit = () => {} } = {}) {
     /* Two compositions, one source. `platform.compose` owns the precedence —
        platform brief, workspace context, this entity's memory, then its own
        body — so a chat turn and a run cannot tell the same agent different
-       things. The artifact shelf is scope furniture and goes last. A memory read
-       that fails must not fail the run: memory is notes. */
-    let memory = ''
-    try {
-      memory = memoryStore.loaded(record, entity.name).block
-    } catch {
-      memory = ''
-    }
+       things. The artifact shelf is scope furniture and goes last. */
     const instructions = [
-      platform.compose({ record, entity, memory, extra: artifacts.brief(workspace) }),
+      platform.compose({
+        record,
+        entity,
+        memory: memoryStore.block(record, entity),
+        extra: artifacts.brief(workspace),
+      }),
       /* the caller's own sentence — an automation's output rule rides here, on the
          instructions, never inside the member's prompt */
       String(note || '').trim(),

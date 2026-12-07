@@ -279,6 +279,25 @@ const memory = reactive({
 const forgetTarget = ref(null)
 const forgetError = ref('')
 const memoryBusy = ref('')
+const memoryQuery = ref('')
+const searchEl = ref(null)
+const searchKey = shortcutLabel('inventory-search')
+
+/* `off` is the person's switch in the rail; `on` is the default and the absence
+   of the key in the entity file. */
+const memoryOn = computed(() => agent.value?.memory !== 'off')
+const visibleFacts = computed(() => {
+  const query = memoryQuery.value.trim().toLowerCase()
+  if (!query) return memory.facts
+  return memory.facts.filter((fact) =>
+    `${fact.date} ${fact.text} ${fact.source}`.toLowerCase().includes(query),
+  )
+})
+const memoryCount = computed(() =>
+  memoryQuery.value.trim()
+    ? `${visibleFacts.value.length} of ${memory.facts.length} facts · cap 200`
+    : `${memory.facts.length} facts · cap 200`,
+)
 /* one night, not one hour: a tidy-up that ran yesterday evening is not due at
    breakfast, and "due" has to mean something a person can predict */
 const TIDY_EVERY_MS = 24 * 60 * 60 * 1000
@@ -375,6 +394,36 @@ useDialogDismiss({
   guard: () => memoryBusy.value === 'forget',
 })
 
+/* The catalog's list-search key puts the caret in the filter — the one id every
+   searchable list uses. It carries a modifier, so it needs no editable-field
+   guard. */
+function onMemoryKey(event) {
+  if (!memory.facts.length) return
+  if (!matchesShortcut('inventory-search', event)) return
+  event.preventDefault()
+  searchEl.value?.focus()
+  searchEl.value?.select()
+}
+
+/* Turning memory off leaves the file alone; it only stops the next turn quoting
+   it. The write is the entity file's own frontmatter, so the record is re-read
+   rather than patched here. */
+async function toggleMemoryUse() {
+  if (!agent.value || memoryBusy.value) return
+  const enabled = !memoryOn.value
+  memoryBusy.value = 'toggle'
+  memory.error = ''
+  try {
+    await call('entity.setMemory', { workspace: hub.workspace, name: agent.value.name, enabled })
+    await loadEntities(hub.workspace)
+    toast(enabled ? `Memory on for ${agent.value.name}` : `Memory off for ${agent.value.name}`)
+  } catch (error) {
+    memory.error = error?.message || 'That setting could not be written to the entity file.'
+  } finally {
+    memoryBusy.value = ''
+  }
+}
+
 async function onLearned() {
   await loadEntities(hub.workspace)
   toast(`${agent.value?.name || 'Entity'} instructions updated`)
@@ -386,6 +435,7 @@ onMounted(() => {
   loadModels(form.harness).catch(() => {})
   loadMemory().catch(() => {})
   document.addEventListener('click', onDocumentClick)
+  window.addEventListener('keydown', onMemoryKey)
 })
 
 /* a different entity is a different memory, and an entity that is renamed is a
@@ -393,6 +443,7 @@ onMounted(() => {
 watch(() => agent.value?.name, () => loadMemory().catch(() => {}))
 
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+onBeforeUnmount(() => window.removeEventListener('keydown', onMemoryKey))
 
 const chatKey = shortcutLabel('entity-chat')
 
@@ -598,13 +649,32 @@ async function copyPath() {
           <section class="entp-sec mem">
             <div class="entp-sec-head">
               <h2>Memory</h2>
-              <span class="n">{{ memory.facts.length }} facts · cap 200</span>
+              <span class="n">{{ memoryCount }}</span>
               <span class="entp-path mono" :title="memory.path">{{ memory.path || `memories/${agent.name}.md` }}</span>
             </div>
-            <p class="mem-note">Notes to consult, not orders — loaded into every turn.</p>
+            <p class="mem-note">
+              <template v-if="memoryOn">Notes to consult, not orders — loaded into every turn.</template>
+              <template v-else>Memory is off for this entity — none of this is loaded into a turn.</template>
+            </p>
+
+            <label v-if="memory.facts.length && !memory.loading" class="sksearch mem-search">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.3" />
+                <path d="M10.3 10.3L14 14" />
+              </svg>
+              <input
+                ref="searchEl"
+                v-model="memoryQuery"
+                type="search"
+                :placeholder="`Search ${memory.facts.length} ${memory.facts.length === 1 ? 'fact' : 'facts'} — text, date or source`"
+                aria-label="Search this entity's memory"
+                spellcheck="false"
+              />
+              <kbd class="sksearch-key search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
+            </label>
 
             <template v-if="!memory.loading">
-              <div v-for="fact in memory.facts" :key="fact.line" class="mem-row">
+              <div v-for="fact in visibleFacts" :key="fact.line" class="mem-row">
                 <span class="mem-date">{{ fact.date }}</span>
                 <span class="mem-text">
                   <span v-if="topicChip(fact)" class="mem-filechip">{{ topicChip(fact) }}</span>
@@ -617,6 +687,10 @@ async function copyPath() {
               </div>
               <div v-if="memory.omitted > 0" class="mem-more">
                 {{ memory.omitted }} more {{ memory.omitted === 1 ? 'line' : 'lines' }} in MEMORY.md were not loaded.
+              </div>
+              <div v-if="memoryQuery.trim() && !visibleFacts.length" class="mem-more">
+                No fact matches “{{ memoryQuery.trim() }}”.
+                <button class="mem-link" type="button" @click="memoryQuery = ''">clear</button>
               </div>
               <div v-if="!memory.facts.length && !memory.error" class="mem-empty">
                 <b>Nothing remembered yet.</b>
@@ -742,6 +816,23 @@ async function copyPath() {
             <div><dt>Directory</dt><dd class="mono" :title="agent.dir">{{ agent.dir || 'not set' }}</dd></div>
             <div><dt>File</dt><dd class="mono" :title="agent.displayPath">{{ agent.displayPath }}</dd></div>
             <div><dt>Last chat</dt><dd>{{ lastChat }}</dd></div>
+            <div>
+              <dt>Memory</dt>
+              <dd class="mem-switch-cell">
+                <button
+                  class="sfx-switch"
+                  type="button"
+                  role="switch"
+                  :aria-checked="memoryOn ? 'true' : 'false'"
+                  :aria-label="memoryOn ? 'Stop loading this entity\'s memory' : 'Load this entity\'s memory into every turn'"
+                  :disabled="memoryBusy === 'toggle'"
+                  title="Quote this entity's own notes in every turn"
+                  @click.stop="toggleMemoryUse"
+                >
+                  <span></span>
+                </button>
+              </dd>
+            </div>
           </dl>
 
           <Teleport to="body">

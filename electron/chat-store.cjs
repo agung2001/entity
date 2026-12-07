@@ -2885,22 +2885,6 @@ function scopeLine(thread, dir) {
 }
 
 /**
- * What this entity remembered, ready for `platform.compose`.
- *
- * Read on every turn, so a fact an earlier message wrote is in the next one, and
- * caught here because memory is notes: a workspace whose `memories/` cannot be
- * read must still run.
- */
-function memoryBlock(record, entity) {
-  if (!record || !entity?.name) return ''
-  try {
-    return memoryStore.loaded(record, entity.name).block
-  } catch {
-    return ''
-  }
-}
-
-/**
  * Absolute paths a turn touched outside its own directory.
  *
  * A heuristic on purpose: it reads the arguments the harness was *given*, so it sees
@@ -3097,9 +3081,10 @@ async function runHarness(
            must land the deliverable before it refines it. */
         budget: platform.turnBudget(turnLimit / 60_000),
         /* The entity's memory, read on every turn so a fact written mid-thread is
-           in the next message. A read that fails must not fail the turn: memory
-           is notes, and a turn without them still works. */
-        memory: memoryBlock(record, entity),
+           in the next message — and left out entirely when the person turned it
+           off for this entity. `memory-store.block` owns both rules, and never
+           throws: memory is notes, and a turn without them still works. */
+        memory: memoryStore.block(record, entity),
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt

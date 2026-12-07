@@ -922,6 +922,11 @@ function createRpc({
     'entity.duplicate': (args) => entities.duplicate(args),
     'entity.clone': (args) => entities.cloneTo(args),
     'entity.remove': (args) => entities.remove(args),
+    /* Whether this entity's memory is loaded into its turns. A person's switch in
+       the entity page rail, so it is a plain write and never a consent card: it
+       changes what the brief quotes, not what the entity is told to do. */
+    'entity.setMemory': ({ workspace, name, enabled } = {}) =>
+      entities.setMemory({ workspace, name, enabled: Boolean(enabled) }),
     /* A cross-workspace copy proposed by a pinned run waits in the run's own
        workspace. The window is the person's own process, so approval can read
        the source again and compare the hash the run recorded. */

@@ -267,6 +267,21 @@ function loaded(record, name, cap = CAP) {
   return { block: notes.join('\n'), loaded: slice.length, omitted }
 }
 
+/**
+ * What one turn is handed, or '' when this entity's memory is off or the read
+ * fails. One function for the four turn paths, so they cannot disagree about
+ * either — and a memory read can never fail a turn, because memory is notes.
+ */
+function block(record, entity) {
+  if (!record || !entity?.name) return ''
+  if (String(entity.memory || '').trim().toLowerCase() === 'off') return ''
+  try {
+    return loaded(record, entity.name).block
+  } catch {
+    return ''
+  }
+}
+
 /** Record when a tidy-up last ran, beside the topic files it moved. */
 function stampTidy(record, name, at) {
   writeAtomic(tidyPath(record, name), `${JSON.stringify({ at: String(at || today()) }, null, 2)}\n`)
@@ -337,6 +352,7 @@ module.exports = {
   add,
   forget,
   loaded,
+  block,
   stampTidy,
   appendTopic,
   archiveLines,
