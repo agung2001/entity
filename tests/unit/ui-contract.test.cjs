@@ -2034,8 +2034,11 @@ test('a task can be edited where it is read, and in full from its menu', () => {
   assert.match(edit, /<PickMenu[\s\S]{0,220}?icons="entity"/, 'the entity is the app\'s picker')
   assert.match(edit, /id="taskedit-date"/, 'the edit dialog owns the due date')
   assert.doesNotMatch(edit, /id="taskedit-source"/, 'the source is the composer\'s attachments')
-  /* the title is step 1's composer, so a task can carry `@` and `/` too */
-  assert.match(edit, /<SlashComposer[\s\S]{0,400}?label="Task — \/ for a skill, @ to mention"/, 'the title is the shared composer')
+  /* The title is one ordinary field — a name is typed — and the composer moved to
+     the note, where a skill (`/`) and a mention (`@`) describe how to read the row
+     rather than name it. Two composers in one dialog was one too many. */
+  assert.match(edit, /id="taskedit-title"[\s\S]{0,200}?class="td-title"/, 'the title is a plain field')
+  assert.match(edit, /<SlashComposer[\s\S]{0,400}?label="Note — \/ for a skill, @ to mention"/, 'the note is the shared composer')
   assert.match(edit, /:show-enhance="false"/, 'the composer does not duplicate the dialog\'s Enhance')
   assert.match(edit, /class="x mo-x"/, 'the close control is the shell\'s')
   assert.match(edit, /role="group" aria-label="Priority"/, 'priority is a group of words, not a code field')

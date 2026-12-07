@@ -2139,31 +2139,33 @@
   color: var(--danger);
 }
 
-/* ② the title: the shipped composer, drawn as a line instead of a box */
+/* ② the title is an ordinary field: a name is typed, so it wears the field's
+   edge and focus recipe and nothing else. `/` and `@` live in the note. */
 .taskedit .td-title {
+  width: 100%;
+  height: 40px;
   margin-top: 10px;
-  border-color: transparent;
-  border-bottom-color: transparent;
-  border-radius: 0;
-}
-.taskedit .td-title:hover {
-  border-color: transparent;
-  border-bottom-color: var(--border);
-}
-.taskedit .td-title:focus-within {
-  border-color: transparent;
-  border-bottom-color: var(--field-edge);
-  box-shadow: none;
-}
-.taskedit .td-title .cm-composer {
-  padding: 2px 0 4px;
-}
-.taskedit .td-title .slash-input {
-  min-height: 0;
+  padding: 0 11px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r-sm);
+  background: var(--bg);
   font-family: var(--font);
   font-size: var(--fs-h6);
   font-weight: 600;
-  line-height: 1.35;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+}
+.taskedit .td-title::placeholder {
+  font-weight: 400;
+  color: var(--muted);
+}
+.taskedit .td-title:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+.taskedit .td-title:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .taskedit .td-title-foot {
   display: flex;
@@ -2423,41 +2425,30 @@
   padding: 13px 14px 14px;
 }
 
-/* the optional note: the question the plan answers, kept so a re-plan keeps it */
+/* the optional note: the question the plan answers, in the app's composer — so
+   a skill (`/`) and a mention (`@`) reach the turn, not just prose */
 .taskedit .td-note {
-  position: relative;
   display: block;
 }
-.taskedit .td-note textarea {
-  width: 100%;
-  min-height: 58px;
-  padding: 9px 10px 26px;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--r);
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-body);
+.taskedit .td-note .slash-input {
+  min-height: 54px;
   font-size: var(--fs-small);
-  line-height: 1.45;
-  resize: vertical;
 }
-.taskedit .td-note textarea::placeholder {
+/* a box the turn owns: it takes no typing while the plan is being written */
+.taskedit .td-note .cm[data-disabled='1'] {
+  background: var(--surface-2);
   color: var(--muted);
 }
-.taskedit .td-note textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .taskedit .td-note .c {
-  position: absolute;
-  right: 9px;
-  bottom: 8px;
+  display: block;
+  margin-top: 4px;
   font-family: var(--mono);
   font-size: var(--fs-micro);
+  text-align: right;
   color: var(--muted);
 }
 /* over the ceiling the field says so before Save has to refuse it */
-.taskedit .td-note[data-over='1'] textarea {
+.taskedit .td-note[data-over='1'] .cm {
   border-color: var(--danger);
 }
 .taskedit .td-note[data-over='1'] .c {

@@ -58,8 +58,8 @@ const effort = ref('')
 const signal = ref('')
 const impact = ref('')
 const date = ref('')
-/* the composer's attachments are the task's context. The first one is its
-   source, which is why this dialog has no separate Source field. */
+/* The note composer's attachments are the task's context, and the first one is
+   its source — which is why this dialog has no separate Source field. */
 const attachments = ref([])
 const enhanceOpen = ref(false)
 
@@ -316,7 +316,7 @@ async function planDetail() {
     const answer = await writeTaskDetail(
       props.goal.id,
       props.task.id,
-      { note: note.value.trim(), harness: chosenHarness.value },
+      { note: note.value.trim(), harness: chosenHarness.value, attachments: attachments.value },
       hub.workspace,
     )
     if (draftId !== mine) return
@@ -482,23 +482,18 @@ function tokenOfAttachments() {
              attribute, so a control that cannot write is not drawn as if it could.
              The detail block below is outside it: a plan is still readable. -->
         <fieldset class="td-fields" :disabled="readonly">
-          <!-- ② the title is a line, not a form field: the app's composer, so `/`
-               and `@` still work and the box keeps native undo and IME -->
-          <div class="cm cm-composer td-title">
-            <SlashComposer
-              :agent="agent"
-              :show-send="false"
-              :show-enhance="false"
-              machine="local"
-              base-dir=""
-              placeholder="What has to happen — / skills · @ mentions"
-              label="Task — / for a skill, @ to mention"
-              :draft="title"
-              v-model:attachments="attachments"
-              @update:draft="title = $event"
-              @send="canSave && save()"
-            />
-          </div>
+          <!-- ② the title is one ordinary text field: a name is typed, not composed.
+               `/` and `@` belong where the context is (the note below), so the
+               title keeps the browser's own undo, IME and spellcheck. -->
+          <input
+            id="taskedit-title"
+            v-model="title"
+            class="td-title"
+            type="text"
+            aria-label="Task title"
+            placeholder="What has to happen"
+            @keydown.enter.prevent="save()"
+          />
           <div class="td-title-foot">
             <button
               class="task-enh"
@@ -608,8 +603,8 @@ function tokenOfAttachments() {
             <div class="td-prop">
               <dt>Source</dt>
               <dd>
-                <!-- the source is the composer's first attachment; nothing here asks
-                     a person to type a path the box already keeps the reference to -->
+                <!-- the source is the note composer's first attachment; nothing here
+                     asks a person to type a path the box already keeps -->
                 <span v-if="source" class="td-src" :data-kind="source.kind" :title="source.value || source.name">
                   {{ source.name || source.value }}
                 </span>
@@ -654,17 +649,27 @@ function tokenOfAttachments() {
             </p>
 
             <!-- the note: what the person knows that the row does not say. Optional,
-                 because an empty box is a real answer. -->
-            <label v-if="plannable && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
-              <span class="sr-only">What you already know that this row does not say</span>
-              <textarea
-                v-model="note"
-                :readonly="writing"
-                aria-label="What you already know that this row does not say"
-                placeholder="What do you already know that this row does not say? The cutover window, the services involved, the thing that went wrong last time — anything you would tell the person doing it."
-              ></textarea>
+                 because an empty box is a real answer — and the app's composer,
+                 because what fills it is a skill and a mention as often as it is
+                 a sentence: ``/`` describes how to read, ``@`` points at what. -->
+            <div v-if="plannable && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
+              <div class="cm cm-composer" :data-disabled="writing ? '1' : undefined">
+                <SlashComposer
+                  label="Note — / for a skill, @ to mention"
+                  :agent="agent"
+                  :show-send="false"
+                  :show-enhance="false"
+                  :disabled="writing"
+                  machine="local"
+                  base-dir=""
+                  placeholder="What do you already know that this row does not say? The cutover window, the services involved, the thing that went wrong last time — anything you would tell the person doing it."
+                  :draft="note"
+                  v-model:attachments="attachments"
+                  @update:draft="note = $event"
+                />
+              </div>
               <span class="c">{{ note.length }} / {{ NOTE_MAX }}</span>
-            </label>
+            </div>
 
             <!-- planning: the four streamed lines, a clock, and Stop -->
             <div v-if="writing" class="td-run" role="status">

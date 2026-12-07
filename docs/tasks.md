@@ -88,10 +88,11 @@ linked from the row.
 
 - **The note is optional.** Anything the row does not already say — the cutover
   window, the services involved, the thing that went wrong last time — goes in one
-  box before you press **Plan the detail**. An empty box is a real answer: the plan
-  is then written from the row, the goal and the context the goal already named.
-  The ceiling is 1200 characters, refused at the box and at Save rather than
-  truncated quietly.
+  box before you press **Plan the detail**. It is the app's composer, so `/` picks a
+  skill and `@` points at a file, an entity or a project, and a file picked there is
+  read by the turn. An empty box is a real answer: the plan is then written from
+  the row, the goal and the context the goal already named. The ceiling is 1200
+  characters, refused at the box and at Save rather than truncated quietly.
 - **The plan is a document on the shelf.** The row keeps `{ note, by, harness, at,
   brief }` — four small fields and one id, never the page itself. `Open` hands the
   file to the app's one artifact reader; `Copy` takes its plain text. Reading

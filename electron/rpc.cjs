@@ -617,11 +617,22 @@ function createRpc({
        question in the same five sections; a second instruction string would be two
        documents that drift the first time one is edited. */
     'goals.detail': async (args) => {
-      const { workspace, goalId, taskId, note = '', harness, model } = args || {}
+      const { workspace, goalId, taskId, note = '', harness, model, attachments = [] } = args || {}
       const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
       if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
       const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
       if (!task) throw new Error('That task is not in this goal. Nothing was written.')
+      /* The note's own composer carries attachments — a file the plan should
+         read, a note it should open. They are digested exactly as the planner
+         digests a goal's context, so a pick in this box is a promise the turn
+         keeps rather than a chip nothing reads. */
+      const picked = Array.isArray(attachments) ? attachments : []
+      const context = [
+        await goalContextFor(goal, 30_000, workspace),
+        picked.length ? await goalDraft.digest(note, picked) : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
       const answer = await goalBrief.write({
         workspace,
         harness,
@@ -630,7 +641,7 @@ function createRpc({
         task,
         note,
         level: goal.level,
-        context: await goalContextFor(goal, 30_000, workspace),
+        context,
         emit,
       })
       let artifact = artifacts.saveText({ workspace, name: briefName(goal, task), text: answer.text })
