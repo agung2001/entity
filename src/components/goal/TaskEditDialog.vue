@@ -117,36 +117,50 @@ const planBrief = computed(() => detail.value?.brief || null)
 const sections = computed(() => sectionsOf(plan.value))
 const overNote = computed(() => note.value.length > NOTE_MAX)
 
-/** The five headings a task brief and a row's plan share. A sixth is the bug,
-    which is why the reader only ever looks for these and keeps the rest as prose
-    under the last one it found. */
-const PLAN_SECTIONS = ['What this is', 'Steps', 'Done when', 'Risks and open questions', 'Context']
-
-/** The stored page's text, cut at its own headings. A heading a turn did not
-    write is absent rather than invented; the dialog draws the ones it finds. */
+/**
+ * The stored page, cut at its own headings.
+ *
+ * The writer is asked for five headings (`What this is · Steps · Done when ·
+ * Risks and open questions · Context`), and a turn that follows that gives five
+ * sections here. A turn that invents its own headings is still a page a person
+ * has to be able to read and edit, so the reader takes **whatever headings the
+ * page has**: the words are the section's title, and the dialog draws them as they
+ * are written. A page with no headings at all falls back to its whole text.
+ *
+ * The page's `h1` is its header — the title line the brief opens with — so it is
+ * not a section unless the page has no other level to cut on.
+ */
 function sectionsOf(html) {
   const source = String(html || '')
   if (!source) return []
-  /* headings arrive as `<h2>`, `<h3>` or `<h2><strong>` — the model's own hand, so
-     the reader matches the words and not the tag */
   const found = []
-  const pattern = /<h[1-6][^>]*>([\s\S]{1,140}?)<\/h[1-6]>/gi
+  const pattern = /<(h[1-6])\b[^>]*>([\s\S]{1,200}?)<\/\1>/gi
   let hit
   while ((hit = pattern.exec(source))) {
-    const title = plainOf(hit[1]).replace(/\s+/g, ' ').trim()
-    const key = PLAN_SECTIONS.find((entry) => entry.toLowerCase() === title.toLowerCase())
-    /* the cut starts after the heading's closing tag and stops at the *start* of
-       the next heading, so a section never swallows the title under it */
-    if (key) found.push({ title: key, from: hit.index + hit[0].length, at: hit.index })
+    const title = plainOf(hit[2]).replace(/\s+/g, ' ').trim()
+    if (!title) continue
+    found.push({
+      level: hit[1].toLowerCase(),
+      title,
+      /* the cut starts after the heading's closing tag and stops at the *start* of
+         the next heading of any level, so a section never swallows a title */
+      from: hit.index + hit[0].length,
+      at: hit.index,
+    })
   }
-  return found.map((entry, index) => ({
-    title: entry.title,
-    /* the two offsets are the editor's splice points: after the heading, and at
-       the next heading (or the end of the page) */
-    from: entry.from,
-    at: index + 1 < found.length ? found[index + 1].at : undefined,
-    body: plainOf(source.slice(entry.from, index + 1 < found.length ? found[index + 1].at : undefined)),
-  }))
+  const sectioned = found.filter((entry) => entry.level !== 'h1')
+  const used = sectioned.length ? sectioned : found
+  return used.map((entry) => {
+    const next = found.find((other) => other.at > entry.at)
+    return {
+      title: entry.title,
+      /* the two offsets are the editor's splice points: after the heading, and at
+         the next heading (or the end of the page) */
+      from: entry.from,
+      at: next ? next.at : undefined,
+      body: plainOf(source.slice(entry.from, next ? next.at : undefined)),
+    }
+  })
 }
 
 /** The page's own text, with the tags off. Nothing from the artifact is injected
@@ -209,13 +223,14 @@ function planDraftText(list) {
   return list.map((section) => `${section.title}\n${section.body}`).join('\n\n')
 }
 
-/** The editor's text, cut at the same five headings. Text above the first
-    heading is the page's own header, which this box does not touch. */
-function planDraftSections(text) {
+/** The editor's text, cut at the headings this page actually has. Text above the
+    first heading belongs to the page's own header, which this box does not touch. */
+function planDraftSections(text, titles) {
+  const known = new Map((titles || []).map((title) => [title.trim().toLowerCase(), title]))
   const found = new Map()
   let at = ''
   for (const line of String(text || '').split('\n')) {
-    const key = PLAN_SECTIONS.find((title) => title.toLowerCase() === line.trim().toLowerCase())
+    const key = known.get(line.trim().toLowerCase())
     if (key) {
       at = key
       found.set(key, [])
@@ -473,12 +488,13 @@ async function copyPlan() {
   }
 }
 
-/** Editing starts from the words on screen, with the five headings included, so
-    the box reads as the document it is. */
+/** Editing starts from the words on screen, headings included, so the box reads as
+    the document it is. A page with no headings has nothing to cut on, so the box
+    holds the page itself — an input is never the thing that is missing. */
 function startPlanEdit() {
-  if (!plannable.value || planTruncated.value || !sections.value.length) return
+  if (!plannable.value || planTruncated.value || !plan.value) return
   planEditError.value = ''
-  planDraft.value = planDraftText(sections.value)
+  planDraft.value = sections.value.length ? planDraftText(sections.value) : plan.value
   editingPlan.value = true
 }
 
@@ -503,7 +519,16 @@ async function savePlanEdit() {
   planEditError.value = ''
   try {
     const list = sectionsOf(plan.value)
-    const next = withPlanBodies(plan.value, list, planDraftSections(planDraft.value))
+    const next = list.length
+      ? withPlanBodies(
+          plan.value,
+          list,
+          planDraftSections(
+            planDraft.value,
+            list.map((section) => section.title),
+          ),
+        )
+      : planDraft.value
     await writeArtifactText(brief.id, next)
     await readPlan()
     editingPlan.value = false
@@ -853,8 +878,14 @@ function tokenOfAttachments() {
                   ></textarea>
                 </label>
                 <p class="hint">
-                  A blank line starts a paragraph. A line beginning “- ” is a bullet, and “1. ”
-                  numbers a step. The page keeps its own design; the row keeps this file.
+                  <template v-if="sections.length">
+                    A blank line starts a paragraph. A line beginning “- ” is a bullet, and “1. ”
+                    numbers a step. The page keeps its own design; the row keeps this file.
+                  </template>
+                  <template v-else>
+                    This page has no headings to cut on, so the box holds the page itself. Edit it
+                    as you would the file — the row keeps this file either way.
+                  </template>
                 </p>
                 <div class="td-ask">
                   <button class="btn btn-sm btn-primary" type="button" :disabled="planSaving" @click="savePlanEdit">
@@ -872,8 +903,10 @@ function tokenOfAttachments() {
                     <h4>{{ section.title }}</h4>
                     <p>{{ section.body }}</p>
                   </div>
+                  <!-- a page with no headings is still a plan: its words are drawn
+                       whole, and the editor below holds the page itself -->
                   <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
-                    {{ plan ? 'The page has no headings this dialog recognises — open it to read it whole.' : 'Reading the plan…' }}
+                    {{ plan ? plainOf(plan) : 'Reading the plan…' }}
                   </p>
                   <div class="td-doc">
                     <span class="ico" aria-hidden="true">
@@ -890,7 +923,7 @@ function tokenOfAttachments() {
                 </div>
                 <div class="td-ask">
                   <button
-                    v-if="plannable && !planTruncated && sections.length"
+                    v-if="plannable && !planTruncated && plan"
                     class="btn btn-sm"
                     type="button"
                     title="Change the plan's words — no new turn"

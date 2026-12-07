@@ -171,6 +171,10 @@ const INSTRUCTION_HTML = [
   '- **Risks and open questions**;',
   '- **Context** — the goal sentence, the date, and where this came from.',
   '',
+  'Those five headings are the page\'s structure: use them verbatim, in that order.',
+  'A section of your own invention is a heading nobody asked for, and the person',
+  'reading the row gets a page they cannot match against every other row\'s.',
+  '',
   'Answer with the document only. No markdown fences, no commentary.',
 ].join('\n')
 
