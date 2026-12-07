@@ -19,6 +19,7 @@ const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
+const memoryStore = require('./memory-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const intentRef = require('./intent-ref.cjs')
@@ -3079,6 +3080,11 @@ async function runHarness(
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */
         budget: platform.turnBudget(turnLimit / 60_000),
+        /* The entity's memory, read on every turn so a fact written mid-thread is
+           in the next message — and left out entirely when the person turned it
+           off for this entity. `memory-store.block` owns both rules, and never
+           throws: memory is notes, and a turn without them still works. */
+        memory: memoryStore.block(record, entity),
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt

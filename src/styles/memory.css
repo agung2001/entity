@@ -1,0 +1,221 @@
+/**
+ * The Memory section on an entity page.
+ *
+ * Rows are the page's own chip idiom (`.entp-thr`, directory.css): separate
+ * bordered rows, 5px apart, hover lifts the border. Every size and colour here
+ * is a token — the section adds no type step and no palette of its own, because
+ * memory is a fifth read of the same file the rest of the page draws.
+ *
+ * One accent only: the `memory/<topic>.md` chip. A source mark is a mark, not a
+ * status; `--ok` and `--late` appear once, on the tidy dot in the foot.
+ */
+.mem-note {
+  margin: 0 0 13px;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  max-width: 70ch;
+}
+/* The shared `.sksearch` field, spaced like the note above it. */
+.mem-search {
+  margin: 0 0 10px;
+}
+/* The rail's switch sits in a row built for text, so it centres itself rather
+   than sharing the label's baseline: a 22px control on a text baseline reads as
+   a misaligned icon. */
+.entp-facts dd.mem-switch-cell {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  justify-content: flex-end;
+  overflow: visible;
+}
+.mem-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: baseline;
+  padding: 9px 11px 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  transition: border-color 0.13s ease, background 0.13s ease;
+}
+.mem-row + .mem-row {
+  margin-top: 5px;
+}
+.mem-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.mem-date {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  padding-top: 2px;
+}
+.mem-text {
+  min-width: 0;
+  max-width: 78ch;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.mem-side {
+  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.mem-source {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2xs);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mem-source[data-from='you'] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.mem-source[data-from='learning'] {
+  color: var(--ink-2);
+  border-style: dashed;
+}
+/* quiet until the row is under the cursor: forgetting is not the page's verb */
+.mem-forget {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dotted var(--border-strong);
+  background: none;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.13s ease, color 0.13s ease;
+}
+.mem-row:hover .mem-forget,
+.mem-forget:focus-visible {
+  opacity: 1;
+}
+.mem-forget:hover {
+  color: var(--ink-2);
+}
+.mem-filechip {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--accent-ink);
+}
+.mem-more {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 7px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.mem-empty {
+  padding: 18px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.mem-empty b {
+  display: block;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.mem-empty p {
+  margin: 3px 0 9px;
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+  color: var(--muted);
+  max-width: 52ch;
+}
+.mem-error {
+  margin: 8px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--late);
+}
+.mem-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 11px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.mem-foot i {
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--ok);
+  display: inline-block;
+  vertical-align: 1px;
+}
+.mem-foot i.late {
+  background: var(--late);
+}
+.mem-foot .sp {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.mem-link {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dotted var(--border-strong);
+  background: none;
+  font: inherit;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.mem-link[disabled] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+/* the forgotten fact, quoted under its card's lead */
+.mem-quote-meta {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+/* The mockup's own breakpoint: the source column is a mark, and a narrow row
+   keeps the fact and the one verb that acts on it. */
+@media (max-width: 720px) {
+  .mem-row {
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+  }
+  .mem-source {
+    display: none;
+  }
+  .mem-forget {
+    opacity: 1;
+  }
+  .mem-foot .sp {
+    margin-left: 0;
+  }
+}

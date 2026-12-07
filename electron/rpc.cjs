@@ -51,6 +51,7 @@ const remoteSync = require('./remote-sync.cjs')
 const threadMetadata = require('./thread-metadata.cjs')
 const usage = require('./usage.cjs')
 const learning = require('./learn.cjs')
+const memoryTidy = require('./memory-tidy.cjs')
 const suggestions = require('./suggest.cjs')
 const enhancement = require('./enhance.cjs')
 const backups = require('./backup-store.cjs')
@@ -145,6 +146,18 @@ function systemTrash() {
     /* no Electron shell in this build */
   }
   return null
+}
+
+/** `platform.call` returns an envelope; a handler throws, so the bridge can read
+ *  the refusal's `code` (`invalid`, `not_found`, `denied`). */
+function platformData(fn, args) {
+  const result = platform.call(fn, args)
+  if (!result.ok) {
+    const failure = new Error(result.error)
+    failure.code = result.code
+    throw failure
+  }
+  return result.data
 }
 
 function createRpc({
@@ -909,6 +922,11 @@ function createRpc({
     'entity.duplicate': (args) => entities.duplicate(args),
     'entity.clone': (args) => entities.cloneTo(args),
     'entity.remove': (args) => entities.remove(args),
+    /* Whether this entity's memory is loaded into its turns. A person's switch in
+       the entity page rail, so it is a plain write and never a consent card: it
+       changes what the brief quotes, not what the entity is told to do. */
+    'entity.setMemory': ({ workspace, name, enabled } = {}) =>
+      entities.setMemory({ workspace, name, enabled: Boolean(enabled) }),
     /* A cross-workspace copy proposed by a pinned run waits in the run's own
        workspace. The window is the person's own process, so approval can read
        the source again and compare the hash the run recorded. */
@@ -1038,6 +1056,23 @@ function createRpc({
       if (typeof reveal !== 'function') throw new Error('Revealing files is not available in this build.')
       reveal(file)
       return { file }
+    },
+
+    /* The entity's own notes, one fact per line. `add` is not a consent path:
+       memory is the entity's own notes, not a standing prompt, so only
+       instructions get a card. `forget` is the one exception on the write side of
+       memory, and `memory-store` archives the line before removing it. */
+    'memory.list': ({ workspace, name }) => platformData('memory.list', { workspace, name }),
+    'memory.add': ({ workspace, name, fact, source }) =>
+      platformData('memory.add', { workspace, name, fact, source }),
+    'memory.forget': ({ workspace, name, fact }) =>
+      platformData('memory.forget', { workspace, name, fact }),
+    /* The panel's "tidy up now" is a person's click, so it may write without a
+       card — but it still runs the one-shot review first and lands the proposal
+       through `apply`, which re-reads the index and refuses if it moved. */
+    'memory.tidy': async ({ workspace, name, chats } = {}) => {
+      const proposal = await memoryTidy.review({ workspace, name, scope: { chats } })
+      return memoryTidy.apply({ workspace, name, ...proposal })
     },
 
     /* The renderer never sends a path: the main process knows where its own ssh

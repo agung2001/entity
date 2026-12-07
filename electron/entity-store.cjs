@@ -96,6 +96,10 @@ function readFile(workspaceId, file) {
       color: String(fm.color || '').trim(),
       mood: String(fm.mood || '').trim(),
     },
+    /* Whether this entity's own notes (`memories/<name>.md`) are loaded into a
+       turn. `on` is the default and is spelled by the absence of the key, so a
+       file that never touched it is not rewritten by a read. */
+    memory: String(fm.memory || '').trim().toLowerCase() === 'off' ? 'off' : 'on',
     instructions,
     rules: mdRules(instructions),
     summary: firstParagraph(instructions) || fm.description || '',
@@ -167,7 +171,7 @@ function read(workspaceId, name) {
    name a subset of the workspace, nothing reads them now, and listing them keeps
    a stale line from being copied forward forever with no effect. `prefer` is
    owned because it does have an effect — it is written back explicitly below. */
-const KNOWN_KEYS = new Set(['name', 'harness', 'model', 'dir', 'prefer', 'skills', 'mcp'])
+const KNOWN_KEYS = new Set(['name', 'harness', 'model', 'dir', 'prefer', 'skills', 'mcp', 'memory'])
 
 function serialize(entity) {
   const lines = ['---', `name: ${entity.name}`, `harness: ${entity.harness}`]
@@ -176,6 +180,9 @@ function serialize(entity) {
   /* owned above, so the unknown-key loop below skips it — write it here or the
      next save silently drops the bookmark */
   if (entity.prefer?.length) lines.push(`prefer: ${entity.prefer.join(', ')}`)
+  /* `off` only: `on` is the default, and writing it would add a line to every
+     file a person opens and saves without changing anything. */
+  if (entity.memory === 'off') lines.push('memory: off')
   /* anything else the file carried survives the round trip */
   for (const [key, value] of Object.entries(entity.frontmatter || {})) {
     if (KNOWN_KEYS.has(key) || !String(value || '').trim()) continue
@@ -324,6 +331,19 @@ function cloneTo({ from, to, name, nextName = '', shape = '', color = '', mood =
   })
 }
 
+/**
+ * Whether the entity's memory is quoted to its turns. A person's setting, not a
+ * field `entity set-fields` may write: an agent does not get to turn its own
+ * notes off. `on` is the default, so only `off` reaches the file.
+ */
+function setMemory({ workspace, name, enabled }) {
+  const entity = read(workspace, name)
+  if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
+  const memory = enabled ? 'on' : 'off'
+  if (entity.memory === memory) return entity
+  return write({ ...entity, memory })
+}
+
 /** Delete the entity file. Conversations stay where they are. */
 function remove({ workspace, name }) {
   const safe = safeName(name)
@@ -357,6 +377,7 @@ module.exports = {
   scaffold,
   duplicate,
   cloneTo,
+  setMemory,
   remove,
   locate,
   resolveDir,

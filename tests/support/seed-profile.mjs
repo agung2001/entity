@@ -92,6 +92,29 @@ export async function seedProfile({ root, profile, stateDir, external, stubLog }
   }
   write(entities, other.id, 'private-agent', 'claude', external, '# Private agent\n\nDo not touch from another workspace.\n')
 
+  /* One entity carries a memory, so the Memory section is populated in the e2e
+     profile: one fact from the person, one lesson, one filed topic. It lives in
+     `memories/`, never in `entities/`, where every `.md` is an agent. */
+  const memoryDir = path.join(workspacePath, 'memories')
+  fs.mkdirSync(path.join(memoryDir, 'reviewer'), { recursive: true })
+  fs.writeFileSync(
+    path.join(memoryDir, 'reviewer.md'),
+    [
+      '# Memory',
+      'One line per fact, newest first.',
+      '- 2026-01-14 Never merge without my say; open the PR, put the checks in it, then stop. · from: you',
+      '- 2026-01-12 A single test file runs as `pnpm vitest run <file>`; the pack is eight minutes. · from: agent',
+      '- 2026-01-09 Release steps and lessons: memory/release.md · from: learning',
+      '',
+    ].join('\n'),
+    'utf8',
+  )
+  fs.writeFileSync(
+    path.join(memoryDir, 'reviewer', 'release.md'),
+    ['- 2026-01-09 Tag first, then the changelog, then the two re-runs after. · from: agent', ''].join('\n'),
+    'utf8',
+  )
+
   /* A workspace skill, created in place so the suite does not need to modify
      any real harness library under the user's home directory. */
   const skillDir = path.join(workspacePath, 'skills', 'uat-alpha')

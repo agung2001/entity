@@ -11,6 +11,7 @@ const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
+const memoryStore = require('./memory-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
@@ -386,11 +387,16 @@ function createRunner({ emit = () => {} } = {}) {
     run.mcp = mcpRuntime.materialise({ record, harness: entity.harness })
 
     /* Two compositions, one source. `platform.compose` owns the precedence —
-       platform brief, workspace context, then this entity's own body — so a
-       chat turn and a run cannot tell the same agent different things. The
-       artifact shelf is scope furniture and goes last. */
+       platform brief, workspace context, this entity's memory, then its own
+       body — so a chat turn and a run cannot tell the same agent different
+       things. The artifact shelf is scope furniture and goes last. */
     const instructions = [
-      platform.compose({ record, entity, extra: artifacts.brief(workspace) }),
+      platform.compose({
+        record,
+        entity,
+        memory: memoryStore.block(record, entity),
+        extra: artifacts.brief(workspace),
+      }),
       /* the caller's own sentence — an automation's output rule rides here, on the
          instructions, never inside the member's prompt */
       String(note || '').trim(),

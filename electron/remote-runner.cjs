@@ -16,6 +16,7 @@ const path = require('node:path')
 const { execFile } = require('node:child_process')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const workspaces = require('./workspace-store.cjs')
+const memoryStore = require('./memory-store.cjs')
 const localData = require('./local-data.cjs')
 const skillRef = require('./skill-ref.cjs')
 const platform = require('./platform-brief.cjs')
@@ -567,10 +568,13 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
     }
     const connectorNote = remoteConnectors.brief({ alias, pool, delivered: mcp.servers })
     const mcpNote = mcp.notes.length ? `MCP: ${mcp.notes.join(' · ')}` : ''
+    /* The memory index is local data, like the workspace context: it is read here
+       and quoted in the brief, not staged as a file the far side could edit. */
     const remoteInstructions = platform.compose({
       record,
       entity,
       remote: true,
+      memory: memoryStore.block(record, entity),
       extra: [connectorNote, mcpNote].filter(Boolean).join('\n\n'),
     })
     const { script, promptText } = buildScript({
