@@ -145,6 +145,12 @@ function lastRunOf(raw) {
     ms: Math.max(0, Math.round(Number(raw.ms) || 0)),
     runId: text(raw.runId, 120),
     exit: Number.isFinite(Number(raw.exit)) ? Number(raw.exit) : 0,
+    /* A run this app stopped is not a failure. `stoppedBy` says who did it
+       (`quit` · `reload` · `shutdown` · `stop`, or `signal` for a kill from
+       outside), and it is what lets the row say `stopped` instead of blaming
+       the model for an exit 143. */
+    canceled: raw.canceled === true,
+    stoppedBy: text(raw.stoppedBy, 40),
     /* the firing this run discharged; '' for a run nobody was late for */
     caughtUpFrom: text(raw.caughtUpFrom, 40),
   }

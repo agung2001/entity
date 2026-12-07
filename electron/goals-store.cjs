@@ -113,13 +113,7 @@ function tokenOf(raw) {
   }
 }
 
-/** Pareto: the share of the gap one row closes, 0–100. `null` is "not set",
-    which is not 0 — a row nobody costed is not a row worth nothing. */
-function impactOf(value) {
-  const n = NUM(value)
-  return n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
-}
-
+/* ── the task's brief and plan ────────────────────────────────────────── */
 /** The task's brief is a reference, never the document: the file lives on the
     artifact shelf, and the task keeps the id, the format and when it was made.
 
@@ -137,6 +131,31 @@ function briefOf(raw) {
     id,
     format: 'html',
     at: String(raw.at || ''),
+  }
+}
+
+/**
+ * A task's **detail**: the plan the harness wrote for one row, plus the note the
+ * person wrote before asking for it. Same shape as a brief — four small fields
+ * and one id, never the document — because a plan is a page on the shelf too.
+ *
+ * The note rides here rather than on the row because it is the question the plan
+ * answers: a re-plan replaces the document and keeps the question that produced
+ * it. `null` is "there is no detail", which is every row stored before this
+ * field existed, and is why the row draws no mark for one.
+ */
+function detailOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const brief = briefOf(raw.brief)
+  if (!brief) return null
+  return {
+    note: text(raw.note, 1200),
+    /* who asked, and what answered: a plan is the entity's reading of the row,
+       and the two names are what makes a stale plan visible */
+    by: text(raw.by, 200),
+    harness: text(raw.harness, 80),
+    at: String(raw.at || ''),
+    brief,
   }
 }
 
@@ -242,11 +261,14 @@ function taskOf(raw, { goalId = '', origin = '' } = {}) {
     /* the signal this row moves, by id — the gate against cosmetic work. Empty
        is allowed and is the honest answer for a row that is just tidying. */
     signal: text(raw.signal, 80),
-    /* Pareto: the share of the metric gap this row closes, 0–100. The plan is
-       asked for a steep curve — a vital few carrying most of it — so an even
-       spread is a finding, not a distribution. */
-    impact: impactOf(raw.impact),
+    /* the row's own instruction — what a person wrote in TaskBrief, and what the
+       artifact below was planned from. A row's brief outlives any one artifact. */
+    briefText: text(raw.briefText, 1200),
+    /* a reference to the shelf, never the document */
     brief: briefOf(raw.brief),
+    /* the row's plan, beside its brief rather than instead of it: the detail is
+       the reasoning, the brief is the document a person works from */
+    detail: detailOf(raw.detail),
   }
 }
 
@@ -663,6 +685,21 @@ function briefTask({ workspace, id, task, brief } = {}) {
   return writeDocument(workspace, document)
 }
 
+/** One task's artifact and the brief that produced it — the same shape as
+    `briefTask`, for the same reason: a plan is also a turn, and two rows planned
+    at once must not write each other's field back empty. The brief is written in
+    the same call so a failed Save never leaves a page without its instruction. */
+function detailTask({ workspace, id, task, detail, briefText } = {}) {
+  const document = readDocument(workspace)
+  const goal = document.goals.find((entry) => entry.id === String(id || ''))
+  if (!goal) throw refusal('That goal is not in this workspace.', 'not_found')
+  const row = goal.tasks.find((entry) => entry.id === String(task || ''))
+  if (!row) throw refusal('That task is not in this goal.', 'not_found')
+  row.detail = detailOf(detail)
+  if (briefText !== undefined) row.briefText = text(briefText, 1200)
+  return writeDocument(workspace, document)
+}
+
 /** Restore: the archive is a place, not a deletion. Clearing the stamp puts the
     goal back on the index with its tasks, reads and briefs untouched. */
 function restore({ workspace, id } = {}) {
@@ -834,7 +871,7 @@ function taskAdd({ workspace, task } = {}) {
 }
 
 /** Patch one loose task: the fields its own row dialog asks for. */
-function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, impact, signal } = {}) {
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, signal, detail, briefText } = {}) {
   const document = readDocument(workspace)
   const at = document.tasks.findIndex((task) => task.id === String(id || ''))
   if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
@@ -851,13 +888,15 @@ function taskUpdate({ workspace, id, title, priority, date, entity, effort, toke
   if (entity !== undefined) row.entity = text(entity, 200)
   if (effort !== undefined) row.effort = EFFORTS.includes(String(effort)) ? String(effort) : ''
   /* A verb that rebuilds a row from its own argument list loses every field it
-     does not name: the dialog offers Impact (and, on a goal's row, the signal it
-     moves), so a loose task's patch has to carry both or Save drops them. */
+     does not name: the dialog offers the signal it moves, so a loose task's patch
+     has to carry it or Save drops it — and `detail`, which is the link the plan
+     wrote and the dialog Save would erase. */
   if (signal !== undefined) row.signal = text(signal, 80)
-  if (impact !== undefined) row.impact = impactOf(impact)
   /* the row dialog carries the first attachment as its source; a loose task has
      no other way to keep one */
   if (token !== undefined) row.token = tokenOf(token)
+  if (detail !== undefined) row.detail = detailOf(detail)
+  if (briefText !== undefined) row.briefText = text(briefText, 1200)
   if (done !== undefined) stampDone(row, done === true)
   document.tasks[at] = row
   return writeDocument(workspace, document)
@@ -887,6 +926,8 @@ module.exports = {
   IMAGE_FILE,
   read,
   briefTask,
+  detailTask,
+  detailOf,
   create,
   update,
   tick,

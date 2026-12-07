@@ -1084,6 +1084,14 @@ export async function openThread(id) {
   const thread = await readThread(id)
   if (!thread) throw new Error('That thread no longer exists.')
   hub.chat.threads = { ...hub.chat.threads, [thread.id]: thread }
+  /* A turn that was running when the window reloaded left its steps on the disk
+     (see `checkpoints` in `chat-store`). The live bubble already knows how to
+     paint that shape, so a reload mid-turn shows what the harness has done
+     instead of an empty bubble waiting for an answer that may not come. A turn
+     this window is already painting from events keeps them. */
+  if (thread.live && !hub.chat.live[thread.id]) {
+    hub.chat.live = { ...hub.chat.live, [thread.id]: thread.live }
+  }
   hub.chat.active = thread.id
   hub.chat.last = {
     entity: thread.entity,
@@ -1378,7 +1386,16 @@ export async function chatSend(
   { retry = false, attachments = [], attachmentsEnabled = false } = {},
 ) {
   const thread = activeThread()
-  if (!thread || isSending(thread.id)) return
+  if (!thread) return
+  /* The composer is the normal guard; this is the race behind it — a reload, a
+     second window, a delegated child that outlived the window that started it.
+     Returning quietly cleared the box and said nothing, so the words were gone
+     with no way to tell whether they had been sent. Say it instead: the view
+     restores the draft and paints the band. */
+  if (isSending(thread.id)) {
+    hub.chat.error = 'This thread is already answering. Stop the turn before sending another message.'
+    return
+  }
   const message = String(text || '').trim()
   if (!retry && !message) return
 

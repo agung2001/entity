@@ -295,6 +295,159 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* ── the record page's two-step enhance ────────────────────────────────
+   `from="automation"`: step 1 asks how the prompt should read (the app's
+   composer, because `/` and `@` describe an improvement), step 2 is the
+   difference, site by site. Everything else on the sheet is unchanged — the
+   dialog is still the shell's `.modal`, and the read-only draft, the result
+   section and the foot do the same job in both modes. */
+
+.enhdlg[data-mode='automation'] {
+  /* the confirmation is a two-column table: a list of short variations needs
+     560 px, a side-by-side prompt needs the room to read a sentence twice */
+  width: min(1020px, 96vw);
+  max-height: min(92vh, 900px);
+}
+.enhdlg[data-mode='automation'] .mo-body {
+  /* the diff is the page while it is open: give it the height, and let the
+     sheet's own body scroll rather than a 244 px card window */
+  padding-bottom: 20px;
+}
+.enhguide {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.enhguide .fld {
+  display: grid;
+  gap: 6px;
+}
+/* The composer's frame, drawn here because `.cm` belongs to the surface that
+   hosts it (`automations.css`, `goals.css`): same border, same focus ring. */
+.enhguide .cm {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.enhguide .cm:hover {
+  border-color: var(--field-edge);
+}
+.enhguide .cm:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ink) 8%, transparent);
+}
+/* the border is the frame's, exactly as in the goal form: a second one inside it
+   is the generic field edge showing through */
+.enhguide .cm-composer {
+  padding: 8px 10px 6px;
+}
+.enhguide .cm-composer .slash-compose {
+  width: 100%;
+}
+.enhguide .cm-composer .slash-input {
+  min-height: 64px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+}
+/* the scope line is metadata, not a sentence: the shell's 42ch measure is for
+   the lede and would break `this automation · Morning brief · 50 words` into three */
+.enhdlg .enhcount {
+  max-width: none;
+}
+
+/* the confirmation: the shared two-column table (`definition-write.css`) once
+   per changed place, with the site's own label above it */
+.enhdiff {
+  display: grid;
+  gap: 14px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.enhdiff-site {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.enhdiff-at {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+/* the card's table, sized for a dialog: no inner scroll (the body has one) and a
+   line height that survives a wrapped sentence */
+.enhdiff .dw-diff {
+  max-height: none;
+  font-size: var(--fs-secondary);
+}
+.enhdiff .dw-cell code {
+  font-size: var(--fs-secondary);
+  line-height: 1.6;
+}
+.enhdiff .dw-diff-head span {
+  font-size: var(--fs-micro);
+}
+@media (max-width: 600px) {
+  /* the sheet's own width wins on a phone: `min(1020px, 96vw)` would beat the
+     bottom-sheet rule below it, because a media query adds no specificity */
+  .enhdlg[data-mode='automation'] {
+    width: 100%;
+  }
+  .enhguide .cm {
+    border-radius: var(--r-sm);
+  }
+  /* The unified reading the card already uses on a narrow column
+     (`definition-write.css`, `@container cpdock`): two columns of a prompt on a
+     phone are two columns of one word each, so the pair folds into one line with
+     `−` and `+` doing what the columns did. Same rules, scoped to this sheet. */
+  .enhdiff .dw-diff-head {
+    grid-template-columns: 1fr;
+  }
+  .enhdiff .dw-diff-head span + span {
+    border-left: 0;
+  }
+  .enhdiff .dw-diff-head .wide {
+    display: none;
+  }
+  .enhdiff .dw-diff-head .narrow {
+    display: block;
+  }
+  .enhdiff .dw-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .enhdiff .dw-cell + .dw-cell {
+    border-left: 0;
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+  .enhdiff .dw-cell[data-kind='blank'] {
+    display: none;
+  }
+  /* an unchanged line is one line: without this the right-hand copy of the pair
+     prints the same sentence (and the same line number) a second time */
+  .enhdiff .dw-cell[data-kind='same'] + .dw-cell[data-kind='same'] {
+    display: none;
+  }
+  .enhdiff .dw-cell[data-kind='remove'] code::before {
+    content: '− ';
+    font-weight: 700;
+    color: var(--danger);
+  }
+  .enhdiff .dw-cell[data-kind='add'] code::before {
+    content: '+ ';
+    font-weight: 700;
+    color: var(--ok-ink);
+  }
+}
+
 .enhnote {
   margin-right: auto;
   font-family: var(--mono);

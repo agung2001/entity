@@ -27,6 +27,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
+import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import PickMenu from '@/components/PickMenu.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import VoxelMark from '@/components/VoxelMark.vue'
@@ -39,7 +40,7 @@ import { PRIORITY_ORDER, day, daysTo, priorityWord, taskChatText } from '@/lib/g
 import { isEditable } from '@/lib/dom'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { plural } from '@/lib/transfer'
-import { hub } from '@/stores/hub'
+import { hub, openArtifactPreview } from '@/stores/hub'
 import {
   allTasks,
   closedTasks,
@@ -399,6 +400,21 @@ function onSessionCreated(thread) {
   }
 }
 
+/** Reading a detail is free and it is the app's one artifact reader: a plan is a
+    file on the shelf, so it opens where every other file opens. */
+function openDetail({ task }) {
+  const id = task?.detail?.brief?.id
+  if (id) openArtifactPreview(id)
+}
+
+/** The goal the row being edited belongs to, so the band can name it and link
+    there. A loose row has none, and then the band draws no goal at all. */
+const ownerOfEditing = computed(() => {
+  const id = editing.value?.id
+  if (!id) return null
+  return goals.items.find((goal) => (goal.tasks || []).some((task) => task.id === id)) || null
+})
+
 const readOnly = (goal) =>
   Boolean(goal?.privacy === 'workspace' && goal.owner && goal.owner !== hub.session?.email)
 const ownerName = (goal) => String(goal?.owner || '').split('@')[0] || 'Its owner'
@@ -663,7 +679,7 @@ async function remove(row) {
                   allow-chat
                   @tick="tick({ goal: parent, task }, $event)"
                   @edit="editing = task"
-                  @remove="remove({ goal: parent, task })"
+                  @detail="openDetail({ task })"                  @remove="remove({ goal: parent, task })"
                   @chat="chatAbout({ goal: parent, task })"
                 />
               </ul>
@@ -708,6 +724,7 @@ async function remove(row) {
     <TaskEditDialog
       :open="Boolean(editing)"
       :task="editing"
+      :goal="ownerOfEditing"
       :entity-options="entityOptions"
       :harness="agent.harness || ''"
       :agent="agent"
@@ -716,5 +733,10 @@ async function remove(row) {
       @close="editing = null"
       @save="saveTask"
     />
+
+    <!-- The one artifact reader, mounted here because `Read the detail` and the
+         dialog's `Open` both hand the plan to it — a surface that opens a file
+         must be the surface that draws it (`GoalView` does the same). -->
+    <ArtifactDialog />
   </div>
 </template>

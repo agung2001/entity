@@ -72,7 +72,6 @@ The answer is JSON, and it is cleaned field by field rather than trusted:
 | `effort` | `Small` · `Medium` · `Large` — the size of the job, and allowed to disagree with the priority |
 | `date` | `YYYY-MM-DD` **inside the window** between today and the deadline; a date outside it is dropped, not clamped |
 | `entity` | must be one of the names this goal allows; anything else is dropped (or, with a scope of one, becomes that one) |
-| `impact` | the share of the gap the row closes, 0–100; the plan is expected to be steep, not flat |
 | `moves` | the 1-based position of the signal the row moves, or nothing |
 | `token` | where the row came from — a file, a doc, a sheet, a connector's read |
 
@@ -212,7 +211,7 @@ list never reads a transcript.
 | `deadline`, `privacy`, `owner` | the date the outcome is true, who can see it, whose goal it is |
 | `plannedBy`, `harness`, `scope`, `entities`, `level` | who plans, what answers, and who may be given a row |
 | `signals`, `metrics` | what a person would notice, and the comparisons that prove it |
-| `tasks` | the rows: `seq`, `title`, `priority`, `date`, `entity`, `effort`, `done`, `locked`, `signal`, `impact`, `token`, `brief` |
+| `tasks` | the rows: `seq`, `title`, `priority`, `date`, `entity`, `effort`, `done`, `locked`, `signal`, `token`, `brief`, `detail` |
 | `brief` | `{ id, format, at }` — the goal brief's artifact |
 | `script`, `read`, `readAt` | `GOAL.js`, the last read, and when |
 

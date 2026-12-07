@@ -176,7 +176,7 @@ function localDataPlugin() {
 
   async function resetRpc() {
     try {
-      await rpc?.closeAll()
+      await rpc?.closeAll('reload')
     } catch {
       /* the dev server is reloading anyway */
     }
@@ -301,7 +301,7 @@ function localDataPlugin() {
 
     const shutdown = () => {
       try {
-        rpc?.closeAll()
+        rpc?.closeAll('shutdown')
       } catch {
         /* still stop what the registry knows about */
       }

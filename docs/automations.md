@@ -68,8 +68,17 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
 | `machine` | `''` is this machine, an alias is the user's own ssh host |
 | `model` | `''` means the entity's own model; this only ever overrides one |
-| `lastRun` | `{ at, ok, ms, runId, exit }` — stamped when a run starts |
+| `lastRun` | `{ at, ok, ms, runId, exit, canceled, stoppedBy, caughtUpFrom }` — stamped when a run starts, settled by its exit line |
 | `deliveries` | the last five webhook requests, seven days at most |
+
+`lastRun` is written twice for one run on purpose. The first write happens when the turn
+starts, because the row has to answer “when” before the answer exists; the second happens
+when the run's `exit` line lands, and carries what actually happened — the duration, the
+exit code, and whether the app itself stopped it (`canceled` + `stoppedBy`: `quit`,
+`reload`, `shutdown`, `stop`, or `signal` for a kill from outside). A run killed mid-turn
+is not a failure: it reads `stopped` in the cell and in the run panel, never
+`failed · exit 143`. A stamp that outlived a window reload is settled from the run log on
+the next read, so the row cannot disagree with the panel under it.
 
 ### The trigger
 
@@ -106,7 +115,8 @@ be a real endpoint.
 | --- | --- |
 | **Automations** (`/<ws>/automations`) | every record: icon, name, entity, trigger, status, last run. Sorted `blocked → paused → active → archived`, then by the soonest firing. Filter by status, and six starting points while the list is empty |
 | **Month** (`/<ws>/automations/calendar`) | the same records as chips on a month grid — a projection of the trigger, never a second store |
-| **The record page** | the prompt (editor + source, saved through `automations.update`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header |
+| **The record page** | the hero (the entity page's band: face, name, schedule, chips, and the `LV`/XP block counted in this automation's runs), the prompt (editor + source, saved through `automations.update`, with `Enhance`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header |
+| **Enhance** (the prompt's own verb) | `PromptEnhanceDialog` in its two-step mode: who rewrites it + how it should read (the app composer, so `/` and `@` describe the change), then the **difference** site by site, side by side in the app's own diff table. `Apply` writes the field, `Save prompt` commits it — nothing here starts a turn |
 | **The create dialog** | the five fields, the live preview sentence, the entity and model selectors, `Load from a sample` |
 | **The row menu** | `Run now` · `Pause`/`Resume` · `Archive`/`Restore` · `Delete…`, plus `Bind a machine` on a blocked row |
 | **The run dialog** | one run's timeline, its steps, and what it wrote to the shelf |
@@ -132,7 +142,7 @@ stays (the runs it already started).
 | `automations.delete` | the whole list, minus the record and its token |
 | `automations.rotate` | the whole list, with a new token in the token file |
 | `automations.token` | the full URL, at click time |
-| `automations.ran` | the whole list, with `lastRun` stamped |
+| `automations.ran` | the whole list, with `lastRun` stamped (once at the start, again with the run's own exit) |
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
 name answers `conflict`, and a record that could not fire answers `invalid`. Each

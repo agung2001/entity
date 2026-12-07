@@ -53,6 +53,7 @@ const remoteSync = require('./remote-sync.cjs')
 const threadMetadata = require('./thread-metadata.cjs')
 const usage = require('./usage.cjs')
 const learning = require('./learn.cjs')
+const memoryTidy = require('./memory-tidy.cjs')
 const suggestions = require('./suggest.cjs')
 const enhancement = require('./enhance.cjs')
 const backups = require('./backup-store.cjs')
@@ -147,6 +148,18 @@ function systemTrash() {
     /* no Electron shell in this build */
   }
   return null
+}
+
+/** `platform.call` returns an envelope; a handler throws, so the bridge can read
+ *  the refusal's `code` (`invalid`, `not_found`, `denied`). */
+function platformData(fn, args) {
+  const result = platform.call(fn, args)
+  if (!result.ok) {
+    const failure = new Error(result.error)
+    failure.code = result.code
+    throw failure
+  }
+  return result.data
 }
 
 function createRpc({
@@ -426,7 +439,8 @@ function createRpc({
       return { file: tilde(file) }
     },
 
-    /* how long a turn may run: one machine-wide number, read when a turn starts */
+    /* how long a turn may run and how long it may stay silent: three
+       machine-wide numbers, read when a turn starts */
     'turn.status': () => turnTimeout.status(),
     'turn.set': (args) => turnTimeout.set(args),
 
@@ -674,6 +688,80 @@ function createRpc({
       const next = goalsStore.briefTask({ workspace, id: goal.id, task: task.id, brief })
       return { ...next, taskId: task.id }
     },
+    /* A task's detail: the same turn as its brief, saved as its own artifact and
+       linked from the row. It is never written on create — the turn is the click,
+       and a private goal's plan stays on the personal shelf.
+
+       The prompt is the brief's, unchanged. A plan and a brief answer the same
+       question in the same five sections; a second instruction string would be two
+       documents that drift the first time one is edited. */
+    'goals.detail': async (args) => {
+      const { workspace, goalId = '', taskId, brief = '', harness, model } = args || {}
+      const document = goalsStore.read({ workspace })
+      const goal = goalId ? document.goals.find((entry) => entry.id === String(goalId)) : null
+      if (goalId && !goal) throw new Error('That goal is not in this workspace. Nothing was written.')
+      /* A row can stand alone — every task added from the Tasks strip does — and its
+         artifact is still written from the brief and the row. The goal is what the
+         page reads, not what it requires. */
+      const task = goal
+        ? goal.tasks.find((entry) => entry.id === String(taskId || ''))
+        : document.tasks.find((entry) => entry.id === String(taskId || ''))
+      if (!task) {
+        throw new Error(
+          goal
+            ? 'That task is not in this goal. Nothing was written.'
+            : 'That task is not in this workspace. Nothing was written.',
+        )
+      }
+      /* A `@` in the brief is a mention, and a mention is a read: `@orca:project`
+         is digested exactly as the planner digests the goal's own sentence, so the
+         composer's mention menu is a promise this turn keeps. No mention is no
+         context (`digest` answers '' rather than an empty heading). */
+      const context = [
+        goal ? await goalContextFor(goal, 30_000, workspace) : '',
+        await goalDraft.digest(brief, []),
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+      const answer = await goalBrief.write({
+        workspace,
+        harness,
+        model,
+        goal: goal || null,
+        task,
+        /* the brief is what the person asked for, in their own words */
+        note: brief,
+        /* a row's artifact is the work itself, not a brief about the work */
+        deliverable: true,
+        level: goal?.level || '',
+        context,
+        emit,
+      })
+      const name = goal ? briefName(goal, task) : `${slug(task.title)}-detail.html`
+      let artifact = artifacts.saveText({ workspace, name, text: answer.text })
+      /* The shelf follows the goal, exactly as a brief's does; a row that stands
+         alone has no goal to follow, so its plan stays on the personal shelf. */
+      if (goal?.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
+      const detail = {
+        /* the brief this artifact answered, kept as a snapshot: the row's brief can
+           be rewritten afterwards without rewriting what this page was made from */
+        note: brief,
+        /* who planned it: the row's owner, and the planner as the fallback — the
+           same two names a task brief attributes itself to */
+        by: task.entity || goal?.plannedBy || '',
+        harness: answer.harness,
+        at: new Date().toISOString(),
+        brief: { id: artifact.id, format: 'html' },
+      }
+      /* One row, one field — not the whole list from the copy read before the turn:
+         two plans land at once and the last one home would erase the other. */
+      /* the artifact and the brief in one write: a page without its instruction is
+         a document nobody can ask a second question about */
+      const next = goal
+        ? goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail, briefText: brief })
+        : goalsStore.taskUpdate({ workspace, id: task.id, detail, briefText: brief })
+      return { ...next, artifact, taskId: task.id, detail }
+    },
     'goals.image': (args) => goalsStore.image(args),
     'goals.imageSave': (args) => goalsStore.saveImage(args),
     'connector.remove': async (args) => {
@@ -879,6 +967,11 @@ function createRpc({
     'entity.duplicate': (args) => entities.duplicate(args),
     'entity.clone': (args) => entities.cloneTo(args),
     'entity.remove': (args) => entities.remove(args),
+    /* Whether this entity's memory is loaded into its turns. A person's switch in
+       the entity page rail, so it is a plain write and never a consent card: it
+       changes what the brief quotes, not what the entity is told to do. */
+    'entity.setMemory': ({ workspace, name, enabled } = {}) =>
+      entities.setMemory({ workspace, name, enabled: Boolean(enabled) }),
     /* A cross-workspace copy proposed by a pinned run waits in the run's own
        workspace. The window is the person's own process, so approval can read
        the source again and compare the hash the run recorded. */
@@ -1008,6 +1101,23 @@ function createRpc({
       if (typeof reveal !== 'function') throw new Error('Revealing files is not available in this build.')
       reveal(file)
       return { file }
+    },
+
+    /* The entity's own notes, one fact per line. `add` is not a consent path:
+       memory is the entity's own notes, not a standing prompt, so only
+       instructions get a card. `forget` is the one exception on the write side of
+       memory, and `memory-store` archives the line before removing it. */
+    'memory.list': ({ workspace, name }) => platformData('memory.list', { workspace, name }),
+    'memory.add': ({ workspace, name, fact, source }) =>
+      platformData('memory.add', { workspace, name, fact, source }),
+    'memory.forget': ({ workspace, name, fact }) =>
+      platformData('memory.forget', { workspace, name, fact }),
+    /* The panel's "tidy up now" is a person's click, so it may write without a
+       card — but it still runs the one-shot review first and lands the proposal
+       through `apply`, which re-reads the index and refuses if it moved. */
+    'memory.tidy': async ({ workspace, name, chats } = {}) => {
+      const proposal = await memoryTidy.review({ workspace, name, scope: { chats } })
+      return memoryTidy.apply({ workspace, name, ...proposal })
     },
 
     /* The renderer never sends a path: the main process knows where its own ssh
@@ -1198,14 +1308,18 @@ function createRpc({
     runner,
     /* Both halves: a run and a chat answer each hold a harness process, and a
        quit that only stopped runs would leave the chat answering into a
-       window that no longer exists. */
-    closeAll: async () => {
+       window that no longer exists.
+
+       `reason` reaches the run journal (`stoppedBy`), so a run this app stopped
+       says who stopped it instead of reading as the model's failure. `quit` is
+       the desktop's own reason; the dev server passes `reload` and `shutdown`. */
+    closeAll: async (reason = 'quit') => {
       try {
         chats.closeAll()
       } catch {
         /* the runner still has children to stop */
       }
-      runner.closeAll()
+      runner.closeAll(reason)
       try {
         terminals?.closeAll()
       } catch {

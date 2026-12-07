@@ -1073,6 +1073,17 @@ function bind(port) {
       next.on('error', (error) => {
         state.error = String(error?.message || error)
       })
+      /* **A tool endpoint must not outlive its reason to exist.** Every local turn
+         now gets the proposal listener (not only a team turn), and a listening
+         socket holds the event loop open — so `node --test` never exited once a
+         turn had run, and four chat suites hung for minutes instead of seconds.
+         `unref` keeps the port answering while anything else is alive and lets the
+         process end when nothing is. */
+      try {
+        next.unref?.()
+      } catch {
+        /* not a Node server (a test double) */
+      }
       resolve({ server: next, error: null, port: next.address().port })
     }
     next.once('error', failed)

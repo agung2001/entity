@@ -59,13 +59,17 @@ reaches besides a CLI is a [connector](connectors.md).
 ENTITY_HOME=/tmp/entity-scratch npm run dev:desktop
 ```
 
-Two clocks bound a turn. The wall-clock deadline (default 3 h) is armed when the
-harness is spawned — it is what stops a run that keeps talking, since the silence timer
-below never fires while output continues. It is a setting: **Workspace → Chats → How long
-a turn may run**, 10 minutes to 6 hours, saved in `~/.entity/turn.json` and read when a
-turn starts. Starting the app with `ENTITY_TURN_TIMEOUT_MS` overrides it (that is how the
-E2E suite pins the number). `ENTITY_MENTION_TIMEOUT_MS` (default 60 min) is one delegated
-run's own budget, so a turn that delegates must be given longer than a single run.
+Three clocks bound a turn, and the last two are one question asked twice. The wall-clock
+deadline (default 3 h) is armed when the harness is spawned — it is what stops a run that
+keeps talking. The silence clocks cover a harness that has *stopped* talking: 15 minutes
+with no output while it thinks, and 45 minutes while a tool call it started has not
+returned (a `npm test`, a build or a clone prints nothing at all until it is done). All
+three are settings: **Workspace → Chats → How long a turn may run, and how long it may stay
+silent**, saved in `~/.entity/turn.json` and read when a turn starts. Starting the app with
+`ENTITY_TURN_TIMEOUT_MS`, `ENTITY_IDLE_TIMEOUT_MS` or `ENTITY_TOOL_IDLE_TIMEOUT_MS`
+overrides that one clock (that is how the E2E suite pins the number).
+`ENTITY_MENTION_TIMEOUT_MS` (default 60 min) is one delegated run's own budget, so a turn
+that delegates must be given longer than a single run.
 
 ## Tests
 

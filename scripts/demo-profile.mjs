@@ -833,7 +833,7 @@ const DEMO_AUTOMATIONS = [
     createdBy: 'Sam Rivers',
     createdAt: daysAgoDate(21),
     prompt:
-      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.md.\n4. Leave the version number to a person — that is the decision this run does not make.",
+      "1. Collect everything merged since the last tag.\n2. Write the notes in the changelog's voice: what changed for a person first, then what changed under it.\n3. Save them as artifacts/releases/<tag>.html.\n4. Leave the version number to a person — that is the decision this run does not make.",
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '16:30' },
@@ -887,7 +887,7 @@ const DEMO_AUTOMATIONS = [
     createdAt: daysAgoDate(70),
     statusAt: daysAgoDate(20),
     prompt:
-      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.md.',
+      '1. Probe every connector that is installed in this workspace.\n2. Write the one that is failing, with the error it returns and the row that shows it.\n3. If every one answers, write one line saying so.\n4. Save it as artifacts/health/<date>.html.',
     trigger: { kind: 'schedule', time: { kind: 'every', hours: 6 }, days: { kind: 'every' }, tz: 'Asia/Jakarta' },
     lastRun: { at: daysAgoDate(20), ok: true, ms: 58_000, runId: 'run_demo_health' },
     deliveries: [],

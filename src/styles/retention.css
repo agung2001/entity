@@ -831,7 +831,13 @@
   font-size: var(--fs-secondary);
 }
 .turn-effect {
-  flex: 1 0 auto;
+  /* Three clocks in one column, and their labels differ by a word
+     (`Stop a turn after` / `Stop a silent turn after`): letting the outcome sit
+     inline where it fits made the first row a line shorter than the other two, so
+     the same kind of number looked like a different kind of row. It owns its line
+     here, exactly as `.rule-effect` intends — the column stays even and the
+     source of each number lines up down the card. */
+  flex: 1 0 100%;
 }
 .turn-effect code {
   font-family: var(--mono);

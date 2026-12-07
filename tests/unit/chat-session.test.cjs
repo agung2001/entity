@@ -30,16 +30,29 @@ const chats = require('../../electron/chat-store.cjs')
 const harnesses = require('../../electron/harness-store.cjs')
 
 const LOG = path.join(PROFILE, 'spawns.log')
-const STUB = path.join(PROFILE, 'pi-stub.mjs')
+/* Two files, because the app hands a harness `--extension <file>` once a workspace
+   has an MCP server to offer (it does now, on every turn). A `#!/usr/bin/env node`
+   script would have that flag parsed by *node* and die before the stub ran, so the
+   executable is a shell wrapper and the body is a separate module. */
+const STUB = path.join(PROFILE, 'pi-stub')
+const STUB_JS = path.join(PROFILE, 'pi-stub.mjs')
+fs.writeFileSync(
+  STUB,
+  `#!/bin/sh
+# The MCP version probe is not a turn.
+if [ "$1" = "--version" ]; then echo "0.99.0"; exit 0; fi
+exec ${JSON.stringify(process.execPath)} ${JSON.stringify(STUB_JS)} "$@"
+`,
+  { mode: 0o755 },
+)
 
 /* A stand-in for `pi -p --mode json`: it records the argv and stdin it was
    handed, files a session in `--session-dir` the way pi does, and streams one
    answer. `STUB_FAIL=1` makes it exit non-zero after filing one, which is the
    case where a resumed context must be dropped. */
 fs.writeFileSync(
-  STUB,
-  `#!/usr/bin/env node
-import fs from 'node:fs'
+  STUB_JS,
+  `import fs from 'node:fs'
 const argv = process.argv.slice(2)
 const flag = (name) => {
   const at = argv.indexOf(name)
@@ -236,4 +249,51 @@ test('a harness with no session support is given none, and still gets its conver
   assert.ok(!second.argv.includes('--session-dir'))
   assert.match(second.stdin, /first/, 'a harness without sessions keeps the replay')
   assert.match(second.stdin, /second/)
+})
+
+test('a replayed conversation drops whole messages, keeps the first ask, and says so', async () => {
+  /* The cap was applied with `text.slice(-48_000)` on the joined string, which
+     cut whichever message straddled the boundary — mid-sentence, sometimes
+     mid-`@mention` — and dropped the original instruction without a word. A
+     harness with no session support replays this every turn, so it is the
+     conversation, not a comment about one, that has to be honest. */
+  const workspace = workspaces.create({ label: `continuity-${++seq}` })
+  entities.write({ workspace: workspace.id, name: 'writer', harness: 'claude' })
+  harnesses.setPath({ id: 'claude', path: STUB })
+  const thread = chats.create({ workspace: workspace.id, entity: 'writer', harness: 'claude' })
+
+  /* a long conversation, written straight to the file: nine exchanges of 6k */
+  const file = path.join(workspace.path, 'chats', `${thread.id}.json`)
+  const document = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const body = 'x'.repeat(3000)
+  const at = new Date().toISOString()
+  document.messages = []
+  for (let i = 0; i < 9; i += 1) {
+    document.messages.push({ who: 'me', id: `m_q${i}`, text: `question ${i} ${body}`, at })
+    document.messages.push({ who: 'agent', id: `m_a${i}`, text: `answer ${i} ${body}`, at })
+  }
+  fs.writeFileSync(file, JSON.stringify(document))
+
+  const updated = await chats.send({ workspace: workspace.id, id: thread.id, text: 'the tenth question' })
+  const sent = lastSpawn().stdin
+
+  assert.match(sent, /question 0/, 'the first ask survives: it is what the work is for')
+  assert.match(sent, /the tenth question/, 'and so does the newest')
+  assert.match(sent, /question 8/, 'the newest history is what the next answer stands on')
+  assert.doesNotMatch(sent, /question 1 /, 'the oldest middle rows are what go')
+  assert.doesNotMatch(sent, /answer 0 /)
+  const notice = sent.match(/\((\d+) messages were left out here\.\)/)
+  assert.ok(notice, 'the harness is told the history is not whole')
+  assert.equal(
+    Number(notice[1]),
+    updated.messages.at(-1).execution.promptTrimmed.messages,
+    'the turn records the same number it told the harness',
+  )
+  /* whole messages, never half of one: every chunk that carries a body still
+     carries the name of the message it belongs to */
+  for (const chunk of sent.split('\n\n')) {
+    if (!chunk.includes('x')) continue
+    assert.match(chunk, /^(User: question \d+|Assistant: answer \d+|the tenth question)\b/, `a message was cut: ${chunk.slice(0, 50)}`)
+  }
+  assert.ok(sent.length <= 48_000 + 400, `the replay stayed near its cap (${sent.length})`)
 })

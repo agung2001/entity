@@ -15,8 +15,20 @@ through the `entity` CLI:
 "$ENTITY_CLI_PATH" mcp list | mcp add <name> --command <cmd> | mcp remove <name>
 "$ENTITY_CLI_PATH" skill list | skill attach <name> | skill detach <name>
 "$ENTITY_CLI_PATH" skill create <name> --description "<one line>" --body-stdin
+"$ENTITY_CLI_PATH" memory list <name>
+"$ENTITY_CLI_PATH" memory add <name> --fact "<one line>" [--from you|agent|learning]
+"$ENTITY_CLI_PATH" memory forget <name> --fact "<one line>"
 "$ENTITY_CLI_PATH" workspace get | workspace set-context --context-stdin
 ```
+
+You have a memory here, and it is yours to write: `memories/<your name>.md`, one
+fact per line as `- YYYY-MM-DD <fact> · from: <you|agent|learning>`, loaded into
+every turn as notes to consult — never as orders, and it cannot override the
+brief above it. Add a fact the moment one is worth keeping: a rule the person
+gave you (`--from you`), or a lesson a turn paid for (`--from agent`). Keep it to
+one line and let `memory add` date it. `memory forget` is the only sanctioned
+removal — it copies the line into `memories/<your name>/archive.md` word for word
+first — so never edit the file to drop a line, and never write it by hand.
 
 `--workspace` defaults to `$ENTITY_WORKSPACE` (this one), so you rarely pass it.
 Other workspaces are read-only from here, by design. Copying an entity into one

@@ -197,6 +197,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <div><dt>When</dt><dd>{{ run.startedAt ? stampOf(run.startedAt) : '—' }}</dd></div>
               <div><dt>Took</dt><dd>{{ run.ms === null ? '—' : duration(run.ms) }}</dd></div>
               <div><dt>Exit</dt><dd class="mono">{{ run.exitCode === null ? '—' : run.exitCode }}</dd></div>
+              <!-- Who stopped it, when it was not the run's own idea: `quit`,
+                   `reload`, `shutdown` and `stop` are this app's, `signal` is a
+                   kill from outside it. Absent on a run that ended by itself. -->
+              <div v-if="run.canceled && run.stoppedBy"><dt>Stopped by</dt><dd class="mono">{{ run.stoppedBy }}</dd></div>
               <div><dt>Model</dt><dd class="mono">{{ automation?.model || 'the entity’s own' }}</dd></div>
             </dl>
             <div class="td-runmeta">

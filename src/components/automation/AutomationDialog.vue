@@ -404,7 +404,7 @@ onMounted(() =>
       <header class="mo-head">
         <h2 id="automation-t">{{ editing ? 'Edit automation' : 'New automation' }}</h2>
         <p>{{ editing ? 'One save writes every field on this sheet.' : 'A saved turn with a reason to start it.' }}</p>
-        <button class="mo-x" type="button" aria-label="Close" @click="close">
+        <button class="x mo-x" type="button" aria-label="Close" @click="close">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
@@ -634,7 +634,7 @@ onMounted(() =>
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
                 <b>Write an artifact</b>
-                <span>The prompt says where. The run row links to the file it wrote.</span>
+                <span>The prompt says where. The page is written as HTML — the shelf reads Markdown as source.</span>
               </span>
             </button>
           </div>

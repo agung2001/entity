@@ -29,6 +29,10 @@ function standIn(root) {
   fs.writeFileSync(
     fake,
     `#!/bin/sh
+# The app asks a harness for its version once, to decide whether pi takes an MCP
+# extension. That is not a turn, so it must not spend a prompt slot — the counts
+# below are "the Nth prompt this thread sent", not "the Nth process spawned".
+if [ "$1" = "--version" ]; then echo "0.0.0"; exit 0; fi
 n=$(cat "${seq}" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo $n > "${seq}"

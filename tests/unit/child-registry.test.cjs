@@ -121,8 +121,17 @@ test('reapOrphans kills a dead owner\'s children and spares a recycled pid', asy
 
   try {
     const reaped = registry.reapOrphans()
-    assert.equal(reaped.length, 1)
-    assert.equal(reaped[0].pid, orphan.pid)
+    /* Not the count: the reap walks *every* journal in the temp directory, so a
+       worker that finished mid-suite with a child still registered is reaped
+       here too. What this test is about is which of these two it took. */
+    assert.ok(
+      reaped.some((entry) => entry.pid === orphan.pid),
+      'the orphan the dead owner named is reaped',
+    )
+    assert.ok(
+      !reaped.some((entry) => entry.pid === stranger.pid),
+      'the process that does not match its journal is spared',
+    )
 
     assert.equal(await waitFor(() => !registry.isAlive(orphan.pid)), true, 'the orphan is gone')
     assert.equal(registry.isAlive(stranger.pid), true, 'the unrelated process is untouched')

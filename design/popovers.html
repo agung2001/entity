@@ -860,7 +860,7 @@ h1.ds-h1 {
 </section>
 
 <section class="ds-sec">
-  <h2>The rule that breaks <em>DESIGN.md:1322</em></h2>
+  <h2>The rule that breaks <em>DESIGN.md → a popover is never a child of the row it belongs to</em></h2>
   <div class="ds-call ds-call--stop">
     <div><b>A popover is never a child of the row it belongs to.</b> If the panel's DOM node sits inside the row, then the row's <code>overflow: hidden</code> clips it, the row's hover re-fires while you move the mouse into the menu, and the row's click-outside handler closes the menu on the click that was meant to choose an item. Portal it.</div>
   </div>
@@ -879,7 +879,7 @@ h1.ds-h1 {
         <div class="ds-li" style="border:0;padding-left:0"><span class="nm"><b>Siti Rahmawati</b></span><button class="ibtn" aria-label="Row actions" aria-haspopup="menu" aria-expanded="true"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="4" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12" r="1.2"/></svg></button></div>
         <div style="margin-left:120px;width:120px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:4px;font-size:var(--fs-secondary);box-shadow:0 18px 50px rgba(0,0,0,.12)"><div style="padding:5px 7px">Archive</div></div>
       </div>
-      <p>The panel is cut off at the row's edge. This is exactly the bug <code>DESIGN.md:1322</code> was written to stop.</p>
+      <p>The panel is cut off at the row's edge. This is exactly the bug <code>DESIGN.md</code> → <em>a popover is never a child of the row it belongs to</em> was written to stop.</p>
     </div>
   </div>
 </section>
@@ -928,7 +928,7 @@ h1.ds-h1 {
       <tr><td>Trigger inside a scrolling list</td><td>The panel follows the trigger on scroll, or closes. Choose one; do not leave both.</td></tr>
       <tr><td>360&nbsp;px viewport</td><td>A row menu may open as a bottom sheet with the same items. The sheet gets <code>--r-lg</code> on the top corners and a 44&nbsp;px item height.</td></tr>
       <tr><td>Keyboard</td><td>Opens on Enter/Space/ArrowDown, focuses the first item, Arrow keys move, Esc closes and returns focus to the trigger.</td></tr>
-      <tr><td>An item that cannot act</td><td>Not drawn. <code>DESIGN.md:1395</code> — a control that cannot act is not drawn, so do not render a greyed “Delete” for a thread you do not own; render the items you can use.</td></tr>
+      <tr><td>An item that cannot act</td><td>Not drawn. <code>DESIGN.md</code> → a control that cannot act is not drawn, so do not render a greyed “Delete” for a thread you do not own; render the items you can use.</td></tr>
     </tbody>
   </table>
   <div class="ds-call"><div><b>One destructive item, one place.</b> The danger item is last, below the divider, with <code>.row-menu-danger</code>. Never first, never between two neutral items where a fast pointer lands on it.</div></div>

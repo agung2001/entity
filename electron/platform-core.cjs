@@ -16,6 +16,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const workspaces = require('./workspace-store.cjs')
 const entities = require('./entity-store.cjs')
+const memory = require('./memory-store.cjs')
 const localData = require('./local-data.cjs')
 const audit = require('./platform-audit.cjs')
 const pendingClones = require('./pending-clone.cjs')
@@ -114,6 +115,9 @@ function describeEntity(record, name) {
     name: entity.name,
     harness: entity.harness,
     model: entity.model,
+    /* whether this entity's own notes are quoted to its turns; `entity get` is
+       how a run finds out, so it is part of the description */
+    memory: entity.memory,
     dir: entity.dir,
     description: String(entity.frontmatter?.description || entity.summary || '').trim(),
     mark: entity.mark,
@@ -481,6 +485,47 @@ const verbs = {
     }
   },
 
+  /* memory: the entity's own notes, one fact per line */
+
+  'memory.list': (record, name) => {
+    const index = memory.read(record, entityName(name))
+    return { ...index, path: tilde(index.path) }
+  },
+
+  /**
+   * One dated fact. Memory is the entity's own notes, so this is deliberately
+   * *not* a consent path: only instructions get a card (`entity.setInstructions`
+   * and `pending-write`). Forgetting is the exception, handled below.
+   */
+  'memory.add': (record, name, fact, source) => {
+    const safe = entityName(name)
+    const from = String(source ?? '').trim().toLowerCase()
+    if (from && !['you', 'agent', 'learning'].includes(from)) {
+      throw new PlatformError('invalid', 'source must be you, agent or learning.')
+    }
+    const index = memory.add(record, safe, { fact: text(fact, 'fact'), source: from })
+    audit.append(record, { verb: 'memory.add', target: safe, source: from || 'agent' })
+    return { ...index, path: tilde(index.path) }
+  },
+
+  /**
+   * The only sanctioned removal. The archive copy is written before the index is
+   * edited (`memory-store.forget`), so a fact cannot disappear without a record
+   * of the line it was.
+   */
+  'memory.forget': (record, name, fact) => {
+    const safe = entityName(name)
+    const result = memory.forget(record, safe, { fact: text(fact, 'fact') })
+    if (!result.dropped) {
+      throw new PlatformError(
+        'not_found',
+        `No fact in ${safe}'s memory matches that line. Forget is the only sanctioned removal — list first, then pass the exact text of one fact.`,
+      )
+    }
+    audit.append(record, { verb: 'memory.forget', target: safe, archive: result.archive })
+    return { dropped: 1, archive: result.archive }
+  },
+
   /* workspace MCP pool */
 
   'mcp.list': (record) => {
@@ -727,6 +772,9 @@ const POSITIONAL = {
   'entity.setFields': ['name', 'patch'],
   'mcp.add': ['name', 'spec'],
   'mcp.remove': ['name'],
+  'memory.add': ['name', 'fact', 'source'],
+  'memory.forget': ['name', 'fact'],
+  'memory.list': ['name'],
   'skill.create': ['name', 'body', 'description'],
   'skill.attach': ['name', 'harness'],
   'skill.detach': ['name'],

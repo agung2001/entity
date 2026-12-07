@@ -160,10 +160,59 @@ const INSTRUCTION_HTML = [
   '',
   'The sections, in this order:',
   '- a header naming the task and its number, the goal, and the deadline;',
+  /* The row's own plan states the same five headings a task brief does, because
+     it IS the same document: one is read on the shelf beside the row it belongs
+     to, the other inside the row's dialog. A plan that opens with a heading the
+     brief never writes would make two vocabularies for one question. */
+  '- **What this is** — what doing this row makes true, in 2–4 sentences, for',
+  '  someone opening it cold;',
   '- **Done when** — a real checklist;',
   '- **Steps** — an ordered list, each item naming the artefact it produces;',
   '- **Risks and open questions**;',
   '- **Context** — the goal sentence, the date, and where this came from.',
+  '',
+  'Those five headings are the page\'s structure: use them verbatim, in that order.',
+  'A section of your own invention is a heading nobody asked for, and the person',
+  'reading the row gets a page they cannot match against every other row\'s.',
+  '',
+  'Answer with the document only. No markdown fences, no commentary.',
+].join('\n')
+
+/**
+ * The task's **artifact**: the work itself, not a document about it.
+ *
+ * A task brief (above) is a working document — objective, done-when, steps — for
+ * the person doing the task. The artifact a row's brief produces is a different
+ * question: *make the thing*. A brief that says “create a poem about three
+ * islands” produces the poem; one that says “design the settings screen” draws the
+ * screen. It keeps SHARED and DESIGN — it is still a page a person looks at, with a
+ * palette, an icon on every heading and no invented figure — but the five headings
+ * are gone, because a frame around the work is not the work.
+ */
+const INSTRUCTION_DELIVERABLE = [
+  ...SHARED,
+  '',
+  'This page IS the work the brief asks for. Not a plan for it, not a description of',
+  'it: the thing itself. If the brief asks for a poem, the page contains the poem,',
+  'finished. If it asks for a screen, the page draws the screen. If it asks for a',
+  'plan, the page is that plan, complete.',
+  '',
+  'Write ONE complete, self-contained HTML page. Start with `<!doctype html>`.',
+  '',
+  ...PAGE,
+  '',
+  ...DESIGN,
+  '',
+  '',
+  'The page:',
+  '- a header naming the task — the one line that says what this is;',
+  '- **the work**, first and largest, with nothing between the reader and it;',
+  '- after it, only what a person needs to use or judge it: how it was made, what',
+  '  it assumes, what is open. Short. A frame that grows longer than the work has',
+  '  replaced it.',
+  '',
+  'Do not write “here is a poem” and then describe one. Do not write a brief for',
+  'writing it. Whatever the brief asks for, print that.',
   '',
   'Answer with the document only. No markdown fences, no commentary.',
 ].join('\n')
@@ -203,7 +252,7 @@ const INSTRUCTION_GOAL = [
   '  afterwards. Keep it to the changes the plan actually makes.',
   '- **The plan** — a table of the tasks as numbered rows (#1, #2 …), with the due',
   '  date, who it is for, and beside each row two short things: what exists when it',
-  '  is finished, the share of the gap it closes, and what is lost if it is skipped.',
+  '  is finished, and what is lost if it is skipped.',
   '  Take the last line from the row’s priority, using the meanings you are given —',
   '  do not invent a consequence and do not re-judge the priority. Where a row moves',
   '  a signal, say which. Use the rows you were given: do not add a row, drop a row,',
@@ -260,7 +309,7 @@ function rowsOf(tasks, limit = 40) {
       const n = Number(task.seq) > 0 ? `#${task.seq}` : '(no number)'
       return [
         `${n} ${trim(task.title, 300)}`,
-        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}${typeof task.impact === 'number' ? ` · closes ${task.impact}% of the gap` : ''}`,
+        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}`,
       ].join('\n')
     })
     .join('\n')
@@ -321,6 +370,8 @@ async function write({
   task,
   note = '',
   mockup = false,
+  /* true for a row's artifact: the page is the work itself, not a brief about it */
+  deliverable = false,
   context = '',
   level = '',
   emit = () => {},
@@ -328,7 +379,8 @@ async function write({
   const id = String(harness || '').trim()
   if (!id) throw new Error('That task has no entity harness to write with. Nothing was written.')
   const taskNumber = Number(task?.seq) > 0 ? `#${task.seq}` : 'this task'
-  const instruction = mockup ? [INSTRUCTION_HTML, '', ...MOCKUP].join('\n') : INSTRUCTION_HTML
+  const base = deliverable ? INSTRUCTION_DELIVERABLE : INSTRUCTION_HTML
+  const instruction = mockup ? [base, '', ...MOCKUP].join('\n') : base
   const prompt = [
     goalBlock(goal, level),
     '',
@@ -452,6 +504,7 @@ module.exports = {
   goalBlock,
   DESIGN,
   INSTRUCTION_HTML,
+  INSTRUCTION_DELIVERABLE,
   INSTRUCTION_GOAL,
   MAX_CHARS,
 }

@@ -36,8 +36,8 @@ import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import AutomationToast from '@/components/automation/AutomationToast.vue'
+import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
-import GoalBackdrop from '@/components/goal/GoalBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { ARTIFACT_RULE, artifactsInRun } from '@/lib/runlog'
@@ -122,14 +122,34 @@ async function savePrompt() {
 
 const resetPrompt = () => (promptDraft.value = prompt.value)
 
+/* The enhance dialog rewrites this field and nothing else: it runs no turn and
+   writes no record until the prompt's own Save. */
+const enhancing = ref(false)
+
+function onEnhanced({ text }) {
+  promptDraft.value = String(text || '')
+  enhancing.value = false
+  toast('Prompt enhanced — Save to keep it')
+}
+
 /** This automation's own turns: same entity, same prompt. The log is the record. */
-const history = computed(() => {
+const allRuns = computed(() => {
   const entity = record.value?.entity
   if (!entity) return []
-  return runs.history
-    .filter((run) => run.entity === entity && (!run.prompt || run.prompt === prompt.value))
-    .slice(0, 8)
+  return runs.history.filter((run) => run.entity === entity && (!run.prompt || run.prompt === prompt.value))
 })
+const history = computed(() => allRuns.value.slice(0, 8))
+
+/* The hero's level, on the entity page's own arithmetic: there, a conversation is
+   a chapter worth 20 XP and a turn a line worth 10; here the chapter is a run of
+   this automation. Same badge, same track, same three facts — the page a row
+   opens reads like the page its entity opens. */
+const runCount = computed(() => allRuns.value.length)
+const stoppedRuns = computed(() => allRuns.value.filter((run) => run.status === 'canceled').length)
+const experience = computed(() => runCount.value * 20)
+const level = computed(() => Math.floor(experience.value / 100) + 1)
+const levelXp = computed(() => experience.value % 100)
+const levelLabel = computed(() => String(level.value).padStart(2, '0'))
 
 /* The hero wears the hue of the entity it runs as — the same colour its voxel mark
    is, so the two faces on this page agree. */
@@ -140,6 +160,19 @@ const heroColor = computed(() => {
   return colorById(mark.color, mark.custom).hex
 })
 const scheduleSentence = computed(() => previewSentence(record.value?.trigger))
+/* The panel's Last run fact: the clock, then what the run's own exit said. A run
+   this app stopped says `stopped` and never `failed · exit 143` — the number is
+   the signal's, not the model's, and the run dialog names who stopped it. */
+const lastRunFact = computed(() => {
+  const last = record.value?.lastRun
+  if (!last?.at) return 'never ran'
+  const at = clockOf(last.at)
+  if (last.canceled === true) return `${at} · stopped`
+  if (last.ok === false) {
+    return `${at} · failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
+  }
+  return `${at} · ${duration(last.ms)}`
+})
 const scheduleNext = computed(() => firings.value[0] || '')
 const scheduleMeta = computed(() => {
   if (record.value?.blocked) return `${record.value.machine || 'a machine'} is not answering`
@@ -250,7 +283,6 @@ onMounted(() => {
 
 <template>
   <div class="view detail-view automations-stage automations-page automation-view">
-    <GoalBackdrop variant="sky" />
     <div class="entp-bar">
       <button
         class="back"
@@ -322,7 +354,8 @@ onMounted(() => {
         <!-- The entity page's hero, in an automation's words: the face, the name, the
              promise and the facts on one band, with the pixel field sweeping behind
              it. Same component, same dark band, same `--hero` hue as the entity's own
-             mark — so the page a row opens looks like the page its entity opens. -->
+             mark — so the page a row opens looks like the page its entity opens. It
+             is the only motion on this page: a record draws no sky behind itself. -->
         <section class="entp-hero automation-hero" :style="{ '--hero': heroColor }">
           <PixelBackdrop variant="hero" :color="heroColor" :count="16" />
           <div class="entp-hero-inner">
@@ -343,6 +376,40 @@ onMounted(() => {
                 </div>
               </div>
             </header>
+
+            <!-- The entity page's level block, in an automation's words: the badge,
+                 the track, and the two counts behind it. A run is this page's unit
+                 the way a conversation is the entity's. -->
+            <aside
+              class="entp-xp automation-xp"
+              title="Every run of this automation earns experience."
+              :aria-label="`Level ${level}, ${levelXp} of 100 experience. ${runCount} ${runCount === 1 ? 'run' : 'runs'}, ${stoppedRuns} stopped.`"
+            >
+              <div class="entp-lv">
+                <span>LV</span>
+                <b>{{ levelLabel }}</b>
+              </div>
+              <div class="entp-xp-main">
+                <div class="entp-xp-head">
+                  <span>Experience</span>
+                  <b>{{ levelXp }} / 100 XP</b>
+                </div>
+                <div
+                  class="entp-xp-track"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="levelXp"
+                  :aria-valuetext="`${levelXp} of 100 XP to level ${level + 1}`"
+                >
+                  <i :style="{ width: `${levelXp}%` }"></i>
+                </div>
+                <div class="entp-xp-foot">
+                  <span>{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
+                  <span>{{ stoppedRuns }} stopped</span>
+                </div>
+              </div>
+            </aside>
           </div>
         </section>
 
@@ -351,7 +418,24 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Prompt</span>
-                <span class="sm">{{ chars }} chars · {{ readOnly ? 'archived' : 'sent verbatim' }}</span>
+                <span class="pact">
+                  <span class="sm">{{ chars }} chars · {{ readOnly ? 'archived' : 'sent verbatim' }}</span>
+                  <!-- The prompt is a field, so its Enhance sits on the field (see
+                       `docs/design/goals.md`: one dialog, and the composer's own copy
+                       stands down). This page has no composer, so it stands alone. -->
+                  <button
+                    v-if="!readOnly"
+                    class="btn btn-sm automation-enh"
+                    type="button"
+                    :disabled="savingPrompt"
+                    @click="enhancing = true"
+                  >
+                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M8 2.2l1.1 3.1 3.1 1.1-3.1 1.1L8 10.6 6.9 7.5 3.8 6.4l3.1-1.1L8 2.2zM12.4 10.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6z" />
+                    </svg>
+                    Enhance
+                  </button>
+                </span>
               </div>
               <div class="panel-b prompt-b">
                 <MarkdownEditor
@@ -516,7 +600,7 @@ onMounted(() => {
                   <div class="prop">
                     <dt>Last run</dt>
                     <dd class="mono">
-                      {{ record.lastRun ? `${clockOf(record.lastRun.at)} · ${duration(record.lastRun.ms)}` : 'never ran' }}
+                      {{ lastRunFact }}
                     </dd>
                   </div>
                   <div class="prop">
@@ -617,6 +701,19 @@ onMounted(() => {
       :workspace="workspace"
       @close="deleteOpen = false"
       @deleted="onDeleted"
+    />
+
+    <!-- The same dialog the composer and the task dialogs use, in its two-step
+         mode: say how the prompt should read, then confirm the difference site by
+         site. It writes this field only — a run is still started by Run now. -->
+    <PromptEnhanceDialog
+      :open="enhancing"
+      from="automation"
+      :seed="promptDraft"
+      :entity="record?.entity || ''"
+      :scope="record?.name || ''"
+      @apply="onEnhanced"
+      @close="enhancing = false"
     />
 
     <!-- The artifact page as a dialog over the run it was written by: a run's

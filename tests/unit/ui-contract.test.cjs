@@ -215,9 +215,19 @@ test('the turn deadline is a setting the page actually offers', () => {
   assert.match(chat, /turnTimeout\.turnTimeoutMs\(\)/, 'the deadline is not read from the store')
   assert.doesNotMatch(chat, /const HARNESS_TURN_MS/, 'the deadline is a constant again')
 
-  /* the environment still wins, and a refusal may not look like a save */
-  assert.match(backend, /source: 'environment'/, 'the environment case is not reported')
-  assert.match(view, /turn\.editable/, 'the field does not follow the read-only case')
+  /* the silence budgets are the second half of the same sentence, and they are
+     read the same way: once per turn, from the store, never a constant */
+  assert.match(chat, /turnTimeout\.silence\(\)/, 'the silence budgets are not read from the store')
+  assert.doesNotMatch(chat, /const HARNESS_IDLE_MS/, 'the silence clock is a constant again')
+  assert.match(chat, /pendingTool\(\)/, 'the silence clock ignores whether a tool is in flight')
+  assert.match(view, /Stop a silent turn after/, 'no thinking-silence row')
+  assert.match(view, /Stop a waiting tool after/, 'no tool-silence row')
+  assert.match(store, /setIdleMinutes|setToolIdleMinutes/, 'the silence rows never write')
+
+  /* the environment still wins per clock, and a refusal may not look like a save */
+  assert.match(backend, /'environment'/, 'the environment case is not reported')
+  assert.match(backend, /editable: !env/, 'a clock the environment pinned must not stay editable')
+  assert.match(view, /clock\.editable/, 'the fields do not follow the read-only case')
   assert.match(backend, /RANGE_MS/, 'nothing bounds the number')
 })
 
@@ -1760,6 +1770,48 @@ test('the automations pages wear the goals roster band', () => {
   assert.match(month, /<AutomationsCalendar/, 'the month page mounts the shared calendar')
 })
 
+test("an automation's page reads like its entity's, and enhances its prompt in place", () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'AutomationView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
+  const sheet = fs.readFileSync(path.join(SRC, 'styles', 'prompt-enhance.css'), 'utf8')
+
+  /* The hero is the entity page's band, so it carries the entity page's level
+     block — the badge, its track and two counts. A hero that copies the band but
+     not the level is the person's "no lvl indicator". */
+  assert.match(view, /class="entp-xp automation-xp"/, 'the hero carries the level block')
+  assert.match(view, /class="entp-lv"/, 'with the LV badge')
+  assert.match(view, /class="entp-xp-track"[\s\S]{0,120}role="progressbar"/, 'and the XP track')
+  assert.match(view, /const experience = computed\(/, 'the level is derived, never stored')
+  assert.match(view, /runCount\.value \* 20/, "a run is this page's chapter, the way a conversation is the entity's")
+
+  /* One Enhance, on the field it rewrites: the dialog the composer uses, in its
+     two-step mode. Nothing here starts a turn. */
+  assert.match(view, /class="btn btn-sm automation-enh"/, 'the prompt panel offers Enhance')
+  assert.match(view, /<PromptEnhanceDialog[\s\S]{0,260}from="automation"/, 'it reuses the enhance dialog')
+  assert.match(view, /@apply="onEnhanced"/, 'the answer replaces the field')
+  assert.match(view, /function onEnhanced/, 'and is applied, not saved behind the person')
+  assert.match(dialog, /props\.from === 'automation'/, 'the dialog has that mode')
+  assert.match(dialog, /<PickMenu[\s\S]{0,300}icons="entity"/, 'step 1 picks the entity that rewrites')
+  assert.match(dialog, /<SlashComposer/, 'step 1 is the app composer, so / and @ describe the change')
+  assert.match(dialog, /promptDiff\(draft\.value/, 'step 2 is the difference, not a list to read')
+  assert.match(dialog, /v-if="twoStep && !done" class="enhguide"/, 'the guidance belongs to step 1 only')
+  assert.match(dialog, /v-else-if="!twoStep" class="enhadv"/, 'the composer keeps its Advanced disclosure')
+  assert.match(sheet, /\.enhdlg\[data-mode='automation'\]/, 'the diff gets its own width')
+  /* the confirmation is the app's own two-column table, not a second diff */
+  assert.match(dialog, /class="dw-diff"/, 'the diff reuses the shared table')
+  assert.match(dialog, /dw-cell" :data-kind="pair\.leftKind"/, 'left of the pair is the previous prompt')
+  assert.match(dialog, /dw-cell" :data-kind="pair\.rightKind"/, 'right of it is the enhanced one')
+  assert.doesNotMatch(dialog, /class="enhdiff-row"/, 'no second diff markup rides along')
+  assert.match(sheet, /\.enhdiff \.dw-diff/, 'the sheet only sizes the shared table for a dialog')
+  assert.match(sheet, /grid-template-columns: 1fr;/, 'a phone stacks the two columns')
+  assert.match(styles, /\.automations-page \.panel-h \.pact/, 'the prompt\'s verb sits with its metadata')
+
+  /* the run level counts this automation's own turns, not the workspace's */
+  assert.match(view, /allRuns\.value\.slice\(0, 8\)/, 'the log still shows the last eight')
+  assert.match(view, /run\.status === 'canceled'/, 'a stopped run is counted as stopped')
+})
+
 test('the backlog is searchable and names the entity', () => {
   const backlog = fs.readFileSync(path.join(SRC, 'views', 'GoalsBacklogView.vue'), 'utf8')
 
@@ -2011,6 +2063,37 @@ test("a task's source is an attachment, not a second field", () => {
   assert.match(store, /value: text\(raw\?\.value, 1000\)/, 'a token keeps its location, not its data')
 })
 
+test('a forced close is the app\'s `.x`, never a bare `.mo-x`', () => {
+  /* `docs/design/common-mistakes.md`, *a dialog's close X floats over the page's
+     own toolbar*: `.mo-x` is placement only (`position: absolute`), so a button
+     that carries it alone is a browser default box. Three dialogs shipped that
+     way — the enhance sheet, the child-instruction dialog and the automation
+     form — because no test read the class. */
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return walk(full)
+      return entry.name.endsWith('.vue') ? [full] : []
+    })
+  const files = [...walk(SRC), ...walk(path.join(ROOT, 'design'))].filter((file) => !file.includes('node_modules'))
+  const offenders = files.filter((file) => /class="mo-x"/.test(fs.readFileSync(file, 'utf8')))
+  assert.deepEqual(offenders, [], 'every close button is `class="x mo-x"`')
+  assert.match(
+    fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8'),
+    /class="x mo-x"/,
+    'including the enhance sheet',
+  )
+})
+
+test('a sentence under a field is a sentence, not a pill', () => {
+  /* `.hint` is the composer's filter pill (`surfaces.css`): border, radius,
+     mono, pointer. A `<p class="hint">` in a form reads as a dead chip, which is
+     what the enhance sheet's two explanations did. */
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8')
+  assert.doesNotMatch(dialog, /class="hint"/, 'the sheet does not borrow the filter pill')
+  assert.match(dialog, /class="enhhint"/, 'it uses its own sentence')
+})
+
 test('a task can be enhanced in place, once', () => {
   const add = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskDialog.vue'), 'utf8')
   const edit = fs.readFileSync(path.join(SRC, 'components', 'goal', 'TaskEditDialog.vue'), 'utf8')
@@ -2034,8 +2117,13 @@ test('a task can be edited where it is read, and in full from its menu', () => {
   assert.match(edit, /<PickMenu[\s\S]{0,220}?icons="entity"/, 'the entity is the app\'s picker')
   assert.match(edit, /id="taskedit-date"/, 'the edit dialog owns the due date')
   assert.doesNotMatch(edit, /id="taskedit-source"/, 'the source is the composer\'s attachments')
-  /* the title is step 1's composer, so a task can carry `@` and `/` too */
+  /* A task brief is an input that is always there — the title is the app's composer,
+     and so is the brief, because a skill (`/`) and a mention (`@`) describe what to
+     produce as often as a sentence does */
   assert.match(edit, /<SlashComposer[\s\S]{0,400}?label="Task — \/ for a skill, @ to mention"/, 'the title is the shared composer')
+  assert.match(edit, /label="Task brief — \/ for a skill, @ to mention"/, 'and so is the brief')
+  assert.match(edit, /class="t">Task brief</, 'the brief is named, always on screen')
+  assert.match(edit, /class="t">Artifact</, 'and the artifact is its own thing, not the input')
   assert.match(edit, /:show-enhance="false"/, 'the composer does not duplicate the dialog\'s Enhance')
   assert.match(edit, /class="x mo-x"/, 'the close control is the shell\'s')
   assert.match(edit, /role="group" aria-label="Priority"/, 'priority is a group of words, not a code field')
@@ -2502,6 +2590,20 @@ test('a turn that is still running survives a refresh', () => {
   assert.match(store, /settled:\s*\{\}/, 'the store keeps no memory of what it saw settle')
   assert.match(store, /export function markSettled/, 'a settled turn cannot overrule a stale summary')
   assert.match(chat, /markSettled\(id\)/, 'the done event does not record that the turn settled')
+
+  /* A send that arrives while the thread is answering must say so. Returning
+     quietly cleared the composer and left the words nowhere: the view only
+     restores a draft for a falsy result *with* `hub.chat.error` set. */
+  assert.match(
+    store,
+    /isSending\(thread\.id\)\)\s*\{\s*hub\.chat\.error\s*=/,
+    'a refused send says nothing, so the words are lost',
+  )
+  assert.match(store, /already answering/, 'the refusal does not name the reason')
+
+  /* and the turn in flight leaves its steps where a reload can find them */
+  const live = store.match(/thread\.live/) && true
+  assert.ok(live, 'a reload mid-turn paints an empty bubble')
 })
 
 /* A stopped turn still delegated.
