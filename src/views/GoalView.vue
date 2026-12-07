@@ -1271,6 +1271,7 @@ async function archive() {
       <TaskEditDialog
         :open="Boolean(editingTask)"
         :task="editingTask"
+        :goal="goal"
         :entity-options="taskEntityOptions"
         :harness="goal?.harness || agent.harness || ''"
         :agent="agent"
