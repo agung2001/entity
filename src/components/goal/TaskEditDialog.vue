@@ -14,7 +14,7 @@
  * entity is an identity), the date is the same `<input type="date">` the goal's
  * own form uses, and priority/size are the app's words, not codes.
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
@@ -97,6 +97,8 @@ let stopEvents = null
 /* the turn this dialog started, so a second `Plan again` cannot adopt the first
    one's frames */
 let draftId = ''
+/* true while the reader is open over this dialog, so its close re-reads the plan */
+let planOpened = false
 
 const detail = computed(() => written.value || props.task?.detail || null)
 const planBrief = computed(() => detail.value?.brief || null)
@@ -380,12 +382,31 @@ async function copyPlan() {
   }
 }
 
+/**
+ * The plan is opened in the app's artifact reader — which is also its editor: a
+ * text artifact gets the source editor, the save shortcut and "unsaved changes"
+ * there.
+ *
+ * The reader stacks over this dialog instead of replacing it, so closing it comes
+ * back here with the row's other fields intact, and the sections are re-read once
+ * it closes: an edit that saved must not leave the dialog printing yesterday's
+ * page beside a file that already changed.
+ */
 function openPlan() {
   const id = detail.value?.brief?.id
   if (!id) return
-  emit('close')
-  nextTick(() => openArtifactPreview(String(id)))
+  planOpened = true
+  openArtifactPreview(String(id))
 }
+
+watch(
+  () => hub.artifact.open,
+  (open) => {
+    if (open || !planOpened) return
+    planOpened = false
+    readPlan()
+  },
+)
 
 /** The save carries no document: the plan is already a file on the shelf, and
     the row keeps the link. */
@@ -695,7 +716,15 @@ function tokenOfAttachments() {
                   </span>
                   <span class="nm"><b>{{ planName || 'The plan' }}</b><span>artifact · html</span></span>
                   <span class="sp"></span>
-                  <button class="btn btn-sm" type="button" @click="openPlan">Open</button>
+                  <!-- The plan is a document, so it is edited where documents are
+                       edited: the artifact reader has the source editor and Save.
+                       `Plan again` is a new turn, never the way to fix a word. -->
+                  <button
+                    class="btn btn-sm"
+                    type="button"
+                    :title="readonly ? 'Read the plan' : 'Edit the plan in the artifact reader'"
+                    @click="openPlan"
+                  >{{ readonly ? 'Open' : 'Edit' }}</button>
                 </div>
               </div>
               <div class="td-ask">
@@ -704,7 +733,7 @@ function tokenOfAttachments() {
                 </button>
                 <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
                 <span class="sp"></span>
-                <span class="opt">A new plan costs one turn · the old one stays on the shelf</span>
+                <span class="opt">Edit in the reader · a new plan costs one turn</span>
               </div>
             </template>
 
