@@ -609,6 +609,47 @@ function createRpc({
       const next = goalsStore.briefTask({ workspace, id: goal.id, task: task.id, brief })
       return { ...next, taskId: task.id }
     },
+    /* A task's detail: the same turn as its brief, saved as its own artifact and
+       linked from the row. It is never written on create — the turn is the click,
+       and a private goal's plan stays on the personal shelf.
+
+       The prompt is the brief's, unchanged. A plan and a brief answer the same
+       question in the same five sections; a second instruction string would be two
+       documents that drift the first time one is edited. */
+    'goals.detail': async (args) => {
+      const { workspace, goalId, taskId, note = '', harness, model } = args || {}
+      const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
+      if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
+      const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
+      if (!task) throw new Error('That task is not in this goal. Nothing was written.')
+      const answer = await goalBrief.write({
+        workspace,
+        harness,
+        model,
+        goal,
+        task,
+        note,
+        level: goal.level,
+        context: await goalContextFor(goal, 30_000, workspace),
+        emit,
+      })
+      let artifact = artifacts.saveText({ workspace, name: briefName(goal, task), text: answer.text })
+      /* The shelf follows the goal, exactly as a brief's does. */
+      if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
+      const detail = {
+        note,
+        /* who planned it: the row's owner, and the planner as the fallback — the
+           same two names a task brief attributes itself to */
+        by: task.entity || goal.plannedBy || '',
+        harness: answer.harness,
+        at: new Date().toISOString(),
+        brief: { id: artifact.id, format: 'html' },
+      }
+      /* One row, one field — not the whole list from the copy read before the turn:
+         two plans land at once and the last one home would erase the other. */
+      const next = goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail })
+      return { ...next, artifact, taskId: task.id, detail }
+    },
     'goals.image': (args) => goalsStore.image(args),
     'goals.imageSave': (args) => goalsStore.saveImage(args),
     'connector.remove': async (args) => {
