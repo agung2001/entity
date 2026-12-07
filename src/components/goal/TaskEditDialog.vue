@@ -476,9 +476,9 @@ async function copyPlan() {
 /** Editing starts from the words on screen, with the five headings included, so
     the box reads as the document it is. */
 function startPlanEdit() {
-  if (!plannable.value || planTruncated.value) return
+  if (!plannable.value || planTruncated.value || !sections.value.length) return
   planEditError.value = ''
-  planDraft.value = sections.value.length ? planDraftText(sections.value) : plainOf(plan.value)
+  planDraft.value = planDraftText(sections.value)
   editingPlan.value = true
 }
 
@@ -890,7 +890,7 @@ function tokenOfAttachments() {
                 </div>
                 <div class="td-ask">
                   <button
-                    v-if="plannable && !planTruncated"
+                    v-if="plannable && !planTruncated && sections.length"
                     class="btn btn-sm"
                     type="button"
                     title="Change the plan's words — no new turn"
