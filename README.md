@@ -355,7 +355,7 @@ Full command list, ports, test packs and release builds:
 | [Status](docs/status.md) | what "growing" means here, and what is out of scope |
 | [Migrating from Multica](docs/migrating-from-multica.md) | a real 8-agent port, step by step |
 | [README media](docs/assets/README.md) | how the demos and the animated mark are recorded, encoded and checked |
-| [`DESIGN.md`](DESIGN.md) | the interface contract every UI change is held to |
+| [`DESIGN.md`](DESIGN.md) | the interface contract every UI change is held to, and the map to [`docs/design/`](docs/design/) — one file per surface, and the register of mistakes already paid for |
 
 ## License
 

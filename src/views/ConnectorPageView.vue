@@ -169,7 +169,7 @@ const binaryRow = computed(() => {
 const isLynk = computed(() => id.value === 'lynk')
 /* The panel's own read, published upward. The hero states the same three facts the
    cards below it do, and a second `tailscale status --json` would let the two
-   disagree. `null` means "still reading" — never a zero (DESIGN.md:118). */
+   disagree. `null` means "still reading" — never a zero (`DESIGN.md` §3). */
 const tsRead = ref(null)
 const tsTone = computed(() => (tsRead.value?.tone === 'ok' ? 'ok' : tsRead.value?.tone === 'fail' ? 'bad' : 'mute'))
 

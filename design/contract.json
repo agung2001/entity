@@ -1,7 +1,7 @@
 {
-  "$about": "Entity design system — machine-readable shape. Read this for WHAT to write; read DESIGN.md for WHAT IT MUST DO. Executable partner: tests/unit/design-gallery.test.cjs — it reads this file against the pages and the sheets. If this file and a sheet disagree, the sheet is right — fix this file in the same commit.",
+  "$about": "Entity design system — machine-readable shape. Read this for WHAT to write; read DESIGN.md (and its docs/design/ tree) for WHAT IT MUST DO. Executable partner: tests/unit/design-gallery.test.cjs — it reads this file against the pages and the sheets. If this file and a sheet disagree, the sheet is right — fix this file in the same commit.",
   "version": 1,
-  "repo": { "app": "entity", "design_law": "DESIGN.md", "shape": "design/contract.json", "tokens": "src/styles/tokens.css", "cascade": "src/styles/app.css" },
+  "repo": { "app": "entity", "design_law": "DESIGN.md", "design_law_tree": "docs/design/", "shape": "design/contract.json", "tokens": "src/styles/tokens.css", "cascade": "src/styles/app.css" },
   "primitives": [
     {
       "id": "btn",
@@ -116,7 +116,7 @@
       "states": ["closed", "open", "busy", "narrow", "destructive-confirm"],
       "motion": "opacity 0→1, translate(-50%,-48%) scale(.98)→(-50%,-50%) scale(1), 180ms ease",
       "dont": ["a form with three fields and a Save", "a dialog on a reversible action", "the drawer's .scrim", "focus starting on the confirm verb"],
-      "law": "DESIGN.md:821 — a dialog reads as a dialog, and its scrim is not a drawer's"
+      "law": "DESIGN.md → a dialog reads as a dialog, and its scrim is not a drawer's"
     },
     {
       "id": "drawer",
@@ -141,7 +141,7 @@
       "geometry": { "minWidth": "160px", "maxWidth": "260px", "offset": "4px below trigger", "shadow": "0 18px 50px rgba(0,0,0,.12)" },
       "states": ["closed", "open", "flipped-above", "shifted-from-right-edge", "bottom-sheet-at-360"],
       "dont": ["rendering the panel inside the row it belongs to", "a danger item first", "a greyed item for something you cannot do — do not draw it", "a titled group of radios (that is a select)"],
-      "law": "DESIGN.md:1322 — a popover is never a child of the row it belongs to"
+      "law": "DESIGN.md → a popover is never a child of the row it belongs to"
     },
     {
       "id": "row",
@@ -155,7 +155,7 @@
       "geometry": { "height": "44px", "padding": "10px 12px", "mark": "26px" },
       "states": ["default", "hover", "selected", "with menu open", "loading-skeleton", "empty"],
       "dont": ["three buttons per row", "a row under 44px on touch", "a status as a left border", "a six-slot row (that is a card)"],
-      "law": "DESIGN.md:282 — a roster is a table, and a copy is a decision"
+      "law": "docs/design/rosters.md → a roster is a table, and a copy is a decision"
     },
     {
       "id": "table",
@@ -180,7 +180,7 @@
       "geometry": { "tier1": "64px", "tier2": "var(--rail-w, 236px), 190–360", "resize": "7px strip", "head": "56px", "row": "7px 8px, --r-sm" },
       "states": ["tier one only (collapsed)", "tier two open", "current row", "empty", "resizing", "grouped (three bands)", "drawer (≤820)", "tab bar as one horizontal scroller (≤820)"],
       "dont": ["a single 228px column with the destinations and the list in it", "a second rail beside the first", "an accent fill on the current destination", "a phone tab bar that squeezes nine destinations and hides one"],
-      "law": "DESIGN.md:368 — prose gets a rail, an inventory gets the band"
+      "law": "docs/design/rosters.md → prose gets a rail, an inventory gets the band"
     },
     {
       "id": "stage",
@@ -319,7 +319,7 @@
       "geometry": { "sizes": ["16", "18", "24", "26", "34"], "radius": "r-xs at <=24, r-sm above" },
       "states": ["current (accent)", "rest (surface-2)", "app character (--mk, circular)"],
       "dont": ["a photo or a generated face", "an invented brand logo", "a hash-derived colour", "a circle for initials"],
-      "law": "DESIGN.md:264 — a destination's mark is drawn once"
+      "law": "docs/design/rosters.md → a destination's mark is drawn once"
     },
     {
       "id": "skel",

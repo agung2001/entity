@@ -5,9 +5,16 @@ Working notes for anyone — human or agent — changing this repository.
 ## Read `DESIGN.md` first
 
 [`DESIGN.md`](DESIGN.md) is the interface contract: how dialogs are dismissed,
-where keyboard shortcuts live, which mistakes have already been paid for, and
-the checklist for adding a surface or a key. **Read it before any UI change**,
-and update it when you find a new class of bug.
+where keyboard shortcuts live, the loading budget, and the checklist for adding a
+surface or a key. **Read it before any UI change**, and update it when you find a
+new class of bug.
+
+The law for one surface lives in [`docs/design/`](docs/design/) — `rosters.md`,
+`composer.md`, `goals.md`, `threads.md`, `delegation.md`, `artifacts.md`,
+`dashboards.md` — and `common-mistakes.md` is the register of mistakes already
+paid for, by symptom. `DESIGN.md` opens with the map: read this file, then the one
+topic file your change touches. Do not read the whole tree to change one page, and
+do not leave a rule in two files.
 
 The two rules that come up most often:
 
