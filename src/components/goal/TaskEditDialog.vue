@@ -167,9 +167,12 @@ const priorities = PRIORITY_ORDER
 const efforts = Object.entries(EFFORT_WORDS)
 
 const canSave = computed(() => Boolean(title.value.trim()) && !writing.value && !overNote.value)
-/* Planning needs somewhere to write the link: a stored row inside a goal. A draft
-   row has no goal id, so the verb is not drawn rather than drawn dead. */
-const plannable = computed(() => props.stored && Boolean(props.goal?.id) && !props.readonly)
+/* Planning needs a stored row: the plan is written from the row, and the goal it
+   belongs to is read when there is one. A row that stands alone — every task
+   added from the Tasks strip — can be planned too. */
+const plannable = computed(() => props.stored && !props.readonly)
+/* the goal's id, when the row has one: the plan reads it and the band links to it */
+const goalOf = computed(() => String(props.goal?.id || props.task?.goalId || ''))
 /* the section itself: a plan to read, a verb that can run, or the read-only line */
 const hasDetailBlock = computed(() => Boolean(detail.value) || plannable.value || props.readonly)
 const canPlan = computed(() => plannable.value && Boolean(chosenHarness.value) && !overNote.value)
@@ -297,7 +300,7 @@ function onDetailEvent(event) {
 }
 
 async function planDetail() {
-  if (writing.value || !plannable.value || !props.task || !props.goal?.id) return
+  if (writing.value || !plannable.value || !props.task) return
   if (overNote.value) return
   failure.value = null
   steps.value = []
@@ -314,7 +317,7 @@ async function planDetail() {
   const started = Date.now()
   try {
     const answer = await writeTaskDetail(
-      props.goal.id,
+      goalOf.value,
       props.task.id,
       { note: note.value.trim(), harness: chosenHarness.value },
       hub.workspace,
@@ -756,12 +759,14 @@ function tokenOfAttachments() {
                 Plan the detail
               </button>
               <span class="sp"></span>
-              <span class="opt"><b>{{ detailOwner }}</b> · {{ chosenHarness || 'no harness' }} · reads the goal and the row</span>
+              <span class="opt"><b>{{ detailOwner }}</b> · {{ chosenHarness || 'no harness' }} · {{ goalOf ? 'reads the goal and the row' : 'reads the row and your note' }}</span>
             </div>
             <p v-if="plannable && !planBrief && !writing && !failure" class="hint">
               {{ overNote
                 ? 'A note is 1200 characters at most.'
-                : 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.' }}
+                : goalOf
+                  ? 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.'
+                  : 'The note is optional. With none, the plan is written from the row alone.' }}
             </p>
           </div>
         </section>

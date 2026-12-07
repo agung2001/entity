@@ -617,17 +617,29 @@ function createRpc({
        question in the same five sections; a second instruction string would be two
        documents that drift the first time one is edited. */
     'goals.detail': async (args) => {
-      const { workspace, goalId, taskId, note = '', harness, model } = args || {}
-      const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
-      if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
-      const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
-      if (!task) throw new Error('That task is not in this goal. Nothing was written.')
+      const { workspace, goalId = '', taskId, note = '', harness, model } = args || {}
+      const document = goalsStore.read({ workspace })
+      const goal = goalId ? document.goals.find((entry) => entry.id === String(goalId)) : null
+      if (goalId && !goal) throw new Error('That goal is not in this workspace. Nothing was written.')
+      /* A row can stand alone — every task added from the Tasks strip does — and its
+         plan is still written from the row and the note. The goal is what the plan
+         reads, not what it requires. */
+      const task = goal
+        ? goal.tasks.find((entry) => entry.id === String(taskId || ''))
+        : document.tasks.find((entry) => entry.id === String(taskId || ''))
+      if (!task) {
+        throw new Error(
+          goal
+            ? 'That task is not in this goal. Nothing was written.'
+            : 'That task is not in this workspace. Nothing was written.',
+        )
+      }
       /* A `@` in the note is a mention, and a mention is a read: `@orca:project`
          is digested exactly as the planner digests the goal's own sentence, so the
          composer's mention menu is a promise this turn keeps. No mention is no
          context (`digest` answers '' rather than an empty heading). */
       const context = [
-        await goalContextFor(goal, 30_000, workspace),
+        goal ? await goalContextFor(goal, 30_000, workspace) : '',
         await goalDraft.digest(note, []),
       ]
         .filter(Boolean)
@@ -636,28 +648,32 @@ function createRpc({
         workspace,
         harness,
         model,
-        goal,
+        goal: goal || null,
         task,
         note,
-        level: goal.level,
+        level: goal?.level || '',
         context,
         emit,
       })
-      let artifact = artifacts.saveText({ workspace, name: briefName(goal, task), text: answer.text })
-      /* The shelf follows the goal, exactly as a brief's does. */
-      if (goal.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
+      const name = goal ? briefName(goal, task) : `${slug(task.title)}-detail.html`
+      let artifact = artifacts.saveText({ workspace, name, text: answer.text })
+      /* The shelf follows the goal, exactly as a brief's does; a row that stands
+         alone has no goal to follow, so its plan stays on the personal shelf. */
+      if (goal?.privacy === 'workspace') artifact = artifacts.share({ workspace, id: artifact.id })
       const detail = {
         note,
         /* who planned it: the row's owner, and the planner as the fallback — the
            same two names a task brief attributes itself to */
-        by: task.entity || goal.plannedBy || '',
+        by: task.entity || goal?.plannedBy || '',
         harness: answer.harness,
         at: new Date().toISOString(),
         brief: { id: artifact.id, format: 'html' },
       }
       /* One row, one field — not the whole list from the copy read before the turn:
          two plans land at once and the last one home would erase the other. */
-      const next = goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail })
+      const next = goal
+        ? goalsStore.detailTask({ workspace, id: goal.id, task: task.id, detail })
+        : goalsStore.taskUpdate({ workspace, id: task.id, detail })
       return { ...next, artifact, taskId: task.id, detail }
     },
     'goals.image': (args) => goalsStore.image(args),

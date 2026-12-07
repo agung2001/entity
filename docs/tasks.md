@@ -84,7 +84,9 @@ A row can carry a plan — the answer to *what does doing this mean*, written fo
 somebody who is about to do it. It is the same document a task brief is: five fixed
 sections (`What this is · Steps · Done when · Risks and open questions · Context`),
 written by one harness turn in `electron/goal-brief.cjs`, saved as an artifact and
-linked from the row.
+linked from the row. It works for a goal's row and for a task that stands alone; a
+standalone row's plan is written from the row and the note, because there is no
+goal to read.
 
 - **The note is optional.** Anything the row does not already say — the cutover
   window, the services involved, the thing that went wrong last time — goes in one
