@@ -2426,13 +2426,10 @@
 }
 
 /* the optional note: the question the plan answers, in the app's composer — so
-   a skill (`/`) and a mention (`@`) reach the turn, not just prose */
+   a skill (`/`) and a mention (`@`) reach the turn, not just prose. Its box, its
+   padding and its text size are the goals composer's own scale, inherited. */
 .taskedit .td-note {
   display: block;
-}
-.taskedit .td-note .slash-input {
-  min-height: 54px;
-  font-size: var(--fs-small);
 }
 /* a box the turn owns: it takes no typing while the plan is being written */
 .taskedit .td-note .cm[data-disabled='1'] {
