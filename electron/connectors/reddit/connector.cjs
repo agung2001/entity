@@ -3,12 +3,13 @@
  *
  * A subreddit is not a setting, it is the address: every listing on Reddit answers
  * `.rss`, so `https://www.reddit.com/r/<name>/hot.rss` is the whole of it. `r/indonesia`
- * is where this ships, not what it is — `/r/worldnews/`, `/r/technology/`, a small
- * local subreddit: the same feed, another address, edited on the connector page.
+ * is where the preset starts, not what it is — `/r/worldnews/`, `/r/technology/`, a
+ * small local subreddit: the same feed, another address, added as a source in
+ * Settings → News.
  *
- * Whatever the name, this row fills **General**: `www.reddit.com` is not
+ * Whatever the name, this source fills **General**: `www.reddit.com` is not
  * `trends.google.com`, so `news-store`'s `isTrends()` sends its rows to the news tab.
- * Nothing about it is special-cased in the fetcher — it goes through the same 8 s /
+ * Nothing about it is special-cased in the fetcher — it goes through the same 15 s /
  * 512 kB / HTML-refused path as a feed somebody pasted.
  */
 module.exports = {

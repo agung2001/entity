@@ -17,8 +17,11 @@
 
    The material is the shell's: `.cxn-search`, `.seg`, `.seg-toggle`, `.dsh-skel`,
    `.dsh-wait`, `.dsh-jump`, `.news-none` and the `.sk-tabs` strip are shipped and
-   are only placed here. The `nv-` classes draw what this page alone has — the
-   banner, the card, the toggle's ring and the pager.
+   are only placed here. The header is the index pages' own — `.ent-hero`,
+   `.ent-crest`, `.ent-strip`/`.ent-facts` and `.ent-meter` from
+   `entities-page.css` — so News opens the way Entities, Skills and Machines do.
+   The `nv-` classes draw what this page alone has — the card, the toggle's ring
+   and the pager.
 
    Everything that is not `nv-` is scoped under `.news-band`: `.row`, `.panel`,
    `.src`, `.lead` and their kin are names other pages also use, and an unscoped
@@ -30,83 +33,9 @@
    Dark is the default rule and light is the override, the direction
    `backdrops.css` writes its own material in. */
 
-/* ── the banner ─────────────────────────────────────────────────────────────
-   `.entp-hero`'s material with `--hero` swapped for `--accent`: the hero is the
-   app's, and a news page has no character of its own to dress in. It keeps the
-   column's reading measure, because it is content and not chrome. Dark is the
-   default rule; light is the override, as `backdrops.css` writes its own. */
-.nv-banner {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  margin: 0 0 18px;
-  padding: 22px 24px;
-  border: 1px solid color-mix(in oklab, var(--accent) 28%, #263022);
-  border-radius: var(--r-lg);
-  background:
-    radial-gradient(85% 120% at 16% 0%, color-mix(in oklab, var(--accent) 14%, #0a0e09), transparent 66%),
-    linear-gradient(120deg, #0a0d09, #0d120b 58%, #090b08);
-  color: #f6f2dd;
-  box-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 color-mix(in oklab, #fff 8%, transparent);
-}
-:root:not([data-theme='dark']) .nv-banner {
-  border-color: color-mix(in oklab, var(--accent) 34%, var(--border));
-  background:
-    radial-gradient(72% 95% at 10% 0%, color-mix(in oklab, var(--accent) 24%, #fff), transparent 62%),
-    radial-gradient(48% 80% at 96% 100%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 70%),
-    linear-gradient(120deg, #fffdf8, #fff8ec 54%, #fffdf9);
-  color: var(--ink);
-  box-shadow:
-    0 18px 50px color-mix(in oklab, var(--accent) 10%, transparent),
-    inset 0 1px 0 color-mix(in oklab, #fff 70%, transparent);
-}
-/* `.pxbg--hero`'s light-mode child rules are already global in `backdrops.css`
-   (`:root:not([data-theme='dark']) .pxbg--hero …`), so they are not copied
-   here: the field is the same field, on a floor of the same family. */
-.nv-banner-in {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  min-width: 0;
-}
-.nv-mark {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  margin-top: 2px;
-}
-.nv-id {
-  min-width: 0;
-}
-/* The eyebrow wears the accent, but only 30 % of it: at the hero's 48 % it
-   measured 3.70:1 on this floor's warmest corner — under AA for a 9 px mono
-   label. 30 % is 5.24:1 there. */
-.nv-eyebrow {
-  flex-wrap: wrap;
-  margin: 0 0 4px;
-  color: color-mix(in oklab, var(--accent) 30%, var(--ink-2));
-}
-.nv-eyebrow .st {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ok);
-}
-/* The h1 and the sub carry no colour of their own: the banner's own ink is
-   `--ink` on the light floor and `#f6f2dd` on the dark one, and both inherit. */
-.nv-id h1 {
-  margin: 0;
-  font-family: var(--font);
-  font-size: var(--fs-h1);
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1.05;
-}
+/* A feed's own summary line, still used by the trend page (`nvi-lede`). The hero
+   this page used to draw is gone — it wears `.ent-hero`, the index pages' own
+   cabinet — so only the prose rule survives here. */
 .nv-sub {
   margin: 8px 0 0;
   max-width: 76ch;
@@ -147,21 +76,6 @@
   cursor: not-allowed;
 }
 
-/* ── which feeds this tab reads · one line, above the bar ─────────────────── */
-.dsh-from {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-  margin: 0 0 10px;
-  font-size: var(--fs-secondary);
-  color: var(--muted);
-}
-.dsh-from b {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-
 /* The page's inline verb. A `<button>`, not a span with a role: Enter and Space
    are then the platform's problem, not this sheet's. */
 .dsh-jump {
@@ -189,182 +103,82 @@
   outline-offset: 2px;
 }
 
-/* ── the body: the feed, and a named filter panel beside it ───────────────────
-   Two columns on a wide band: the rows get everything the panel does not need.
-   The feed is first in the DOM, so the story comes first in the tab order and the
-   page stays a reader with controls attached; the panel sits to its right, and at
-   ≤1000px `order` lifts it above the feed where there is no room beside it. */
+/* The one fact that is a place rather than a value: a link that reads as the
+   value it replaces, with the same ink and the same one-pixel rule the page's
+   other inline verbs wear. `font: inherit` keeps the `.ent-facts dd` step instead
+   of pulling a paragraph size into the strip. */
+.nv-factlink {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+.nv-factlink:hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.nv-factlink:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+
+/* ── the body ───────────────────────────────────────────────────────────────
+   One column: the filters moved into `.ent-tool` above (the entities index's
+   toolbar), so the reader gets the band's whole width and the page has no rail
+   to keep in step with the lead story. */
 .news-band .body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 252px;
-  gap: 26px;
-  align-items: start;
+  display: block;
 }
 .news-band .feed {
   min-width: 0;
 }
 
-/* ── the aside ────────────────────────────────────────────────────────────────
-   One panel per question: what am I looking at, and which feeds are in it. A
-   panel is a labelled box, not a borderless stack, because there is no second
-   column to hide that these controls are one instrument. */
-.news-band .aside {
-  display: grid;
-  gap: 14px;
-  align-content: start;
+/* The toolbar: the entities `.ent-tool` above the rows, with a feed picker that
+   stays one control however many feeds the workspace reads. */
+.nv-tool {
+  margin: 0 0 18px;
 }
-.news-band .panel {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
-}
-.news-band .panel-k {
+.nv-feedsel {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 9px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.news-band .panel-k .count {
-  margin-left: auto;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink-2);
-  font-variant-numeric: tabular-nums;
-}
-.news-band .aside .cxn-search {
-  margin: 0 0 12px;
-}
-/* The order, as a fact: General's order is the store's and there is no control
-   to change it, so the panel states it instead of drawing a dead toggle. */
-.news-band .order {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  color: var(--ink-2);
-}
-/* The read clock: what the last read was and when the next one is due. Mono,
-   because it is two timestamps and not a sentence. */
-.news-band .clock {
-  display: grid;
-  gap: 3px;
-  font-family: var(--mono);
-  font-size: var(--fs-meta);
-  color: var(--muted);
-}
-.news-band .panel .clock {
-  margin: 8px 0 0;
-}
-.news-band .clock b {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.news-band .clock .dsh-jump {
-  font-size: var(--fs-meta);
-}
-
-/* The feed rows: the shipped three states of a chip, laid out as named rows so
-   the count has a column and a long name has somewhere to ellipsise. */
-.news-band .sources {
-  display: grid;
-  gap: 1px;
-  margin: 0 0 4px;
-}
-.news-band .source {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 30px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--ink-2);
-  font-size: var(--fs-secondary);
-  text-align: left;
-  cursor: pointer;
-}
-.news-band .source:hover {
-  background: color-mix(in oklab, var(--ink) 5%, transparent);
-  color: var(--ink);
-}
-.news-band .source[aria-pressed='true'] {
-  background: var(--bg);
-  color: var(--ink);
-  font-weight: 500;
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-.news-band .source .dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--border-strong);
-}
-.news-band .source .dot[data-on='1'] {
-  background: var(--ok);
-}
-.news-band .source .dot[data-bad='1'] {
-  background: var(--danger);
-}
-.news-band .source .nm {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: 260px;
 }
-.news-band .source .n {
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-/* A feed the read could not answer keeps its row and says `failed` in words; it
-   is a `<span>`, so Tab walks past a control that does nothing. */
-.news-band .source[aria-disabled='true'] {
-  color: var(--muted);
-  cursor: not-allowed;
-}
-.news-band .source[aria-disabled='true'] .n {
-  color: var(--danger);
-}
-.news-band .source:focus-visible {
-  outline: 2px solid var(--field-edge);
-  outline-offset: 2px;
-}
-
-/* The one verb that clears a filter, and the mode switch, on one line. */
-.news-band .panel-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-.news-band .clear {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+.nv-feedsel select {
+  width: 100%;
+  height: 34px;
+  padding: 0 28px 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   background: var(--bg);
   color: var(--ink);
-  font-size: var(--fs-secondary);
-  font-weight: 500;
+  font: inherit;
+  font-family: var(--font);
+  font-size: var(--fs-small);
   cursor: pointer;
 }
-.news-band .clear:hover {
-  background: var(--surface-2);
+.nv-feedsel select:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
-.news-band .clear .n {
+/* A phone gets the field's width, like the search field and the segments above it. */
+@container newsband (max-width: 700px) {
+  .nv-feedsel {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .nv-feedsel select {
+    height: 44px;
+  }
+}
+.nv-clear .n {
   padding: 0 4px;
   border-radius: var(--r-pill);
   background: var(--accent);
@@ -982,25 +796,16 @@
    Container-relative, measured on the band rather than the window: the rail is
    not this page's, and the bar above it keeps the app's own 820 px rule.
 
-   At 1000 the two-column body is the first thing to go: a 252px panel beside a
-   feed whose headline measure was under 300px is a panel that has eaten the page.
-   The aside becomes a band above the feed, and the feed rows become pills.
+   At 1000 the row's track narrows, the lead's title steps down a rung and the
+   wide card floor is the first thing to give. The toolbar above the rows keeps
+   its own folding (`entities-page.css`): the search takes a line, then the
+   segments, then the count, then the view switch.
 
-   At 900 the title steps down and the card floor drops so 736 still holds two
-   columns. At 640 the phone layout lands: the lead loses its padding, the age
-   folds under the headline and the tile and title step down a rung. At 560 the
-   tab strip drops its note and the pager stacks. */
+   At 900 the card floor drops so 736 still holds two columns. At 640 the phone
+   layout lands: the lead loses its padding, the age folds under the headline and
+   the tile and title step down a rung. At 560 the tab strip drops its note and
+   the pager stacks. */
 @container newsband (max-width: 1000px) {
-  .news-band .body {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .news-band .aside {
-    order: -1;
-  }
-  .news-band .panel {
-    padding: 10px;
-  }
   .news-band .lead-title {
     font-size: var(--fs-h4);
   }
@@ -1008,37 +813,9 @@
     grid-template-columns: 32px minmax(0, 1fr) 84px;
     gap: 11px;
   }
-  /* One horizontal band: the sources scroll sideways as pills, and the count
-     stays on the row's own line rather than costing a second line. */
-  .panel--sources {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
-    align-items: center;
-  }
-  .panel--sources .panel-k {
-    grid-column: 1 / -1;
-    margin-bottom: 0;
-  }
-  .news-band .sources {
-    grid-auto-flow: column;
-    grid-auto-columns: max-content;
-    overflow-x: auto;
-    gap: 6px;
-  }
-  .news-band .source {
-    height: 30px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-pill);
-    background: var(--bg);
-  }
 }
 
 @container newsband (max-width: 900px) {
-  .nv-id h1 {
-    font-size: var(--fs-h3);
-  }
   .nv-grid {
     gap: 12px;
     grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
@@ -1048,19 +825,6 @@
 /* The phone: the age folds under the headline, the tile and the title step down
    one rung, and the lead loses its padding. Every value is the mockup's. */
 @container newsband (max-width: 640px) {
-  .nv-banner {
-    padding: 16px;
-  }
-  .nv-banner-in {
-    gap: 12px;
-  }
-  .nv-mark {
-    width: 34px;
-    height: 34px;
-  }
-  .nv-id h1 {
-    font-size: var(--fs-h3);
-  }
   .news-band .lead {
     padding: 13px;
     gap: 13px;
@@ -1132,17 +896,10 @@
   }
 }
 
-/* A pointer that cannot be precise gets a bigger box: a 30px feed row and a 26px
-   toggle cell are fine for a mouse and under a thumb's floor. Scoped to this band,
-   so Connectors keeps the shipped geometry. */
+/* A pointer that cannot be precise gets a bigger box: a 26px toggle cell is fine
+   for a mouse and under a thumb's floor. Scoped to this band, so Connectors keeps
+   the shipped geometry. */
 @media (pointer: coarse) {
-  .news-band .source {
-    height: 36px;
-    padding: 0 13px;
-  }
-  .news-band .clear {
-    min-height: 36px;
-  }
   .news-band .lead {
     min-height: 36px;
   }
@@ -1168,11 +925,20 @@
   }
 }
 
+/* Two container names, one box: the page's own `newsband` rules below, and
+   `entpage` so the shared `.ent-hero` / `.ent-meter` breakpoints in
+   `entities-page.css` fold on this page's measure exactly as they do on the
+   entities index. A `@container entpage` query only needs a name, not the page. */
 .news-band {
   display: flex;
   flex-direction: column;
   container-type: inline-size;
-  container-name: newsband;
+  container-name: newsband entpage;
+}
+/* The hero and the strip end above the tab strip; `skill.css`'s strip has no top
+   margin of its own because every other page puts a card above it. */
+.news-band > .sk-tabs {
+  margin-top: 18px;
 }
 
 /* Nothing here animates that carries no information — and nothing animates at
@@ -1184,5 +950,107 @@
   .nv-card,
   .nv-seg button {
     transition: none;
+  }
+}
+
+/* ── the pictures ─────────────────────────────────────────────────────────────
+   A feed may attach a picture to an item (`news-store.cjs` reads
+   `media:thumbnail`, `media:content`, an image enclosure, Atom's enclosure link,
+   `itunes:image`, or the first `<img>` inside `content:encoded`). Where one exists
+   it takes the card's band, the lead's right column and the row's first column;
+   where it does not, the feed's mark stays exactly as it was. Nothing reserves a
+   picture a feed did not send, so a mixed page still reads as one grid.
+
+   The row drops its mark for a photograph because the first column answers "which
+   story" — and a 58×34 crop answers it sooner than a 16 px glyph. The feed's name
+   is still printed beside the headline, so the mark is never the only signal. */
+.nv-thumb {
+  display: block;
+  flex: none;
+  aspect-ratio: 16 / 9;
+  margin: -14px -15px 11px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.nv-thumb img,
+.news-band .lead-thumb img,
+.news-band .row .src-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The lead's second column: as tall as the headline beside it, so a one-line and a
+   three-line lead both look deliberate rather than half-empty. */
+.news-band .lead[data-thumb='1'] {
+  grid-template-columns: minmax(0, 1fr) 232px;
+  gap: 18px;
+}
+.news-band .lead-thumb {
+  display: block;
+  align-self: stretch;
+  min-height: 96px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+/* The row keeps `.src`'s border, radius and slot; only its shape changes, so the
+   hover rule and the 58 px rhythm are still one declaration. */
+.news-band .row[data-thumb='1'] {
+  grid-template-columns: 58px minmax(0, 1fr) 92px;
+}
+.news-band .row .src-thumb {
+  width: 58px;
+  height: 34px;
+  padding: 0;
+  overflow: hidden;
+}
+
+@container newsband (max-width: 1000px) {
+  .news-band .row[data-thumb='1'] {
+    grid-template-columns: 56px minmax(0, 1fr) 84px;
+  }
+  .news-band .row[data-thumb='1'] .src-thumb {
+    width: 56px;
+    height: 32px;
+  }
+}
+
+@container newsband (max-width: 900px) {
+  .news-band .lead[data-thumb='1'] {
+    grid-template-columns: minmax(0, 1fr) 200px;
+  }
+}
+
+/* The phone: the lead's picture takes the top of the band and the row's takes the
+   mark's own 30 px square, so neither costs a track the text cannot spare. */
+@container newsband (max-width: 640px) {
+  .news-band .lead[data-thumb='1'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+  .news-band .lead-thumb {
+    order: -1;
+    width: 100%;
+    min-height: 0;
+    max-height: 200px;
+    aspect-ratio: 16 / 9;
+  }
+  .news-band .row[data-thumb='1'] {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .news-band .row[data-thumb='1'] .src-thumb {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@container newsband (max-width: 560px) {
+  /* the card's padding at this width is `12px 13px 11px` — the bleed follows it */
+  .nv-thumb {
+    margin: -12px -13px 10px;
   }
 }

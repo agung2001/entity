@@ -7,6 +7,7 @@ import WorkspaceArtifactsView from '@/views/WorkspaceArtifactsView.vue'
 import WorkspaceMembersView from '@/views/workspace/WorkspaceMembersView.vue'
 import SkillsView from '@/views/SkillsView.vue'
 import ConnectorsView from '@/views/ConnectorsView.vue'
+import NewsSettingsView from '@/views/NewsSettingsView.vue'
 import MachinesView from '@/views/MachinesView.vue'
 import WorkspaceTransferView from '@/views/WorkspaceTransferView.vue'
 import { hub, roleById, toast } from '@/stores/hub'
@@ -23,7 +24,7 @@ import { activeWorkspace, updateWorkspace } from '@/stores/workspaces'
 const router = useRouter()
 const route = useRoute()
 const current = computed(() => activeWorkspace.value)
-const TABS = ['general', 'members', 'skills', 'connectors', 'machines', 'chats', 'artifacts', 'transfer', 'activity']
+const TABS = ['general', 'members', 'skills', 'connectors', 'news', 'machines', 'chats', 'artifacts', 'transfer', 'activity']
 const tab = ref(TABS.includes(String(route.query.tab)) ? String(route.query.tab) : 'general')
 
 /* The tab is part of the URL, so a link can land on Activity and Back works. */
@@ -98,13 +99,13 @@ async function save(members) {
 </script>
 
 <template>
-  <!-- Machines and Connectors are lists that open a detail pane, so they are drawn
-     with the detail measure rather than the narrow settings column: a five-column
-     roster beside a reading rail would have ~178px for its identity. Both carry
-     `.detail-view` and pay no gutter of their own — the bar and the sections
-     inside them pad themselves. Every other settings tab keeps the narrow
+  <!-- Machines, Connectors and News are lists that open a detail pane, so they are
+     drawn with the detail measure rather than the narrow settings column: a
+     five-column roster beside a reading rail would have ~178px for its identity.
+     All three carry `.detail-view` and pay no gutter of their own — the bar and the
+     sections inside them pad themselves. Every other settings tab keeps the narrow
      `.view` measure. -->
-  <div :class="tab === 'machines' || tab === 'connectors' ? 'view detail-view' : 'view'">
+  <div :class="tab === 'machines' || tab === 'connectors' || tab === 'news' ? 'view detail-view' : 'view'">
     <div v-if="tab === 'general'" class="acct-page ws-page">
       <form class="acct-card" @submit.prevent="save()">
         <div class="acct-card-head">
@@ -175,6 +176,7 @@ async function save(members) {
 
     <SkillsView v-else-if="tab === 'skills'" embedded />
     <ConnectorsView v-else-if="tab === 'connectors'" embedded />
+    <NewsSettingsView v-else-if="tab === 'news'" />
     <MachinesView v-else-if="tab === 'machines'" embedded />
     <WorkspaceChatsView v-else-if="tab === 'chats'" />
     <WorkspaceArtifactsView v-else-if="tab === 'artifacts'" />

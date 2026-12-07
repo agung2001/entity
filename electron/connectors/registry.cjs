@@ -65,12 +65,12 @@ const FOLDERS = [
   'github',
   'youtrack',
   'lynk',
-  /* The three credentialless feeds News reads. They are connectors like the rest —
-     a row with a URL and no credential — so they install, list and uninstall with
-     the same verbs; nothing here resolves a mention or answers a call. Kept last
-     because none is something a workspace attaches on purpose on day one: a person
-     installs the one they want to read. `entity-releases` is the exception a new
-     workspace gets for free — the app's own release notes. */
+  /* The three credentialless feeds. They are **not connectors any more**: a URL has
+     no credential, so a source is set in Settings → News and its row lives in
+     `news-sources.json`. The descriptors stay listed for the one thing that is still
+     theirs — Google Trends' `routing` vocabulary, so "what's trending" is answered
+     from the workspace's own read — and for the preset addresses the add sheet
+     offers. None resolves a mention or answers a call. */
   'google-trends',
   'reddit',
   'entity-releases',

@@ -308,6 +308,13 @@ the browser has a product colour and it is the one thing that reads as Chrome at
   --mk-ground: #4285f4;
   --mk-ink: #fff;
 }
+/* RSSHub's own plate is the pale orange of its mark's ground, and the dot is the red
+   that mark knocks out of it — so the mono drawing keeps the brand's two colours
+   instead of a fourth grey knockout. */
+.ct-mk[data-mk='rsshub'] {
+  --mk-ground: #ffd6a6;
+  --mk-ink: #ff2900;
+}
 /* The ground, only where a brand is set: a custom row's tile is its initial, and it
    keeps the neutral tile and the neutral letter it always had. */
 .ct-mk[data-mk][data-brand='1'] {
