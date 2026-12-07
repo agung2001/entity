@@ -273,6 +273,16 @@ function stampTidy(record, name, at) {
   return read(record, name)
 }
 
+/** A file's text, or '' when it is not there: absence is an empty memory. */
+function textOf(file) {
+  return readText(file)
+}
+
+/** The facts in an index, or in a body a tidy-up proposed. */
+function factsOf(text) {
+  return parseFacts(linesOf(text))
+}
+
 /** Append lines to a topic file, verbatim and once each. */
 function appendTopic(record, name, topic, lines) {
   const file = topicPath(record, name, topic)
@@ -321,6 +331,8 @@ module.exports = {
   archivePath,
   tidyPath,
   safeName,
+  textOf,
+  factsOf,
   read,
   add,
   forget,
