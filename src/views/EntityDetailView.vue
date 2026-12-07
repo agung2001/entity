@@ -35,6 +35,7 @@ import {
   togglePreferredSkill,
 } from '@/stores/entities'
 import { colorById, markFor } from '@/composables/entityMark'
+import { call } from '@/composables/localBridge'
 import { harnesses, loadHarnesses, loadModels, modelHints, pickableHarnesses } from '@/stores/harnesses'
 
 /**
@@ -261,6 +262,119 @@ function onDocumentClick(event) {
 
 const learnOpen = ref(false)
 
+/* ── memory ──────────────────────────────────────────────────────────
+   The index a turn loads: `<ws>/memories/<name>.md`. Read through the same call
+   table as everything else, and written only through the memory verbs — this
+   page never assembles a path or a line itself. */
+const memory = reactive({
+  loading: true,
+  error: '',
+  facts: [],
+  lines: 0,
+  omitted: 0,
+  topics: [],
+  tidy: null,
+  path: '',
+})
+const forgetTarget = ref(null)
+const forgetError = ref('')
+const memoryBusy = ref('')
+/* one night, not one hour: a tidy-up that ran yesterday evening is not due at
+   breakfast, and "due" has to mean something a person can predict */
+const TIDY_EVERY_MS = 24 * 60 * 60 * 1000
+
+const tidyDue = computed(() => {
+  if (!memory.tidy?.at) return true
+  const at = Date.parse(memory.tidy.at)
+  return !Number.isFinite(at) || Date.now() - at > TIDY_EVERY_MS
+})
+const tidyLine = computed(() => {
+  if (!memory.facts.length) return 'tidy waits for a day with new facts'
+  if (!memory.tidy?.at) return 'tidy is due'
+  return tidyDue.value ? `tidy is due · last ran ${memory.tidy.at.slice(0, 10)}` : `tidy ran ${memory.tidy.at.slice(0, 10)}`
+})
+/* A fact that only points at a topic file: `… lessons: memory/release.md`. The
+   chip is a label, not a link — opening the topic needs a `memory.read` verb and
+   the brief's rpc list has none.
+   ponytail: the ceiling is a fact whose text names a file; the upgrade path is a
+   `memory.read` handler and an artifact-viewer route, not a second path here. */
+const MEMORY_FILE = /(?:memory|memories)\/(?:[a-z0-9-]+\/)?[a-z0-9][a-z0-9-]*\.md/i
+const topicChip = (fact) => MEMORY_FILE.exec(String(fact?.text || ''))?.[0] || ''
+
+async function loadMemory() {
+  if (!agent.value || !hub.workspace) {
+    memory.loading = false
+    return
+  }
+  memory.loading = true
+  memory.error = ''
+  try {
+    const data = await call('memory.list', { workspace: hub.workspace, name: agent.value.name })
+    memory.facts = data?.facts || []
+    memory.lines = data?.lines || 0
+    memory.omitted = data?.omitted || 0
+    memory.topics = data?.topics || []
+    memory.tidy = data?.tidy || null
+    memory.path = data?.path || ''
+  } catch (error) {
+    memory.error = error?.message || 'The memory file could not be read.'
+  } finally {
+    memory.loading = false
+  }
+}
+
+function closeForget() {
+  if (memoryBusy.value === 'forget') return
+  forgetTarget.value = null
+  forgetError.value = ''
+}
+
+function openForget(fact) {
+  forgetError.value = ''
+  forgetTarget.value = fact
+}
+
+/* forgetting is the one carded memory action: a line a person gave the entity can
+   read as a standing rule, so it goes only after the words are on screen. The
+   archive copy is written by the store, before the line is removed. */
+async function forgetFact() {
+  const fact = forgetTarget.value
+  if (!fact || memoryBusy.value || !agent.value) return
+  memoryBusy.value = 'forget'
+  forgetError.value = ''
+  try {
+    await call('memory.forget', { workspace: hub.workspace, name: agent.value.name, fact: fact.text })
+    forgetTarget.value = null
+    await loadMemory()
+    toast(`Forgot one fact — the line is in the archive`)
+  } catch (error) {
+    forgetError.value = error?.message || 'That fact could not be forgotten.'
+  } finally {
+    memoryBusy.value = ''
+  }
+}
+
+async function tidyMemory() {
+  if (memoryBusy.value || !agent.value) return
+  memoryBusy.value = 'tidy'
+  memory.error = ''
+  try {
+    await call('memory.tidy', { workspace: hub.workspace, name: agent.value.name })
+    await loadMemory()
+    toast(`${agent.value.name}'s memory tidied`)
+  } catch (error) {
+    memory.error = error?.message || 'The tidy-up failed. Nothing was changed.'
+  } finally {
+    memoryBusy.value = ''
+  }
+}
+
+useDialogDismiss({
+  active: () => Boolean(forgetTarget.value),
+  close: closeForget,
+  guard: () => memoryBusy.value === 'forget',
+})
+
 async function onLearned() {
   await loadEntities(hub.workspace)
   toast(`${agent.value?.name || 'Entity'} instructions updated`)
@@ -270,8 +384,13 @@ onMounted(() => {
   ensureChats()
   loadHarnesses().catch(() => {})
   loadModels(form.harness).catch(() => {})
+  loadMemory().catch(() => {})
   document.addEventListener('click', onDocumentClick)
 })
+
+/* a different entity is a different memory, and an entity that is renamed is a
+   different file: reload on the name, not only on mount */
+watch(() => agent.value?.name, () => loadMemory().catch(() => {}))
 
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 
@@ -475,6 +594,93 @@ async function copyPath() {
               </span>
             </div>
           </section>
+
+          <section class="entp-sec mem">
+            <div class="entp-sec-head">
+              <h2>Memory</h2>
+              <span class="n">{{ memory.facts.length }} facts · cap 200</span>
+              <span class="entp-path mono" :title="memory.path">{{ memory.path || `memories/${agent.name}.md` }}</span>
+            </div>
+            <p class="mem-note">Notes to consult, not orders — loaded into every turn.</p>
+
+            <template v-if="!memory.loading">
+              <div v-for="fact in memory.facts" :key="fact.line" class="mem-row">
+                <span class="mem-date">{{ fact.date }}</span>
+                <span class="mem-text">
+                  <span v-if="topicChip(fact)" class="mem-filechip">{{ topicChip(fact) }}</span>
+                  {{ fact.text }}
+                </span>
+                <span class="mem-side">
+                  <span class="mem-source" :data-from="fact.source">{{ fact.source }}</span>
+                  <button class="mem-forget" type="button" :aria-label="`Forget: ${fact.text}`" @click="openForget(fact)">forget</button>
+                </span>
+              </div>
+              <div v-if="memory.omitted > 0" class="mem-more">
+                {{ memory.omitted }} more {{ memory.omitted === 1 ? 'line' : 'lines' }} in MEMORY.md were not loaded.
+              </div>
+              <div v-if="!memory.facts.length && !memory.error" class="mem-empty">
+                <b>Nothing remembered yet.</b>
+                <p>
+                  {{ agent.name }} writes its first fact the moment one is worth keeping — a rule you gave it, or a
+                  lesson a turn paid for.
+                </p>
+                <button class="btn btn-sm" type="button" @click="chat">Open chat</button>
+              </div>
+              <p v-if="memory.error" class="mem-error">{{ memory.error }}</p>
+              <div class="mem-foot">
+                <span>
+                  <i :class="{ late: tidyDue && memory.facts.length > 0 }"></i>{{ tidyLine }}
+                </span>
+                <span class="sp">
+                  <button
+                    class="mem-link"
+                    type="button"
+                    :disabled="memoryBusy === 'tidy' || !memory.facts.length"
+                    @click="tidyMemory"
+                  >
+                    {{ memoryBusy === 'tidy' ? 'tidying…' : 'tidy up now' }}
+                  </button>
+                </span>
+              </div>
+            </template>
+          </section>
+
+          <div class="scrim" :data-open="forgetTarget ? '1' : '0'" @click="closeForget"></div>
+          <div
+            class="modal modal-narrow confirm-modal"
+            :data-open="forgetTarget ? '1' : '0'"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="memory-forget-title"
+            aria-describedby="memory-forget-body"
+          >
+            <header class="mo-head">
+              <div>
+                <p class="eyebrow">Memory</p>
+                <h2 id="memory-forget-title">Forget this fact?</h2>
+              </div>
+              <button class="x mo-x" type="button" aria-label="Close" :disabled="memoryBusy === 'forget'" @click="closeForget">
+                <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5">
+                  <path d="M2 2l8 8M10 2l-8 8" />
+                </svg>
+              </button>
+            </header>
+            <div class="mo-body">
+              <p id="memory-forget-body" class="confirm-lead">
+                {{ agent.name }} stops loading it from the next turn. The line goes to
+                <span class="mono">memories/{{ agent.name }}/archive.md</span> word for word, so it can be put back.
+              </p>
+              <p v-if="forgetTarget" class="prompt-retry-quote">{{ forgetTarget.text }}</p>
+              <p v-if="forgetTarget" class="mem-quote-meta">{{ forgetTarget.date }} · from: {{ forgetTarget.source }}</p>
+              <p v-if="forgetError" class="confirm-error">{{ forgetError }}</p>
+            </div>
+            <footer class="mo-foot">
+              <button class="btn" type="button" :disabled="memoryBusy === 'forget'" @click="closeForget">Keep it</button>
+              <button class="btn btn-danger" type="button" :disabled="memoryBusy === 'forget'" @click="forgetFact">
+                {{ memoryBusy === 'forget' ? 'Forgetting…' : 'Forget' }}
+              </button>
+            </footer>
+          </div>
 
           <section class="entp-sec">
             <StartFromShelf

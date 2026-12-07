@@ -51,6 +51,7 @@ const remoteSync = require('./remote-sync.cjs')
 const threadMetadata = require('./thread-metadata.cjs')
 const usage = require('./usage.cjs')
 const learning = require('./learn.cjs')
+const memoryTidy = require('./memory-tidy.cjs')
 const suggestions = require('./suggest.cjs')
 const enhancement = require('./enhance.cjs')
 const backups = require('./backup-store.cjs')
@@ -1061,6 +1062,13 @@ function createRpc({
       platformData('memory.add', { workspace, name, fact, source }),
     'memory.forget': ({ workspace, name, fact }) =>
       platformData('memory.forget', { workspace, name, fact }),
+    /* The panel's "tidy up now" is a person's click, so it may write without a
+       card — but it still runs the one-shot review first and lands the proposal
+       through `apply`, which re-reads the index and refuses if it moved. */
+    'memory.tidy': async ({ workspace, name, chats } = {}) => {
+      const proposal = await memoryTidy.review({ workspace, name, scope: { chats } })
+      return memoryTidy.apply({ workspace, name, ...proposal })
+    },
 
     /* The renderer never sends a path: the main process knows where its own ssh
        config is, so a page can only reveal that one file. */
