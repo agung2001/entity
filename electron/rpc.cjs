@@ -652,6 +652,8 @@ function createRpc({
         task,
         /* the brief is what the person asked for, in their own words */
         note: brief,
+        /* a row's artifact is the work itself, not a brief about the work */
+        deliverable: true,
         level: goal?.level || '',
         context,
         emit,

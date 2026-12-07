@@ -90,8 +90,12 @@ A task row has two things, and they are separate on purpose.
   The ceiling is 1200 characters, refused at the box and at Save.
 - **The artifact** — is what a turn made from that brief: one HTML page,
   `electron/goal-brief.cjs`'s writer, saved on the artifact shelf and linked from the
-  row as `detail`. The row keeps `{ note, by, harness, at, brief }` — the brief it
-  answered, who wrote it, and an id — never the page.
+  row as `detail`. It is **the work itself, not a plan about it**: a brief that asks
+  for a poem produces the poem, one that asks for a screen draws the screen
+  (`INSTRUCTION_DELIVERABLE`, which keeps the page's design rule and drops the
+  brief's five headings — a frame around the work is not the work). The row keeps
+  `{ note, by, harness, at, brief }` — the brief it answered, who wrote it, and an
+  id — never the page.
 
 `Plan the artifact` is the step between them: one harness turn, a streamed step, a
 clock, `Stop`, and a failure that names the harness and keeps the brief. It is never

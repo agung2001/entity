@@ -178,6 +178,45 @@ const INSTRUCTION_HTML = [
   'Answer with the document only. No markdown fences, no commentary.',
 ].join('\n')
 
+/**
+ * The task's **artifact**: the work itself, not a document about it.
+ *
+ * A task brief (above) is a working document — objective, done-when, steps — for
+ * the person doing the task. The artifact a row's brief produces is a different
+ * question: *make the thing*. A brief that says “create a poem about three
+ * islands” produces the poem; one that says “design the settings screen” draws the
+ * screen. It keeps SHARED and DESIGN — it is still a page a person looks at, with a
+ * palette, an icon on every heading and no invented figure — but the five headings
+ * are gone, because a frame around the work is not the work.
+ */
+const INSTRUCTION_DELIVERABLE = [
+  ...SHARED,
+  '',
+  'This page IS the work the brief asks for. Not a plan for it, not a description of',
+  'it: the thing itself. If the brief asks for a poem, the page contains the poem,',
+  'finished. If it asks for a screen, the page draws the screen. If it asks for a',
+  'plan, the page is that plan, complete.',
+  '',
+  'Write ONE complete, self-contained HTML page. Start with `<!doctype html>`.',
+  '',
+  ...PAGE,
+  '',
+  ...DESIGN,
+  '',
+  '',
+  'The page:',
+  '- a header naming the task — the one line that says what this is;',
+  '- **the work**, first and largest, with nothing between the reader and it;',
+  '- after it, only what a person needs to use or judge it: how it was made, what',
+  '  it assumes, what is open. Short. A frame that grows longer than the work has',
+  '  replaced it.',
+  '',
+  'Do not write “here is a poem” and then describe one. Do not write a brief for',
+  'writing it. Whatever the brief asks for, print that.',
+  '',
+  'Answer with the document only. No markdown fences, no commentary.',
+].join('\n')
+
 const INSTRUCTION_GOAL = [
   ...SHARED,
   '',
@@ -331,6 +370,8 @@ async function write({
   task,
   note = '',
   mockup = false,
+  /* true for a row's artifact: the page is the work itself, not a brief about it */
+  deliverable = false,
   context = '',
   level = '',
   emit = () => {},
@@ -338,7 +379,8 @@ async function write({
   const id = String(harness || '').trim()
   if (!id) throw new Error('That task has no entity harness to write with. Nothing was written.')
   const taskNumber = Number(task?.seq) > 0 ? `#${task.seq}` : 'this task'
-  const instruction = mockup ? [INSTRUCTION_HTML, '', ...MOCKUP].join('\n') : INSTRUCTION_HTML
+  const base = deliverable ? INSTRUCTION_DELIVERABLE : INSTRUCTION_HTML
+  const instruction = mockup ? [base, '', ...MOCKUP].join('\n') : base
   const prompt = [
     goalBlock(goal, level),
     '',
@@ -462,6 +504,7 @@ module.exports = {
   goalBlock,
   DESIGN,
   INSTRUCTION_HTML,
+  INSTRUCTION_DELIVERABLE,
   INSTRUCTION_GOAL,
   MAX_CHARS,
 }
