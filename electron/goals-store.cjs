@@ -113,13 +113,7 @@ function tokenOf(raw) {
   }
 }
 
-/** Pareto: the share of the gap one row closes, 0–100. `null` is "not set",
-    which is not 0 — a row nobody costed is not a row worth nothing. */
-function impactOf(value) {
-  const n = NUM(value)
-  return n === null ? null : Math.max(0, Math.min(100, Math.round(n)))
-}
-
+/* ── the task's brief and plan ────────────────────────────────────────── */
 /** The task's brief is a reference, never the document: the file lives on the
     artifact shelf, and the task keeps the id, the format and when it was made.
 
@@ -267,10 +261,7 @@ function taskOf(raw, { goalId = '', origin = '' } = {}) {
     /* the signal this row moves, by id — the gate against cosmetic work. Empty
        is allowed and is the honest answer for a row that is just tidying. */
     signal: text(raw.signal, 80),
-    /* Pareto: the share of the metric gap this row closes, 0–100. The plan is
-       asked for a steep curve — a vital few carrying most of it — so an even
-       spread is a finding, not a distribution. */
-    impact: impactOf(raw.impact),
+    /* a reference to the shelf, never the document */
     brief: briefOf(raw.brief),
     /* the row's plan, beside its brief rather than instead of it: the detail is
        the reasoning, the brief is the document a person works from */
@@ -875,7 +866,7 @@ function taskAdd({ workspace, task } = {}) {
 }
 
 /** Patch one loose task: the fields its own row dialog asks for. */
-function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, impact, signal, detail } = {}) {
+function taskUpdate({ workspace, id, title, priority, date, entity, effort, token, done, signal, detail } = {}) {
   const document = readDocument(workspace)
   const at = document.tasks.findIndex((task) => task.id === String(id || ''))
   if (at < 0) throw refusal('That task is not in this workspace.', 'not_found')
@@ -892,11 +883,10 @@ function taskUpdate({ workspace, id, title, priority, date, entity, effort, toke
   if (entity !== undefined) row.entity = text(entity, 200)
   if (effort !== undefined) row.effort = EFFORTS.includes(String(effort)) ? String(effort) : ''
   /* A verb that rebuilds a row from its own argument list loses every field it
-     does not name: the dialog offers Impact (and, on a goal's row, the signal it
-     moves), so a loose task's patch has to carry both or Save drops them — and
-     `detail`, which is the link the plan wrote and the dialog Save would erase. */
+     does not name: the dialog offers the signal it moves, so a loose task's patch
+     has to carry it or Save drops it — and `detail`, which is the link the plan
+     wrote and the dialog Save would erase. */
   if (signal !== undefined) row.signal = text(signal, 80)
-  if (impact !== undefined) row.impact = impactOf(impact)
   /* the row dialog carries the first attachment as its source; a loose task has
      no other way to keep one */
   if (token !== undefined) row.token = tokenOf(token)

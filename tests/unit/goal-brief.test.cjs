@@ -316,8 +316,9 @@ test('the plan proposes signals, metrics, and which row moves which', () => {
   assert.match(instruction, /never a guess dressed as a measurement/, 'no invented numbers')
   assert.match(instruction, /"baseline", the number today/, 'a metric is a comparison: today')
   assert.match(instruction, /"target", the number when the goal is complete/, 'and when it is done')
-  assert.match(instruction, /"impact": the share of the gap/, 'each row states its share of the gap')
-  assert.match(instruction, /roughly 80% of the total impact in the top rows|80%/, 'and the plan is asked for a vital few')
+  /* A row no longer states a share of the gap: priority is the ranking, and a second
+     number for the same judgement was a scale nobody could keep honest. */
+  assert.doesNotMatch(instruction, /"impact"/, 'no per-row share to fill in')
   assert.match(instruction, /the outcome, not the work/, 'the summary starts with the outcome')
 
   /* the mapping is mechanical, so a model cannot smuggle a dangling claim */

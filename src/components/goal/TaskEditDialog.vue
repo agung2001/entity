@@ -22,7 +22,6 @@ import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { EFFORT_WORDS, PRIORITY_ORDER, day, lateBy, numberOf, priorityMeaning, priorityWord } from '@/lib/goals'
 import { hub, openArtifactPreview, ago } from '@/stores/hub'
-import { pickableHarnesses, loadHarnesses } from '@/stores/harnesses'
 import { writeTaskDetail } from '@/stores/goals'
 
 const props = defineProps({
@@ -56,7 +55,6 @@ const priority = ref('normal')
 const entity = ref('')
 const effort = ref('')
 const signal = ref('')
-const impact = ref('')
 const date = ref('')
 /* The title composer's attachments are the task's context, and the first one is
    its source — which is why this dialog has no separate Source field. */
@@ -83,7 +81,17 @@ const copied = ref(false)
    turn — reading only the prop would leave the dialog showing "no plan yet"
    over a plan that just landed. */
 const written = ref(null)
-const chosenHarness = ref(String(props.harness || ''))
+/* The plan is the entity's, not a harness pick: the row's owner (or the goal's
+   planner) writes it, and the harness is whatever that entity runs on. A harness
+   chosen here would be a second voice for one row; `TaskBriefDialog` makes the
+   same call the same way. */
+const planBy = computed(() => String(entity.value || props.goal?.plannedBy || props.agent?.name || ''))
+const author = computed(() => {
+  const name = planBy.value
+  if (!name) return props.agent?.name ? props.agent : null
+  return hub.agents.find((entry) => entry.name === name) || null
+})
+const planHarness = computed(() => String(author.value?.harness || props.harness || ''))
 let clock = 0
 let stopEvents = null
 /* the turn this dialog started, so a second `Plan again` cannot adopt the first
@@ -155,14 +163,6 @@ const stateWord = computed(() => {
   return 'no plan yet'
 })
 
-const harnessOptions = computed(() =>
-  pickableHarnesses.value.map((item) => ({
-    id: item.id,
-    label: item.label,
-    meta: item.installed ? 'installed' : 'not found',
-  })),
-)
-
 const priorities = PRIORITY_ORDER
 const efforts = Object.entries(EFFORT_WORDS)
 
@@ -175,10 +175,10 @@ const plannable = computed(() => props.stored && !props.readonly)
 const goalOf = computed(() => String(props.goal?.id || props.task?.goalId || ''))
 /* the section itself: a plan to read, a verb that can run, or the read-only line */
 const hasDetailBlock = computed(() => Boolean(detail.value) || plannable.value || props.readonly)
-const canPlan = computed(() => plannable.value && Boolean(chosenHarness.value) && !overNote.value)
+const canPlan = computed(() => plannable.value && Boolean(planHarness.value) && !overNote.value)
 /* whose turn it is when the note is empty: the row's owner, defaulting to the
    goal's planner, which is who the detail attributes the plan to */
-const detailOwner = computed(() => String(entity.value || props.goal?.plannedBy || 'the planner'))
+const detailOwner = computed(() => String(planBy.value || 'the planner'))
 const footerWhy = computed(() => {
   if (props.readonly) return 'Read only · nothing is written from here.'
   if (writing.value) return 'A plan is a turn · the row is not saved while it runs.'
@@ -190,13 +190,6 @@ const number = computed(() => numberOf(props.task))
 const late = computed(() => lateBy(props.task?.date))
 const dueLine = computed(() => (props.task?.date ? `due ${day(props.task.date)}` : 'no date'))
 const source = computed(() => attachments.value[0] || null)
-/* the bar is drawn from the claim, so a row nobody costed draws an empty track
-   rather than a guess */
-const impactPercent = computed(() => {
-  const n = Number(impact.value)
-  return impact.value === '' || !Number.isFinite(n) ? 0 : Math.max(0, Math.min(100, Math.round(n)))
-})
-
 useDialogDismiss({
   active: () => props.open,
   close: () => emit('close'),
@@ -217,7 +210,6 @@ watch(
     title.value = String(props.task.title || '')
     priority.value = String(props.task.priority || 'normal')
     signal.value = String(props.task.signal || '')
-    impact.value = typeof props.task.impact === 'number' ? String(props.task.impact) : ''
     entity.value = String(props.task.entity || '')
     effort.value = String(props.task.effort || '')
     date.value = String(props.task.date || '')
@@ -236,10 +228,6 @@ watch(
     plan.value = ''
     planError.value = ''
     copied.value = false
-    chosenHarness.value = String(props.harness || '')
-    /* the failure state offers a second harness, so the picker's rows are read
-       once when the dialog opens rather than on the failure */
-    if (!pickableHarnesses.value.length) loadHarnesses().catch(() => {})
     readPlan()
   },
   { immediate: true },
@@ -319,7 +307,7 @@ async function planDetail() {
     const answer = await writeTaskDetail(
       goalOf.value,
       props.task.id,
-      { note: note.value.trim(), harness: chosenHarness.value },
+      { note: note.value.trim(), harness: planHarness.value },
       hub.workspace,
     )
     if (draftId !== mine) return
@@ -334,7 +322,7 @@ async function planDetail() {
   } catch (problem) {
     if (draftId !== mine) return
     failure.value = {
-      harness: chosenHarness.value || 'the harness',
+      harness: planHarness.value || 'the harness',
       message: problem?.message || 'The harness answered nothing usable.',
       seconds: Math.max(1, Math.round((Date.now() - started) / 1000)),
     }
@@ -372,7 +360,7 @@ function stop() {
   stopEvents = null
   steps.value = []
   failure.value = {
-    harness: chosenHarness.value || 'the harness',
+    harness: planHarness.value || 'the harness',
     message: 'You stopped waiting. A turn already in flight may still land its plan on the shelf; the row is otherwise unchanged.',
     seconds: Math.max(1, Math.round(seconds.value)),
   }
@@ -392,12 +380,6 @@ async function copyPlan() {
   }
 }
 
-/** A second harness is the failure state's other exit: changing it here changes
-    the next turn, not this one. */
-function adoptHarness(id) {
-  chosenHarness.value = String(id || '')
-}
-
 function openPlan() {
   const id = detail.value?.brief?.id
   if (!id) return
@@ -415,7 +397,6 @@ function save() {
     title: next,
     priority: priority.value,
     signal: signal.value,
-    impact: impact.value === '' ? null : Number(impact.value),
     entity: entity.value,
     effort: effort.value,
     date: date.value,
@@ -556,28 +537,6 @@ function tokenOfAttachments() {
               </dd>
             </div>
 
-            <div class="td-prop">
-              <dt><label for="task-impact">Impact</label></dt>
-              <dd>
-                <!-- Pareto, by the row's own claim: how much of the gap to the number
-                     this one closes. Empty is "not costed", which is not 0. -->
-                <span class="td-impact">
-                  <input
-                    id="task-impact"
-                    v-model="impact"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="5"
-                    placeholder="—"
-                    aria-label="Share of the gap this row closes, in percent"
-                  />
-                  <span class="u">% of the gap{{ impact === '' ? ' · not claimed' : '' }}</span>
-                  <span class="td-bar" aria-hidden="true"><i :style="{ width: `${impactPercent}%` }"></i></span>
-                </span>
-              </dd>
-            </div>
-
             <div v-if="signals.length" class="td-prop">
               <dt><label for="task-signal">Moves</label></dt>
               <dd>
@@ -697,7 +656,9 @@ function tokenOfAttachments() {
               <span class="opt">Nothing is written until the plan lands</span>
             </div>
 
-            <!-- the failure: which harness, what it answered, how long, and two exits -->
+            <!-- the failure: which harness answered, what it said, how long; one exit.
+                 The turn belongs to the entity, so "try another harness" is not an
+                 exit this dialog can offer — Retry runs it again as the same voice. -->
             <template v-if="failure && !writing">
               <div class="td-stop" role="alert">
                 <div>
@@ -710,14 +671,8 @@ function tokenOfAttachments() {
               </div>
               <div class="td-ask">
                 <button class="btn btn-sm btn-primary" type="button" @click="planDetail">Retry</button>
-                <PickMenu
-                  v-if="plannable"
-                  head="Try another harness"
-                  icons="harness"
-                  :options="harnessOptions"
-                  :model-value="chosenHarness"
-                  @update:model-value="adoptHarness"
-                />
+                <span class="sp"></span>
+                <span class="opt">{{ detailOwner }} still writes it</span>
               </div>
             </template>
 
@@ -759,14 +714,18 @@ function tokenOfAttachments() {
                 Plan the detail
               </button>
               <span class="sp"></span>
-              <span class="opt"><b>{{ detailOwner }}</b> · {{ chosenHarness || 'no harness' }} · {{ goalOf ? 'reads the goal and the row' : 'reads the row and your note' }}</span>
+              <span class="opt"><b>{{ detailOwner }}</b> · {{ goalOf ? 'reads the goal and the row' : 'reads the row and your note' }}</span>
             </div>
             <p v-if="plannable && !planBrief && !writing && !failure" class="hint">
-              {{ overNote
-                ? 'A note is 1200 characters at most.'
-                : goalOf
-                  ? 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.'
-                  : 'The note is optional. With none, the plan is written from the row alone.' }}
+              {{
+                overNote
+                  ? 'A note is 1200 characters at most.'
+                  : !planHarness
+                    ? `${detailOwner} has no harness to write with — give the row an entity, or set one on the goal.`
+                    : goalOf
+                      ? 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.'
+                      : 'The note is optional. With none, the plan is written from the row alone.'
+              }}
             </p>
           </div>
         </section>

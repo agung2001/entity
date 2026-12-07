@@ -209,7 +209,7 @@ const INSTRUCTION_GOAL = [
   '  afterwards. Keep it to the changes the plan actually makes.',
   '- **The plan** — a table of the tasks as numbered rows (#1, #2 …), with the due',
   '  date, who it is for, and beside each row two short things: what exists when it',
-  '  is finished, the share of the gap it closes, and what is lost if it is skipped.',
+  '  is finished, and what is lost if it is skipped.',
   '  Take the last line from the row’s priority, using the meanings you are given —',
   '  do not invent a consequence and do not re-judge the priority. Where a row moves',
   '  a signal, say which. Use the rows you were given: do not add a row, drop a row,',
@@ -266,7 +266,7 @@ function rowsOf(tasks, limit = 40) {
       const n = Number(task.seq) > 0 ? `#${task.seq}` : '(no number)'
       return [
         `${n} ${trim(task.title, 300)}`,
-        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}${typeof task.impact === 'number' ? ` · closes ${task.impact}% of the gap` : ''}`,
+        `   due: ${trim(task.date, 10) || 'no date'} · for: ${trim(task.entity, 200) || 'unassigned'} · effort: ${trim(task.effort, 20) || 'not set'} · ${task.done ? 'done' : 'open'}`,
       ].join('\n')
     })
     .join('\n')

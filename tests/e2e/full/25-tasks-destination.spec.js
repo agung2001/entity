@@ -222,24 +222,6 @@ test.describe('Tasks — the backlog', () => {
     await expect(page).not.toHaveURL(/goal=|q=|late=/)
     expect(await rows(page).filter({ hasText: 'E2E-' }).count()).toBeGreaterThan(1)
   })
-
-  /**
-   * The row dialog offers Impact on a standalone task ("how much of the gap this
-   * row closes"), so the field has to survive the Save that the same dialog
-   * offers. ENTITY-91 fixed the loose-task verb, which dropped it.
-   */
-  test('an impact typed on a standalone task survives Save', async ({ page }) => {
-    const title = `E2E-IMPACT-${Date.now()}`
-    await addTask(page, title)
-
-    await editRow(page, title)
-    await editDialog(page).getByLabel('Share of the gap this row closes, in percent').fill('70')
-    await editDialog(page).getByRole('button', { name: 'Save task' }).click()
-    await expect(editDialog(page)).toHaveCount(0)
-
-    await row(page, title).getByRole('button', { name: `Edit “${title}”` }).click()
-    await expect(editDialog(page).getByLabel('Share of the gap this row closes, in percent')).toHaveValue('70')
-  })
 })
 
 test.describe('Tasks — the month', () => {

@@ -74,9 +74,9 @@ Two doors, and they are not two designs of the same form:
 
 A row is edited in **`TaskEditDialog`**, opened by clicking its title. It writes that
 one task: no other row is re-dated and no planning turn is spent. Its fields are the
-task's own — title, priority, effort, impact, the signal it moves (on a goal that
-declares signals), entity, due — plus the source, which is the first attachment in
-the title's composer rather than a second field.
+task's own — title, priority, effort, the signal it moves (on a goal that declares
+signals), entity, due — plus the source, which is the first attachment in the
+title's composer rather than a second field.
 
 ## The detail
 
@@ -136,7 +136,7 @@ function, so a field means the same thing in either home.
 | `title`, `priority`, `effort`, `date`, `entity` | what the row asks for, and who it is for |
 | `done`, `doneAt` | one boolean and the day it became true; an un-tick clears the day, and re-ticking a done row keeps the day it was finished |
 | `goalId`, `origin` | which goal wrote the row (`''` for a loose one), and where it came from — `manual`, `goal`, `chat`, `connector`. Provenance is not a filter |
-| `signal`, `impact` | which of the goal's signals the row claims to move, and the share of the gap it closes |
+| `signal` | which of the goal's signals the row claims to move |
 | `token`, `brief` | where it came from (a file, a connector read) and its brief, as a reference to the shelf — never the document |
 | `detail` | the row's plan: `{ note, by, harness, at, brief }` — the note that produced it and an id on the shelf, never the page. `null` when there is none |
 | `locked` | the planner's pin: a locked row survives a re-draft, a re-plan and a plan conversation |
@@ -170,11 +170,12 @@ Both defects found against the first release of the destination are closed, and
 `tests/e2e/full/25-tasks-destination.spec.js` asserts each one rather than
 expected it to fail:
 
-- **ENTITY-91** — a standalone task's **Impact** was offered by its row dialog and
-dropped by the loose-task write, so the field reopened empty. `goals.taskUpdate`
-now names `impact` and `signal` and normalises them exactly as `taskOf` does, which
-is what the goal-owned path already got by replacing the whole task list. A field
-a control can set is in every verb that can save that control's row.
+- **ENTITY-91** — a field the row dialog offered was dropped by the loose-task
+write, so it reopened empty. `goals.taskUpdate` now names every field that dialog
+still has — the signal a row moves among them — and normalises each exactly as
+`taskOf` does, which is what the goal-owned path already got by replacing the whole
+task list. A field a control can set is in every verb that can save that control's
+row.
 - **ENTITY-92** — on a phone the agenda row could not be opened, so the month's only
 readable reading was inert apart from the tick. `TaskRow` now draws a `compact`
 row's title as a button when `editable` (the same door the table's row uses), and

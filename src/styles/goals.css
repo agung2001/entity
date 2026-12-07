@@ -2222,47 +2222,6 @@
 .taskedit .td-props .seg {
   max-width: 100%;
 }
-.taskedit .td-impact {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.taskedit .td-impact input {
-  width: 58px;
-  height: 31px;
-  padding: 0 7px;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  font-family: var(--mono);
-  font-size: var(--fs-small);
-  color: var(--ink);
-  text-align: right;
-}
-.taskedit .td-impact input::placeholder {
-  color: var(--muted);
-}
-.taskedit .td-impact input:focus-visible {
-  outline: none;
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.taskedit .td-impact .u {
-  font-size: var(--fs-micro);
-  color: var(--muted);
-}
-.taskedit .td-bar {
-  width: 96px;
-  height: 4px;
-  border-radius: var(--r-2xs);
-  background: var(--border);
-  overflow: hidden;
-}
-.taskedit .td-bar i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
 /* `PickMenu` is still the app's entity selector: full width in the value track
    is the property list's own rhythm, not the dialog's old 248 px column */
 .taskedit .td-pick {

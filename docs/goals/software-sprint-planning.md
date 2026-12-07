@@ -37,19 +37,19 @@ Title `Checkout reliability sprint`. The sentence, exactly as typed:
 
 ### Step 2
 
-`goals.draft` answers with seven rows, numbered in the order the work has to happen. The
-impact column is what the plan claims, not a forecast: the first three rows carry 70% of
-the gap, which is the "vital few" shape the instruction asks for.
+`goals.draft` answers with seven rows, numbered in the order the work has to happen.
+The priority column is the ranking — most rows Critical or Major, because the outcome
+does not happen without them — and there is no second number for the same judgement.
 
-| # | Task | Priority | Entity | Effort | Due | Closes |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | A retried capture reuses the first order instead of writing a second | Critical | Ada | Medium | 9 Apr | 30% |
-| 2 | A refund shows in the queue within two minutes of the request | Critical | Ada | Large | 15 Apr | 25% |
-| 3 | The payment tests pass 20 runs in a row in CI | Critical | Avery | Medium | 12 Apr | 15% |
-| 4 | Support sees the last 50 capture attempts and how each ended | Major | Ada | Small | 17 Apr | 12% |
-| 5 | The order page prints the retry count beside the order id | Major | Blake | Small | 20 Apr | 10% |
-| 6 | The release checklist names the two payment flags a sprint can change | Normal | Avery | Small | 23 Apr | 5% |
-| 7 | The Blocked column has one rule for a row to leave it | Minor | Blake | Small | 24 Apr | 3% |
+| # | Task | Priority | Entity | Effort | Due |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A retried capture reuses the first order instead of writing a second | Critical | Ada | Medium | 9 Apr |
+| 2 | A refund shows in the queue within two minutes of the request | Critical | Ada | Large | 15 Apr |
+| 3 | The payment tests pass 20 runs in a row in CI | Critical | Avery | Medium | 12 Apr |
+| 4 | Support sees the last 50 capture attempts and how each ended | Major | Ada | Small | 17 Apr |
+| 5 | The order page prints the retry count beside the order id | Major | Blake | Small | 20 Apr |
+| 6 | The release checklist names the two payment flags a sprint can change | Normal | Avery | Small | 23 Apr |
+| 7 | The Blocked column has one rule for a row to leave it | Minor | Blake | Small | 24 Apr |
 
 It also proposed the two halves the rows hang on:
 
