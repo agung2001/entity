@@ -455,16 +455,25 @@ export function lastRunText(record, now = new Date()) {
         : `${DAY_MONTH.format(when)} ${clockOf(when)}`
   /* The receipt is the good outcome: this run was late, and it ran. Without it a
      09:08 run on a 07:00 automation reads as a schedule change. */
-  if (Number.isFinite(Date.parse(last.caughtUpFrom || ''))) {
-    return { when: stamp, detail: `caught up ${clockOf(last.caughtUpFrom)}`, caught: true }
-  }
+  const caughtUp = Number.isFinite(Date.parse(last.caughtUpFrom || ''))
+    ? `caught up ${clockOf(last.caughtUpFrom)}`
+    : ''
   /* a cause is the record's own answer (`skipped`) or the window's (`too_old`)
      winning over `ok · 41 s`: the cell says what did not happen yet. */
   if (owed?.cause) return { when: stamp, detail: `missed · ${MISSED_WORDS[owed.cause]}`, late: true }
-  const detail = last.ok === false
-    ? `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
-    : `ok · ${duration(last.ms)}`
-  return { when: stamp, detail }
+  /* A run this app stopped is not a failure — `stopped` is the word the run panel
+     already uses — and it outranks the caught-up receipt, because a cell that
+     says `caught up 07:00` over a run that never finished is the contradiction
+     this cell exists to avoid. The receipt is kept, second. */
+  if (last.canceled === true) {
+    return { when: stamp, detail: caughtUp ? `${caughtUp} · stopped` : 'stopped', late: true }
+  }
+  if (last.ok === false) {
+    const failed = `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
+    return { when: stamp, detail: caughtUp ? `${caughtUp} · ${failed}` : failed, late: true }
+  }
+  if (caughtUp) return { when: stamp, detail: caughtUp, caught: true }
+  return { when: stamp, detail: `ok · ${duration(last.ms)}` }
 }
 
 /** The sentence under the empty state's six starting points. */

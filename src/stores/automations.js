@@ -17,7 +17,7 @@
  *   `Next two · …` in the dialog can never disagree.
  */
 import { reactive } from 'vue'
-import { call } from '@/composables/localBridge'
+import { call, onRunEvent } from '@/composables/localBridge'
 import { computed } from 'vue'
 import { moodGlyph, markFor } from '@/composables/entityMark'
 import { clockOf, nextRuns, owedFiring } from '@/lib/schedule'
@@ -159,6 +159,10 @@ export async function loadAutomations(workspace = hub.workspace) {
   automations.error = ''
   try {
     const answer = applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+    /* a stamp written in another window (or before a reload) still has a run to
+       learn from; this is the only place the list is read, so it is the one place
+       that can correct it */
+    reconcileStamps(workspace).catch(() => {})
     /* the page's own read is also the sweep's trigger — no second clock, no
        daemon, and a firing owed while the app was shut is run when the list lands. */
     sweepCatchUp(workspace).catch(() => {})
@@ -203,12 +207,134 @@ export async function webhookUrl(id, workspace = hub.workspace) {
 /** Stamp the row's last-run cell after `run.start` answered with a run id.
     `extra` carries the firing a catch-up discharged, so the receipt survives a
     reload; this is the only writer of `lastRun` from the renderer. */
-export const stampRun = (id, runId, workspace, extra = {}) =>
-  write(
+export async function stampRun(id, runId, workspace, extra = {}) {
+  const at = new Date().toISOString()
+  const answer = await write(
     'automations.ran',
-    { id, lastRun: { runId, at: new Date().toISOString(), ok: true, ms: 0, ...extra } },
+    { id, lastRun: { runId, at, ok: true, ms: 0, ...extra } },
     workspace,
   )
+  settleWhenDone(id, runId, workspace, { at, caughtUpFrom: String(extra.caughtUpFrom || '') })
+  /* A harness that refuses to start fails in milliseconds, and its `exit` can
+     land before the write above returned — the listener was not there to hear it.
+     One read of the run list settles anything that already finished, including
+     this run, so the race cannot leave an `ok · 0 s` behind. */
+  reconcileStamps(workspace).catch(() => {})
+  return answer
+}
+
+/* Runs stamped here and still waiting for their exit line: runId → the stamp. */
+const SETTLING = new Map()
+
+/**
+ * The stamp above is a *start*, because the row has to answer "when" before the
+ * answer exists: `ok: true, ms: 0` is a receipt nobody has earned yet. The run's
+ * own `exit` line is the real one, and it lands here.
+ *
+ * Without this the page contradicted itself: a Morning brief cut off at exit 143
+ * read `Today 07:01 · caught up 07:00` in the row and `failed · exit 143` twelve
+ * lines below it, and the row never learned. One listener per stamped run, closed
+ * by the first `exit` that carries that id — a reload mid-run is the other way a
+ * stamp outlives its run, and `reconcileStamps` covers that half.
+ */
+function settleWhenDone(id, runId, workspace, stamp) {
+  if (!runId) return
+  const stop = onRunEvent((event) => {
+    if (event.kind !== 'exit' || event.runId !== runId) return
+    const pending = take(runId)
+    if (pending) void settle(pending, runId, event.data || {})
+  })
+  SETTLING.set(runId, { id, workspace, ...stamp, stop })
+}
+
+/** One pending stamp, dropped with its listener: a run is settled once. */
+function take(runId) {
+  const pending = SETTLING.get(runId)
+  if (!pending) return null
+  SETTLING.delete(runId)
+  try {
+    pending.stop()
+  } catch {
+    /* already closed */
+  }
+  return pending
+}
+
+/** Write the run's own answer over the stamp, and keep the Firing that was owed. */
+async function settle(pending, runId, data) {
+  const code = Number.isFinite(Number(data.code)) ? Number(data.code) : null
+  try {
+    await write(
+      'automations.ran',
+      {
+        id: pending.id,
+        lastRun: {
+          runId,
+          /* the start, not the end: the row says when the run ran, and an
+             interval trigger anchors its cadence on this same field */
+          at: pending.at,
+          ok: code === 0 && data.canceled !== true,
+          ms: Math.max(0, Number(data.ms) || 0),
+          exit: code ?? 0,
+          canceled: data.canceled === true,
+          stoppedBy: String(data.stoppedBy || ''),
+          caughtUpFrom: pending.caughtUpFrom || '',
+        },
+      },
+      pending.workspace,
+    )
+  } catch {
+    /* the automation was deleted, or the app is closing: the run panel is the record */
+  }
+}
+
+/**
+ * A window that reloaded while a run was in flight lost the listener, not the
+ * run — the exit is still in the journal. So a row still carrying the start
+ * stamp (`ms: 0, exit: 0`, not canceled) is checked against the run list on the
+ * next read of the workspace, and settled from what the journal says.
+ *
+ * Only the unearned shape is a candidate, and only a run with an exit line can
+ * answer it, so a settled row is never rewritten and a run still going is left
+ * to its own event.
+ */
+async function reconcileStamps(workspace) {
+  const waiting = automations.items.filter(
+    (row) =>
+      row.lastRun?.runId &&
+      row.lastRun.ms === 0 &&
+      row.lastRun.exit === 0 &&
+      row.lastRun.canceled !== true,
+  )
+  if (!waiting.length) return
+  let history = []
+  try {
+    history = (await call('run.list', { workspace })) || []
+  } catch {
+    /* no readable history is not a reason to fail the page's own read */
+    return
+  }
+  const byId = new Map(history.map((run) => [run.id, run]))
+  for (const row of waiting) {
+    const run = byId.get(row.lastRun.runId)
+    /* no exit line yet, or a run still going: its own event will settle it */
+    if (!run || run.ms === null || run.ms === undefined || run.status === 'running') continue
+    /* the listener may still be armed (a fail-fast run's exit landed before the
+       stamp did) — take it, so one run never writes its last run twice */
+    const pending = take(row.lastRun.runId) || {
+      id: row.id,
+      workspace,
+      at: row.lastRun.at,
+      caughtUpFrom: row.lastRun.caughtUpFrom,
+    }
+    await settle(pending, row.lastRun.runId, {
+      code: run.exitCode,
+      ms: run.ms,
+      canceled: run.status === 'canceled',
+      stoppedBy: run.stoppedBy || '',
+    })
+  }
+}
 
 export const automationById = (id) =>
   automations.items.find((entry) => entry.id === String(id || '')) || null

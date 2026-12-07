@@ -699,7 +699,7 @@ app.on('before-quit', async (event) => {
   }
 
   try {
-    await rpc?.closeAll()
+    await rpc?.closeAll('quit')
   } catch {
     /* quitting anyway */
   }

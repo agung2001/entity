@@ -1263,14 +1263,18 @@ function createRpc({
     runner,
     /* Both halves: a run and a chat answer each hold a harness process, and a
        quit that only stopped runs would leave the chat answering into a
-       window that no longer exists. */
-    closeAll: async () => {
+       window that no longer exists.
+
+       `reason` reaches the run journal (`stoppedBy`), so a run this app stopped
+       says who stopped it instead of reading as the model's failure. `quit` is
+       the desktop's own reason; the dev server passes `reload` and `shutdown`. */
+    closeAll: async (reason = 'quit') => {
       try {
         chats.closeAll()
       } catch {
         /* the runner still has children to stop */
       }
-      runner.closeAll()
+      runner.closeAll(reason)
       try {
         terminals?.closeAll()
       } catch {

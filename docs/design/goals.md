@@ -743,6 +743,20 @@ tokens and time per keystroke. It is not the answer:
   `Enhance` next to the field and reuse `PromptEnhanceDialog`; the answer applies
   to that one field. Where a dialog draws its own Enhance, the composer's copy
   stands down (`show-enhance="false"`) — two buttons for one verb is a bug.
+- **A rewrite of a saved prompt is confirmed as a difference.** On a record's
+  field the same dialog runs in its two-step mode (`from="automation"`): step 1
+  asks who rewrites it and how it should read; step 2 is the **diff**, site by
+  site, in place of the list of variations — a variation list asks a person to
+  re-read a paragraph to find the sentence that changed. Applying writes the
+  field and nothing else; the record's own `Save` still commits it.
+- **The difference is two columns, and it is the table the app already has.**
+  `DefinitionWriteCard`'s `.dw-diff` (`Current instructions | Proposed`, the
+  `remove`/`add`/`blank` cell kinds, the spoken prefix) is that table; a second
+  diff drawn for the enhance sheet is a second idea of what a change looks like.
+  Side by side is the point: a replaced sentence sits opposite the one it
+  replaced. The dialog is wider than the variation list for the same reason, and
+  under 600 px it folds into the unified form the card already uses (one column,
+  `−` / `+` prefixes, blank cells gone) rather than two columns of one word each.
 - **`+ Task` opens a composer, not a form.** Title, priority, entity, effort and
   date are set in the row or its edit dialog; a modal that asks for all of them
   first asks the person to do the planning. The dialog says `Add task`, not

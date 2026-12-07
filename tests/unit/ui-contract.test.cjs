@@ -1770,6 +1770,48 @@ test('the automations pages wear the goals roster band', () => {
   assert.match(month, /<AutomationsCalendar/, 'the month page mounts the shared calendar')
 })
 
+test("an automation's page reads like its entity's, and enhances its prompt in place", () => {
+  const view = fs.readFileSync(path.join(SRC, 'views', 'AutomationView.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
+  const sheet = fs.readFileSync(path.join(SRC, 'styles', 'prompt-enhance.css'), 'utf8')
+
+  /* The hero is the entity page's band, so it carries the entity page's level
+     block — the badge, its track and two counts. A hero that copies the band but
+     not the level is the person's "no lvl indicator". */
+  assert.match(view, /class="entp-xp automation-xp"/, 'the hero carries the level block')
+  assert.match(view, /class="entp-lv"/, 'with the LV badge')
+  assert.match(view, /class="entp-xp-track"[\s\S]{0,120}role="progressbar"/, 'and the XP track')
+  assert.match(view, /const experience = computed\(/, 'the level is derived, never stored')
+  assert.match(view, /runCount\.value \* 20/, "a run is this page's chapter, the way a conversation is the entity's")
+
+  /* One Enhance, on the field it rewrites: the dialog the composer uses, in its
+     two-step mode. Nothing here starts a turn. */
+  assert.match(view, /class="btn btn-sm automation-enh"/, 'the prompt panel offers Enhance')
+  assert.match(view, /<PromptEnhanceDialog[\s\S]{0,260}from="automation"/, 'it reuses the enhance dialog')
+  assert.match(view, /@apply="onEnhanced"/, 'the answer replaces the field')
+  assert.match(view, /function onEnhanced/, 'and is applied, not saved behind the person')
+  assert.match(dialog, /props\.from === 'automation'/, 'the dialog has that mode')
+  assert.match(dialog, /<PickMenu[\s\S]{0,300}icons="entity"/, 'step 1 picks the entity that rewrites')
+  assert.match(dialog, /<SlashComposer/, 'step 1 is the app composer, so / and @ describe the change')
+  assert.match(dialog, /promptDiff\(draft\.value/, 'step 2 is the difference, not a list to read')
+  assert.match(dialog, /v-if="twoStep && !done" class="enhguide"/, 'the guidance belongs to step 1 only')
+  assert.match(dialog, /v-else-if="!twoStep" class="enhadv"/, 'the composer keeps its Advanced disclosure')
+  assert.match(sheet, /\.enhdlg\[data-mode='automation'\]/, 'the diff gets its own width')
+  /* the confirmation is the app's own two-column table, not a second diff */
+  assert.match(dialog, /class="dw-diff"/, 'the diff reuses the shared table')
+  assert.match(dialog, /dw-cell" :data-kind="pair\.leftKind"/, 'left of the pair is the previous prompt')
+  assert.match(dialog, /dw-cell" :data-kind="pair\.rightKind"/, 'right of it is the enhanced one')
+  assert.doesNotMatch(dialog, /class="enhdiff-row"/, 'no second diff markup rides along')
+  assert.match(sheet, /\.enhdiff \.dw-diff/, 'the sheet only sizes the shared table for a dialog')
+  assert.match(sheet, /grid-template-columns: 1fr;/, 'a phone stacks the two columns')
+  assert.match(styles, /\.automations-page \.panel-h \.pact/, 'the prompt\'s verb sits with its metadata')
+
+  /* the run level counts this automation's own turns, not the workspace's */
+  assert.match(view, /allRuns\.value\.slice\(0, 8\)/, 'the log still shows the last eight')
+  assert.match(view, /run\.status === 'canceled'/, 'a stopped run is counted as stopped')
+})
+
 test('the backlog is searchable and names the entity', () => {
   const backlog = fs.readFileSync(path.join(SRC, 'views', 'GoalsBacklogView.vue'), 'utf8')
 
@@ -2019,6 +2061,37 @@ test("a task's source is an attachment, not a second field", () => {
   assert.match(create, /attached\[0\]/, 'the first one is the source')
   /* only the reference is stored: the bytes belong to the turn, not the goal */
   assert.match(store, /value: text\(raw\?\.value, 1000\)/, 'a token keeps its location, not its data')
+})
+
+test('a forced close is the app\'s `.x`, never a bare `.mo-x`', () => {
+  /* `docs/design/common-mistakes.md`, *a dialog's close X floats over the page's
+     own toolbar*: `.mo-x` is placement only (`position: absolute`), so a button
+     that carries it alone is a browser default box. Three dialogs shipped that
+     way — the enhance sheet, the child-instruction dialog and the automation
+     form — because no test read the class. */
+  const walk = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) return walk(full)
+      return entry.name.endsWith('.vue') ? [full] : []
+    })
+  const files = [...walk(SRC), ...walk(path.join(ROOT, 'design'))].filter((file) => !file.includes('node_modules'))
+  const offenders = files.filter((file) => /class="mo-x"/.test(fs.readFileSync(file, 'utf8')))
+  assert.deepEqual(offenders, [], 'every close button is `class="x mo-x"`')
+  assert.match(
+    fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8'),
+    /class="x mo-x"/,
+    'including the enhance sheet',
+  )
+})
+
+test('a sentence under a field is a sentence, not a pill', () => {
+  /* `.hint` is the composer's filter pill (`surfaces.css`): border, radius,
+     mono, pointer. A `<p class="hint">` in a form reads as a dead chip, which is
+     what the enhance sheet's two explanations did. */
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8')
+  assert.doesNotMatch(dialog, /class="hint"/, 'the sheet does not borrow the filter pill')
+  assert.match(dialog, /class="enhhint"/, 'it uses its own sentence')
 })
 
 test('a task can be enhanced in place, once', () => {

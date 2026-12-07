@@ -14,9 +14,11 @@
    leading icon column is a track of its own and not part of the name. */
 
 /* ── the stage ────────────────────────────────────────────────────────── */
-/* The goals stage's own rule, mirrored: the sky is a child of the view and fills
-   it, and the page above it is opaque to nothing but its own content. The detail
-   page is itself `.automations-page`, so the bar and the wrap are lifted instead. */
+/* The detail page is `.automations-page` inside this stage, and nothing is drawn
+   behind it: an automation record has no sky of its own (see
+   `docs/design/common-mistakes.md`, *a table, a form or an archive is drawn over
+   an animated scene*). The stage keeps its positioning because the page's toast
+   measures itself against it. */
 .view.detail-view.automations-stage {
   position: relative;
   min-height: 100%;
@@ -24,22 +26,9 @@
      (the shell's reading-measure rule) used to *collapse through* this element —
      its own top margin is zero and it has no border or padding up there — so the
      whole stage slid 20 px down and a 20 px strip of the scroller's background
-     showed above the sky. A block formatting context keeps the margin inside,
-     which is what the goals stage gets for free from its sticky sub-nav. */
+     showed above it. A block formatting context keeps the margin inside, which is
+     what the goals stage gets for free from its sticky sub-nav. */
   display: flow-root;
-}
-.view.detail-view.automations-stage > .goals-sky {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  margin: 0;
-  z-index: 0;
-}
-.view.detail-view.automations-stage > .automations-page,
-.view.detail-view.automations-stage > .entp-bar,
-.view.detail-view.automations-stage > .dwrap {
-  position: relative;
-  z-index: 1;
 }
 /* ── the page ──────────────────────────────────────────────────────────── */
 .automations-page {
@@ -653,24 +642,10 @@
   font-size: var(--fs-secondary);
   color: var(--muted);
 }
-.automation-dialog .mo-x {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.automation-dialog .mo-x:hover {
-  background: var(--surface);
-  color: var(--ink);
-}
+/* The close control is the app's `.x` (cards.css) placed by `.mo-x`
+   (workspaces.css) — see `docs/design/common-mistakes.md`, *a dialog's close X
+   floats over the page's own toolbar*. A local copy of that geometry was the
+   third one in the app. */
 .automation-dialog .mo-body {
   padding: 16px 18px;
   overflow: auto;
@@ -1649,6 +1624,11 @@
   margin-top: 0;
   margin-bottom: 14px;
 }
+/* The level block is the entity page's (`.entp-xp`, `backdrops.css`); the
+   automation only decides what its two counts say. */
+.automations-page .automation-xp {
+  align-self: stretch;
+}
 .automations-page .automation-face {
   display: grid;
   place-items: center;
@@ -1735,6 +1715,33 @@
   font-family: var(--mono);
   font-size: var(--fs-micro);
   color: var(--muted);
+}
+/* The prompt's own verb, beside its metadata: one right-hand group, because
+   `space-between` with three children would float the count into the middle. */
+.automations-page .panel-h .pact {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+  align-self: center;
+  min-width: 0;
+}
+/* the count gives way to the verb: at 430 the two do not fit, and a clipped
+   length is a worse lie than a shortened one */
+.automations-page .panel-h .pact .sm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .automation-enh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  font-size: var(--fs-micro);
 }
 .automations-page .panel-b {
   padding: 12px;

@@ -22,6 +22,33 @@ const { expandHome } = require('./frontmatter.cjs')
 
 const COALESCE_MS = 50
 const KILL_AFTER_MS = 3000
+
+/**
+ * The exit codes a signalled CLI reports, because it traps the signal itself.
+ *
+ * `128 + n` is exit-by-signal as a *code*: Node hands over a number with
+ * `signal === null` instead of a signal — `pi -p` exits 143 on SIGTERM, and so
+ * does every shell that wraps a harness. Reading only the signal therefore filed
+ * a stopped run as a failure: a Morning brief killed mid-turn read `failed ·
+ * exit 143` with `Request was aborted` on it, which blames the model for a kill.
+ */
+const INTERRUPTED = new Set([
+  129, // SIGHUP
+  130, // SIGINT
+  143, // SIGTERM
+])
+
+/** Did this exit happen because something signalled the process? */
+function endedAs({ code = null, signal = null, run = null } = {}) {
+  const killed = signal === 'SIGTERM' || INTERRUPTED.has(code)
+  const canceled = Boolean(run?.canceled) || killed
+  return {
+    canceled,
+    /* `quit` / `reload` / `shutdown` / `stop` when this app did it; `signal` when
+       it came from somewhere else and the journal cannot say more than that. */
+    stoppedBy: canceled ? String(run?.stoppedBy || 'signal') : '',
+  }
+}
 /* How many run files the list reads before giving up on the tail of history. */
 const MAX_RUNS_SCANNED = 400
 
@@ -174,6 +201,30 @@ function newRunId() {
   return `r_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/**
+ * The status one exit line answers.
+ *
+ * Read through `endedAs`, not through `exit.canceled` alone: journals written
+ * before the exit line carried `stoppedBy` recorded a killed run as `code: 143,
+ * canceled: false`, and those files are append-only — a page that only trusts the
+ * flag keeps showing `failed` for every run the old build stopped.
+ */
+function exitStatus(exit) {
+  if (!exit) return ''
+  if (endedAs({ code: exit.code ?? null, run: { canceled: exit.canceled === true } }).canceled) return 'canceled'
+  return exit.code === 0 ? 'ok' : 'error'
+}
+
+/** Who stopped it, for a journal that may predate the field. */
+function stoppedByOf(exit) {
+  if (!exit) return ''
+  const { canceled, stoppedBy: by } = endedAs({
+    code: exit.code ?? null,
+    run: { canceled: exit.canceled === true, stoppedBy: exit.stoppedBy },
+  })
+  return canceled ? by : ''
+}
+
 function readRunFile(record, file, isActive) {
   let text = ''
   try {
@@ -203,8 +254,7 @@ function readRunFile(record, file, isActive) {
         status = event.data?.status || status
       } else {
         exit = event.data || {}
-        status = exit.code === 0 ? 'ok' : 'error'
-        if (exit.canceled) status = 'canceled'
+        status = exitStatus(exit)
       }
     }
   }
@@ -230,6 +280,9 @@ function readRunFile(record, file, isActive) {
     endedAt: exit?.endedAt || lastAt,
     exitCode: exit?.code ?? null,
     ms: exit?.ms ?? null,
+    /* who stopped it, when it was not the run's own idea: `quit`, `reload`,
+       `shutdown`, `stop`, or `signal` for a kill from outside the app */
+    stoppedBy: stoppedByOf(exit),
     error: lastError || meta.error || '',
     note,
   }
@@ -294,7 +347,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  function finish(run, { code = null, canceled = false, error = '' } = {}) {
+  function finish(run, { code = null, canceled = false, stoppedBy = '', error = '' } = {}) {
     if (run.finished) return
     run.finished = true
     clearTimeout(run.killTimer)
@@ -314,7 +367,7 @@ function createRunner({ emit = () => {} } = {}) {
     const ms = run.startedAt ? Date.now() - run.startedMs : 0
     const status = canceled ? 'canceled' : code === 0 ? 'ok' : 'error'
     if (error) publish(run, 'state', { status: 'error', error, endedAt })
-    publish(run, 'exit', { code, ms, endedAt, canceled })
+    publish(run, 'exit', { code, ms, endedAt, canceled, stoppedBy })
     run.mcp?.cleanup()
     run.status = status
     run.exitCode = code
@@ -471,7 +524,9 @@ function createRunner({ emit = () => {} } = {}) {
     })
 
     child.on('close', (code, signal) => {
-      finish(run, { code: typeof code === 'number' ? code : null, canceled: run.canceled || signal === 'SIGTERM' })
+      const numeric = typeof code === 'number' ? code : null
+      const end = endedAs({ code: numeric, signal, run })
+      finish(run, { code: numeric, canceled: end.canceled, stoppedBy: end.stoppedBy })
     })
 
     child.stdin?.on('error', () => {
@@ -498,6 +553,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (!run || !run.child) return { canceled: false, reason: 'not running' }
     if (run.canceled) return { canceled: true, reason: 'already stopping' }
     run.canceled = true
+    run.stoppedBy = 'stop'
     /* The group, not the leader: a harness's MCP servers and browsers are
        children of the harness, and killing only the harness orphans them. */
     killTree(run.child, 'SIGTERM')
@@ -576,8 +632,7 @@ function createRunner({ emit = () => {} } = {}) {
         status = event.data?.status || status
       } else if (event.kind === 'exit') {
         exit = event.data || {}
-        status = exit.code === 0 ? 'ok' : 'error'
-        if (exit.canceled) status = 'canceled'
+        status = exitStatus(exit)
       } else if (event.kind === 'stdout') {
         out.push(String(event.data || ''))
       } else if (event.kind === 'stderr') {
@@ -611,7 +666,8 @@ function createRunner({ emit = () => {} } = {}) {
       endedAt: exit?.endedAt || '',
       exitCode: exit?.code ?? null,
       ms: exit?.ms ?? null,
-      canceled: exit?.canceled === true,
+      canceled: exitStatus(exit) === 'canceled',
+      stoppedBy: stoppedByOf(exit),
       stdout: out.join(''),
       stderr: err.join(''),
       events,
@@ -641,8 +697,18 @@ function createRunner({ emit = () => {} } = {}) {
     }
   }
 
-  function closeAll() {
+  /**
+   * Stop every run this process owns — a quit, a dev-server reload, a shutdown.
+   *
+   * `reason` is written before the kill, on purpose: the exit line has to say who
+   * stopped the harness, or the next person reading `failed · exit 143` has to
+   * reconstruct it from `ps` timings. Marking the run canceled is the other half
+   * — a shutdown is not the run's own failure.
+   */
+  function closeAll(reason = 'quit') {
     for (const run of active.values()) {
+      run.canceled = true
+      run.stoppedBy = String(reason || 'quit')
       killTree(run.child, 'SIGTERM')
       cleanup(run)
     }
@@ -655,6 +721,11 @@ module.exports = {
   createRunner,
   invocation,
   chatInvocation,
+  /* The one rule about a signalled exit, exported because it is the rule the
+     whole page's word `stopped` rests on and it can be pinned without a spawn. */
+  endedAs,
+  exitStatus,
+  INTERRUPTED,
   /* A one-shot prompt with no MCP and no run log; used by the sync evaluator. */
   oneShotInvocation: baseInvocation,
   HARNESSES: entities.HARNESSES,

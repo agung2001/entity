@@ -99,7 +99,7 @@ function onKey(event) {
           What this run starts with. The context is where the delegation instruction came from —
           trim it if the run does not need it.
         </p>
-        <button class="mo-x" type="button" aria-label="Close" @click="dismiss">
+        <button class="x mo-x" type="button" aria-label="Close" @click="dismiss">
           <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <path d="M2 2l8 8M10 2l-8 8" />
           </svg>
