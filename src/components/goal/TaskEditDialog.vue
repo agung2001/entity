@@ -21,7 +21,7 @@ import SlashComposer from '@/components/SlashComposer.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { EFFORT_WORDS, PRIORITY_ORDER, day, lateBy, numberOf, priorityMeaning, priorityWord } from '@/lib/goals'
-import { hub, openArtifactPreview } from '@/stores/hub'
+import { hub, openArtifactPreview, ago } from '@/stores/hub'
 import { pickableHarnesses, loadHarnesses } from '@/stores/harnesses'
 import { writeTaskDetail } from '@/stores/goals'
 
@@ -151,23 +151,9 @@ const stateWord = computed(() => {
   if (props.readonly) return 'read only'
   if (writing.value) return 'planning'
   if (failure.value) return 'the turn failed'
-  if (detail.value) return detail.value.at ? `written ${agoWord(detail.value.at)}` : 'written just now'
+  if (detail.value) return `written ${ago(detail.value.at)}`
   return 'no plan yet'
 })
-
-/** `just now` / `3 days ago`, from the record's stamp — no date library for one
-    phrase, and the words say when rather than a colour saying it. */
-function agoWord(iso) {
-  const then = new Date(iso).getTime()
-  if (!Number.isFinite(then)) return 'just now'
-  const mins = Math.floor((Date.now() - then) / 60_000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins} minutes ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`
-  const days = Math.floor(hours / 24)
-  return `${days} ${days === 1 ? 'day' : 'days'} ago`
-}
 
 const harnessOptions = computed(() =>
   pickableHarnesses.value.map((item) => ({

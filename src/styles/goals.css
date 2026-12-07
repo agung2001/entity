@@ -2048,36 +2048,10 @@
 .taskdlg .taskedit-body {
   padding: 14px 20px 6px;
 }
-.taskdlg .taskedit-body .fld-solo {
-  margin-bottom: 14px;
-}
-.taskdlg .task-title {
-  min-height: 0;
-}
-.taskdlg .task-title .slash-input {
-  min-height: 44px;
-  padding: 0;
-  font-size: var(--fs-small);
-}
-.taskdlg .taskedit-body .fld-row {
-  gap: 12px;
-}
 .goals-page .seg-pri button {
   flex: 1 1 0;
   justify-content: center;
   padding: 0 8px;
-}
-.taskdlg .taskedit-body .fld-row .fld-solo {
-  margin-bottom: 14px;
-}
-.taskdlg .taskedit-body .opt {
-  margin-left: 4px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--muted);
 }
 /* the close button sits over the head's top-right corner; the lede has to end
    before it, or a wrapped line runs under the X */
