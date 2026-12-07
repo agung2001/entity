@@ -2469,38 +2469,10 @@
   background: var(--accent);
 }
 
-/* the plan: a document, read in the order a person reads it */
+/* the artifact block's stack: the page, then the file card */
 .taskedit .td-plan {
   display: grid;
-  gap: 0;
-}
-.taskedit .td-plan-sec {
-  padding: 10px 0;
-  border-bottom: 1px dashed var(--border);
-}
-.taskedit .td-plan-sec:first-child {
-  padding-top: 0;
-}
-.taskedit .td-plan-sec:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-.taskedit .td-plan-sec > h4 {
-  margin: 0 0 5px;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.taskedit .td-plan-sec > p {
-  margin: 0;
-  font-size: var(--fs-small);
-  line-height: 1.55;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  gap: 8px;
 }
 
 /* the artifact is a page, so the artifact block draws the page: its own body
