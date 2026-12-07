@@ -19,6 +19,7 @@ const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
+const memoryStore = require('./memory-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const intentRef = require('./intent-ref.cjs')
@@ -2884,6 +2885,22 @@ function scopeLine(thread, dir) {
 }
 
 /**
+ * What this entity remembered, ready for `platform.compose`.
+ *
+ * Read on every turn, so a fact an earlier message wrote is in the next one, and
+ * caught here because memory is notes: a workspace whose `memories/` cannot be
+ * read must still run.
+ */
+function memoryBlock(record, entity) {
+  if (!record || !entity?.name) return ''
+  try {
+    return memoryStore.loaded(record, entity.name).block
+  } catch {
+    return ''
+  }
+}
+
+/**
  * Absolute paths a turn touched outside its own directory.
  *
  * A heuristic on purpose: it reads the arguments the harness was *given*, so it sees
@@ -3079,6 +3096,10 @@ async function runHarness(
            long it has is the only thing that changes its shape: a bounded turn
            must land the deliverable before it refines it. */
         budget: platform.turnBudget(turnLimit / 60_000),
+        /* The entity's memory, read on every turn so a fact written mid-thread is
+           in the next message. A read that fails must not fail the turn: memory
+           is notes, and a turn without them still works. */
+        memory: memoryBlock(record, entity),
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
