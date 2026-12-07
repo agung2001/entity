@@ -274,6 +274,8 @@ function readRunFile(record, file, isActive) {
     harness: meta.harness || '',
     dir: meta.dir || '',
     prompt: meta.prompt || '',
+    /* which automation started this turn; '' for a turn a person started */
+    automation: meta.automation || '',
     skill: meta.skill || null,
     status,
     startedAt: meta.startedAt || null,
@@ -377,7 +379,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -429,6 +431,12 @@ function createRunner({ emit = () => {} } = {}) {
       errTimer: null,
       killTimer: null,
       finished: false,
+      /* The automation whose `Run now` (or catch-up) started this turn. Written to
+         the log because the automation's page reads its history back out of it:
+         a run has to say *whose* run it is, and `prompt` cannot — the prompt is
+         editable, so matching on it erased the log the moment someone fixed a
+         typo in it. */
+      automation: String(automation || ''),
       mcp: null,
       file: path.join(runsDir(workspace), `${runId}.jsonl`),
       startedMs: Date.now(),
@@ -471,6 +479,7 @@ function createRunner({ emit = () => {} } = {}) {
       /* `prompt` is what the user typed; `skill` and `mentions` are what it
          resolved to */
       prompt: String(prompt),
+      automation: run.automation,
       mentions: mentioned.mentions,
       skill: applied.ref
         ? {
@@ -544,6 +553,7 @@ function createRunner({ emit = () => {} } = {}) {
       entity: entity.name,
       harness: entity.harness,
       dir,
+      automation: run.automation,
       systemPrompt: spec.system,
     }
   }
@@ -659,6 +669,8 @@ function createRunner({ emit = () => {} } = {}) {
       harness: meta.harness || '',
       dir: meta.dir || '',
       prompt: meta.prompt || '',
+      /* the automation this turn belongs to, so the page can find it again */
+      automation: meta.automation || '',
       skill: meta.skill || null,
       mentions: meta.mentions || [],
       status,

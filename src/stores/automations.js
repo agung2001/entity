@@ -99,6 +99,8 @@ export async function sweepCatchUp(workspace = hub.workspace, now = new Date()) 
         prompt: record.prompt,
         model: record.model || '',
         note: record.output === 'artifact' ? ARTIFACT_RULE : '',
+        /* a caught-up firing is this record's run, exactly like `Run now` */
+        automation: record.id,
       })
       await stampRun(record.id, answer.runId, workspace, { caughtUpFrom: owed.at.toISOString() })
       toast(`${record.name} caught up — the ${clockOf(owed.at)} firing ran at ${clockOf(new Date())}`)

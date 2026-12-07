@@ -71,6 +71,16 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `lastRun` | `{ at, ok, ms, runId, exit, canceled, stoppedBy, caughtUpFrom }` — stamped when a run starts, settled by its exit line |
 | `deliveries` | the last five webhook requests, seven days at most |
 
+A run's own file names the automation that started it (`automation` on the state
+line, `''` for a turn a person started), and the record page finds its `Runs` by
+that id — never by comparing prompts. The prompt is the one field a person edits
+most, so it cannot also be identity: matching on it emptied the panel the moment a
+prompt was fixed, while every run file was still in `<ws>/runs/`. A run written
+before the field existed keeps the prompt it was written with, and the record's own
+`lastRun.runId` brings back the newest row; older runs of an already-edited prompt
+were never written down anywhere, so they stay on disk rather than being guessed
+into a record by entity name.
+
 `lastRun` is written twice for one run on purpose. The first write happens when the turn
 starts, because the row has to answer “when” before the answer exists; the second happens
 when the run's `exit` line lands, and carries what actually happened — the duration, the
@@ -131,7 +141,7 @@ stays (the runs it already started).
 | --- | --- |
 | `<ws>/automations.json` | the records |
 | `<ws>/automations.tokens.json` | `{ schema: 1, tokens: { [id]: "whk_…" } }`, mode `0600` |
-| `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file |
+| `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file. The state line carries `automation`, the id of the record that started it |
 
 | verb | what it answers |
 | --- | --- |

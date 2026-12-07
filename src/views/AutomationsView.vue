@@ -192,6 +192,9 @@ async function runNow(record) {
       prompt: record.prompt,
       model: record.model || '',
       note: record.output === 'artifact' ? ARTIFACT_RULE : '',
+      /* the run names the record that started it, so the page can find its own
+         history after the prompt is edited */
+      automation: record.id,
     })
     if (answer?.runId) await stampRun(record.id, answer.runId, workspace.value)
     toast(`Run started — ${record.name}`)

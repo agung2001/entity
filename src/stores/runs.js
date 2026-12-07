@@ -83,6 +83,8 @@ function blankLive(event) {
     harness: '',
     dir: '',
     prompt: '',
+    /* which automation started it; '' for a turn a person started */
+    automation: '',
     status: 'running',
     chunks: [],
     exitCode: null,
@@ -100,6 +102,9 @@ function applySummary(event) {
     harness: entry.harness,
     dir: entry.dir,
     prompt: entry.prompt,
+    /* the log's own fact, kept through the live → summary handover so a run
+       started from an automation is never orphaned by the first reload */
+    automation: entry.automation || '',
     status: entry.status,
     startedAt: entry.startedAt || new Date().toISOString(),
     endedAt: new Date().toISOString(),
@@ -148,6 +153,7 @@ function onEvent(event) {
     entry.harness = event.data?.harness || entry.harness
     entry.dir = event.data?.dir || entry.dir
     entry.prompt = event.data?.prompt || entry.prompt
+    entry.automation = event.data?.automation || entry.automation
     entry.startedAt = event.data?.startedAt || entry.startedAt
     entry.status = event.data?.status || entry.status
     if (event.data?.error) entry.error = event.data.error
@@ -262,13 +268,13 @@ function reconcileLive(workspaceId, list) {
  * its own model, and the runner uses it in place of the entity's. Everything else —
  * the harness, the instructions, the skills — stays the entity's.
  */
-export async function startRun({ name, prompt, model = '', note = '' }) {
+export async function startRun({ name, prompt, model = '', note = '', automation = '' }) {
   if (!hub.workspace) throw new Error('No workspace is open.')
   if (runs.starting) throw new Error('A run is already starting.')
   runs.starting = true
   runs.error = ''
   try {
-    const result = await call('run.start', { workspace: hub.workspace, name, prompt, model, note })
+    const result = await call('run.start', { workspace: hub.workspace, name, prompt, model, note, automation })
     const agent = hub.agents.find((a) => a.id === name)
     if (agent) agent.status = 'running'
     runs.live[result.runId] = {
@@ -277,6 +283,8 @@ export async function startRun({ name, prompt, model = '', note = '' }) {
       entity: result.entity,
       harness: result.harness,
       dir: result.dir,
+      /* whose run this is; the run log keeps it, the page reads it back */
+      automation: result.automation || '',
       status: 'running',
       startedAt: new Date().toISOString(),
       chunks: [],

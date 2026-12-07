@@ -29,6 +29,45 @@ export const ARTIFACT_RULE =
 /** ±5 s of slack: a turn's last write can land after its exit line. */
 const SLACK_MS = 5_000
 
+/**
+ * Which runs belong to one automation.
+ *
+ * A run says whose it is in its own log: the runner writes `automation` on the
+ * state line when the `Run now` (or a catch-up) starts the turn. The prompt is
+ * **not** identity — it is the one field of an automation a person edits most, and
+ * matching on it emptied this history the moment somebody fixed a typo in a prompt
+ * they had already run: the runs were still in `<ws>/runs/`, the page just stopped
+ * asking for them.
+ *
+ * A run written before the field existed carries no `automation`, so two links
+ * survive for it, both of them evidence rather than a guess:
+ *
+ * - the **prompt** it was written with — the match the page always made, kept so
+ *   nothing that used to be visible becomes invisible;
+ * - the record's own **`lastRun.runId`** — the receipt `Run now` stamped on this
+ *   record when it started that turn. It names one run outright, so the newest
+ *   row comes back even for a prompt that was edited before the id existed.
+ *
+ * What neither link can answer is which *older* runs belonged to a record whose
+ * prompt has already changed: that fact was never written down, and inventing it
+ * from the entity name would hand one automation another's history. Those runs
+ * stay where they are, in `<ws>/runs/`, unclaimed.
+ */
+export function runsOfAutomation(history, record) {
+  const id = String(record?.id || '')
+  const entity = record?.entity
+  if (!id || !entity) return []
+  const prompt = String(record?.prompt || '')
+  /* the one run this record can prove regardless of its prompt */
+  const stamped = String(record?.lastRun?.runId || '')
+  return (history || []).filter((run) => {
+    if (run?.entity !== entity) return false
+    if (run?.automation) return run.automation === id
+    if (stamped && run?.id === stamped) return true
+    return !run?.prompt || run.prompt === prompt
+  })
+}
+
 export function artifactsInRun(run, items) {
   const start = Date.parse(run?.startedAt || '')
   if (!Number.isFinite(start)) return []

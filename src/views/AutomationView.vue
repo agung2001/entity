@@ -39,7 +39,7 @@ import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import { ARTIFACT_RULE, artifactsInRun } from '@/lib/runlog'
+import { ARTIFACT_RULE, artifactsInRun, runsOfAutomation } from '@/lib/runlog'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
 import {
@@ -129,12 +129,15 @@ function onEnhanced({ text }) {
   toast('Prompt enhanced — Save to keep it')
 }
 
-/** This automation's own turns: same entity, same prompt. The log is the record. */
-const allRuns = computed(() => {
-  const entity = record.value?.entity
-  if (!entity) return []
-  return runs.history.filter((run) => run.entity === entity && (!run.prompt || run.prompt === prompt.value))
-})
+/**
+ * This automation's own turns: the runs that name it.
+ *
+ * Not "runs whose prompt equals the saved prompt" — that read the prompt as
+ * identity, so editing the prompt (the one thing this page exists to do) sent the
+ * whole log away with no way back, though every run file was still on disk. The
+ * run says whose it is (`automation`), the fallback is in `runsOfAutomation`.
+ */
+const allRuns = computed(() => runsOfAutomation(runs.history, record.value))
 const history = computed(() => allRuns.value.slice(0, 8))
 
 /* The hero's level, on the entity page's own arithmetic: there, a conversation is
@@ -233,6 +236,9 @@ async function runNow() {
       prompt: prompt.value,
       model: record.value.model || '',
       note: record.value.output === 'artifact' ? ARTIFACT_RULE : '',
+      /* whose run this is: the log keeps it, so editing the prompt below cannot
+         orphan the row this click is about to write */
+      automation: id.value,
     })
     if (answer?.runId) {
       await stampRun(id.value, answer.runId, workspace.value)
