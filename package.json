@@ -18,6 +18,7 @@
     "dev": "vite",
     "dev:lan": "vite --host 0.0.0.0",
     "dev:desktop": "node scripts/dev-desktop.mjs",
+    "design": "node scripts/serve-design.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean:dev": "bash scripts/clean-dev.sh",

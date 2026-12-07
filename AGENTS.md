@@ -98,6 +98,7 @@ git grep -nE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- tests docs src 
 | `npm run dev` | Renderer only, in a browser at http://localhost:5183 |
 | `npm run dev:lan` | The same, bound to `0.0.0.0` so another machine on your network can open it at `http://<your-ip>:5183` |
 | `npm run dev:desktop` | Vite + Electron with HMR |
+| `npm run design` | Serve `design/` — the static shape gallery — at `http://localhost:5184`, so the pages read in a browser instead of `file://`. A taken port moves to the next free one and says where it landed (`-- --port 5299` to start looking elsewhere, `-- --lan` for another device) |
 | `npm test` | Unit tests + the UI contract above (`tests/unit/`) — the whole suite, about 9 s |
 | `npm run test:related` | **Only the unit tests your change reaches**, found by walking `require`/`import` from every changed file. `-- --list` prints them without running; `-- <path>…` targets files you name — about 0.6 s |
 | `npm run test:file -- <path>` | The same thing, for one file: `npm run test:file -- electron/connectors/threads/publish.cjs` |

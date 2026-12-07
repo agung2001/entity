@@ -30,6 +30,7 @@ const MIME = {
   '.otf': 'font/otf',
   '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
 }
 
@@ -77,7 +78,7 @@ function sendFile(req, res, file, stat) {
     .pipe(res)
 }
 
-function createStatic({ distDir }) {
+function createStatic({ distDir, spa = true }) {
   const root = path.resolve(distDir)
   const indexFile = path.join(root, 'index.html')
 
@@ -105,7 +106,10 @@ function createStatic({ distDir }) {
       }
     }
 
-    /* History-mode fallback: a document route, not a missing asset. */
+    /* History-mode fallback: a document route, not a missing asset. A static
+       tree with no router (`design/`) turns this off and 404s instead, so a
+       mistyped page is a 404 and not silently the index. */
+    if (!spa) return false
     const accept = String(req.headers.accept || '')
     if (!path.extname(pathname) && (accept.includes('text/html') || accept === '*/*')) {
       const shell = statFile(indexFile)
