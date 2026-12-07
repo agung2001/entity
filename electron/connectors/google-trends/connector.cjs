@@ -8,15 +8,15 @@
  *     matches to split the Trends tab from General — so a workspace that installs
  *     this row gets a Trends tab, and one that does not gets the tab's empty state
  *     instead of somebody else's feed;
- *   - the country is the `geo=` in the address. `ID` is where this ships, not what
- *     it is: `?geo=US`, `?geo=GB`, `?geo=BR` are the same feed for another country,
- *     edited on the connector page's Feed card. Trends is not an Indonesian service,
- *     and a shipped row is a starting address rather than the only one.
+ *   - the country is the `geo=` in the address. `ID` is where the preset starts, not
+ *     what it is: `?geo=US`, `?geo=GB`, `?geo=BR` are the same feed for another
+ *     country, added as a source in Settings → News. Trends is not an Indonesian
+ *     service, and a preset is a starting address rather than the only one.
  *
  * No resolver, no mention, no call, no account: a feed is a URL, and `news-store`
- * fetches it credentialless in the main process. The row is here so a workspace has
- * something to read on its first visit instead of an empty page that says where a
- * feed comes from.
+ * fetches it credentialless in the main process. There is no connector row and no
+ * catalog entry any more — a source is set in Settings → News — and this descriptor
+ * survives for the one thing a feed *can* do beyond being read: answer a sentence.
  */
 module.exports = {
   id: 'google-trends',
@@ -53,7 +53,7 @@ module.exports = {
       const answer = await newsStore.read({ workspace })
       const feeds = Array.isArray(answer?.feeds) ? answer.feeds : []
       const feed = feeds.find((candidate) => candidate && candidate.trend)
-      if (!feed) return { rows: [], note: 'no Google Trends feed is installed in Connectors' }
+      if (!feed) return { rows: [], note: 'this workspace reads no Google Trends source — add one in Settings → News' }
       if (feed.status === 'failed') {
         return { rows: [], note: `the Google Trends feed ${feed.error || 'did not answer'}` }
       }

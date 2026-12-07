@@ -1,0 +1,715 @@
+/* Workspace settings → News (`.nsrc-*`)
+   Three blocks in the order a person meets them — what is read, what it is read
+   through, when it was last read — plus one dialog for adding a source. The table,
+   the segments, the fields, the dialog and the notice boxes are `connectors.css`'s
+   primitives; this sheet adds only the block frame and the route picker's two
+   columns, and reads its colours from `tokens.css`. */
+
+/* The list's two tables. `--ct-tracks` is the recipe's input, not a margin this page
+   invents: the sources table is the connector table one track shorter, and the hub
+   table is the connector **Built-in** table's five tracks with the identity column
+   wider (a hub's summary is a sentence, not a kind). */
+.nsrc-ct {
+  --ct-tracks: minmax(0, 1.5fr) 84px minmax(0, 1.4fr) 106px;
+}
+.nsrc-ct .ct-head > :nth-child(2) {
+  justify-self: start;
+}
+.nsrc-hubct {
+  --ct-tracks: minmax(0, 1.7fr) 62px 86px minmax(0, 1.15fr) 84px;
+  --ct-gap: 12px;
+}
+/* The generic `.ct` collapse in `connectors.css` sets three tracks below 560px of
+   container; these templates declare four and five, so they have to say the same
+   thing there or the hidden Family/Kind/Scope cells leave their tracks behind. */
+@container cxn (max-width: 559.99px) {
+  .nsrc-ct,
+  .nsrc-hubct {
+    --ct-tracks: minmax(0, 1.4fr) minmax(0, 1.2fr) 132px;
+  }
+}
+
+/* ── a settings block: a heading row, then its body ───────────────────── */
+
+.nsrc-blk {
+  display: grid;
+  gap: 10px;
+  padding: 0 0 20px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+.nsrc-blk:last-of-type {
+  border-bottom: 0;
+}
+
+.nsrc-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.nsrc-h h2 {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font);
+  font-size: var(--fs-h6);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.nsrc-h h2 .n {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.nsrc-word {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.nsrc-sub {
+  margin: -4px 0 0;
+  font-size: var(--fs-secondary);
+  color: var(--muted);
+  max-width: 62ch;
+}
+
+/* The verdict is one line of fact with a dot: green when it answered, amber when it
+   should have and did not (`--late` is not `--danger` — a host that is down is not a
+   wrong address), red only for a refusal that will never change. */
+.nsrc-verdict {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--ink-2);
+  min-width: 0;
+}
+.nsrc-verdict .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+.nsrc-verdict[data-tone='late'] {
+  color: var(--late);
+}
+.nsrc-verdict[data-tone='late'] .dot {
+  background: var(--late);
+}
+.nsrc-verdict[data-tone='fail'] {
+  color: var(--danger);
+}
+.nsrc-verdict[data-tone='fail'] .dot {
+  background: var(--danger);
+}
+
+/* the instance: a field, then the answer to the only question about it */
+.nsrc-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  max-width: 620px;
+}
+.nsrc-pair .fld {
+  margin-bottom: 0;
+}
+
+/* the three read facts, as facts — not three cards */
+.nsrc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+}
+.nsrc-facts div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+}
+.nsrc-facts dt {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.nsrc-facts dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+.nsrc-facts dd b {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.nsrc-readrow {
+  gap: 8px;
+}
+.nsrc-readrow .spacer {
+  flex: 1;
+}
+
+/* the first-open notice: a statement, dismissable because it is news, not a state */
+.nsrc-moved {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.nsrc-moved .spacer {
+  flex: 1;
+}
+
+/* The source's own page: the connector page's field grid, one column at the width a
+   settings column actually has. */
+.nsrc-form {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  max-width: 760px;
+}
+
+/* ── the two detail pages: the connector page's shell ────────────────────
+   `.entp-bar`, `.entp-hero`, `.cxn-split`, `.cxn-card`, `.cxn-facts` and the
+   definition rail are `directory.css` / `connector-page.css`'s. This sheet adds what
+   those pages do not already have: the feed glyph sized for the hero's plate, the
+   route-source rows on the hub page, and the instance picker. Nothing here paints a
+   second bar or a second card. */
+.nsrc-bar .btn {
+  /* a `<router-link>` wearing `.btn` keeps the underline its parent anchor sets */
+  text-decoration: none;
+}
+.nsrc-feedmark {
+  display: grid;
+  place-items: center;
+}
+.nsrc-feedmark svg {
+  width: 32px;
+  height: 32px;
+}
+/* RSSHub's mark is mono and its ground is the brand's pale orange, so the hero's
+   generic `currentColor` drew a grey blob on a white plate. These are the row's own
+   two values (`connectors.css`, `.ct-mk[data-mk='rsshub']`), read again here because
+   the hero plate is not a `.ct-mk`. */
+.nsrc-hubmark .int-mark-mono {
+  color: #ff2900;
+}
+
+/* The Hub pane opens with a sentence, not a second heading: the strip above already
+   named the list, and `.nsrc-sub`'s negative top margin belongs under a block head —
+   here it would ride up into the tab row. */
+.nsrc-hublead {
+  margin: 14px 0 12px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  max-width: 76ch;
+}
+/* The hub's status detail is one measurement (`answered in 0.11 s`), so it stays on
+   one line and truncates rather than wrapping a row taller than its 58px rhythm. */
+.nsrc-hubct .ct-status small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The entities toolbar, with one verb at the far right. The count's own
+   `margin-left: auto` already pushes both it and the verb to the right edge; only
+   on a phone, where `entities-page.css` gives the count a full line, does the verb
+   need an auto margin of its own to stay right on the line it lands on. */
+@container entpage (max-width: 700px) {
+  .nsrc-tool > .btn {
+    margin-left: auto;
+  }
+}
+
+/* The catalogue action lives in the column's footer: a full-width ghost button, not
+   a row pretending to be a namespace. Dashed, because it is a place to read rather
+   than a name already answered; the size is stated so the press is informed. */
+.nsrc-loadall {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+.nsrc-loadall:hover:not(:disabled) {
+  border-color: var(--ink-2);
+  background: var(--bg);
+  color: var(--ink);
+}
+.nsrc-loadall:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.nsrc-loadall .n {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.nsrc-allerr {
+  color: var(--danger);
+}
+
+/* The public instance picker: the select is the choice, the custom field is the
+   other half of it, and the source line under both says where the list came from. */
+.nsrc-custom {
+  margin-top: 8px;
+  max-width: 620px;
+}
+.nsrc-src {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.nsrc-src a {
+  color: var(--ink-2);
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+.nsrc-src a:hover {
+  color: var(--ink);
+}
+
+/* What depends on the instance, on the instance's own page: one row per route source,
+   the same identity-then-status reading the roster uses, without a second table. */
+.nsrc-routelist {
+  display: grid;
+  gap: 1px;
+}
+.nsrc-route-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  color: inherit;
+  text-decoration: none;
+}
+.nsrc-route-row:hover {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.nsrc-route-row:focus-visible {
+  outline: 2px solid var(--field-edge);
+  outline-offset: 2px;
+}
+.nsrc-route-row .ct-copy {
+  flex: 1;
+  min-width: 0;
+}
+.nsrc-route-row .nsrc-verdict {
+  flex: none;
+}
+
+/* The Add dialog's one line about a missing instance sits under the pane strip, not
+   above it: it explains the absence it just caused. */
+.nsrc-hubgate {
+  margin: 2px 0 0;
+}
+
+/* ── the route picker: namespaces | routes | the route's parameters ──────
+   Three columns, each scrolling on its own. Two columns with the form under the list
+   was the bug: the form and the preview take ~300 px, so the route list was left with
+   a single visible row inside a scroller. The foot is a column now and the list keeps
+   the height the dialog gives it. */
+
+.nsrc-dialog {
+  width: min(764px, 94vw);
+}
+.nsrc-picker {
+  display: grid;
+  /* A floor on the route track, not `minmax(0, 1fr)`: with a zero minimum the foot's
+     content could take the space the list needs, and one state left the list 90 px
+     wide with a row wrapping one character per line. */
+  grid-template-columns: 216px minmax(180px, 1fr) minmax(288px, 312px);
+  height: 386px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+/* A grid child's automatic minimum is its content, so any long line — a preview's
+   address, a parameter field, a route's chips — would widen its own track and take the
+   room from the route list. `min-width: 0` is what keeps the tracks in charge. */
+.nsrc-nav,
+.nsrc-routes,
+.nsrc-foot {
+  min-width: 0;
+}
+
+.nsrc-nav {
+  display: grid;
+  /* header · search · the scroller · footer */
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+/* The column's own header: what it is, how many rows the search left, and the one
+   verb that reads the catalogue again. */
+.nsrc-nav-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+.nsrc-nav-k {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.nsrc-nav-k b {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.nsrc-nav .cxn-search {
+  margin: 8px;
+  min-width: 0;
+}
+.nsrc-nav-list {
+  display: grid;
+  gap: 1px;
+  align-content: start;
+  min-height: 0;
+  padding: 0 6px 8px;
+  overflow: auto;
+}
+.nsrc-nav-foot {
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+.nsrc-nav-allok {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-align: center;
+}
+.nsrc-nav-foot .nsrc-legend {
+  padding: 6px 2px 0;
+}
+.nsrc-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.nsrc-nav-row:hover {
+  background: var(--bg);
+  border-color: var(--border);
+}
+.nsrc-nav-row[aria-selected='true'] {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--ink);
+  font-weight: 500;
+}
+/* The mark of the brand whose namespace this is, fetched from `icons.folo.is` — the
+   same service Folo uses for the same brand set. A namespace that is not on the
+   shortlist keeps the 18px indent and no tile: an empty slot is honest, an invented
+   letter tile is not. */
+.nsrc-brand {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.nsrc-brand img {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.nsrc-ns {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nsrc-nav-row .n {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.nsrc-legend {
+  margin: 0;
+  padding: 0 10px 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.nsrc-routes {
+  display: grid;
+  gap: 1px;
+  align-content: start;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  /* The route list is the one column whose width really changes (the dialog is
+     `94vw`), so the row's own breakpoint is measured on it, never on the window. */
+  container: nsrc-routes / inline-size;
+}
+.nsrc-route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.nsrc-route:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.nsrc-route[aria-selected='true'] {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+/* A route this instance cannot serve is listed, never hidden: it is disabled and the
+   reason sits beside its name. */
+.nsrc-route[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+.nsrc-route .rn {
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.nsrc-route .rp {
+  grid-column: 1;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* The chips wrap inside the row instead of setting its width: four `nowrap` flags in
+   one line were the row's min-content, which is a row that cannot be narrower than its
+   own labels. */
+.nsrc-route .rt {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.nsrc-flag {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.nsrc-flag[data-tone='late'] {
+  color: var(--late);
+  border-color: var(--late-edge);
+  background: var(--late-soft);
+}
+.nsrc-flag[data-tone='fail'] {
+  color: var(--danger);
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--border));
+  background: var(--danger-soft);
+}
+
+.nsrc-foot {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 0;
+  min-width: 0;
+  padding: 10px;
+  overflow: auto;
+}
+/* Everything the foot can show wraps: a note, the preview's `read · <address>` line
+   (one long mono token), its samples, and a parameter field. None of them may widen the
+   column it lives in. */
+.nsrc-foot > * {
+  min-width: 0;
+}
+.nsrc-foot .cxn-note,
+.nsrc-preview .ph,
+.nsrc-preview .pv,
+.nsrc-preview li,
+.nsrc-foot .cxn-fields input {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nsrc-foot .cxn-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* A read that answered, drawn as the preview it is: the header says how long it took,
+   the line says what it carried, and the samples are the proof. */
+.nsrc-preview {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in oklab, var(--ok) 26%, var(--border));
+  border-radius: var(--r-sm);
+  background: color-mix(in oklab, var(--ok) 6%, var(--bg));
+}
+.nsrc-preview .ph {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.nsrc-preview .pv {
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+}
+.nsrc-preview ul {
+  margin: 2px 0 0;
+  padding-left: 14px;
+  display: grid;
+  gap: 1px;
+}
+.nsrc-preview li {
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+
+.nsrc-presets {
+  display: grid;
+  gap: 6px;
+}
+.nsrc-preset {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+.nsrc-preset[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+.nsrc-preset[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+.nsrc-preset .nm {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.nsrc-preset .nm b {
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  font-weight: 600;
+}
+.nsrc-preset .nm span {
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.nsrc-preset .why {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* In a narrow route column the chips take the name's line: `Notifications` beside
+   `instance token` left 72 px for the name and broke it mid-word. The chips move under
+   the path instead, so the name keeps the column and stays one line. */
+@container nsrc-routes (max-width: 260px) {
+  .nsrc-route {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nsrc-route .rp {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .nsrc-route .rt {
+    grid-column: 1;
+    grid-row: 3;
+    justify-content: flex-start;
+  }
+}
+
+/* Below the settings column's comfortable measure the picker stacks: three columns
+   cannot share a phone. Each block keeps its own scroll, and the borders turn with
+   the stack. */
+@media (max-width: 720px) {
+  .nsrc-picker {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    max-height: 520px;
+    overflow: auto;
+  }
+  .nsrc-nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    max-height: 240px;
+  }
+  .nsrc-routes {
+    min-height: 200px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .nsrc-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

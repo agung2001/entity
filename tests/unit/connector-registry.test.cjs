@@ -128,9 +128,13 @@ test('rpc.cjs and the catalog know no connector module path', () => {
   )
 
   /* The catalog is a splice: internal rows keep their prose here, connectors bring
-     theirs from their own descriptor. */
+     theirs from their own descriptor. The three feeds are the exception that proves
+     it: a URL has no credential, so a source is set in Settings → News and its
+     descriptor survives only for the routing vocabulary and the preset address. */
+  const PRESETS = new Set(['google-trends', 'reddit', 'entity-releases'])
   const source = read('electron', 'connector-catalog.cjs')
   for (const entry of registry.ENTRIES) {
+    if (PRESETS.has(entry.id)) continue
     const key = /^[a-z][a-z0-9]*$/.test(entry.id) ? entry.id : `'${entry.id}'`
     assert.ok(
       source.includes(`${key}: CONNECTORS.`) || source.includes(`${key}: CONNECTORS[`),

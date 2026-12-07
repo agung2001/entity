@@ -1,48 +1,58 @@
 /**
- * News: what this workspace's RSS connectors last said.
+ * News: what this workspace's sources last said.
  *
- * Read-only by construction. A feed is a **connector** — `connectors.json` holds
- * the row and its URL — and this module never writes one: the only file it ever
- * touches is `news-snapshot.json`, and it only ever replaces it with a *better*
- * answer. That is what makes the page safe: there is no route from News to a new,
- * edited or removed feed, so a read can never be a write to someone's config.
+ * Read-only by construction. A source lives in `news-sources.json` (see
+ * `news-sources.cjs`) and this module never writes it: the only file it ever touches is
+ * `news-snapshot.json`, and it only ever replaces it with a *better* answer. That is
+ * what makes the page safe: there is no route from News to a new, edited or removed
+ * source, so a read can never be a write to someone's config.
  *
- * Fetched here, in the main process, credentialless: a URL is the whole feed, so
- * there is no token to leak into a renderer, and 8 s / 512 kB are policy applied
- * where the request actually happens. One feed failing is one row's failure — the
- * snapshot is written when **at least one** feed answered, and kept untouched
- * when none did, so a bad hour never deletes a good read.
+ * Fetched here, in the main process, credentialless: a URL is the whole feed, so there
+ * is no token to leak into a renderer, and the 30 s ceiling and 512 kB cap are policy
+ * applied where the request actually happens. One source failing is one row's failure —
+ * the snapshot is written when **at least one** source answered, and kept untouched when
+ * none did, so a bad hour never deletes a good read.
  */
 const fs = require('node:fs')
 const path = require('node:path')
 const workspaces = require('./workspace-store.cjs')
-const connectorStore = require('./connector-store.cjs')
+const newsSources = require('./news-sources.cjs')
 
 const FILE = 'news-snapshot.json'
-const TTL = 6 * 60 * 60 * 1000
+/* The default window, and the one every workspace starts on; the window a read actually
+   honours is the workspace's own (`news-sources.readWindowHours`). */
+const TTL = newsSources.DEFAULT_READ_WINDOW * 60 * 60 * 1000
 const CAP = 512 * 1024
+/* 30 s, not 15. A cold RSSHub route fetches upstream on its first request — measured
+   at 21–23 s for `/github/repos/…` against a public instance from this machine, then
+   0.3 s once the instance cached it — so a 15 s ceiling refused a route that works.
+   The ceiling is above the worst *cold* answer, not above the worst answer ever: a
+   route that needs longer than this is one this page cannot guarantee anyway. */
+const TIMEOUT_MS = 30_000
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
-/** The installed `rss` rows, in index order — the feeds a read would fetch. */
+/** Every source this workspace reads, with the address a read would fetch. */
 function feeds({ workspace } = {}) {
   const record = workspaces.open(workspace)
-  const rows = connectorStore.readIndex(record).rows || {}
-  return Object.entries(rows)
-    .filter(([, row]) => row.kind === 'rss' && row.url)
-    .map(([id, row]) => ({
-      id,
-      label: row.label || id,
-      url: String(row.url),
-      /* The feed's own ceiling, from the row's `fields` — one number per feed, so a
-         filter is never the thing standing between an aggregator and the page. */
-      limit: connectorStore.itemLimitOf(row),
-    }))
+  /* `sources` applies the one-way migration and leaves the count for the settings tab;
+     `read` would consume it, and News is not the surface that reports it. */
+  const document = newsSources.sources({ workspace: record.id })
+  return document.sources.map((source) => ({
+    id: source.id,
+    label: source.label || source.id,
+    /* A route is resolved through the workspace's one instance here, at the edge, so
+       nothing downstream needs to know a source can be a route. */
+    url: source.kind === 'rsshub' ? newsSources.buildUrl(source, document.instance) : source.url,
+    /* The source's own ceiling — one number per source, so a filter is never the thing
+       standing between an aggregator and the page. */
+    limit: source.limit,
+  }))
 }
 
-/** A feed's ceiling, for a caller that built the feed by hand (the probe, a test). */
+/** A source's ceiling, for a caller that built the feed by hand (the probe, a test). */
 const limitOf = (feed) =>
-  Number.isInteger(feed?.limit) ? feed.limit : connectorStore.DEFAULT_ITEM_LIMIT
+  Number.isInteger(feed?.limit) ? feed.limit : newsSources.DEFAULT_LIMIT
 
 /* ── parsing: RSS 2.0 and Atom, with string tools only ──────────────────
    A dependency for two element names would be a dependency to audit, pin and
@@ -94,6 +104,83 @@ const linkOf = (chunk) => {
   return href ? decode(href[1]) : ''
 }
 
+/** One attribute out of an opening tag, in either quote style and any order.
+ *  The leading `\s` matters: without it `src` also matches inside `data-src`, and a
+ *  feed that lazy-loads its images would hand back the placeholder instead. */
+const attrOf = (tag, name) => {
+  const hit = String(tag).match(new RegExp(`\\s${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'))
+  return hit ? (hit[2] ?? hit[3] ?? '') : ''
+}
+
+/** An image address, or nothing. The scheme is the one an `<img src>` may take. */
+const imageUrl = (value) => {
+  const raw = decode(value)
+  return /^https?:\/\//i.test(raw) ? raw : ''
+}
+
+/**
+ * The picture a feed attached to one item, if it attached one.
+ *
+ * Four shapes cover most of the web: `<media:thumbnail>` (what BBC ships),
+ * `<media:content medium="image">`, an `<enclosure type="image/…">`, and Atom's
+ * `<link rel="enclosure">` — plus `<itunes:image>` and the first `<img>` inside
+ * `<content:encoded>` as fallbacks for feeds with no media vocabulary at all. The
+ * first usable address in document order wins, because that is the one the feed
+ * put first; nothing is invented, and a row with no picture keeps its feed mark.
+ */
+function imageOf(chunk) {
+  const html = String(chunk)
+  const thumb = html.match(/<media:thumbnail\b[^>]*>/i)
+  const fromThumb = thumb ? imageUrl(attrOf(thumb[0], 'url')) : ''
+  if (fromThumb) return fromThumb
+
+  for (const tag of html.match(/<media:content\b[^>]*>/gi) || []) {
+    const type = attrOf(tag, 'type')
+    const medium = attrOf(tag, 'medium')
+    const declared = type ? /^image\//i.test(type) : /^image$/i.test(medium)
+    if (declared) {
+      const url = imageUrl(attrOf(tag, 'url'))
+      if (url) return url
+    }
+  }
+
+  for (const tag of html.match(/<enclosure\b[^>]*>/gi) || []) {
+    if (/^image\//i.test(attrOf(tag, 'type'))) {
+      const url = imageUrl(attrOf(tag, 'url'))
+      if (url) return url
+    }
+  }
+
+  for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+    if (/^enclosure$/i.test(attrOf(tag, 'rel')) && /^image\//i.test(attrOf(tag, 'type'))) {
+      const url = imageUrl(attrOf(tag, 'href'))
+      if (url) return url
+    }
+  }
+
+  const itunes = html.match(/<itunes:image\b[^>]*>/i)
+  const fromItunes = itunes ? imageUrl(attrOf(itunes[0], 'href')) : ''
+  if (fromItunes) return fromItunes
+
+  /* An item's own `<image>` is rare and its shape is loose — a `<url>` child here,
+     an `href` there — so both spellings are tried before the field is given up. */
+  const image = html.match(/<image\b[^>]*>([\s\S]*?)<\/image>/i)
+  if (image) {
+    const fromBody = imageUrl(tagOf(image[1], 'url'))
+    if (fromBody) return fromBody
+    const fromAttr = imageUrl(attrOf(image[0], 'href'))
+    if (fromAttr) return fromAttr
+  }
+
+  const encoded = html.match(/<content:encoded>([\s\S]*?)<\/content:encoded>/i)
+  if (encoded) {
+    const img = encoded[1].match(/<img\b[^>]*>/i)
+    const fromHtml = img ? imageUrl(attrOf(img[0], 'src')) : ''
+    if (fromHtml) return fromHtml
+  }
+  return ''
+}
+
 const iso = (value) => {
   const time = Date.parse(value || '')
   return Number.isFinite(time) ? new Date(time).toISOString() : ''
@@ -136,6 +223,9 @@ function parseFeed(body, feed) {
     rank: index + 1,
     title: tagOf(chunk, 'title'),
     url: linkOf(chunk),
+    /* The item's own picture, when the feed ships one. `''` is a row with no
+       picture, and the page draws the feed's mark there instead. */
+    image: imageOf(chunk),
     published: iso(tagOf(chunk, 'pubDate') || tagOf(chunk, 'published') || tagOf(chunk, 'updated')),
     /* Only Google prints a figure, and it is printed back exactly — the `+`
        included. Anything else is `''`, never an invented number. */
@@ -179,8 +269,8 @@ async function readCapped(response) {
 const said = (error) => {
   const reason = String(error?.message || error)
   /* A timeout and a dead host both arrive as transport errors; both read as a
-     sentence here so the note can print `<Feed> timed out after 8s`. */
-  if (/timeout|abort/i.test(reason)) return 'timed out after 8s'
+     sentence here so the note can print `<Feed> timed out after 30s`. */
+  if (/timeout|abort/i.test(reason)) return `timed out after ${TIMEOUT_MS / 1000}s`
   if (/fetch failed|ENOTFOUND|ECONN|EAI_AGAIN|network/i.test(reason)) {
     return `could not be reached (${reason})`
   }
@@ -197,7 +287,7 @@ async function fetchFeed(feed) {
         accept:
           'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
       },
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     /* A redirect re-checked on the URL that answered: `follow` would happily
        leave http(s) for something else, and the check before the request cannot
@@ -279,37 +369,40 @@ function decorate(snapshot, installed) {
 }
 
 /**
- * The one read. `refresh` skips the 6 h window; a null answer with no snapshot is
- * the page's "every feed failed" state, and an old snapshot is returned stale
- * rather than replaced by nothing.
+ * The one read. `refresh` skips the workspace's read window; a null answer with no
+ * snapshot is the page's "every feed failed" state, and an old snapshot is returned
+ * stale rather than replaced by nothing.
  */
 /* The clock travels with the answer, for the same reason every dashboard sends
    one: the page prints `next read in …` and must not type the duration itself.
-   Stamped on the way out, never into the file — the constant cannot go stale on
-   disk. */
-const stamped = (answer) => ({ ...answer, cacheTtlMs: TTL })
+   Stamped on the way out, never into the file — the workspace's window cannot go
+   stale on disk. */
+const stamped = (answer, ttlMs) => ({ ...answer, cacheTtlMs: ttlMs })
 
 async function read({ workspace, refresh } = {}) {
   const record = workspaces.open(workspace)
   const installed = feeds({ workspace })
   const file = fileOf(record)
   const previous = readSnapshot(file)
+  /* The window is the workspace's setting, read per call: moving it to 24 h changes
+     when the *next* read is allowed, never what a source has already read. */
+  const ttl = newsSources.readWindowHours(record) * 60 * 60 * 1000
   /* Nothing installed **and** nothing stored is an empty workspace, not a failed
      read: it answers empty, so `stale` keeps meaning "a read was attempted and did
      not land". Reported stale, it made the page announce `0 feeds failed` about a
      workspace that had never been given a feed to fail. A workspace that removed
      its last feed still has a snapshot, and keeps the rows it holds — below. */
-  if (!installed.length && !previous) return stamped({ readAt: '', feeds: [], items: [] })
-  /* A feed added since the snapshot is not in it: fetch now, so installing a
-     feed in Connectors is visible on the next read without a second click. A
+  if (!installed.length && !previous) return stamped({ readAt: '', feeds: [], items: [] }, ttl)
+  /* A feed added since the snapshot is not in it: fetch now, so adding a source in
+     Settings → News is visible on the next read without a second click. A
      feed *removed* since does not trigger one — its rows are the historical fact
      the page reports. */
   const known = new Set((previous?.feeds || []).map((entry) => entry.id))
   const added = installed.some((feed) => !known.has(feed.id))
   const readAt = Date.parse(previous?.readAt || '')
   const fresh =
-    previous && !refresh && !added && Number.isFinite(readAt) && Date.now() - readAt < TTL
-  if (fresh) return stamped(decorate(previous, installed))
+    previous && !refresh && !added && Number.isFinite(readAt) && Date.now() - readAt < ttl
+  if (fresh) return stamped(decorate(previous, installed), ttl)
 
   const results = await Promise.all(installed.map(fetchFeed))
   const answered = results.filter((result) => !result.error)
@@ -326,14 +419,14 @@ async function read({ workspace, refresh } = {}) {
         .sort((a, b) => String(b.published).localeCompare(String(a.published))),
     }
     writeSnapshot(file, snapshot)
-    return stamped(snapshot)
+    return stamped(snapshot, ttl)
   }
 
   const failed = { feeds: results.map(entryOf), items: [], errors, stale: true }
-  if (!previous) return stamped({ readAt: '', ...failed })
+  if (!previous) return stamped({ readAt: '', ...failed }, ttl)
   /* Every feed failed and a good read exists: return it, say it is stale, and
      never overwrite a readable snapshot with an empty one. */
-  return stamped({ ...decorate(previous, installed), stale: true, errors })
+  return stamped({ ...decorate(previous, installed), stale: true, errors }, ttl)
 }
 
 /* ── the probe: one URL, asked once, nothing written ──────────────────── */
@@ -350,10 +443,10 @@ const labelOf = (url) => {
 const SAMPLE_LIMIT = 6
 
 /**
- * “Does this URL answer, and with what?” — the one read-only verb behind the
- * Connectors page's **Test feed**.
+ * “Does this URL answer, and with what?” — the one read-only verb behind a preview:
+ * the Feed URL field's **Test**, and the RSSHub picker's **Preview**.
  *
- * The fetch is `fetchFeed`'s, so the 8 s timeout, the 512 kB cap and the HTML
+ * The fetch is `fetchFeed`'s, so the 30 s ceiling, the 512 kB cap and the HTML
  * refusal are the same policy the page itself is read under; nothing here writes,
  * and nothing here touches the snapshot.
  */
@@ -366,7 +459,7 @@ async function probe({ workspace, url } = {}) {
     id: 'probe',
     label: labelOf(target),
     url: target,
-    limit: connectorStore.DEFAULT_ITEM_LIMIT,
+    limit: newsSources.DEFAULT_LIMIT,
   })
   if (result.error) {
     return { ok: false, detail: result.error, samples: [], total: 0, samplesLabel: 'items' }
@@ -384,4 +477,4 @@ async function probe({ workspace, url } = {}) {
   }
 }
 
-module.exports = { FILE, TTL, feeds, read, probe, parseFeed, fetchFeed, blocksOf }
+module.exports = { FILE, TTL, TIMEOUT_MS, UA, feeds, read, probe, parseFeed, fetchFeed, blocksOf }

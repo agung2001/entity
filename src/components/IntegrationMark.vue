@@ -455,6 +455,28 @@ const showOrcaIcon = computed(() => !failed.value)
     />
   </svg>
 
+  <!-- RSSHub is `thesvg.org`'s mono mark: three shapes on the same `currentColor` — the
+       plate and the arc at a third, the dot solid — so a row mutes it like GitHub's. Its
+       ground is the brand's own pale plate and its ink the dot's red, because the row's
+       tile is the only place the two appear together. -->
+  <svg
+    v-else-if="name === 'rsshub'"
+    class="int-mark-svg int-mark-mono"
+    :width="size"
+    :height="size"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <title>RSSHub</title>
+    <rect x="1" y="1" width="22" height="22" rx="7" fill-opacity=".33" />
+    <path
+      fill-opacity=".33"
+      d="M1.13 6.646C1.046 7.084 1 7.536 1 8v8a7 7 0 007 7h8a7.04 7.04 0 001.354-.13A12.154 12.154 0 0018.5 17.7c0-6.738-5.462-12.2-12.2-12.2-1.848 0-3.6.41-5.17 1.146z"
+    />
+    <circle cx="6.25" cy="17.75" r="4.55" />
+  </svg>
+
   <!-- the offline fallback for Orca: a terminal glyph, so the row never shows a
        broken image and the label beside it stays the thing you read -->
   <svg

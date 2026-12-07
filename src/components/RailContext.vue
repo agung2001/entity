@@ -49,6 +49,9 @@ const WORKSPACE_TABS = [
   { id: 'members', label: 'Members', hint: 'who belongs to this scope' },
   { id: 'skills', label: 'Skills', hint: 'attached to the workspace' },
   { id: 'connectors', label: 'Connectors', hint: 'services, with the scope of each' },
+  /* The tab that took the feeds out of Connectors: a URL is not a credential, so it
+     was never a connector row. */
+  { id: 'news', label: 'News', hint: 'sources this workspace reads' },
   { id: 'machines', label: 'Machines', hint: 'this machine and its ssh hosts' },
   { id: 'chats', label: 'Chats', hint: 'silence, archiving and removal' },
   { id: 'artifacts', label: 'Artifacts', hint: 'shelf age, archiving and removal' },

@@ -228,22 +228,16 @@ const CATALOG = {
      that same answer instead of asking again. */
   threads: CONNECTORS.threads,
 
-  /* ── the three credentialless feeds ──────────────────────────────────────
-     A feed is a URL and nothing else: no resolver, no account, no call, no token,
-     so no entry here carries a `work` block and none offers a mention. They are
-     installable all the same — `connector.install` writes the row, `news-store`
-     fetches it in the main process, and News is the only page that reads it.
+  /* ── no feeds ────────────────────────────────────────────────────────────
+     The three credentialless feeds that used to be listed here are **presets in
+     Settings → News** now (`news-sources.PRESETS`): a feed is a URL with no
+     credential, which is the one thing a connector row exists to hold. Their
+     descriptors stay in `connectors/` because their `routing` vocabulary does —
+     "what's trending" is answered from the workspace's own read, not from a row.
 
-     Three, not one, because the News tabs read disjoint sets: `google-trends` is
-     the single feed the Trends tab will ever read (its host is the rule
-     `isTrends()` matches) while `reddit` and `entity-releases` are ordinary news
-     feeds for General — the app's own release notes are the one a new workspace
-     is given. Any other feed — another subreddit, another country's trends, a
-     blog — is a feed a person adds with `kind: 'rss'`, which is why the add sheet
-     keeps its own card for it. */
-  'google-trends': CONNECTORS['google-trends'],
-  reddit: CONNECTORS.reddit,
-  'entity-releases': CONNECTORS['entity-releases'],
+     Deleting them here is what makes `connector.install` refuse them: a shipped
+     feed is not installable in this build, and nothing may offer a verb that
+     writes to a file the reader does not read. */
 
   /* ── a paper index, and the first row with no credential at all ────────────
      arXiv is `rest` with **neither** an `oauth` grant nor a `credential: 'token'`

@@ -14,10 +14,10 @@
  *     — so a renamed connector renames here too. Both blocks are the same card: one
  *     anatomy, one grid, and a person reads the whole step the same way.
  *   - **Bring your own** — MCP server (the pool's own dialog writes `mcp.json`),
- *     a CLI already on `PATH` (it holds its own credential), a REST token, and an
- *     RSS or Atom feed (a URL and nothing else — News reads it). Each names where
- *     its credential actually lives, because that is the only thing that differs
- *     and the only thing a person cannot guess.
+ *     a CLI already on `PATH` (it holds its own credential), and a REST token.
+ *     Each names where its credential actually lives, because that is the only
+ *     thing that differs and the only thing a person cannot guess. There is no
+ *     feed card: a feed has no credential, so it is a source in Settings → News.
  */
 import { computed } from 'vue'
 import IntegrationMark from '@/components/IntegrationMark.vue'
@@ -137,19 +137,6 @@ const ACCOUNTS = computed(() =>
           <span class="where">credential → <b>never synced</b></span>
         </button>
 
-        <button class="kind" type="button" :disabled="busy" @click="emit('pick', 'rss')">
-          <span class="kn">
-            <span class="ki">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <circle cx="4.2" cy="11.8" r="1.3" />
-                <path d="M3 7.4a6.2 6.2 0 0 1 5.6 5.6M3 3.4a10.2 10.2 0 0 1 9.6 9.6" />
-              </svg>
-            </span>
-            RSS or Atom feed
-          </span>
-          <p>A news feed, read here and shown in News.</p>
-          <span class="where">feed → <b>a URL, in this workspace</b></span>
-        </button>
       </div>
     </div>
   </div>

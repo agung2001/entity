@@ -14,7 +14,7 @@ const path = require('node:path')
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-news-'))
 process.env.ENTITY_HOME = HOME
 const workspaces = require('../../electron/workspace-store.cjs')
-const connectors = require('../../electron/connector-store.cjs')
+const newsSources = require('../../electron/news-sources.cjs')
 const news = require('../../electron/news-store.cjs')
 const FILE = path.join(HOME, 'workspaces', 'acme', news.FILE)
 
@@ -34,7 +34,9 @@ global.fetch = async (url) => {
 const seed = (feeds) => {
   fs.rmSync(path.join(HOME, 'workspaces', 'acme'), { recursive: true, force: true })
   workspaces.create({ label: 'acme' })
-  for (const [id, url] of Object.entries(feeds)) connectors.add({ workspace: 'acme', id, label: id, kind: 'rss', url })
+  for (const [id, url] of Object.entries(feeds)) {
+    newsSources.add({ workspace: 'acme', id, label: id, kind: 'feed', url })
+  }
 }
 
 test('RSS parses to rank, link, ISO date, and no invented volume', async () => {
@@ -49,7 +51,7 @@ test('RSS parses to rank, link, ISO date, and no invented volume', async () => {
   assert.equal(read.items[0].volume, '')
   /* One ceiling per feed, applied between the parse and the snapshot: a feed that
      carries two items and is told to carry one contributes one. */
-  connectors.setFields({ workspace: 'acme', id: 'daily', fields: { itemLimit: 1 } })
+  newsSources.update({ workspace: 'acme', id: 'daily', limit: 1 })
   const capped = await news.read({ workspace: 'acme', refresh: true })
   assert.equal(capped.items.length, 1, 'the feed’s own item limit caps what enters the snapshot')
   assert.equal(capped.feeds[0].count, 1, 'the chip counts the items that entered, not the ones the feed holds')

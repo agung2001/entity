@@ -28,6 +28,8 @@ const harnessInstall = require('./harness-install.cjs')
 const integrations = require('./integrations-store.cjs')
 const connectorStore = require('./connector-store.cjs')
 const newsStore = require('./news-store.cjs')
+const newsSources = require('./news-sources.cjs')
+const rsshub = require('./rsshub.cjs')
 const goalsStore = require('./goals-store.cjs')
 const automationsStore = require('./automations-store.cjs')
 const goalBrief = require('./goal-brief.cjs')
@@ -271,15 +273,14 @@ function createRpc({
         ? { name: user.name || user.username, email: user.email }
         : args?.owner || null
       const record = workspaces.create({ ...args, owner })
-      /* The one connector a workspace is given without asking: the app's own release
+      /* The one source a workspace is given without asking: the app's own release
          notes are what the News page is for, so a new workspace opens on something to
-         read instead of an empty state. A feed that cannot be installed must never
-         fail a workspace creation — the workspace still lists it in Connectors →
-         Built-in, where a person can install it by hand. */
+         read instead of an empty state. A source that cannot be written must never
+         fail a workspace creation — Settings → News can add it by hand. */
       try {
-        connectorStore.install({ workspace: record.id, id: 'entity-releases' })
+        newsSources.add({ workspace: record.id, preset: 'entity-releases' })
       } catch {
-        /* a feed that cannot be installed is not a failed workspace */
+        /* a source that cannot be added is not a failed workspace */
       }
       return record
     },
@@ -471,12 +472,56 @@ function createRpc({
     'connector.install': (args) => connectorStore.install(args),
     'connector.uninstall': (args) => connectorStore.uninstall(args),
     'connector.copy': (args) => connectorStore.copyFromMachine(args),
-    /* News: two read-only calls. The renderer never fetches a feed and never
-       writes one — `connector.add` (above) is the only door a feed comes in by,
-       and it is on the Connectors surface. `news.probe` answers "does this URL
-       answer?" before a feed is installed; it reads nothing and stores nothing. */
+    /* News: the reader's two read-only calls, and the settings tab's writes.
+       `news.read` is the snapshot; `news.probe` answers "does this URL answer?" before
+       a source is saved, and it reads nothing and stores nothing. Sources live in
+       `news-sources.json`, which News never writes — this table is the only door, and
+       the settings tab is the only surface that knocks. */
     'news.read': (args) => newsStore.read(args),
     'news.probe': (args) => newsStore.probe(args),
+    /* The document read answers the whole file — sources, instance, read window, the
+       presets Add source offers, and the migration count once. Every write answers the
+       same document, so a page never keeps a copy it has to guess about. */
+    'news.sources.read': (args) => newsSources.read(args),
+    'news.sources.add': (args) => newsSources.add(args),
+    'news.sources.update': (args) => newsSources.update(args),
+    'news.sources.remove': (args) => newsSources.remove(args),
+    'news.sources.instance': (args) => newsSources.setInstance(args),
+    'news.sources.window': (args) => newsSources.setWindow(args),
+    /* The one-way move out of `connectors.json`, exposed so it can be asked for by
+       name; `news.sources.read` already runs it, which is why the tab does not call
+       this. */
+    'news.sources.migrate': (args) => newsSources.migrate(args),
+    /* RSSHub's catalogue: the instance's own answer, cached a day. A failure is a
+       sentence and a `degraded` flag, never a throw — the Feed URL field is the way
+       through, and the picker must not take the page down with it. */
+    'news.rsshub.check': (args) => rsshub.check(args),
+    'news.rsshub.namespaces': (args) => rsshub.namespaces(args),
+    /* The whole registry — 3.1 MB, so one explicit press from the picker rather than
+       the cost of opening the dialog. Cached a day as a compact name+count list. */
+    'news.rsshub.all': (args) => rsshub.all(args),
+    'news.rsshub.routes': (args) => rsshub.routes(args),
+    /* The route's preview: the address is built here, on the workspace's instance, and
+       handed to the reader's own probe — so the picker's promise and the read it makes
+       later are one fetch policy.
+
+       A cold route is the one failure worth a sentence of its own: RSSHub fetches the
+       upstream on the first request (21–23 s measured for `/github/repos/…`), then
+       serves it from its own cache in under a second. A timeout therefore says what
+       happened and what to do, instead of charging the route with being broken. */
+    'news.rsshub.probe': async (args) => {
+      const built = rsshub.urlFor(args)
+      if (!built.url) return { ok: false, detail: built.detail, samples: [], total: 0, samplesLabel: 'items' }
+      const answer = await newsStore.probe({ workspace: args?.workspace, url: built.url })
+      if (!answer.ok && /timed out after/.test(String(answer.detail))) {
+        return {
+          ...answer,
+          url: built.url,
+          detail: `${answer.detail} — an RSSHub route fetches upstream on its first request, so this one may still be cold. Preview it again in a moment; the instance caches the answer once it lands.`,
+        }
+      }
+      return { ...answer, url: built.url }
+    },
     /* Goals: one file in the workspace directory, six workspace-scoped verbs.
        `goals.read` answers every open and archived goal; the five writes all
        answer with the whole list, so a page never keeps a copy it has to guess

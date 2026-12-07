@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import UiIcon from '@/components/UiIcon.vue'
-import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import FeedMark from '@/components/FeedMark.vue'
 import ViewToggle from '@/components/ViewToggle.vue'
 import { call } from '@/composables/localBridge'
@@ -18,10 +17,10 @@ import { ago, hub, toast } from '@/stores/hub'
 /**
  * News — what this workspace's feeds last said (ENTITY-76).
  *
- * This page is a **reader**. A feed is a connector, installed in Configurations →
- * Connectors, and nothing here creates, edits or removes one: there is no route
- * from this file to a write, which is why every member can open it and why the
- * snapshot is written by the main process alone. `news.read` is its one call.
+ * This page is a **reader**. A source is set in Configurations → News, and nothing
+ * here creates, edits or removes one: there is no route from this file to a write,
+ * which is why every member can open it and why the snapshot is written by the main
+ * process alone. `news.read` is its one call.
  *
  * The two tabs read **disjoint** source sets — General every installed news feed,
  * Trends the Google Trends connector and nothing else — so the tab is a source
@@ -37,9 +36,10 @@ import { ago, hub, toast } from '@/stores/hub'
  * and both get their element from `cardIs`/`cardLink`, so they can never disagree
  * about what exists or where a click goes.
  *
- * The filters are a named `<aside>` beside the feed — search, the order, the read
- * clock, the feed rows, and one `Clear filters N` that resets all three — so the
- * content column starts at the lead story rather than below an instrument panel.
+ * The filters are the entities index's toolbar, under the tab strip: the search
+ * field takes the room, the feed segments say which sources are in the read, and
+ * the count and the view switch sit at the right edge. There is no rail — the
+ * reader gets the band's whole width, the way Entities and Skills read.
  *
  * `ponytail:` what the mockup drew and this file deliberately does not. The hero
  * banner stays: it is the app's own material, and the lead band sits *below* it
@@ -77,6 +77,17 @@ const sort = ref('rising')
 const view = ref('grid')
 const page = ref(1)
 const searchField = ref(null)
+/* A picture a feed sent is only worth drawing if it loads. A dead URL puts a broken
+   glyph in the middle of a card, so a failed image is remembered by its row and that
+   row falls back to the feed's mark — the same shape it had before the picture. */
+const deadImages = ref(new Set())
+const hasImage = (row) =>
+  Boolean(row?.image) && !deadImages.value.has(`${row.feedId}-${row.rank}`)
+const dropImage = (row) => {
+  const next = new Set(deadImages.value)
+  next.add(`${row.feedId}-${row.rank}`)
+  deadImages.value = next
+}
 const searchKey = shortcutLabel('inventory-search')
 
 const workspace = computed(() => String(route.params.workspace || hub.workspace || ''))
@@ -163,6 +174,15 @@ const newsFeeds = computed(() => feeds.value.filter((feed) => !feed.trend))
 const trendFeeds = computed(() => feeds.value.filter((feed) => feed.trend))
 const failing = computed(() => feeds.value.filter((feed) => feed.status === 'failed'))
 const leaving = computed(() => feeds.value.filter((feed) => feed.status === 'removed'))
+/* The meter's one ratio: feeds that answered on the last read, over the feeds
+   installed. A feed removed elsewhere is counted neither way — it is leaving, and
+   "not answering" would be a different sentence. */
+const answeredFeeds = computed(() => feeds.value.filter((feed) => feed.status === 'ok').length)
+const feedPct = computed(() =>
+  feeds.value.length ? Math.round((answeredFeeds.value / feeds.value.length) * 100) : 0,
+)
+
+const feedChips = computed(() => newsFeeds.value.filter((feed) => feed.status !== 'failed'))
 
 const feedIndex = computed(() => new Map(feeds.value.map((feed) => [feed.id, feed])))
 
@@ -260,9 +280,11 @@ const pagerLabel = computed(() => {
   return `Page ${atPage.value} of ${pages.value} · ${first}–${last} of ${filtered.value.length} ${word.value}`
 })
 
-/* ── copy ────────────────────────────────────────────────────────────────────
-   The eyebrow is the machinery, the h1 is the tab's own name. Nothing here says
-   how long a read stands: `cachedUntil` reads that off the TTL the store sent. */
+/*
+ * ── copy ────────────────────────────────────────────────────────────────
+ * The hero is the page's, not the tab's: `News` stays the title on both tabs, and
+ * the strip's facts carry the read. The tab strip says what the open tab orders by.
+ */
 const until = computed(() => cachedUntil(readAt.value, cacheTtlMs.value))
 const absolute = (iso) => {
   const at = Date.parse(iso || '')
@@ -276,24 +298,6 @@ const absolute = (iso) => {
     hour12: false,
   })
 }
-
-const eyebrow = computed(() => {
-  if (skel.value) return 'reading · shared by the workspace'
-  if (loadError.value) return 'could not read · shared by the workspace'
-  if (nothingInstalled.value) return '0 feeds · nothing installed · shared by the workspace'
-  if (tab.value === 'trends' && !trendFeeds.value.length) {
-    return `${plural(newsFeeds.value.length, 'news feed')} · no trend feed · read ${ago(readAt.value)}`
-  }
-  if (failing.value.length) {
-    return `${plural(feeds.value.length, 'feed')} · ${failing.value.length} unreadable · read ${ago(readAt.value)}`
-  }
-  if (stale.value) return `${plural(feeds.value.length, 'feed')} · last readable ${ago(readAt.value)}`
-  if (tab.value === 'trends') {
-    const label = String(trendFeeds.value[0]?.label || '').toLowerCase()
-    return `${plural(trendFeeds.value.length, 'feed')} · ${label} · read ${ago(readAt.value)} · shared by the workspace`
-  }
-  return `${plural(feeds.value.length, 'feed')} · read ${absolute(readAt.value)} · shared by the workspace`
-})
 
 const ownLabels = computed(() => newsFeeds.value.map((feed) => feed.label).join(' and '))
 const onlyNewsFeed = computed(() => newsFeeds.value.length === 1)
@@ -312,7 +316,7 @@ const leavingLine = computed(() =>
   leaving.value
     .map(
       (feed) =>
-        `${feed.label} is no longer installed in Connectors. Its ${plural(
+        `${feed.label} is no longer a source in Settings → News. Its ${plural(
           countOf(feed.id),
           'item',
         )} stay until the next read replaces the snapshot — this page has no control to remove them, and no button to bring the feed back.`,
@@ -394,17 +398,28 @@ function reset() {
   page.value = 1
 }
 
-function openConnectors() {
+/* Where a source is set, and the only place one is: this page never offers a form. */
+function openNewsSettings() {
   router.push({
     name: 'workspace',
     params: { workspace: workspace.value },
-    query: { tab: 'connectors' },
+    query: { tab: 'news' },
   })
+}
+
+/* The bar's chevron goes home, like the entities index's: News is a destination,
+   not a drill-down, and the arrow is the same one on every index page. */
+function goOverview() {
+  router.push({ name: 'overview', params: { workspace: workspace.value } })
 }
 
 function selectTab(next) {
   if (next === tab.value || !TABS.includes(next)) return
   tab.value = next
+  /* A feed chip belongs to General: Trends reads one feed and draws no chip, so
+     carrying one across the tab would filter the new list by an invisible
+     control and empty it. The search is kept — it is about the words, not a feed. */
+  chip.value = ''
   page.value = 1
 }
 
@@ -508,6 +523,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
          hands every other child the reading measure and a 20px margin, so wrapping
          the page in one element would inset the bar from the window's edge. -->
     <div class="entp-bar">
+      <button class="back back-icon" type="button" aria-label="Back to the overview" @click="goOverview">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M7.5 2.5L4 6l3.5 3.5" />
+        </svg>
+      </button>
       <span class="entp-crumb">
         News<span v-if="workspaceLabel" class="crumb-n">/ {{ workspaceLabel }}</span>
       </span>
@@ -527,45 +547,117 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <div class="news-band">
-      <!-- The hero is the app's own material (`.entp-hero` in `backdrops.css`,
-           `PixelBackdrop` at `variant="hero"`), not a new one. The pixels are
-           `aria-hidden` and carry no text: what a screen reader hears here is the
-           eyebrow, the h1 and the one paragraph. -->
-      <div class="nv-banner">
-        <PixelBackdrop variant="hero" :count="18" />
-        <div class="nv-banner-in">
-          <svg class="nv-mark" viewBox="0 0 16 16" aria-hidden="true">
-            <rect x="2" y="3" width="12" height="10" rx="1" fill="#f8b956" />
-            <rect x="2" y="3" width="12" height="2.2" rx="1" fill="#fdd79a" />
-            <rect x="4" y="7" width="5" height="1.4" rx=".7" fill="#7a5005" />
-            <rect x="4" y="10" width="8" height="1.4" rx=".7" fill="#c98f22" />
-            <rect x="10.6" y="6.6" width="2" height="2" rx=".4" fill="#7a5005" />
-          </svg>
-          <div class="nv-id">
-            <!-- The dot is the one truth the banner can add: green while every
-                 feed is readable, and absent the moment one is not. -->
-            <p class="eyebrow nv-eyebrow">
-              <span v-if="!skel && !loadError && !failing.length" class="st" aria-hidden="true"></span>{{ eyebrow }}
-            </p>
-            <h1>{{ tab === 'trends' ? 'Trends' : 'News' }}</h1>
-            <p class="nv-sub">
+      <!-- The entities index's cabinet and facts strip, not a second hero
+           material: the page opens the way every index page opens, then the
+           read is stated in keys. The crest is the app's own News glyph, moved
+           from the old banner's mark slot into `.ent-crest`. -->
+      <section class="ent-hero" aria-labelledby="news-title">
+        <div class="ent-hero-id">
+          <span class="ent-crest" aria-hidden="true">
+            <svg class="vx" viewBox="0 0 16 16">
+              <rect x="2" y="3" width="12" height="10" rx="1" fill="#f8b956" />
+              <rect x="2" y="3" width="12" height="2.2" rx="1" fill="#fdd79a" />
+              <rect x="4" y="7" width="5" height="1.4" rx=".7" fill="#7a5005" />
+              <rect x="4" y="10" width="8" height="1.4" rx=".7" fill="#c98f22" />
+              <rect x="10.6" y="6.6" width="2" height="2" rx=".4" fill="#7a5005" />
+            </svg>
+          </span>
+          <div class="ent-hero-main">
+            <p class="eyebrow">Workspace · News</p>
+            <h1 id="news-title">News</h1>
+            <p class="ent-lede">
               <template v-if="tab === 'trends' && trendFeeds.length">
-                The <b>{{ trendFeeds[0].label }}</b> feed only — what is being searched right now, ordered by
-                the volume it prints. Every other feed is in <b>General</b>.
+                The <b>{{ trendFeeds[0].label }}</b> feed only — what is being searched right now,
+                ordered by the volume it prints. Every other feed is in <b>General</b>.
               </template>
               <template v-else-if="tab === 'trends'">
-                Trends reads exactly one feed — <b>the Google Trends connector</b> — and it is not installed in
-                this workspace.
+                Trends reads exactly one source — <b>Google trends</b> — and this workspace does not
+                read it.
               </template>
               <template v-else>
-                Every news feed installed in this workspace, newest first. The feeds are installed in
-                <b>Connectors</b> and read once for the whole workspace, so this page is identical for every
-                member.
+                Every news source in this workspace, newest first. The sources are set in
+                <b>Settings → News</b> and read once for the whole workspace, so this page is
+                identical for every member.
               </template>
             </p>
           </div>
         </div>
-      </div>
+
+        <aside
+          class="ent-meter"
+          :aria-label="
+            feeds.length
+              ? `${answeredFeeds} of ${feeds.length} feeds answered on the last read`
+              : 'no feed is installed in this workspace'
+          "
+        >
+          <div class="ent-meter-lv"><span>FEEDS</span><b>{{ feeds.length }}</b></div>
+          <div class="ent-meter-main">
+            <div class="ent-meter-head">
+              <span>Answered</span>
+              <b>{{ answeredFeeds }} / {{ feeds.length }}</b>
+            </div>
+            <div
+              class="ent-meter-track"
+              role="progressbar"
+              :aria-valuemin="0"
+              :aria-valuemax="Math.max(feeds.length, 1)"
+              :aria-valuenow="answeredFeeds"
+              :aria-valuetext="`${answeredFeeds} of ${feeds.length} feeds answered`"
+            >
+              <i :style="{ width: `${feedPct}%` }"></i>
+            </div>
+            <div class="ent-meter-foot">
+              <span>
+                {{
+                  reading
+                    ? 'reading…'
+                    : !readAt
+                      ? 'never read'
+                      : stale
+                        ? `last readable ${ago(readAt)}`
+                        : `read ${ago(readAt)}`
+                }}
+              </span>
+              <span>{{ failing.length ? `${failing.length} unreadable` : 'all readable' }}</span>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="ent-strip" aria-label="This read">
+        <dl class="ent-facts">
+          <div>
+            <dt>Feeds</dt>
+            <dd><b>{{ feeds.length }}</b> · {{ newsFeeds.length }} news, {{ trendFeeds.length }} trend</dd>
+          </div>
+          <div>
+            <dt>Items</dt>
+            <dd><b>{{ items.length }}</b> read</dd>
+          </div>
+          <div>
+            <dt>Read</dt>
+            <dd class="mono">{{ readAt ? absolute(readAt) : 'never' }}</dd>
+          </div>
+          <div>
+            <dt>Next read</dt>
+            <dd>{{ until || '—' }}</dd>
+          </div>
+          <div>
+            <dt>Sources</dt>
+            <dd>
+              <!-- A real link, not a button with a router call: the fact is a place,
+                   so it can be copied, opened in a new tab and reached by keyboard. -->
+              <router-link
+                class="nv-factlink"
+                :to="{ name: 'workspace', params: { workspace }, query: { tab: 'news' } }"
+              >
+                set in Settings → News
+              </router-link>
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       <div class="sk-tabs" role="tablist" aria-label="News sections" @keydown="onTabKey">
         <button
@@ -593,23 +685,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         role="tabpanel"
         :aria-labelledby="`news-tab-${tab}`"
       >
-        <!-- Which feeds this tab reads, and where that list is edited. A noun,
-             never an imperative: the page says where, it does not offer to. -->
-        <p v-if="shape !== 'none' && shape !== 'dead'" class="dsh-from">
-          <template v-if="tab === 'trends' && trendFeeds.length">
-            Reading <b>{{ trendFeeds[0].label }}</b> only · {{ plural(trendItems.length, 'topic') }} from one
-            read
-          </template>
-          <template v-else-if="tab === 'trends'">
-            Reading <b>no trend feed</b> · this tab reads one feed and no other
-          </template>
-          <template v-else>
-            Reading <b>all {{ newsFeeds.length }}</b> {{ newsFeeds.length === 1 ? 'feed' : 'feeds' }} ·
-            installed in
-            <button class="dsh-jump" type="button" @click="openConnectors">Connectors → RSS</button>
-          </template>
-        </p>
-
         <!-- One feed could not be read: named, quoted, and never counted for. -->
         <div v-if="failing.length && !stale" class="dsh-wait" data-tone="bad" role="status">
           <span class="k">{{ plural(failing.length, 'feed') }} failed</span>
@@ -648,24 +723,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <span class="k">feed removed</span>
           <p>{{ leavingLine }}</p>
           <span class="spacer"></span>
-          <button class="dsh-jump" type="button" @click="openConnectors">Open Connectors</button>
+          <button class="dsh-jump" type="button" @click="openNewsSettings">Open News settings</button>
         </div>
 
-        <!-- Nothing installed: no table, no skeleton, one verb that routes. -->
+        <!-- Nothing set: no table, no skeleton, one verb that routes. -->
         <template v-if="shape === 'none'">
           <div class="news-none">
-            <b>No RSS connector is installed in this workspace.</b>
+            <b>This workspace reads no source.</b>
             <p>
-              Any RSS or Atom URL — including the <b>Entity releases</b> feed, <b>Google Trends</b> and a
-              <b>Reddit</b> feed — is installed in <b>Configurations → Connectors</b>. Once one is installed it
-              is read for the whole workspace and appears here — for every member, not only the person who
-              installed it.
+              A source is an RSS or Atom URL — a preset such as <b>entity releases</b>, <b>Google trends</b> or
+              <b>r/indonesia</b>, a URL of your own, or a route from this workspace's RSSHub instance — and it
+              is added in <b>Settings → News</b>. Once one is set it is read for the whole workspace and appears
+              here, for every member, not only the person who added it.
             </p>
-            <button class="btn btn-sm" type="button" @click="openConnectors">Open Connectors</button>
+            <button class="btn btn-sm" type="button" @click="openNewsSettings">Open News settings</button>
           </div>
           <p class="dsh-foot">
             An empty page is not a broken page. There is no skeleton and no spinner: nothing is being read,
-            because there is nothing to read. <b>Open Connectors</b> routes; it does not install anything by
+            because there is nothing to read. <b>Open News settings</b> routes; it does not add anything by
             itself.
           </p>
         </template>
@@ -673,21 +748,75 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <!-- The other tab's feed is missing: the tab is open and explains itself. -->
         <template v-else-if="shape === 'notrend'">
           <div class="news-none">
-            <b>No trend feed.</b>
+            <b>No trend source.</b>
             <p v-if="generalItems.length">
               General has {{ plural(generalItems.length, 'item') }} from <b>{{ ownLabels }}</b>. This tab stays
-              empty until <b>Google Trends</b> is installed in <b>Configurations → Connectors</b>; no other feed
-              can fill it, by design.
+              empty until <b>Google trends</b> is added in <b>Settings → News</b>; no other source can fill it,
+              by design.
             </p>
             <p v-else>
-              This tab stays empty until <b>Google Trends</b> is installed in
-              <b>Configurations → Connectors</b>; no other feed can fill it, by design.
+              This tab stays empty until <b>Google trends</b> is added in <b>Settings → News</b>; no other
+              source can fill it, by design.
             </p>
-            <button class="btn btn-sm" type="button" @click="openConnectors">Open Connectors</button>
+            <button class="btn btn-sm" type="button" @click="openNewsSettings">Open News settings</button>
           </div>
         </template>
 
         <template v-else-if="shape !== 'dead'">
+          <!-- The toolbar, in the entities index's grammar: the search field takes
+               the room, the segments say which sources are in this read, the count
+               and the view switch sit at the right edge. No aside, so the reader
+               gets the band's whole width. -->
+          <div class="ent-tool nv-tool">
+            <label class="ent-search">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.2" />
+                <path d="M10.2 10.2L14 14" />
+              </svg>
+              <input
+                id="news-search"
+                ref="searchField"
+                v-model="query"
+                type="search"
+                :placeholder="tab === 'trends' ? 'Search topics…' : 'Search headlines…'"
+                :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
+                @input="narrow"
+              />
+              <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
+            </label>
+
+            <!-- One control at every feed count: two feeds read fine as a segment,
+                 forty are a wall. A select is the same size either way, and each
+                 option carries its own count instead of a column of numbers. -->
+            <label v-if="tab === 'general' && feedChips.length" class="nv-feedsel">
+              <span class="sr-only">Filter by feed</span>
+              <select :value="chip" @change="chip = $event.target.value; narrow()">
+                <option value="">All feeds ({{ generalItems.length }})</option>
+                <option v-for="feed in feedChips" :key="feed.id" :value="feed.id">
+                  {{ feed.label }} ({{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }})
+                </option>
+              </select>
+            </label>
+
+            <!-- General has no sort control: the store's order is publish time and
+                 the page states it instead of offering a toggle that does nothing. -->
+            <div v-else-if="tab === 'trends'" class="ent-seg" role="group" aria-label="Sort">
+              <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
+                Rising
+              </button>
+              <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
+                Newest
+              </button>
+            </div>
+
+            <button v-if="filtering" class="btn btn-sm nv-clear" type="button" @click="reset">
+              Clear filters <span class="n">{{ filterCount }}</span>
+            </button>
+
+            <span class="ent-count">{{ skel ? '—' : `${filtered.length} shown` }}</span>
+            <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
+          </div>
+
           <div class="body">
             <div class="feed">
               <!-- Zero rows after a filter is not an empty feed, and it names what is
@@ -713,6 +842,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <ul v-if="view === 'grid' && !skel" class="nv-grid">
                   <li v-for="row in paged" :key="`${row.feedId}-${row.rank}`">
                     <component :is="cardIs(row)" class="nv-card" v-bind="cardLink(row)" :title="row.title">
+                      <!-- A feed's own picture, where it sent one. It bleeds to the
+                           card's edge so the card reads as a card with a photograph,
+                           not a tile with an icon in the corner. -->
+                      <span v-if="hasImage(row)" class="nv-thumb" aria-hidden="true">
+                        <img
+                          :src="row.image"
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          referrerpolicy="no-referrer"
+                          @error="dropImage(row)"
+                        />
+                      </span>
                       <p class="nv-top">
                         <i class="nv-gl" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></i>
                         <span class="fl">{{ row.feed }}</span>
@@ -755,6 +897,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   v-else-if="paged.length"
                   :is="cardIs(paged[0])"
                   class="lead"
+                  :data-thumb="hasImage(paged[0]) ? '1' : undefined"
                   v-bind="cardLink(paged[0])"
                   :title="paged[0].title"
                 >
@@ -780,6 +923,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                       <template v-else><span>rss</span></template>
                     </p>
                   </div>
+                  <span v-if="hasImage(paged[0])" class="lead-thumb" aria-hidden="true">
+                    <img
+                      :src="paged[0].image"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      referrerpolicy="no-referrer"
+                      @error="dropImage(paged[0])"
+                    />
+                  </span>
                 </component>
 
                 <!-- One item is a lead and nothing else: an empty `<ul>` would put
@@ -796,8 +949,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     </li>
                   </template>
                   <li v-for="row in skel ? [] : paged.slice(1)" :key="`${row.feedId}-${row.rank}`">
-                    <component :is="cardIs(row)" class="row" v-bind="cardLink(row)" :title="row.title">
-                      <span class="src" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></span>
+                    <component
+                      :is="cardIs(row)"
+                      class="row"
+                      :data-thumb="hasImage(row) ? '1' : undefined"
+                      v-bind="cardLink(row)"
+                      :title="row.title"
+                    >
+                      <!-- The picture takes the mark's slot when there is one: the
+                           row's first column is the one place a reader looks for
+                           "which story", and a photograph answers it better than a
+                           16 px glyph. Without one, the mark is unchanged. -->
+                      <span v-if="hasImage(row)" class="src src-thumb" aria-hidden="true">
+                        <img
+                          :src="row.image"
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          referrerpolicy="no-referrer"
+                          @error="dropImage(row)"
+                        />
+                      </span>
+                      <span v-else class="src" :data-s="feedMark(row)" aria-hidden="true"><FeedMark :family="feedMark(row)" /></span>
                       <span class="row-id">
                         <span class="row-title">{{ row.title }}</span>
                         <span class="row-meta">
@@ -843,97 +1016,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </div>
             </section>
           </div>
-
-          <!-- The feed is first in the DOM so the story comes first in the tab
-               order; the panel `order`s itself ahead of it at ≤1000px, where the
-               aside is the band on top. -->
-          <aside class="aside" aria-label="Filters">
-            <div class="panel">
-              <p class="panel-k">Search</p>
-              <label class="cxn-search">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                  <circle cx="7" cy="7" r="4.2" />
-                  <path d="M10.2 10.2l3 3" />
-                </svg>
-                <input
-                  ref="searchField"
-                  v-model="query"
-                  type="search"
-                  :placeholder="tab === 'trends' ? 'topic…' : 'headline…'"
-                  :aria-label="tab === 'trends' ? 'Search the Trend column' : 'Search the headlines'"
-                  @input="narrow"
-                />
-                <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
-              </label>
-
-              <p class="panel-k">Sort</p>
-              <!-- General has no sort control: the store's order is publish time
-                   and the page states it rather than offering a toggle that
-                   would do nothing. Trends has two real orders. -->
-              <div v-if="tab === 'trends'" class="seg" role="group" aria-label="Sort">
-                <button type="button" :aria-pressed="sort === 'rising' ? 'true' : 'false'" @click="sort = 'rising'; narrow()">
-                  Rising
-                </button>
-                <button type="button" :aria-pressed="sort === 'newest' ? 'true' : 'false'" @click="sort = 'newest'; narrow()">
-                  Newest
-                </button>
-              </div>
-              <p v-else class="order">{{ orderLabel }}</p>
-
-              <p class="clock">
-                <span v-if="reading"><b>reading…</b></span>
-                <span v-else-if="readAt"><b>read {{ ago(readAt) }}</b></span>
-                <span v-else><b>not read yet</b></span>
-                <span v-if="until && !reading">next read {{ until }}</span>
-              </p>
-            </div>
-
-            <div class="panel panel--sources">
-              <template v-if="tab === 'general' && newsFeeds.length">
-                <p class="panel-k">Feeds<span class="count">{{ newsFeeds.length }}</span></p>
-                <div class="sources" role="group" aria-label="Filter by feed">
-                  <button class="source" type="button" :aria-pressed="chip ? 'false' : 'true'" @click="chip = ''; narrow()">
-                    <span class="dot" data-on="1" aria-hidden="true" />
-                    <span class="nm">All</span><span class="n">{{ generalItems.length }}</span>
-                  </button>
-                  <template v-for="feed in newsFeeds" :key="feed.id">
-                    <!-- A feed the read could not answer keeps its row, dashed: removing
-                         it would hide which feed is broken. It does nothing, so it is
-                         not a button and Tab walks past it. -->
-                    <span v-if="feed.status === 'failed'" class="source" aria-disabled="true">
-                      <span class="dot" data-bad="1" aria-hidden="true" />
-                      <span class="nm">{{ feed.label }}</span><span class="n">failed</span>
-                    </span>
-                    <button
-                      v-else
-                      class="source"
-                      type="button"
-                      :aria-pressed="chip === feed.id ? 'true' : 'false'"
-                      @click="chip = chip === feed.id ? '' : feed.id; narrow()"
-                    >
-                      <span class="dot" :data-on="feed.status === 'ok' ? '1' : undefined" aria-hidden="true" />
-                      <span class="nm">{{ feed.label }}</span>
-                      <span class="n">{{ feed.status === 'removed' ? 'leaving' : countOf(feed.id) }}</span>
-                    </button>
-                  </template>
-                </div>
-              </template>
-
-              <div class="panel-foot">
-                <!-- The one verb that clears a filter, with how many are active:
-                     it resets the query, the feed and the sort at once. -->
-                <button v-if="filtering" class="clear" type="button" @click="reset">
-                  Clear filters <span class="n">{{ filterCount }}</span>
-                </button>
-                <ViewToggle :view="view" :aria-disabled="skel" class="nv-seg" @update:view="view = $event" />
-              </div>
-            </div>
-
-            <p class="clock">
-              <span>Feeds are installed in
-                <button class="dsh-jump" type="button" @click="openConnectors">Connectors → RSS</button></span>
-            </p>
-          </aside>
         </div>
 
           <p v-if="foot" class="dsh-foot">{{ foot }}</p>
