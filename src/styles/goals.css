@@ -2384,6 +2384,294 @@
   margin-top: 12px;
 }
 
+/* ══ ④ the detail: one row's plan ══════════════════════════════════════════
+   Four readings of one block — no plan (a door), planning (a turn), failed (two
+   exits), a plan (a document) — plus a fifth that draws no verb at all. */
+.taskedit .td-detail {
+  margin-top: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.taskedit .td-detail-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.taskedit .td-detail-h .t {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.taskedit .td-detail-h .sp {
+  flex: 1;
+}
+.taskedit .td-detail-h .by {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* the state in words, and its tint second: nothing here is read by colour alone */
+.taskedit .td-detail-h .tag[data-tone='ok'] {
+  border-color: var(--ok);
+  color: var(--ok-ink);
+}
+.taskedit .td-detail-h .tag[data-tone='run'] {
+  border-color: var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.taskedit .td-detail-h .tag[data-tone='bad'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.taskedit .td-detail-h .tag[data-tone='ro'] {
+  border-color: transparent;
+  background: none;
+  padding: 0 2px;
+  color: var(--muted);
+}
+.taskedit .td-detail-b {
+  padding: 13px 14px 14px;
+}
+
+/* the optional note: the question the plan answers, kept so a re-plan keeps it */
+.taskedit .td-note {
+  position: relative;
+  display: block;
+}
+.taskedit .td-note textarea {
+  width: 100%;
+  min-height: 58px;
+  padding: 9px 10px 26px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  resize: vertical;
+}
+.taskedit .td-note textarea::placeholder {
+  color: var(--muted);
+}
+.taskedit .td-note textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.taskedit .td-note .c {
+  position: absolute;
+  right: 9px;
+  bottom: 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+/* over the ceiling the field says so before Save has to refuse it */
+.taskedit .td-note[data-over='1'] textarea {
+  border-color: var(--danger);
+}
+.taskedit .td-note[data-over='1'] .c {
+  color: var(--danger);
+}
+
+/* the turn: four lines, a clock, and the one control that stops it */
+.taskedit .td-run {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 8px;
+}
+.taskedit .td-run .spin {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: td-spin 0.9s linear infinite;
+}
+@keyframes td-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.taskedit .td-run .st {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.taskedit .td-run .clk {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-steps {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.taskedit .td-steps li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-steps li[data-on='1'] {
+  color: var(--ink-2);
+}
+.taskedit .td-steps .b {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+}
+.taskedit .td-steps li[data-on='1'] .b {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* the plan: a document, read in the order a person reads it */
+.taskedit .td-plan {
+  display: grid;
+  gap: 0;
+}
+.taskedit .td-plan-sec {
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.taskedit .td-plan-sec:first-child {
+  padding-top: 0;
+}
+.taskedit .td-plan-sec:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.taskedit .td-plan-sec > h4 {
+  margin: 0 0 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taskedit .td-plan-sec > p {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* a document the plan links to, not the document itself */
+.taskedit .td-doc {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.taskedit .td-doc .ico {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+.taskedit .td-doc .nm {
+  min-width: 0;
+}
+.taskedit .td-doc .nm b {
+  display: block;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.taskedit .td-doc .nm span {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-doc .sp {
+  flex: 1;
+}
+
+/* the failure: the harness, what it answered, how long, and two exits */
+.taskedit .td-stop {
+  display: flex;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+}
+.taskedit .td-stop .b {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--danger);
+}
+.taskedit .td-stop p {
+  margin: 2px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.taskedit .td-stop code {
+  font-family: var(--mono);
+}
+
+/* the verbs, and what they cost */
+.taskedit .td-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.taskedit .td-ask .sp {
+  flex: 1;
+}
+.taskedit .td-ask .opt {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.taskedit .td-ask .opt b {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* read-only: one line, and no verb that could lie */
+.taskedit .td-ro {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  /* the spinner becomes a still ring; every word stays */
+  .taskedit .td-run .spin {
+    animation: none;
+  }
+}
+
 /* the confirmation: a summary of what will be stored */
 /* Two brief options with a paragraph each do not fit a 540 px column: the box
    grew, and the ledger beside it keeps its reading measure. The shell's 620 px

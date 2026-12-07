@@ -160,6 +160,12 @@ const INSTRUCTION_HTML = [
   '',
   'The sections, in this order:',
   '- a header naming the task and its number, the goal, and the deadline;',
+  /* The row's own plan states the same five headings a task brief does, because
+     it IS the same document: one is read on the shelf beside the row it belongs
+     to, the other inside the row's dialog. A plan that opens with a heading the
+     brief never writes would make two vocabularies for one question. */
+  '- **What this is** — what doing this row makes true, in 2–4 sentences, for',
+  '  someone opening it cold;',
   '- **Done when** — a real checklist;',
   '- **Steps** — an ordered list, each item naming the artefact it produces;',
   '- **Risks and open questions**;',

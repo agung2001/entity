@@ -14,13 +14,16 @@
  * entity is an identity), the date is the same `<input type="date">` the goal's
  * own form uses, and priority/size are the app's words, not codes.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
+import { call, onRunEvent } from '@/composables/localBridge'
 import { EFFORT_WORDS, PRIORITY_ORDER, day, lateBy, numberOf, priorityMeaning, priorityWord } from '@/lib/goals'
-import { hub } from '@/stores/hub'
+import { hub, openArtifactPreview } from '@/stores/hub'
+import { pickableHarnesses, loadHarnesses } from '@/stores/harnesses'
+import { writeTaskDetail } from '@/stores/goals'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -37,6 +40,10 @@ const props = defineProps({
   stored: { type: Boolean, default: false },
   /* a surface that does not host a task brief hides the field and its button */
   briefable: { type: Boolean, default: true },
+  /* a row somebody else owns is readable and nothing else: no note, no plan
+     verb, no Save. The prop exists so the rule is drawable and testable — every
+     caller today passes nothing, because the row's own `readonly` decides. */
+  readonly: { type: Boolean, default: false },
   /* the goal's signals — what this row claims to move. Empty on a goal with
      none, which is why the field hides rather than asking a question nobody can
      answer yet. */
@@ -56,10 +63,133 @@ const date = ref('')
 const attachments = ref([])
 const enhanceOpen = ref(false)
 
+/* ── the detail ─────────────────────────────────────────────────────────
+   The row's plan is a *turn*, so it has the four things a turn has: a note the
+   person writes first, a streamed step, a clock, and a way to stop. Reading it
+   afterwards is free: the section text is the stored artifact, and `Open` hands
+   the file to the app's one reader. */
+const NOTE_MAX = 1200
+const note = ref('')
+const writing = ref(false)
+const seconds = ref(0)
+const steps = ref([])
+const failure = ref(null)
+const plan = ref('')
+const planError = ref('')
+const planName = ref('')
+const copied = ref(false)
+/* The detail this dialog's own turn just wrote. The store answers a write with a
+   whole new document, so the parent's `task` prop is a record from before the
+   turn — reading only the prop would leave the dialog showing "no plan yet"
+   over a plan that just landed. */
+const written = ref(null)
+const chosenHarness = ref(String(props.harness || ''))
+let clock = 0
+let stopEvents = null
+/* the turn this dialog started, so a second `Plan again` cannot adopt the first
+   one's frames */
+let draftId = ''
+
+const detail = computed(() => written.value || props.task?.detail || null)
+const planBrief = computed(() => detail.value?.brief || null)
+/* A plan is a page: `plan` holds its text, and the five sections are cut out of
+   it here. Rendering the artifact's HTML inside the dialog would put a document's
+   own `<style>` and markup a keystroke from this surface. */
+const sections = computed(() => sectionsOf(plan.value))
+const overNote = computed(() => note.value.length > NOTE_MAX)
+
+/** The five headings a task brief and a row's plan share. A sixth is the bug,
+    which is why the reader only ever looks for these and keeps the rest as prose
+    under the last one it found. */
+const PLAN_SECTIONS = ['What this is', 'Steps', 'Done when', 'Risks and open questions', 'Context']
+
+/** The stored page's text, cut at its own headings. A heading a turn did not
+    write is absent rather than invented; the dialog draws the ones it finds. */
+function sectionsOf(html) {
+  const source = String(html || '')
+  if (!source) return []
+  /* headings arrive as `<h2>`/`<h3>` or as `<p><strong>`; both are the model's
+     own hand, so the reader matches the words and not the tag */
+  const found = []
+  const pattern = /<h[1-6][^>]*>\s*([^<]{1,80}?)\s*<\/h[1-6]>/gi
+  let hit
+  while ((hit = pattern.exec(source))) {
+    const title = hit[1].replace(/&amp;/g, '&').trim()
+    const key = PLAN_SECTIONS.find((entry) => entry.toLowerCase() === title.toLowerCase())
+    if (key) found.push({ title: key, at: hit.index + hit[0].length })
+  }
+  return found.map((entry, index) => ({
+    title: entry.title,
+    body: plainOf(source.slice(entry.at, index + 1 < found.length ? found[index + 1].at : undefined)),
+  }))
+}
+
+/** The page's own text, with the tags off. Nothing from the artifact is injected
+    as HTML: a plan is read here, and the file is opened to be seen. */
+function plainOf(html) {
+  return String(html || '')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<\/(p|li|div|h[1-6]|tr)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+const elapsedLabel = computed(() => {
+  const total = Math.max(0, Math.round(seconds.value))
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+})
+
+const stateWord = computed(() => {
+  if (props.readonly) return 'read only'
+  if (writing.value) return 'planning'
+  if (failure.value) return 'the turn failed'
+  if (detail.value) return detail.value.at ? `written ${agoWord(detail.value.at)}` : 'written just now'
+  return 'no plan yet'
+})
+
+/** `just now` / `3 days ago`, from the record's stamp — no date library for one
+    phrase, and the words say when rather than a colour saying it. */
+function agoWord(iso) {
+  const then = new Date(iso).getTime()
+  if (!Number.isFinite(then)) return 'just now'
+  const mins = Math.floor((Date.now() - then) / 60_000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} minutes ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`
+  const days = Math.floor(hours / 24)
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`
+}
+
+const harnessOptions = computed(() =>
+  pickableHarnesses.value.map((item) => ({
+    id: item.id,
+    label: item.label,
+    meta: item.installed ? 'installed' : 'not found',
+  })),
+)
+
 const priorities = PRIORITY_ORDER
 const efforts = Object.entries(EFFORT_WORDS)
 
-const canSave = computed(() => Boolean(title.value.trim()))
+const canSave = computed(() => Boolean(title.value.trim()) && !writing.value && !overNote.value)
+const canPlan = computed(() => Boolean(chosenHarness.value) && !overNote.value)
+/* whose turn it is when the note is empty: the row's owner, defaulting to the
+   goal's planner, which is who the detail attributes the plan to */
+const detailOwner = computed(() => String(entity.value || props.goal?.plannedBy || 'the planner'))
+const footerWhy = computed(() => {
+  if (props.readonly) return 'Read only · nothing is written from here.'
+  if (writing.value) return 'A plan is a turn · the row is not saved while it runs.'
+  if (!props.stored) return 'Changes stay in this draft until you create the goal.'
+  return 'Writes this row and links one artifact · no other row is re-dated.'
+})
+
 const number = computed(() => numberOf(props.task))
 const late = computed(() => lateBy(props.task?.date))
 const dueLine = computed(() => (props.task?.date ? `due ${day(props.task.date)}` : 'no date'))
@@ -74,6 +204,14 @@ const impactPercent = computed(() => {
 useDialogDismiss({
   active: () => props.open,
   close: () => emit('close'),
+  /* While the turn runs, Escape stops the turn instead of closing the dialog:
+     the plan is about to become a file on the shelf, and a document that landed
+     behind a closed dialog is the one loss nobody can see coming. */
+  guard: () => {
+    if (!writing.value) return false
+    stop()
+    return true
+  },
 })
 
 watch(
@@ -94,30 +232,166 @@ watch(
     attachments.value = linked
       ? [{ kind: String(token.kind || 'file'), name: String(token.label || token.value || ''), value: String(token.value || '') }]
       : []
+    /* the note is the person's own words: kept while this dialog stays open on
+       this row, and re-read from the record when it opens on another */
+    note.value = String(props.task.detail?.note || '')
+    written.value = null
+    failure.value = null
+    plan.value = ''
+    planError.value = ''
+    copied.value = false
+    chosenHarness.value = String(props.harness || '')
+    /* the failure state offers a second harness, so the picker's rows are read
+       once when the dialog opens rather than on the failure */
+    if (!pickableHarnesses.value.length) loadHarnesses().catch(() => {})
+    readPlan()
   },
   { immediate: true },
 )
 
-function applyEnhance(answer) {
-  title.value = String(answer?.text || title.value)
-  enhanceOpen.value = false
-}
+onBeforeUnmount(() => {
+  if (clock) clearInterval(clock)
+  clock = 0
+  stopEvents?.()
+  stopEvents = null
+})
 
-/** The first attachment is the source. Only its reference travels with the task:
-    the bytes the composer read are this turn's, not the goal's. */
-function tokenOfAttachments() {
-  const first = attachments.value[0]
-  if (!first) return { kind: 'draft', label: '', value: '' }
-  return {
-    kind: String(first.kind || 'file'),
-    label: String(first.name || first.value || first.label || ''),
-    value: String(first.value || ''),
+/** The plan is a file on the shelf, so reading it is the artifact read the rest
+    of the app already uses — not a second reader and not a copy in the record. */
+async function readPlan() {
+  const brief = detail.value?.brief
+  if (!brief?.id || writing.value) {
+    plan.value = ''
+    return
+  }
+  planError.value = ''
+  try {
+    const artifact = await call('artifact.read', { workspace: hub.workspace, id: brief.id })
+    plan.value = String(artifact?.text || '')
+    planName.value = String(artifact?.name || '')
+  } catch (problem) {
+    planError.value = problem?.message || 'The plan could not be read.'
   }
 }
 
+function startClock() {
+  if (clock) clearInterval(clock)
+  const started = Date.now()
+  seconds.value = 0
+  clock = setInterval(() => {
+    seconds.value = (Date.now() - started) / 1000
+  }, 250)
+}
+
+function stopClock() {
+  if (clock) clearInterval(clock)
+  clock = 0
+}
+
+/** The four lines a `goal.draft` turn streams, in the words this dialog uses:
+    the row's own question is what is being read, so the turn says so. */
+function onDetailEvent(event) {
+  if (!event || event.kind !== 'goal.draft' || !draftId || event.draftId !== draftId) return
+  if (event.phase !== 'step' || !event.data) return
+  const step = event.data
+  const label = String(step.tool || '').trim()
+  if (!label) return
+  const words = label.replace(/^Reading the goal$/i, 'Reading the row and the goal')
+  const list = steps.value
+  /* a text block grows; refresh its row instead of stacking one per chunk */
+  if (list[list.length - 1] === words) return
+  steps.value = [...list, words]
+}
+
+async function planDetail() {
+  if (writing.value || props.readonly || !props.task || !props.goal?.id) return
+  if (overNote.value) return
+  failure.value = null
+  steps.value = []
+  writing.value = true
+  copied.value = false
+  draftId = crypto.randomUUID()
+  startClock()
+  stopEvents?.()
+  stopEvents = onRunEvent(onDetailEvent)
+  const started = Date.now()
+  try {
+    const answer = await writeTaskDetail(
+      props.goal.id,
+      props.task.id,
+      { note: note.value.trim(), harness: chosenHarness.value },
+      hub.workspace,
+    )
+    /* the turn's own answer carries the page it just saved, so the sections are
+       drawn from those bytes and not from a second read of the same file */
+    written.value = answer?.detail || null
+    plan.value = String(answer?.artifact?.text || '')
+    await readPlan()
+  } catch (problem) {
+    failure.value = {
+      harness: chosenHarness.value || 'the harness',
+      message: problem?.message || 'The harness answered nothing usable.',
+      seconds: Math.max(1, Math.round((Date.now() - started) / 1000)),
+    }
+  } finally {
+    writing.value = false
+    stopClock()
+    stopEvents?.()
+    stopEvents = null
+    steps.value = []
+  }
+}
+
+/** Stop is a real cancel of the reading, not a silence: the turn's frames stop
+    being adopted and the failure block says so. */
+function stop() {
+  if (!writing.value) return
+  draftId = ''
+  writing.value = false
+  stopClock()
+  stopEvents?.()
+  stopEvents = null
+  steps.value = []
+  failure.value = {
+    harness: chosenHarness.value || 'the harness',
+    message: 'You stopped the turn before it wrote a plan. The row is unchanged.',
+    seconds: Math.max(1, Math.round(seconds.value)),
+  }
+}
+
+/** The copy is the plan's plain text, which is what the sections already are. */
+async function copyPlan() {
+  const body = sections.value.length
+    ? sections.value.map((section) => `${section.title}\n${section.body}`).join('\n\n')
+    : plainOf(plan.value)
+  try {
+    await navigator.clipboard.writeText(body)
+    copied.value = true
+  } catch {
+    /* a clipboard the browser refuses is not a reason to lose the plan */
+    copied.value = false
+  }
+}
+
+/** A second harness is the failure state's other exit: changing it here changes
+    the next turn, not this one. */
+function adoptHarness(id) {
+  chosenHarness.value = String(id || '')
+}
+
+function openPlan() {
+  const id = detail.value?.brief?.id
+  if (!id) return
+  emit('close')
+  nextTick(() => openArtifactPreview(String(id)))
+}
+
+/** The save carries no document: the plan is already a file on the shelf, and
+    the row keeps the link. */
 function save() {
   const next = title.value.trim()
-  if (!next) return
+  if (!next || writing.value || props.readonly) return
+  if (overNote.value) return
   emit('save', {
     title: next,
     priority: priority.value,
@@ -128,6 +402,22 @@ function save() {
     date: date.value,
     token: tokenOfAttachments(),
   })
+}
+
+function applyEnhance(answer) {
+  title.value = String(answer?.text || title.value)
+  enhanceOpen.value = false
+}
+/** The first attachment is the source. Only its reference travels with the task:
+    the bytes the composer read are this turn's, not the goal's. */
+function tokenOfAttachments() {
+  const first = attachments.value[0]
+  if (!first) return { kind: 'draft', label: '', value: '' }
+  return {
+    kind: String(first.kind || 'file'),
+    label: String(first.name || first.value || first.label || ''),
+    value: String(first.value || ''),
+  }
 }
 </script>
 
@@ -312,7 +602,7 @@ function save() {
              document a person works from, and neither replaces the other (spec §10.1
              keeps them beside). It is a link, not a field, so it does not become
              the property list's eighth row. -->
-        <div v-if="stored && briefable" class="brief-field">
+        <div v-if="stored && briefable && !readonly" class="brief-field">
           <div class="brief-link-row">
             <span class="brief-state" :data-on="task?.brief ? '1' : undefined">
               {{ task?.brief ? 'The brief' : 'No brief yet' }}
@@ -322,18 +612,138 @@ function save() {
             </button>
           </div>
         </div>
+
+        <!-- ④ the detail: the plan a harness writes for this one row. Four
+             readings of one block — no plan (a door), planning (a turn), failed
+             (two exits), a plan (a document) — and a fifth that draws none of
+             the verbs, because a row somebody else owns is read and nothing more. -->
+        <section class="td-detail" :data-state="writing ? 'running' : failure ? 'failed' : detail ? 'written' : 'empty'">
+          <div class="td-detail-h">
+            <span class="t">Detail</span>
+            <span class="tag" :data-tone="readonly ? 'ro' : writing ? 'run' : failure ? 'bad' : detail ? 'ok' : undefined">{{ stateWord }}</span>
+            <span class="sp"></span>
+            <span v-if="detail" class="by">{{ detail.by || 'the planner' }} · {{ detail.harness || 'a harness' }}</span>
+            <span v-else-if="!readonly" class="by">optional · one turn when you ask for it</span>
+          </div>
+
+          <div class="td-detail-b">
+            <!-- read-only: one line, whose row it is, and no verb that could lie -->
+            <p v-if="readonly" class="td-ro">
+              Read only · this row belongs to someone else. Nothing is written from here.
+            </p>
+
+            <!-- the note: what the person knows that the row does not say. Optional,
+                 because an empty box is a real answer. -->
+            <label v-if="!readonly && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
+              <span class="sr-only">What you already know that this row does not say</span>
+              <textarea
+                v-model="note"
+                :readonly="writing"
+                aria-label="What you already know that this row does not say"
+                placeholder="What do you already know that this row does not say? The cutover window, the services involved, the thing that went wrong last time — anything you would tell the person doing it."
+              ></textarea>
+              <span class="c">{{ note.length }} / {{ NOTE_MAX }}</span>
+            </label>
+
+            <!-- planning: the four streamed lines, a clock, and Stop -->
+            <div v-if="writing" class="td-run" role="status">
+              <span class="spin" aria-hidden="true"></span>
+              <span class="st">Thinking</span>
+              <span class="clk">{{ elapsedLabel }}</span>
+            </div>
+            <ol v-if="writing && steps.length" class="td-steps">
+              <li v-for="(line, at) in steps" :key="`${at}-${line}`" :data-on="at === steps.length - 1 ? '1' : undefined">
+                <span class="b" aria-hidden="true"></span>{{ line }}
+              </li>
+            </ol>
+            <div v-if="writing" class="td-ask">
+              <button class="btn btn-sm" type="button" @click="stop">Stop</button>
+              <span class="sp"></span>
+              <span class="opt">Nothing is written until the plan lands</span>
+            </div>
+
+            <!-- the failure: which harness, what it answered, how long, and two exits -->
+            <template v-if="failure && !writing">
+              <div class="td-stop" role="alert">
+                <div>
+                  <span class="b">The harness exited before it wrote a plan.</span>
+                  <p>
+                    <code>{{ failure.harness }}</code> answered “{{ failure.message }}” after
+                    {{ failure.seconds }}s. The row is unchanged and nothing was written to the shelf.
+                  </p>
+                </div>
+              </div>
+              <div class="td-ask">
+                <button class="btn btn-sm btn-primary" type="button" @click="planDetail">Retry</button>
+                <PickMenu
+                  head="Try another harness"
+                  icons="harness"
+                  :options="harnessOptions"
+                  :model-value="chosenHarness"
+                  @update:model-value="adoptHarness"
+                />
+              </div>
+            </template>
+
+            <!-- the plan: five fixed sections, read as text, plus the artifact card -->
+            <template v-if="planBrief && !writing">
+              <div v-if="planError" class="td-stop" role="alert"><div><span class="b">The plan could not be read.</span><p>{{ planError }}</p></div></div>
+              <div class="td-plan">
+                <div v-for="section in sections" :key="section.title" class="td-plan-sec">
+                  <h4>{{ section.title }}</h4>
+                  <p>{{ section.body }}</p>
+                </div>
+                <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
+                  {{ plan ? 'The page has no headings this dialog recognises — open it to read it whole.' : 'Reading the plan…' }}
+                </p>
+                <div class="td-doc">
+                  <span class="ico" aria-hidden="true">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                      <path d="M3 2h6l4 4v8H3z" /><path d="M9 2v4h4M5.5 8.5h5M5.5 11h3.5" />
+                    </svg>
+                  </span>
+                  <span class="nm"><b>{{ planName || 'The plan' }}</b><span>artifact · html</span></span>
+                  <span class="sp"></span>
+                  <button class="btn btn-sm" type="button" @click="openPlan">Open</button>
+                </div>
+              </div>
+              <div class="td-ask">
+                <button class="btn btn-sm" type="button" :disabled="!harnessOptions.length" @click="planDetail">
+                  Plan again
+                </button>
+                <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
+                <span class="sp"></span>
+                <span class="opt">A new plan costs one turn · the old one stays on the shelf</span>
+              </div>
+            </template>
+
+            <!-- the door: no plan yet, and the note is not an obstacle -->
+            <div v-if="!planBrief && !writing && !failure && !readonly" class="td-ask">
+              <button class="btn btn-sm btn-primary" type="button" :disabled="!canPlan" @click="planDetail">
+                Plan the detail
+              </button>
+              <span class="sp"></span>
+              <span class="opt"><b>{{ detailOwner }}</b> · {{ chosenHarness || 'no harness' }} · reads the goal and the row</span>
+            </div>
+            <p v-if="!planBrief && !writing && !failure && !readonly" class="hint">
+              {{ overNote
+                ? 'A note is 1200 characters at most.'
+                : 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.' }}
+            </p>
+          </div>
+        </section>
       </div>
 
       <div class="mo-foot">
-        <span class="td-why">{{
-          stored
-            ? 'Writes this row and links one artifact · no other row is re-dated.'
-            : 'Changes stay in this draft until you create the goal.'
-        }}</span>
-        <button class="btn" type="button" @click="emit('close')">Cancel</button>
-        <button class="btn btn-primary" type="button" :disabled="!canSave" @click="save">
-          Save task
-        </button>
+        <span class="td-why">{{ footerWhy }}</span>
+        <button class="btn" type="button" @click="emit('close')">{{ readonly ? 'Close' : 'Cancel' }}</button>
+        <button
+          v-if="!readonly"
+          class="btn btn-primary"
+          type="button"
+          :disabled="!canSave"
+          @click="save"
+        >Save task</button>
       </div>
     </div>
 
