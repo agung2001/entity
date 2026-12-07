@@ -103,11 +103,12 @@ automatic on create — a plan behind every new row is a queue nobody asked for 
 row that stands alone is planned too (the turn reads the row and the brief; there is
 no goal to read).
 
-The artifact is read as text in the row, with its own headings, and **`Edit` changes
-its words in place**: Save writes them back into the same file, so the page keeps its
-own design and no turn is spent. For a link, a table or a chart, `Open` hands the page
-to the artifact reader, which is the app's editor for a document. `Copy` takes its
-plain text. A read-only row prints the brief and draws no verb.
+The artifact block draws **the page**, not a transcription of it: the same rendered
+preview the goal page gives its brief, bounded so the dialog stays a dialog, with the
+file card under it. **`Edit`** is the one door that shows the page's words as a text
+box, and Save writes them back into the same file — no turn is spent, and the page
+keeps its own design. `Open` hands the document to the artifact reader. `Copy` takes
+its plain text. A read-only row prints the brief and draws no verb.
 
 The row says it has an artifact with a quiet mark, and the menu grows one verb — **Read
 the detail** — which is a free read.

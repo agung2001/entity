@@ -2503,7 +2503,27 @@
   overflow-wrap: anywhere;
 }
 
-/* the plan's own editor: the same five sections as words, not a second page */
+/* the artifact is a page, so the artifact block draws the page: its own body
+   rules, its own media queries, bounded so the dialog stays a dialog */
+.taskedit .td-artifact-frame {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: #fff;
+}
+.taskedit .td-artifact-frame .artifact-preview {
+  display: block;
+  width: 100%;
+  min-height: 360px;
+  border: 0;
+}
+/* the annotate dock is a review tool for the reader, not for this dialog */
+.taskedit .td-artifact-frame .annotate-dock {
+  display: none;
+}
+
+/* editing: the page's sections as words; Save writes this same file *//* the plan's own editor: the same five sections as words, not a second page */
 .taskedit .td-plan-edit {
   display: block;
 }

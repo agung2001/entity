@@ -18,6 +18,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import SlashComposer from '@/components/SlashComposer.vue'
+import ArtifactHtmlPreview from '@/components/ArtifactHtmlPreview.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { EFFORT_WORDS, PRIORITY_ORDER, day, lateBy, numberOf, priorityMeaning, priorityWord } from '@/lib/goals'
@@ -112,6 +113,9 @@ let planOpened = false
 
 const detail = computed(() => written.value || props.task?.detail || null)
 const planBrief = computed(() => detail.value?.brief || null)
+/* what the file *is*: a plan is always written as a page, and an older link to a
+   text file is printed rather than half-rendered */
+const isHtml = computed(() => !planName.value || /\.html?$/i.test(planName.value))
 /* A plan is a page: `plan` holds its text, and the five sections are cut out of
    it here. Rendering the artifact's HTML inside the dialog would put a document's
    own `<style>` and markup a keystroke from this surface. */
@@ -927,15 +931,20 @@ function tokenOfAttachments() {
 
               <template v-else>
                 <div class="td-plan">
-                  <div v-for="section in sections" :key="section.title" class="td-plan-sec">
-                    <h4>{{ section.title }}</h4>
-                    <p>{{ section.body }}</p>
+                  <!-- The artifact is the page, so the page is what is drawn. It used to
+                       be printed as text here, which turned a designed document into a
+                       wall of prose about itself; a document is looked at, and `Open`
+                       hands it to the reader with its annotations and actions. -->
+                  <div class="td-artifact-frame">
+                    <ArtifactHtmlPreview
+                      v-if="plan && isHtml"
+                      :html="plan"
+                      :id="detail?.brief?.id || ''"
+                      :name="planName || 'The artifact'"
+                    />
+                    <p v-else-if="plan" class="td-muted">This artifact is not a page — open it to read it.</p>
+                    <p v-else class="td-muted">Reading the artifact…</p>
                   </div>
-                  <!-- a page with no headings is still a document: its words are drawn
-                       whole, and the editor below holds the page itself -->
-                  <p v-if="!sections.length && !planError" class="td-plan-sec td-muted">
-                    {{ plan ? plainOf(plan) : 'Reading the artifact…' }}
-                  </p>
                   <div class="td-doc">
                     <span class="ico" aria-hidden="true">
                       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
