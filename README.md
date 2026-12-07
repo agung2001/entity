@@ -240,6 +240,14 @@ A trend's own `<link>` is the feed's XML, so a Trends row opens a page in the ap
 of a page of angle brackets: its volume, its position, the stories Google attached, and
 one way out to Google's own page for the query.
 
+<p>
+  <a href="docs/news.md"><kbd><img src="docs/assets/news/rss.svg" alt="" width="16" valign="middle" /> RSS / Atom · <code>any URL</code></kbd></a> &nbsp;
+  <a href="https://trends.google.com/trending"><kbd><img src="docs/assets/news/google-trends.svg" alt="" width="16" valign="middle" /> Google trends · <code>preset</code></kbd></a> &nbsp;
+  <a href="https://www.reddit.com/r/indonesia"><kbd><img src="docs/assets/news/reddit.svg" alt="" width="16" valign="middle" /> r/indonesia · <code>preset</code></kbd></a> &nbsp;
+  <a href="https://github.com/agung2001/entity/releases"><kbd><img src="docs/assets/connectors/github.svg" alt="" width="16" valign="middle" /> entity releases · <code>preset</code></kbd></a> &nbsp;
+  <a href="https://docs.rsshub.app"><kbd><img src="docs/assets/news/rsshub.svg" alt="" width="16" valign="middle" /> RSSHub · <code>hub</code></kbd></a>
+</p>
+
 **[News →](docs/news.md)** · **[Connectors →](docs/connectors.md)**
 
 ## Supported assistants
