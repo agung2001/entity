@@ -304,6 +304,10 @@ async function planDetail() {
   writing.value = true
   copied.value = false
   draftId = crypto.randomUUID()
+  /* The turn this call started. `Stop` bumps it, so an answer that arrives after
+     the person stopped is not adopted into a dialog that says it failed — the
+     file still lands on the shelf, and the next open shows it. */
+  const mine = draftId
   startClock()
   stopEvents?.()
   stopEvents = onRunEvent(onDetailEvent)
@@ -315,6 +319,7 @@ async function planDetail() {
       { note: note.value.trim(), harness: chosenHarness.value },
       hub.workspace,
     )
+    if (draftId !== mine) return
     /* the turn's own answer carries the page it just saved, so the sections are
        drawn from those bytes and not from a second read of the same file */
     written.value = answer?.detail || null
@@ -324,22 +329,37 @@ async function planDetail() {
     writing.value = false
     await readPlan()
   } catch (problem) {
+    if (draftId !== mine) return
     failure.value = {
       harness: chosenHarness.value || 'the harness',
       message: problem?.message || 'The harness answered nothing usable.',
       seconds: Math.max(1, Math.round((Date.now() - started) / 1000)),
     }
   } finally {
-    writing.value = false
-    stopClock()
-    stopEvents?.()
-    stopEvents = null
-    steps.value = []
+    if (draftId === mine) {
+      writing.value = false
+      stopClock()
+      stopEvents?.()
+      stopEvents = null
+      steps.value = []
+    }
   }
 }
 
-/** Stop is a real cancel of the reading, not a silence: the turn's frames stop
-    being adopted and the failure block says so. */
+/**
+ * Stop ends the *waiting*, and says exactly that.
+ *
+ * The turn is a harness process in the main process, and `goals.detail` has no
+ * cancel verb (a plan and a brief share one writer, and the writer has no
+ * handle to kill). So a turn already in flight can still land its page on the
+ * shelf and link it. What this refuses is a dialog that lies about it: the
+ * answer is not adopted, and the block names what may still happen.
+ *
+ * ponytail: the ceiling is a shared writer with no abort. The upgrade is one
+ * `AbortController` threaded through `runStreaming` and a `goals.detail.cancel`
+ * verb — then this sentence becomes "the turn was stopped" and the shelf is
+ * untouched.
+ */
 function stop() {
   if (!writing.value) return
   draftId = ''
@@ -350,7 +370,7 @@ function stop() {
   steps.value = []
   failure.value = {
     harness: chosenHarness.value || 'the harness',
-    message: 'You stopped the turn before it wrote a plan. The row is unchanged.',
+    message: 'You stopped waiting. A turn already in flight may still land its plan on the shelf; the row is otherwise unchanged.',
     seconds: Math.max(1, Math.round(seconds.value)),
   }
 }
