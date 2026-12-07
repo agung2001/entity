@@ -18,6 +18,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DraftCalendar from '@/components/goal/DraftCalendar.vue'
+import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import TaskEditDialog from '@/components/goal/TaskEditDialog.vue'
 import TaskRow from '@/components/goal/TaskRow.vue'
 import TasksSubnav from '@/components/goal/TasksSubnav.vue'
@@ -84,6 +85,13 @@ const entityOptions = computed(() =>
   })),
 )
 const agent = computed(() => hub.agents?.[0] || {})
+
+/** The goal the row being edited belongs to, for the band's name and link. */
+const ownerOfEditing = computed(() => {
+  const id = editing.value?.id
+  if (!id) return null
+  return goals.items.find((goal) => (goal.tasks || []).some((task) => task.id === id)) || null
+})
 
 async function saveTask(patch) {
   const task = editing.value
@@ -283,6 +291,7 @@ onMounted(() => {
     <TaskEditDialog
       :open="Boolean(editing)"
       :task="editing"
+      :goal="ownerOfEditing"
       :entity-options="entityOptions"
       :harness="agent.harness || ''"
       :agent="agent"
@@ -291,5 +300,8 @@ onMounted(() => {
       @close="editing = null"
       @save="saveTask"
     />
+
+    <!-- the row's dialog can open a plan, so this page mounts the reader too -->
+    <ArtifactDialog />
   </div>
 </template>

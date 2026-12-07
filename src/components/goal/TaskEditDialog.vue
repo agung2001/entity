@@ -108,19 +108,21 @@ const PLAN_SECTIONS = ['What this is', 'Steps', 'Done when', 'Risks and open que
 function sectionsOf(html) {
   const source = String(html || '')
   if (!source) return []
-  /* headings arrive as `<h2>`/`<h3>` or as `<p><strong>`; both are the model's
-     own hand, so the reader matches the words and not the tag */
+  /* headings arrive as `<h2>`, `<h3>` or `<h2><strong>` — the model's own hand, so
+     the reader matches the words and not the tag */
   const found = []
-  const pattern = /<h[1-6][^>]*>\s*([^<]{1,80}?)\s*<\/h[1-6]>/gi
+  const pattern = /<h[1-6][^>]*>([\s\S]{1,140}?)<\/h[1-6]>/gi
   let hit
   while ((hit = pattern.exec(source))) {
-    const title = hit[1].replace(/&amp;/g, '&').trim()
+    const title = plainOf(hit[1]).replace(/\s+/g, ' ').trim()
     const key = PLAN_SECTIONS.find((entry) => entry.toLowerCase() === title.toLowerCase())
-    if (key) found.push({ title: key, at: hit.index + hit[0].length })
+    /* the cut starts after the heading's closing tag and stops at the *start* of
+       the next heading, so a section never swallows the title under it */
+    if (key) found.push({ title: key, from: hit.index + hit[0].length, at: hit.index })
   }
   return found.map((entry, index) => ({
     title: entry.title,
-    body: plainOf(source.slice(entry.at, index + 1 < found.length ? found[index + 1].at : undefined)),
+    body: plainOf(source.slice(entry.from, index + 1 < found.length ? found[index + 1].at : undefined)),
   }))
 }
 
@@ -179,7 +181,12 @@ const priorities = PRIORITY_ORDER
 const efforts = Object.entries(EFFORT_WORDS)
 
 const canSave = computed(() => Boolean(title.value.trim()) && !writing.value && !overNote.value)
-const canPlan = computed(() => Boolean(chosenHarness.value) && !overNote.value)
+/* Planning needs somewhere to write the link: a stored row inside a goal. A draft
+   row has no goal id, so the verb is not drawn rather than drawn dead. */
+const plannable = computed(() => props.stored && Boolean(props.goal?.id) && !props.readonly)
+/* the section itself: a plan to read, a verb that can run, or the read-only line */
+const hasDetailBlock = computed(() => Boolean(detail.value) || plannable.value || props.readonly)
+const canPlan = computed(() => plannable.value && Boolean(chosenHarness.value) && !overNote.value)
 /* whose turn it is when the note is empty: the row's owner, defaulting to the
    goal's planner, which is who the detail attributes the plan to */
 const detailOwner = computed(() => String(entity.value || props.goal?.plannedBy || 'the planner'))
@@ -304,7 +311,7 @@ function onDetailEvent(event) {
 }
 
 async function planDetail() {
-  if (writing.value || props.readonly || !props.task || !props.goal?.id) return
+  if (writing.value || !plannable.value || !props.task || !props.goal?.id) return
   if (overNote.value) return
   failure.value = null
   steps.value = []
@@ -326,6 +333,9 @@ async function planDetail() {
        drawn from those bytes and not from a second read of the same file */
     written.value = answer?.detail || null
     plan.value = String(answer?.artifact?.text || '')
+    /* the read below refuses while a turn is in flight, and it is only now that
+       the record exists to read */
+    writing.value = false
     await readPlan()
   } catch (problem) {
     failure.value = {
@@ -617,7 +627,7 @@ function tokenOfAttachments() {
              readings of one block — no plan (a door), planning (a turn), failed
              (two exits), a plan (a document) — and a fifth that draws none of
              the verbs, because a row somebody else owns is read and nothing more. -->
-        <section class="td-detail" :data-state="writing ? 'running' : failure ? 'failed' : detail ? 'written' : 'empty'">
+        <section v-if="hasDetailBlock" class="td-detail" :data-state="writing ? 'running' : failure ? 'failed' : detail ? 'written' : 'empty'">
           <div class="td-detail-h">
             <span class="t">Detail</span>
             <span class="tag" :data-tone="readonly ? 'ro' : writing ? 'run' : failure ? 'bad' : detail ? 'ok' : undefined">{{ stateWord }}</span>
@@ -634,7 +644,7 @@ function tokenOfAttachments() {
 
             <!-- the note: what the person knows that the row does not say. Optional,
                  because an empty box is a real answer. -->
-            <label v-if="!readonly && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
+            <label v-if="plannable && !planBrief" class="td-note" :data-over="overNote ? '1' : undefined">
               <span class="sr-only">What you already know that this row does not say</span>
               <textarea
                 v-model="note"
@@ -676,6 +686,7 @@ function tokenOfAttachments() {
               <div class="td-ask">
                 <button class="btn btn-sm btn-primary" type="button" @click="planDetail">Retry</button>
                 <PickMenu
+                  v-if="plannable"
                   head="Try another harness"
                   icons="harness"
                   :options="harnessOptions"
@@ -708,7 +719,7 @@ function tokenOfAttachments() {
                 </div>
               </div>
               <div class="td-ask">
-                <button class="btn btn-sm" type="button" :disabled="!harnessOptions.length" @click="planDetail">
+                <button class="btn btn-sm" type="button" :disabled="!canPlan" @click="planDetail">
                   Plan again
                 </button>
                 <button class="btn btn-sm" type="button" @click="copyPlan">{{ copied ? 'Copied' : 'Copy' }}</button>
@@ -718,14 +729,14 @@ function tokenOfAttachments() {
             </template>
 
             <!-- the door: no plan yet, and the note is not an obstacle -->
-            <div v-if="!planBrief && !writing && !failure && !readonly" class="td-ask">
+            <div v-if="plannable && !planBrief && !writing && !failure" class="td-ask">
               <button class="btn btn-sm btn-primary" type="button" :disabled="!canPlan" @click="planDetail">
                 Plan the detail
               </button>
               <span class="sp"></span>
               <span class="opt"><b>{{ detailOwner }}</b> · {{ chosenHarness || 'no harness' }} · reads the goal and the row</span>
             </div>
-            <p v-if="!planBrief && !writing && !failure && !readonly" class="hint">
+            <p v-if="plannable && !planBrief && !writing && !failure" class="hint">
               {{ overNote
                 ? 'A note is 1200 characters at most.'
                 : 'The note is optional. With none, the plan is written from the row, the goal and the context the goal already named.' }}

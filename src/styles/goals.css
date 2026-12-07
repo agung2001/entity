@@ -4346,6 +4346,23 @@
 .goals-page .tbrief-btn:hover {
   color: var(--ink);
 }
+/* A row that carries a plan says so in one quiet word, the way the lock pin says
+   it with one glyph: present draws, absent draws nothing. `--ok-ink` on the
+   row's own paper measures 5.32:1, and the word carries the meaning on its own —
+   the tint is the second signal, never the only one. */
+.goals-page .tdetail {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid var(--ok);
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ok-ink);
+  white-space: nowrap;
+  cursor: default;
+}
 
 /* ── the customize dialog ─────────────────────────────────────────────── */
 .modal.goalcustom {

@@ -78,6 +78,35 @@ task's own — title, priority, effort, impact, the signal it moves (on a goal t
 declares signals), entity, due — plus the source, which is the first attachment in
 the title's composer rather than a second field.
 
+## The detail
+
+A row can carry a plan — the answer to *what does doing this mean*, written for
+somebody who is about to do it. It is the same document a task brief is: five fixed
+sections (`What this is · Steps · Done when · Risks and open questions · Context`),
+written by one harness turn in `electron/goal-brief.cjs`, saved as an artifact and
+linked from the row.
+
+- **The note is optional.** Anything the row does not already say — the cutover
+  window, the services involved, the thing that went wrong last time — goes in one
+  box before you press **Plan the detail**. An empty box is a real answer: the plan
+  is then written from the row, the goal and the context the goal already named.
+  The ceiling is 1200 characters, refused at the box and at Save rather than
+  truncated quietly.
+- **The plan is a document on the shelf.** The row keeps `{ note, by, harness, at,
+  brief }` — four small fields and one id, never the page itself. `Open` hands the
+  file to the app's one artifact reader; `Copy` takes its plain text. Reading
+  either costs nothing.
+- **Planning is one turn per row, and never automatic.** Creating a goal does not
+  plan its rows; a re-plan replaces the document and keeps the note. `Plan again`
+  is a small button on purpose: a plan behind every row of a fresh plan is a queue
+  nobody asked for.
+- **A read-only row draws none of it.** No note, no plan verb, no Save — the header
+  says `read only` and the footer's second button is `Close`. A control that cannot
+  act is not drawn.
+
+The row says it has one with a quiet `detail` mark, the way the lock pin says it is
+pinned, and the menu grows one verb — **Read the detail** — which is a free read.
+
 ## The month
 
 The calendar is the same rows on the month their dates fall on. The month is a place
@@ -106,6 +135,7 @@ function, so a field means the same thing in either home.
 | `goalId`, `origin` | which goal wrote the row (`''` for a loose one), and where it came from — `manual`, `goal`, `chat`, `connector`. Provenance is not a filter |
 | `signal`, `impact` | which of the goal's signals the row claims to move, and the share of the gap it closes |
 | `token`, `brief` | where it came from (a file, a connector read) and its brief, as a reference to the shelf — never the document |
+| `detail` | the row's plan: `{ note, by, harness, at, brief }` — the note that produced it and an id on the shelf, never the page. `null` when there is none |
 | `locked` | the planner's pin: a locked row survives a re-draft, a re-plan and a plan conversation |
 
 Archiving a goal keeps its rows. They are drawn as goal-less in the backlog — no task

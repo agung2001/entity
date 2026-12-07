@@ -300,6 +300,15 @@ function hit() {
     >{{ dateLabel }}</span>
 
     <span v-if="!compact && !readonly && (!locked || pinnable)" class="tmenu-wrap">
+      <!-- A row with a plan says so with a quiet mark, exactly the way the lock
+           pin does: present draws, absent draws nothing. It is not a button —
+           reading the detail is the menu's one verb, and two doors to the same
+           free read would be two controls for one action. -->
+      <span
+        v-if="task.detail"
+        class="tdetail"
+        :title="`This row has a plan, written by ${task.detail.harness || 'a harness'}`"
+      >detail</span>
       <button
         v-if="task.brief && allowBrief"
         class="tbrief-btn"
@@ -343,6 +352,17 @@ function hit() {
       <span v-if="menuOpen" ref="menuEl" class="tmenu-pop" :style="menuStyle" role="menu">
         <button v-if="!locked" type="button" role="menuitem" @click="menuOpen = false; emit('edit')">
           Edit task
+        </button>
+        <!-- A read, not a turn: the plan is a document on the shelf, so this opens
+             it in the app's one reader and spends nothing. Drawn only when there
+             is a detail to read. -->
+        <button
+          v-if="task.detail"
+          type="button"
+          role="menuitem"
+          @click="menuOpen = false; emit('detail')"
+        >
+          Read the detail
         </button>
         <button
           v-if="allowChat"
