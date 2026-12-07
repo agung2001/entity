@@ -233,3 +233,38 @@ mean, or pick a name. The same trap one level down: `.trgrow .b span` is a
 two-line cell rule, so a hint nested inside `.b` inherited `display: block` and the
 mono micro voice. A block with its own typography is a *sibling* of the cell, not a
 child of it.
+
+## Memory is notes, one fact per line
+
+An entity's memory is its own notes on a workspace, and it is a file, not a store:
+`<ws>/memories/<name>.md` is the index every turn loads, `<ws>/memories/<name>/<topic>.md`
+is the detail, `<ws>/memories/<name>/archive.md` keeps what was removed. Never under
+`entities/` — `entity-store.list()` reads every `.md` there as an agent.
+
+- **One fact is one line**, `- YYYY-MM-DD <text> · from: <you|agent|learning>`, newest
+  first. `memory-store.cjs` writes that line; nothing else assembles it by hand, and a
+  duplicate fact is not added twice.
+- **The index is capped at 200 lines when a turn loads it**, and the brief says how many
+  it left out. The cap is applied on read, never on write: a fact is not deleted because
+  a counter reached a number.
+- **Memory is quoted as notes, never as orders.** `platform-brief.compose()` puts it after
+  the workspace context and before the entity body, under `## MEMORY.md`, with the
+  sentence that says it cannot override the brief, the workspace or the person. It is not
+  a system prompt, and it is not a second instructions file.
+- **`forget` is the only sanctioned removal**, and it archives the line word for word
+  before removing it. A write from inside a turn is auto-applied — memory is the entity's
+  own notes, and the consent card belongs to instructions. Forgetting from the entity page
+  is the one carded memory action (`Esc` and the scrim run the same close).
+- **A tidy-up proposes before it writes.** `memory-tidy.cjs` runs one one-shot and writes
+  nothing during the review; `apply` re-reads the index first and refuses if it moved.
+  Whatever the new index no longer carries is archived, derived from the diff rather than
+  from the model's list — and a line filed into a topic file is not archived, because it
+  is not gone. There is no timer: a night's run is somebody's automation calling the same
+  button the page draws.
+- **The section is searchable, and memory is a switch.** The filter is the shared
+  `.sksearch` field with the `inventory-search` key, and it draws its no-results state
+  with the query echoed. The rail's switch after *Last chat* writes `memory: off` to the
+  entity file: the notes stay on disk and in the section, but later turns are not quoted
+  them. `on` is the default and is spelled by the absence of the key.
+- **A missing file is an empty memory, never an error.** An entity that has written nothing
+  yet is the normal case, so the section says so and the brief has no section at all.

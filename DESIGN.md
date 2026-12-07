@@ -430,6 +430,7 @@ second-tier **rail**, the **skills roster**, the **tool list**. The id is always
 | second-tier rails (artifacts, entities, …) | `HubLayout` | `.rail-t2 input[type="search"]` |
 | skills roster | `SkillsView` | the roster's search |
 | MCP server tools | `McpServerView` | the tool list's search |
+| an entity's memory | `EntityDetailView` | the Memory section's search |
 
 **A search key carries a modifier, never a bare character.** It began as a bare
 `/` and that was wrong in the only way that matters: a bare key fires wherever the
