@@ -478,141 +478,146 @@ function tokenOfAttachments() {
       </div>
 
       <div class="mo-body goals-page">
-        <!-- ② the title is a line, not a form field: the app's composer, so `/`
-             and `@` still work and the box keeps native undo and IME -->
-        <div class="cm cm-composer td-title">
-          <SlashComposer
-            :agent="agent"
-            :show-send="false"
-            :show-enhance="false"
-            machine="local"
-            base-dir=""
-            placeholder="What has to happen — / skills · @ mentions"
-            label="Task — / for a skill, @ to mention"
-            :draft="title"
-            v-model:attachments="attachments"
-            @update:draft="title = $event"
-            @send="canSave && save()"
-          />
-        </div>
-        <div class="td-title-foot">
-          <button
-            class="task-enh"
-            type="button"
-            title="Enhance this task with the planner"
-            :disabled="!title.trim()"
-            @click="enhanceOpen = true"
-          >
-            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
-              <path d="M8 1.8l1.5 4.7L14.2 8l-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z" />
-              <path d="M12.6 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" opacity=".55" />
-            </svg>
-            Enhance
-          </button>
-        </div>
-
-        <!-- ③ one property list. Seven blocks with eight label styles became one
-             `dt` column, so the modal reads as a record instead of a form. -->
-        <dl class="td-props">
-          <div class="td-prop">
-            <dt>Priority</dt>
-            <dd>
-              <div class="seg seg-pri" role="group" aria-label="Priority">
-                <button
-                  v-for="word in priorities"
-                  :key="word"
-                  type="button"
-                  :data-p="word"
-                  :aria-pressed="priority === word ? 'true' : 'false'"
-                  @click="priority = word"
-                ><i class="dot"></i>{{ priorityWord(word) }}</button>
-              </div>
-              <!-- a scale with no definition is a guess: the word states what
-                   skipping the row costs -->
-              <span class="hint">{{ priorityMeaning(priority).when }}</span>
-            </dd>
+        <!-- Read-only is a real state: the shell disables every field in one
+             attribute, so a control that cannot write is not drawn as if it could.
+             The detail block below is outside it: a plan is still readable. -->
+        <fieldset class="td-fields" :disabled="readonly">
+          <!-- ② the title is a line, not a form field: the app's composer, so `/`
+               and `@` still work and the box keeps native undo and IME -->
+          <div class="cm cm-composer td-title">
+            <SlashComposer
+              :agent="agent"
+              :show-send="false"
+              :show-enhance="false"
+              machine="local"
+              base-dir=""
+              placeholder="What has to happen — / skills · @ mentions"
+              label="Task — / for a skill, @ to mention"
+              :draft="title"
+              v-model:attachments="attachments"
+              @update:draft="title = $event"
+              @send="canSave && save()"
+            />
+          </div>
+          <div class="td-title-foot">
+            <button
+              class="task-enh"
+              type="button"
+              title="Enhance this task with the planner"
+              :disabled="!title.trim()"
+              @click="enhanceOpen = true"
+            >
+              <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 1.8l1.5 4.7L14.2 8l-4.7 1.5L8 14.2l-1.5-4.7L1.8 8l4.7-1.5z" />
+                <path d="M12.6 2.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" opacity=".55" />
+              </svg>
+              Enhance
+            </button>
           </div>
 
-          <div class="td-prop">
-            <dt>Size</dt>
-            <dd>
-              <div class="seg" role="group" aria-label="Effort">
-                <button
-                  v-for="[value, label] in efforts"
-                  :key="value"
-                  type="button"
-                  :aria-pressed="effort === value ? 'true' : 'false'"
-                  @click="effort = effort === value ? '' : value"
-                >{{ label }}</button>
-              </div>
-            </dd>
-          </div>
+          <!-- ③ one property list. Seven blocks with eight label styles became one
+               `dt` column, so the modal reads as a record instead of a form. -->
+          <dl class="td-props">
+            <div class="td-prop">
+              <dt>Priority</dt>
+              <dd>
+                <div class="seg seg-pri" role="group" aria-label="Priority">
+                  <button
+                    v-for="word in priorities"
+                    :key="word"
+                    type="button"
+                    :data-p="word"
+                    :aria-pressed="priority === word ? 'true' : 'false'"
+                    @click="priority = word"
+                  ><i class="dot"></i>{{ priorityWord(word) }}</button>
+                </div>
+                <!-- a scale with no definition is a guess: the word states what
+                     skipping the row costs -->
+                <span class="hint">{{ priorityMeaning(priority).when }}</span>
+              </dd>
+            </div>
 
-          <div class="td-prop">
-            <dt><label for="task-impact">Impact</label></dt>
-            <dd>
-              <!-- Pareto, by the row's own claim: how much of the gap to the number
-                   this one closes. Empty is "not costed", which is not 0. -->
-              <span class="td-impact">
-                <input
-                  id="task-impact"
-                  v-model="impact"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="5"
-                  placeholder="—"
-                  aria-label="Share of the gap this row closes, in percent"
+            <div class="td-prop">
+              <dt>Size</dt>
+              <dd>
+                <div class="seg" role="group" aria-label="Effort">
+                  <button
+                    v-for="[value, label] in efforts"
+                    :key="value"
+                    type="button"
+                    :aria-pressed="effort === value ? 'true' : 'false'"
+                    @click="effort = effort === value ? '' : value"
+                  >{{ label }}</button>
+                </div>
+              </dd>
+            </div>
+
+            <div class="td-prop">
+              <dt><label for="task-impact">Impact</label></dt>
+              <dd>
+                <!-- Pareto, by the row's own claim: how much of the gap to the number
+                     this one closes. Empty is "not costed", which is not 0. -->
+                <span class="td-impact">
+                  <input
+                    id="task-impact"
+                    v-model="impact"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="5"
+                    placeholder="—"
+                    aria-label="Share of the gap this row closes, in percent"
+                  />
+                  <span class="u">% of the gap{{ impact === '' ? ' · not claimed' : '' }}</span>
+                  <span class="td-bar" aria-hidden="true"><i :style="{ width: `${impactPercent}%` }"></i></span>
+                </span>
+              </dd>
+            </div>
+
+            <div v-if="signals.length" class="td-prop">
+              <dt><label for="task-signal">Moves</label></dt>
+              <dd>
+                <!-- The gate, in one control: a row that names the signal it moves is
+                     work; a row that names none is tidying. -->
+                <select id="task-signal" v-model="signal" class="task-signal">
+                  <option value="">No signal — tidying</option>
+                  <option v-for="entry in signals" :key="entry.id" :value="entry.id">{{ entry.text }}</option>
+                </select>
+              </dd>
+            </div>
+
+            <div class="td-prop">
+              <dt>For</dt>
+              <dd>
+                <PickMenu
+                  class="field-select td-pick"
+                  head="Entity"
+                  icons="entity"
+                  :options="entityOptions"
+                  :model-value="entity"
+                  @update:model-value="entity = $event"
                 />
-                <span class="u">% of the gap{{ impact === '' ? ' · not claimed' : '' }}</span>
-                <span class="td-bar" aria-hidden="true"><i :style="{ width: `${impactPercent}%` }"></i></span>
-              </span>
-            </dd>
-          </div>
+              </dd>
+            </div>
 
-          <div v-if="signals.length" class="td-prop">
-            <dt><label for="task-signal">Moves</label></dt>
-            <dd>
-              <!-- The gate, in one control: a row that names the signal it moves is
-                   work; a row that names none is tidying. -->
-              <select id="task-signal" v-model="signal" class="task-signal">
-                <option value="">No signal — tidying</option>
-                <option v-for="entry in signals" :key="entry.id" :value="entry.id">{{ entry.text }}</option>
-              </select>
-            </dd>
-          </div>
+            <div class="td-prop">
+              <dt><label for="taskedit-date">Due</label></dt>
+              <dd><input id="taskedit-date" v-model="date" class="td-fld" type="date" /></dd>
+            </div>
 
-          <div class="td-prop">
-            <dt>For</dt>
-            <dd>
-              <PickMenu
-                class="field-select td-pick"
-                head="Entity"
-                icons="entity"
-                :options="entityOptions"
-                :model-value="entity"
-                @update:model-value="entity = $event"
-              />
-            </dd>
-          </div>
-
-          <div class="td-prop">
-            <dt><label for="taskedit-date">Due</label></dt>
-            <dd><input id="taskedit-date" v-model="date" class="td-fld" type="date" /></dd>
-          </div>
-
-          <div class="td-prop">
-            <dt>Source</dt>
-            <dd>
-              <!-- the source is the composer's first attachment; nothing here asks
-                   a person to type a path the box already keeps the reference to -->
-              <span v-if="source" class="td-src" :data-kind="source.kind" :title="source.value || source.name">
-                {{ source.name || source.value }}
-              </span>
-              <span v-else class="td-muted">no source — the goal’s context passed down</span>
-            </dd>
-          </div>
-        </dl>
+            <div class="td-prop">
+              <dt>Source</dt>
+              <dd>
+                <!-- the source is the composer's first attachment; nothing here asks
+                     a person to type a path the box already keeps the reference to -->
+                <span v-if="source" class="td-src" :data-kind="source.kind" :title="source.value || source.name">
+                  {{ source.name || source.value }}
+                </span>
+                <span v-else class="td-muted">no source — the goal’s context passed down</span>
+              </dd>
+            </div>
+          </dl>
+        </fieldset>
 
         <!-- The brief stays: a detail is the row's reasoning, a brief is the
              document a person works from, and neither replaces the other (spec §10.1
