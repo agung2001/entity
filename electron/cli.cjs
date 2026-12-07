@@ -2,7 +2,7 @@
 /**
  * `entity` — the CLI a running agent uses to look at and change the things that
  * define it: its own instructions, its siblings', this workspace's MCP pool and
- * attached skills, and the workspace-level context.
+ * attached skills, its own memory, and the workspace-level context.
  *
  * It is deliberately a thin transport. Every verb lives in `platform-core.cjs`,
  * which is also what the call table uses, so the CLI cannot do something the
@@ -48,6 +48,10 @@ const USAGE = `entity — read and change the files that define the agents in a 
   entity skill create <name> [--description <text>] (--body <text> | --body-stdin)
   entity skill attach <name> [--harness h]
   entity skill detach <name>
+
+  entity memory list <name>
+  entity memory add <name> --fact <text> [--from you|agent|learning]
+  entity memory forget <name> --fact <text>
 
   entity workspace get
   entity workspace list
@@ -471,6 +475,59 @@ function runSkill(action, rest, flags, target, output) {
   }
 }
 
+function runMemory(action, rest, flags, target, output) {
+  const workspace = target.workspace
+  const name = rest[0]
+  switch (action) {
+    case 'list': {
+      const data = unwrap(core.call('memory.list', { workspace, name }))
+      noteCrossRead(target, 'memory.list', name)
+      if (output === 'table') {
+        return write(
+          table(data.facts, [
+            { label: 'DATE', get: (fact) => fact.date },
+            { label: 'FROM', get: (fact) => fact.source },
+            { label: 'FACT', get: (fact) => fact.text },
+          ]),
+        )
+      }
+      return emitJson(data)
+    }
+
+    case 'add': {
+      if (!name) fail('memory add <name> --fact <text>')
+      guardWrite(target, 'memory.add')
+      if (typeof flags.fact !== 'string' || !flags.fact.trim()) {
+        fail('Pass --fact <text>: one line, the thing that is worth remembering.')
+      }
+      return emitJson(
+        unwrap(
+          core.call('memory.add', {
+            workspace,
+            name,
+            fact: flags.fact,
+            source: typeof flags.from === 'string' ? flags.from : '',
+          }),
+        ),
+      )
+    }
+
+    case 'forget': {
+      if (!name) fail('memory forget <name> --fact <text>')
+      guardWrite(target, 'memory.forget')
+      if (typeof flags.fact !== 'string' || !flags.fact.trim()) {
+        fail('Pass --fact <text>: the exact text of the fact to forget.')
+      }
+      return emitJson(
+        unwrap(core.call('memory.forget', { workspace, name, fact: flags.fact })),
+      )
+    }
+
+    default:
+      return fail(`Unknown memory action "${action}". Try \`entity --help\`.`)
+  }
+}
+
 function runWorkspace(action, flags, target, output) {
   const workspace = target.workspace
   switch (action) {
@@ -542,7 +599,7 @@ function main(argv) {
   const rest = positional.slice(2)
   const output = flags.output === 'table' ? 'table' : 'json'
 
-  if (!['entity', 'mcp', 'skill', 'workspace'].includes(group)) {
+  if (!['entity', 'mcp', 'skill', 'memory', 'workspace'].includes(group)) {
     return fail(`Unknown command "${group}". Try \`entity --help\`.`)
   }
 
@@ -555,6 +612,8 @@ function main(argv) {
       return runMcp(action, rest, flags, target, output)
     case 'skill':
       return runSkill(action, rest, flags, target, output)
+    case 'memory':
+      return runMemory(action, rest, flags, target, output)
     case 'workspace':
       return runWorkspace(action, flags, target, output)
     default:

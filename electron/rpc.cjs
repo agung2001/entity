@@ -147,6 +147,18 @@ function systemTrash() {
   return null
 }
 
+/** `platform.call` returns an envelope; a handler throws, so the bridge can read
+ *  the refusal's `code` (`invalid`, `not_found`, `denied`). */
+function platformData(fn, args) {
+  const result = platform.call(fn, args)
+  if (!result.ok) {
+    const failure = new Error(result.error)
+    failure.code = result.code
+    throw failure
+  }
+  return result.data
+}
+
 function createRpc({
   emit = () => {},
   reveal = null,
@@ -1039,6 +1051,16 @@ function createRpc({
       reveal(file)
       return { file }
     },
+
+    /* The entity's own notes, one fact per line. `add` is not a consent path:
+       memory is the entity's own notes, not a standing prompt, so only
+       instructions get a card. `forget` is the one exception on the write side of
+       memory, and `memory-store` archives the line before removing it. */
+    'memory.list': ({ workspace, name }) => platformData('memory.list', { workspace, name }),
+    'memory.add': ({ workspace, name, fact, source }) =>
+      platformData('memory.add', { workspace, name, fact, source }),
+    'memory.forget': ({ workspace, name, fact }) =>
+      platformData('memory.forget', { workspace, name, fact }),
 
     /* The renderer never sends a path: the main process knows where its own ssh
        config is, so a page can only reveal that one file. */
