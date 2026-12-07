@@ -2139,33 +2139,32 @@
   color: var(--danger);
 }
 
-/* ② the title is an ordinary field: a name is typed, so it wears the field's
-   edge and focus recipe and nothing else. `/` and `@` live in the note. */
+/* ② the title: the shipped composer, drawn as a line instead of a box — the
+   header already says which row this is, so the field is the sentence itself */
 .taskedit .td-title {
-  width: 100%;
-  height: 40px;
   margin-top: 10px;
-  padding: 0 11px;
-  border: 1px solid var(--field-edge);
-  border-radius: var(--r-sm);
-  background: var(--bg);
+  border-color: transparent;
+  border-bottom-color: transparent;
+  border-radius: 0;
+}
+.taskedit .td-title:hover {
+  border-color: transparent;
+  border-bottom-color: var(--border);
+}
+.taskedit .td-title:focus-within {
+  border-color: transparent;
+  border-bottom-color: var(--field-edge);
+  box-shadow: none;
+}
+.taskedit .td-title .cm-composer {
+  padding: 2px 0 4px;
+}
+.taskedit .td-title .slash-input {
+  min-height: 0;
   font-family: var(--font);
   font-size: var(--fs-h6);
   font-weight: 600;
-  letter-spacing: -0.005em;
-  color: var(--ink);
-}
-.taskedit .td-title::placeholder {
-  font-weight: 400;
-  color: var(--muted);
-}
-.taskedit .td-title:hover:not(:disabled) {
-  border-color: var(--muted);
-}
-.taskedit .td-title:focus-visible {
-  outline: none;
-  border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  line-height: 1.35;
 }
 .taskedit .td-title-foot {
   display: flex;

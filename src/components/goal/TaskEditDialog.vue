@@ -58,7 +58,7 @@ const effort = ref('')
 const signal = ref('')
 const impact = ref('')
 const date = ref('')
-/* The note composer's attachments are the task's context, and the first one is
+/* The title composer's attachments are the task's context, and the first one is
    its source — which is why this dialog has no separate Source field. */
 const attachments = ref([])
 const enhanceOpen = ref(false)
@@ -316,7 +316,7 @@ async function planDetail() {
     const answer = await writeTaskDetail(
       props.goal.id,
       props.task.id,
-      { note: note.value.trim(), harness: chosenHarness.value, attachments: attachments.value },
+      { note: note.value.trim(), harness: chosenHarness.value },
       hub.workspace,
     )
     if (draftId !== mine) return
@@ -482,18 +482,24 @@ function tokenOfAttachments() {
              attribute, so a control that cannot write is not drawn as if it could.
              The detail block below is outside it: a plan is still readable. -->
         <fieldset class="td-fields" :disabled="readonly">
-          <!-- ② the title is one ordinary text field: a name is typed, not composed.
-               `/` and `@` belong where the context is (the note below), so the
-               title keeps the browser's own undo, IME and spellcheck. -->
-          <input
-            id="taskedit-title"
-            v-model="title"
-            class="td-title"
-            type="text"
-            aria-label="Task title"
-            placeholder="What has to happen"
-            @keydown.enter.prevent="save()"
-          />
+          <!-- ② the title is the app's composer, drawn as a line: a task can name a
+               skill (`/`) or point at the entity it is about (`@`) in its own title,
+               and the first attachment here is the row's source. -->
+          <div class="cm cm-composer td-title">
+            <SlashComposer
+              :agent="agent"
+              :show-send="false"
+              :show-enhance="false"
+              machine="local"
+              base-dir=""
+              placeholder="What has to happen — / skills · @ mentions"
+              label="Task — / for a skill, @ to mention"
+              :draft="title"
+              v-model:attachments="attachments"
+              @update:draft="title = $event"
+              @send="canSave && save()"
+            />
+          </div>
           <div class="td-title-foot">
             <button
               class="task-enh"
@@ -603,7 +609,7 @@ function tokenOfAttachments() {
             <div class="td-prop">
               <dt>Source</dt>
               <dd>
-                <!-- the source is the note composer's first attachment; nothing here
+                <!-- the source is the title composer's first attachment; nothing here
                      asks a person to type a path the box already keeps -->
                 <span v-if="source" class="td-src" :data-kind="source.kind" :title="source.value || source.name">
                   {{ source.name || source.value }}
@@ -659,12 +665,12 @@ function tokenOfAttachments() {
                   :agent="agent"
                   :show-send="false"
                   :show-enhance="false"
+                  :show-attach="false"
                   :disabled="writing"
                   machine="local"
                   base-dir=""
                   placeholder="What do you already know that this row does not say? The cutover window, the services involved, the thing that went wrong last time — anything you would tell the person doing it."
                   :draft="note"
-                  v-model:attachments="attachments"
                   @update:draft="note = $event"
                 />
               </div>

@@ -304,10 +304,10 @@ export async function linkTaskBrief(id, taskId, artifactId, workspace = hub.work
 export async function writeTaskDetail(
   id,
   taskId,
-  { note = '', harness = '', model = '', attachments = [] } = {},
+  { note = '', harness = '', model = '' } = {},
   workspace = hub.workspace,
 ) {
-  const answer = await call('goals.detail', { workspace, goalId: id, taskId, note, harness, model, attachments })
+  const answer = await call('goals.detail', { workspace, goalId: id, taskId, note, harness, model })
   applyGoals(workspace, answer)
   return answer
 }

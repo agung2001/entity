@@ -617,19 +617,18 @@ function createRpc({
        question in the same five sections; a second instruction string would be two
        documents that drift the first time one is edited. */
     'goals.detail': async (args) => {
-      const { workspace, goalId, taskId, note = '', harness, model, attachments = [] } = args || {}
+      const { workspace, goalId, taskId, note = '', harness, model } = args || {}
       const goal = goalsStore.read({ workspace }).goals.find((entry) => entry.id === String(goalId || ''))
       if (!goal) throw new Error('That goal is not in this workspace. Nothing was written.')
       const task = goal.tasks.find((entry) => entry.id === String(taskId || ''))
       if (!task) throw new Error('That task is not in this goal. Nothing was written.')
-      /* The note's own composer carries attachments — a file the plan should
-         read, a note it should open. They are digested exactly as the planner
-         digests a goal's context, so a pick in this box is a promise the turn
-         keeps rather than a chip nothing reads. */
-      const picked = Array.isArray(attachments) ? attachments : []
+      /* A `@` in the note is a mention, and a mention is a read: `@orca:project`
+         is digested exactly as the planner digests the goal's own sentence, so the
+         composer's mention menu is a promise this turn keeps. No mention is no
+         context (`digest` answers '' rather than an empty heading). */
       const context = [
         await goalContextFor(goal, 30_000, workspace),
-        picked.length ? await goalDraft.digest(note, picked) : '',
+        await goalDraft.digest(note, []),
       ]
         .filter(Boolean)
         .join('\n\n')
