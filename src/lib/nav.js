@@ -75,8 +75,8 @@ export const NAV = [
     count: () => automationCount(),
   },
   /* News is a destination, not a setting: a member reads it and never adds a
-     feed here — a feed is a connector, created on the Connectors surface. So it
-     carries no count and no route in CONFIG_ROUTES. */
+     source here — a source is set in Configurations → News, and a feed is not a
+     connector at all. So it carries no count and no route in CONFIG_ROUTES. */
   { name: 'news', view: 'news', label: 'News', icon: 'news', group: 'more' },
   {
     name: 'workspace',

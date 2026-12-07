@@ -12,7 +12,7 @@
   <strong>One calm place for everything you ask AI to do.</strong><br/>
   An assistant is a Markdown file. A workspace is a folder. A conversation is a real
   <code>claude</code>, <code>codex</code>, <code>pi</code> or <code>gemini</code>
-  process — one of eight agent CLIs — on your own machine. Nothing simulated.
+  process — one of eight agent CLIs — on your own machine.
 </p>
 
 <p align="center">
@@ -21,27 +21,26 @@
 
 ## What it is
 
-You already own capable agent CLIs. What you do not own is a place to keep them:
-their instructions, their files, what they cost, which machine they ran on, and what
-they did yesterday. Entity is that place.
+You already own capable agent CLIs. What you do not own is a place to keep them: their
+instructions, their files, what they cost, which machine they ran on, and what they did
+yesterday. Entity is that place — a local app, a folder per workspace under `~/.entity/`,
+and one screen per job.
 
-Every assistant is a plain `.md` file in a folder you can open in any editor. Every
-answer is a real process with a real exit code, a transcript you can read and a price
-the harness actually reported. Nothing is synced to a service you did not choose.
+Every assistant is a plain `.md` file you can open in any editor: a frontmatter block
+decides its harness, model, folder, skills and tools, and the body is the instruction.
+Every answer is a real process with a real exit code, a transcript you can read and a
+price the harness actually reported.
 
 ## Why it feels different
 
-- **Your files, your machine.** Workspaces are directories under `~/.entity/`;
-  nothing is uploaded unless you connect a server yourself.
-- **The instruction is a file.** Edit it, version it, hand it to someone, keep it
-  forever. A frontmatter block decides harness, model, folder, skills and tools.
-- **Nothing is simulated.** Missing binary or a signed-out CLI is reported as a
-  failed turn, not a friendly fake answer.
+- **The instruction is a file.** Edit it, version it, hand it to someone, keep it forever.
+- **Nothing is simulated.** A missing binary or a signed-out CLI is reported as a failed
+  turn, not a friendly fake answer.
 - **Answers you can audit.** Every step keeps its thought, tool output, duration and
   tokens. One click shows where the time and the money went.
-- **It is not only for code.** Campaigns, budgets, itineraries, research memos,
-  support inboxes — the screenshots below are one workspace doing all of it.
 - **Your own CLIs stay yours.** No wrapper, no proxy, no rewriting of their config.
+- **It is not only for code.** Campaigns, budgets, itineraries, research memos, support
+  inboxes — the screenshots below are one workspace doing all of it.
 
 ## A look inside
 
@@ -68,9 +67,9 @@ into the workspace as a file.
 ### An assistant is a file you can read
 
 A little configuration at the top, its instructions below. Give it a face, watch
-conversations turn into a calendar of the days it worked, and let **Learning** propose
-a sharper brief from its own last ten threads — reviewed as a diff, applied only when
-you click.
+conversations turn into a calendar of the days it worked, and let **Learning** propose a
+sharper brief from its own last ten threads — reviewed as a diff, applied only when you
+click.
 
 </td>
 <td width="50%">
@@ -96,10 +95,10 @@ server so a team can share it.
 
 ### A shelf that keeps itself
 
-Every save lands on **your** shelf first — an upload, a file a turn wrote, the render
-you dragged in. Share one with the room and it becomes everyone's; the rest never
-leaves your machine. Two clocks then archive and delete what nobody opened, on the one
-machine you choose, and a file a live conversation still names is held back.
+Every save lands on **your** shelf first — an upload, a file a turn wrote, the render you
+dragged in. Share one with the room and it becomes everyone's; the rest never leaves your
+machine. Two clocks then archive and delete what nobody opened, on the one machine you
+choose, and a file a live conversation still names is held back.
 
 </td>
 <td width="50%">
@@ -111,15 +110,29 @@ machine you choose, and a file a live conversation still names is held back.
 
 ### Skills and tools that travel
 
-A skill is a recipe you can hand to any assistant with `/` — the workspace's own
-first, then every library on this machine. Add an MCP server once and every assistant
-in the room can use it; its page states the transport, the command or URL and the tools
-the server actually reported, searchable and split read/write. Secrets stay on disk and
-are never sent back to the window.
+A skill is a recipe you can hand to any assistant with `/` — the workspace's own first,
+then every library on this machine. Add an MCP server once and every assistant in the
+room can use it; its page states the transport, the command or URL and the tools the
+server actually reported. Secrets stay on disk and are never sent back to the window.
 
 </td>
 <td width="50%">
   <a href="docs/skills.md"><picture><source srcset="docs/assets/readme-features/skills.webp" type="image/webp" /><img src="docs/assets/readme-features/skills.poster.jpg" alt="Workspace skills with descriptions, file counts and versions" width="100%" /></picture></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### News, read once for the room
+
+Any RSS or Atom feed, read in the main process and identical for every member. Two tabs,
+two source sets: **General** is every news feed, newest first; **Trends** is Google Trends
+alone, ordered by the volume it prints, and a trend opens its own page with the stories
+behind the search.
+
+</td>
+<td width="50%">
+  <a href="docs/news.md"><img src="docs/assets/readme-features/news.webp" alt="The News reader in list mode: a lead headline over feed rows, each with its feed's mark and age, above the answered-feeds meter and the General / Trends tabs" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -139,18 +152,12 @@ workspace. A thread can be pinned there, terminal included.
 <tr>
 <td width="50%" valign="middle">
 
-### Fifteen connectors, one roster
+### Every service, one row
 
-Fifteen rows, one table. The Gmail, Drive, YouTube Studio and Habitify accounts sit
-beside the MCP servers, the CLI binaries this machine already had, and one row that is
-neither — Tailscale, which reads a local daemon and gates one command instead of storing
-a credential. One row per connector, not one per mailbox — and each row states its kind,
-its scope and whether it answers: a rejected YouTrack token, a `gh` that is installed but
-not signed in, a mailbox with one of two accounts holding the scopes its tier asked for. An
-account-bearing row carries its accounts and a `read` → `write` → `full` tier chosen per
-workspace. A row's page is readable **before** you install it — the pitch, the mention
-it offers and where its credential would live, with no configuration to fill in yet. The
-definition travels with the workspace; the tokens stay on this machine.
+An MCP server, a CLI binary and a REST service are three *kinds* of one row, each stating
+its kind, its scope and whether it answers — a rejected token, a `gh` that is installed
+but not signed in, a mailbox with one of two accounts signed in. A row's page is readable
+**before** you install it.
 
 </td>
 <td width="50%" valign="middle">
@@ -167,8 +174,7 @@ definition travels with the workspace; the tokens stay on this machine.
 **Account → Harnesses** is the inventory: every agent CLI this machine has, where its
 binary lives, the models it reports and one switch. Off is not uninstalled — the CLI
 keeps its path and stops being spawned or offered in any picker. The profile, sound and
-notification pages sit beside it, and the same inventory is what a **Test & scan** stores
-for an ssh host.
+notification pages sit beside it.
 
 </td>
 <td width="50%" valign="middle">
@@ -193,33 +199,48 @@ assistant gets its own calendar and bill.
 </tr>
 </table>
 
-**Also in the box:** fifteen shipped connectors with per-account OAuth and a
-`read` → `write` → `full` tier per workspace · the harness inventory at **Account →
-Harnesses**, with the profile, sound and notification pages beside it · **Learning**
-with a scope you choose before it spends a run · a rebuilt composer dock and
-delegation cards that fold into a session tree behind `spawn N` / `spawn per` · an
-execution timeline per answer · a links-and-paths drawer derived from each thread ·
-`@entity`, `@thread:`, `@artifact:`, `@maka:`, `@opendesign:`, `@youtrack:`, `@orca:`,
-`@github:`, `@gmail:`, `@drive:`, `@youtube:`, `@youtube-studio:`, `@x:`, `@threads:`,
-`@clockify:` and `@habitify:` mentions resolved before the agent
-sees them · personal and shared artifact shelves with a two-clock archive sweep · a
-folder-per-thread base directory with `/project:` skills · a terminal beside the chat
-(``Ctrl+` ``) · voice with barge-in and read-aloud · ZIP backups on a rolling schedule ·
-one-verb agent CLI with an audit log · two-way sync with a shared server, evaluator
-included · a command palette and a keyboard guide that cannot drift from the handlers.
+**Also in the box**
 
-## Use cases
+- **Plan** — [Goals](docs/goals.md) (a sentence, a plan, briefs and a chat), a
+  [task](docs/tasks.md) backlog and month, [automations](docs/automations.md) that fire on
+  a schedule or a token, and [teams](docs/team.md) led by one entity that hands out sessions
+  and checks the work it gets back.
+- **Reach** — `@entity`, `@thread:`, `@artifact:` and each connector's own mention, resolved
+  before the agent sees them; a links-and-paths drawer derived from every thread; skills
+  that resolve as `/project:`, `/workspace:` or `/<harness>:`; a folder-per-thread base
+  directory.
+- **Craft** — a terminal beside the chat (``Ctrl+` ``), voice with barge-in and read-aloud,
+  an execution timeline per answer, ZIP backups on a rolling schedule.
+- **Plumbing** — a one-verb [agent CLI](docs/agent-cli.md) with an audit log, two-way
+  [sync](docs/remote-sync.md) with a shared server and the guard that scans what it writes,
+  and a command palette beside a keyboard guide generated from the handlers.
 
-| you want to… | how it looks here |
-| --- | --- |
-| **Run a small content studio** | one workspace, an entity per role (brand writer, editor, researcher), shared Notion and Slack servers, skills for voice and structure — a launch campaign produced end to end |
-| **Review numbers every week** | an entity with `dir:` pointing at the finance folder and a budget skill; answers land as artifacts on the shelf with the chart inline |
-| **Keep research you can cite** | `@maka:` pulls notes from your vault, `@opendesign:` reads the workspace's design files, `@youtrack:` scopes issues to a project, and the links drawer collects every reference the thread touched |
-| **Give a coding agent a home** | one entity per repo with `dir:` and its own skill set, `@file:` mention for files, a terminal in the same folder, spend per repo in the charts |
-| **Share assistants with a team** | connect a workspace to a server, members sign in as themselves, MCP servers and skills travel with the workspace, and the guard scans everything before it is written |
-| **Keep a shelf without hoarding** | saves land personal, one click shares a file with the room, and two clocks archive then delete by last opened — while a live thread keeps the files it still names |
-| **Fan one instruction across a list** | `spawn per @youtrack:… @coder fix it` turns every matching issue into its own session, card and continuation, with the rows painted as they run |
-| **Keep the office on your machines** | pin a thread to an ssh host and the harness runs there, inventories from one read-only scan, nothing installed on the server |
+## News, without an account
+
+News reads the RSS and Atom feeds a workspace subscribes to, set in
+**Workspace settings → News** — no OAuth, no token, no account to connect, because a feed URL
+is the whole source.
+
+- **Three ways to add a source.** A shipped preset (**Google trends**, **r/indonesia**,
+  **entity releases**), any feed URL of your own, or a route on an RSSHub instance. Each
+  source carries its own ceiling, 1 to 500 items per read, and keeps its own sentence when
+  it fails.
+- **A hub is not a source.** RSSHub serves many routes from one instance, so the workspace
+  saves **one** instance address and every `rsshub` source is a route plus its parameters
+  resolved through it — moving the instance is one field. `Check instance` proves the
+  address; a cold route is told apart from a broken one.
+- **Two tabs, two source sets.** General is every news feed, newest first, with a search
+  over what is on screen, a per-source filter and a feed's own picture where it sent one.
+  Trends is the Google Trends feed alone, ordered by the volume it prints.
+- **A read window, not a live socket.** `1`, `6` or `24` hours per workspace; **Refresh**
+  and **Read now** skip it. One feed failing keeps the other rows and states the reason;
+  every feed failing keeps the last good read and says how old it is.
+
+A trend's own `<link>` is the feed's XML, so a Trends row opens a page in the app instead
+of a page of angle brackets: its volume, its position, the stories Google attached, and
+one way out to Google's own page for the query.
+
+**[News →](docs/news.md)** · **[Connectors →](docs/connectors.md)**
 
 ## Supported assistants
 
@@ -239,30 +260,30 @@ once; after that you never need one to use the app.
   <a href="https://github.com/NousResearch/hermes-agent"><kbd><img src="docs/assets/harness/hermes.svg" alt="" width="16" valign="middle" /> Hermes Agent · <code>hermes</code></kbd></a>
 </p>
 
-A run is a real process with a real exit code. Entity never invents a reply: a missing
-binary or a signed-out CLI is reported as a failed turn, not a friendly fake answer.
-
 ## Connectors
 
-Everything a workspace can reach lives in one roster at **Workspace settings →
-Connectors**: an MCP server, a CLI binary and a REST service are three *kinds* of one
-row, and the old bulk MCP list is a permanent redirect into it. Entity ships twenty-one —
-`gmail`, `google-drive`, `google-calendar`, `youtube`, `youtube-studio`, `x`, `habitify`,
-`threads` and `fitbit` account-bearing (`threads`' token is pasted rather than consented);
-`orca`, `youtrack` and `github` the three the composer offered before connectors existed
-(`orca` and `github` are `cli` rows, `youtrack` is an `mcp` row); `maka` and `open-design`
-the MCP-backed ones; `clockify` and `pexels`, whose credentials are one API key you paste
-once; `google-trends` and `reddit`, the credentialless feeds News reads; `tailscale`, a `cli`
-row that authenticates nothing at all — it reads this machine's daemon and gates one
-command; and `chrome-devtools`, an `mcp` row that drives the Chrome this machine already
-has open. Installing one records a *definition* in the workspace's
-`connectors.json`, never a credential. An account-bearing connector gets its accounts
-from a browser consent round-trip, one refresh token per account, kept beside
-`integrations.json` in `~/.entity/` at `0600` and never returned by any read — and a
-paste-once key lives in `connector-tokens.json` beside it, also `0600`, of which a page
-only ever learns the last four characters. **Every connector's page reads before you
-install it**: the pitch, the mention it answers and where its credential would live, with
-the configuration cards held back until there is a binding for them to write to.
+Everything a workspace can reach sits in one roster at **Workspace settings → Connectors**:
+an MCP server, a CLI binary and a REST service are three *kinds* of one row, and each row
+states its scope and whether it answers — a rejected token, a binary installed but not
+signed in, a mailbox with one of two accounts holding the scopes its tier asked for. An
+account-bearing row carries its accounts and a `read` → `write` → `full` tier chosen per
+workspace.
+
+Installing records a *definition* in the workspace's `connectors.json`, never a
+credential. An account comes from a browser consent round-trip — one refresh token per
+account, kept in `~/.entity/` at `0600` and never returned by any read — and a pasted key
+lives beside it, of which a page only ever learns the last four characters. **Every
+connector's page reads before you install it**: the pitch, the mention it answers and
+where its credential would live.
+
+Entity ships twenty: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
+`youtube`, `youtube-studio`, `x`, `habitify`, `threads`, `fitbit`, `lynk`), four MCP
+servers (`youtrack`, `maka`, `open-design`, `chrome-devtools`), three CLI rows (`orca`,
+`github`, `tailscale`), two services with one pasted key (`clockify`, `pexels`) and
+`arxiv`. Two rows answer no `@` form on purpose — Tailscale authenticates nothing and
+reads this machine's daemon, and Chrome DevTools drives the Chrome this machine already
+has open. Feeds are not connectors either: a URL has no credential, so a source lives in
+[News](docs/news.md).
 
 <p>
   <a href="https://mail.google.com"><kbd><img src="docs/assets/connectors/gmail.svg" alt="" width="16" valign="middle" /> Gmail · <code>@gmail:</code></kbd></a> &nbsp;
@@ -282,11 +303,8 @@ the configuration cards held back until there is a binding for them to write to.
   <a href="https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session"><kbd><img src="docs/assets/connectors/chrome-devtools.svg" alt="" width="16" valign="middle" /> Chrome DevTools · no <code>@</code> form</kbd></a>
 </p>
 
-Two rows answer no `@` form, on purpose. Tailscale stores no credential, reads this
-machine's daemon and puts the tailnet address in a QR, on
-[its own page](docs/connectors/tailscale.md). Chrome DevTools stores no credential either:
-it drives the Chrome this machine already has open, on
-[its own page](docs/connectors/chrome-devtools.md). Every connector has one —
+Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `threads`,
+`lynk` and `arxiv`. Sixteen of the twenty have a page of their own —
 [Orca](docs/connectors/orca.md), [GitHub](docs/connectors/github.md),
 [YouTrack](docs/connectors/youtrack.md), [Maka](docs/connectors/maka.md),
 [Open Design](docs/connectors/open-design.md), [Gmail](docs/connectors/gmail.md),
@@ -294,11 +312,24 @@ it drives the Chrome this machine already has open, on
 [YouTube Studio](docs/connectors/youtube-studio.md),
 [Habitify](docs/connectors/habitify.md), [Clockify](docs/connectors/clockify.md),
 [Pexels](docs/connectors/pexels.md), [Threads](docs/connectors/threads.md),
-[X](docs/connectors/x.md) and
-[Chrome DevTools](docs/connectors/chrome-devtools.md) — with
-the detail page, what it reaches and the mention it answers.
+[X](docs/connectors/x.md), [Tailscale](docs/connectors/tailscale.md) and
+[Chrome DevTools](docs/connectors/chrome-devtools.md) — with the detail page, what it
+reaches and the mention it answers.
 
 **[Connectors →](docs/connectors.md)** · **[MCP servers →](docs/mcp.md)**
+
+## Use cases
+
+| you want to… | how it looks here |
+| --- | --- |
+| **Run a small content studio** | one workspace, an entity per role (brand writer, editor, researcher), shared Notion and Slack servers, skills for voice and structure — a launch campaign produced end to end |
+| **Follow a beat without an account** | a few feeds in News, shared by the whole room: General for headlines, Trends for what is being searched, one trend page for the stories behind a figure |
+| **Review numbers every week** | an entity with `dir:` pointing at the finance folder and a budget skill; answers land as artifacts on the shelf with the chart inline |
+| **Keep research you can cite** | `@maka:` pulls notes from your vault, `@opendesign:` reads the workspace's design files, `@arxiv:` resolves a paper, and the links drawer collects every reference the thread touched |
+| **Give a coding agent a home** | one entity per repo with `dir:` and its own skill set, `@file:` mention for files, a terminal in the same folder, spend per repo in the charts |
+| **Share assistants with a team** | connect a workspace to a server, members sign in as themselves, MCP servers and skills travel with the workspace, and the guard scans everything before it is written |
+| **Keep a shelf without hoarding** | saves land personal, one click shares a file with the room, and two clocks archive then delete by last opened — while a live thread keeps the files it still names |
+| **Keep the office on your machines** | pin a thread to an ssh host and the harness runs there, inventories from one read-only scan, nothing installed on the server |
 
 ## Getting started
 
@@ -336,12 +367,13 @@ Full command list, ports, test packs and release builds:
 | [Onboarding](docs/onboarding.md) | the first run: three steps, the silent owner account, and the return launch |
 | [Workspaces and entities](docs/workspaces.md) | the folder tree, the entity file, Learning, chat retention, moving in from another tool |
 | [Goals](docs/goals.md) | the four steps — the sentence, the plan, the briefs, the chat — signals and metrics, `GOAL.js` and Refresh, ten worked use cases |
-| [Tasks](docs/tasks.md) | the seventh destination: the backlog and its quick-add strip, the three filters as the address, the Done reading and Undo, the month and its phone agenda, what a task keeps |
-| [Automations](docs/automations.md) | a saved turn with a reason to start it: the record, the trigger model, the surfaces, the token, seven worked use cases, and what fires today |
+| [Tasks](docs/tasks.md) | the backlog and its quick-add strip, the three filters as the address, the Done reading and Undo, the month and its phone agenda |
+| [Automations](docs/automations.md) | a saved turn with a reason to start it: the record, the trigger model, the surfaces, the token, seven worked use cases |
 | [Conversations](docs/conversations.md) | transcripts, timeline, mentions, delegation sessions and fan-out, base directories, usage and activity |
-| [Teams](docs/team.md) | a leader, a board and a mailbox: the plan dialog, teammates as sessions, one retry after a failure, the two kinds of verdict, seven worked use cases |
+| [Teams](docs/team.md) | a leader, a board and a mailbox: the plan dialog, teammates as sessions, one retry after a failure, the two kinds of verdict |
 | [Skills](docs/skills.md) | how `/project:`, `/workspace:` and `/<harness>:` resolve, attach versus link |
 | [Connectors](docs/connectors.md) | one roster, three kinds, the connector page, accounts and the consent round-trip, tiers, mentions |
+| [News](docs/news.md) | one reader, three kinds of source, the read window and the snapshot, RSSHub and its instance, the two tabs, the trend page, what it refuses |
 | [MCP servers](docs/mcp.md) | one set per workspace, the server page and its tool list, how each harness receives it, the agent-facing endpoint |
 | [Artifacts and backups](docs/artifacts.md) | personal versus shared shelves, share and unshare, the archive sweep, `artifact://`, ZIP snapshots |
 | [Machines](docs/machines.md) | `~/.ssh/config`, test & scan, the machine that sweeps, pinned threads, the terminal |

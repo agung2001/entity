@@ -322,6 +322,8 @@ const ROUTES = {
   entity: (workspace) => `/${workspace}/entities/campaign-writer`,
   skills: (workspace) => `/${workspace}/skills`,
   mcp: (workspace) => `/${workspace}/mcp`,
+  news: (workspace) => `/${workspace}/news`,
+  'news-settings': (workspace) => `/${workspace}/settings?tab=news`,
   connectors: (workspace) => `/${workspace}/settings?tab=connectors`,
   'connector-accounts': (workspace) => `/${workspace}/connectors/gmail`,
   machines: (workspace) => `/${workspace}/settings?tab=machines`,
@@ -476,6 +478,13 @@ async function takeStill() {
     if (SHOT === 'connector-tailscale') await stubTailscale(page)
     if (SHOT === 'connector-youtube-studio') await stubYoutubeStudio(page)
     await page.goto(`${base}${ROUTES[SHOT](DEMO.workspace)}`, { waitUntil: 'networkidle' })
+    /* News opens in the grid; the drawing the README describes is the list — one lead
+       headline over its rows — so the still presses the page's own view switch rather
+       than the route growing a query only a screenshot uses. */
+    if (SHOT === 'news') {
+      const list = page.getByRole('button', { name: 'List view' })
+      if (await list.count()) await list.click()
+    }
     await wait(page, 1200)
     if (FITS_PAGE) {
       const tall = await page.evaluate(() =>

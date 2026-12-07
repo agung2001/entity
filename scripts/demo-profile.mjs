@@ -647,6 +647,98 @@ writeFileSync(
   `${JSON.stringify({ schema: 1, hosts, updatedAt: scannedAt }, null, 2)}\n`,
 )
 
+/* News: three sources and the snapshot they last answered, in the store's own
+   shape. Written as files rather than fetched, so the still is of the reader and
+   not of somebody else's feed — and the read window is satisfied, so opening News
+   costs no request. The two news feeds are invented; the trend feed is the shipped
+   **Google trends** preset, pointed at Indonesia the way it ships.
+
+   Titles are set in the studio's own world — paper, stock, catalogues — because a
+   reader screenshot is read as a picture of the trade the demo is about.
+
+   `newsAt` is the one place this profile reads the wall clock. `news.read` refuses a
+   snapshot older than the workspace's window and goes to the network instead, and a
+   demo may not depend on somebody else's feed answering — so the read is stamped and
+   the headlines dated relative to now. Every other date here is pinned to a fixed day
+   so two stills diff cleanly; a news row that says `3 weeks ago` is a reader with
+   nothing to read. */
+const newsAt = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString()
+
+const newsSources = [
+  { id: 'paper-desk', label: 'The Paper Desk', kind: 'feed', url: 'https://paperdesk.northwind.example/feed.xml', limit: 100, addedAt: iso(64, 10) },
+  { id: 'studio-notes', label: 'Studio Notes', kind: 'feed', url: 'https://studio-notes.northwind.example/rss', limit: 100, addedAt: iso(38, 14) },
+  { id: 'google-trends', label: 'Google trends · Indonesia', kind: 'preset', url: 'https://trends.google.com/trending/rss?geo=ID', limit: 100, addedAt: iso(21, 9) },
+]
+writeFileSync(
+  path.join(workspaces.open(studio.id).path, 'news-sources.json'),
+  /* 24 h, the longest window the store saves: a seeded read then stays fresh for a
+     day of demoing, instead of sending the page to a `.example` host six hours in. */
+  `${JSON.stringify({ schema: 1, readWindowHours: 24, instance: '', sources: newsSources }, null, 2)}\n`,
+)
+
+const NEWS_ITEMS = [
+  ['paper-desk', 'The Paper Desk', 1, 'The price of uncoated stock moved again this quarter', 2],
+  ['studio-notes', 'Studio Notes', 1, 'A catalogue is a shelf you can hold', 4],
+  ['paper-desk', 'The Paper Desk', 2, 'What a 300-run actually costs, line by line', 7],
+  ['studio-notes', 'Studio Notes', 2, 'Six papers we stopped stocking, and why', 11],
+  ['paper-desk', 'The Paper Desk', 3, 'Soy inks are finally cheaper than they were in 2023', 16],
+  ['studio-notes', 'Studio Notes', 3, 'The quiet case for one colour, printed well', 22],
+  ['paper-desk', 'The Paper Desk', 4, 'A bindery in Osaka has been folding the same book since 1974', 30],
+  ['studio-notes', 'Studio Notes', 4, 'Shelf life: how paper changes in a year', 40],
+].map(([feedId, feed, rank, title, hoursAgo]) => ({
+  feedId,
+  feed,
+  rank,
+  title,
+  url: `https://${feedId}.northwind.example/story/${rank}`,
+  /* Empty, so the row wears the feed's own mark: a still may not reach a domain
+     that resolves nowhere just to draw a photograph. */
+  image: '',
+  published: newsAt(hoursAgo),
+  volume: '',
+  provenance: feed,
+  news: [],
+}))
+
+/* The Trends tab reads one feed and prints four facts per row; the stories Google
+   attaches are what a trend page adds. Volumes are Google's own shape — `5000+`,
+   never a number this file invented a decimal for. */
+const TREND_ITEMS = [
+  ['harga kertas naik', '5000+', 2, [['Harga kertas naik lagi menjelang akhir tahun', 'Kabar Cetak']]],
+  ['cetak undangan murah', '2000+', 1, [['Percetakan kecil kembali menawarkan paket undangan', 'Berita Usaha']]],
+  ['desain kemasan', '1000+', 3, [['Kemasan kertas kembali dipilih merek kecil', 'Desain Hari Ini']]],
+  ['toko kertas terdekat', '500+', 4, []],
+  ['mesin cetak digital', '200+', 5, [['Mesin cetak digital bekas makin dicari', 'Kabar Cetak']]],
+].map(([title, volume, rank, stories], index) => ({
+  feedId: 'google-trends',
+  feed: 'Google trends · Indonesia',
+  rank,
+  title,
+  url: 'https://trends.google.com/trending/rss?geo=ID',
+  image: '',
+  published: newsAt(index + 1),
+  volume,
+  provenance: 'explore → google trends',
+  news: stories.map(([storyTitle, source]) => ({
+    title: storyTitle,
+    url: `https://trends.northwind.example/story/${rank}`,
+    source,
+  })),
+}))
+
+writeFileSync(
+  path.join(workspaces.open(studio.id).path, 'news-snapshot.json'),
+  `${JSON.stringify({
+    readAt: newsAt(0.25),
+    feeds: [
+      { id: 'paper-desk', label: 'The Paper Desk', url: 'https://paperdesk.northwind.example/feed.xml', trend: false, status: 'ok', count: 4, error: '' },
+      { id: 'studio-notes', label: 'Studio Notes', url: 'https://studio-notes.northwind.example/rss', trend: false, status: 'ok', count: 4, error: '' },
+      { id: 'google-trends', label: 'Google trends · Indonesia', url: 'https://trends.google.com/trending/rss?geo=ID', trend: true, status: 'ok', count: 5, error: '' },
+    ],
+    items: [...NEWS_ITEMS, ...TREND_ITEMS].sort((a, b) => String(b.published).localeCompare(String(a.published))),
+  }, null, 2)}\n`,
+)
+
 /* The sweep is this machine, claimed, so the roster answers with a machine name
    instead of "no machine runs the sweep yet". */
 workspaces.setArtifactRetention({

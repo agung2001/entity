@@ -53,7 +53,7 @@ page below.
 
 The catalog is the one list of what the app ships, and every surface reads it: the
 Built-in pane, the add sheet's cards and the composer's mention menu are three doors on
-one table. Entity ships twenty-one — `gmail`, `google-drive`, `google-calendar`, `youtube`,
+one table. Entity ships twenty — `gmail`, `google-drive`, `google-calendar`, `youtube`,
 `youtube-studio`, `x`, `habitify`, `threads`, `fitbit` and `lynk` account-bearing
 (`habitify` reads through its provider's remote MCP server, and signs in with a client it
 registers itself; `threads’` token is pasted rather than consented); `orca`, `youtrack` and
@@ -62,13 +62,18 @@ row, the other two are `cli` rows); `maka` and `open-design`, the MCP-backed one
 `open-design` launches from the workspace's own `skills/` directory, so its definition
 travels; `clockify` and `pexels`, whose credentials are one API key pasted once instead of
 an OAuth account (`clockify` also keeps its workspace id and timezone as workspace state
-beside it); `google-trends` and `reddit`, the two credentialless feeds News reads; and
+beside it); `arxiv`, a `rest` row whose binding is an address and no key; and
 `tailscale`, a `cli` row that behaves like none of the others — it authenticates
 nothing, stores no token, and reads one machine-local daemon, so it carries no `@` form
 and gates one web server instead; and `chrome-devtools`, an `mcp` row that drives the
 Chrome this machine already has open, which carries no `@` form either. A custom row is
 whatever a person adds: real, working, and
 shipping no resolver — so it offers no `@` form either.
+
+**A feed is not a connector, and the three that used to sit here are gone.** A URL has no
+credential, no account and no binding, so `google-trends`, `reddit` and `entity-releases`
+are presets inside Workspace settings → News — see [News](news.md) — and their old `rss` rows
+migrate there on the first open.
 
 **Installing records a definition, never a credential.** An `mcp` entry writes a
 placeholder binding only when the workspace has none, because installing must not invent
