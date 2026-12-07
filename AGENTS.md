@@ -91,7 +91,10 @@ git grep -nE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- tests docs src 
 | `npm run dev` | Renderer only, in a browser at http://localhost:5183 |
 | `npm run dev:lan` | The same, bound to `0.0.0.0` so another machine on your network can open it at `http://<your-ip>:5183` |
 | `npm run dev:desktop` | Vite + Electron with HMR |
-| `npm test` | Unit tests + the UI contract above (`tests/unit/`) |
+| `npm test` | Unit tests + the UI contract above (`tests/unit/`) — the whole suite, about 9 s |
+| `npm run test:related` | **Only the unit tests your change reaches**, found by walking `require`/`import` from every changed file. `-- --list` prints them without running; `-- <path>…` targets files you name — about 0.6 s |
+| `npm run test:file -- <path>` | The same thing, for one file: `npm run test:file -- electron/connectors/threads/publish.cjs` |
+| `npm run test:grep -- <pattern>` | Filters by test *name*, so an unrelated word skips its body. About 2.3 s against 9 s, because only module loading runs |
 | `npm run test:smoke` | Playwright smoke pack, including real `opencode` and `pi` turns |
 | `npm run test:regression` | Playwright regression pack |
 | `npm run test:e2e` | Both Playwright packs |
@@ -103,6 +106,23 @@ git grep -nE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- tests docs src 
 
 Use `ENTITY_HOME=/tmp/…` for a scratch profile when testing, so real workspaces
 are never touched.
+
+### The fast loop, and what is actually slow
+
+`npm test` is about nine seconds for 900-odd tests, and node already runs one file per
+worker — so **deleting tests buys nothing and loses coverage**. Reach for
+`test:related` while you are editing instead: it runs what your change can break and
+nothing else.
+
+The slow surface is Playwright, not the unit suite. `test:smoke` spends its time in real
+`opencode` and `pi` turns with a 180 s per-test timeout, which is the price of testing a
+real harness process rather than a mock. That is why `test:gate` is minutes and `npm
+test` is seconds, and why the gate is a release step and not an edit step.
+
+Two things made the suite look slow once, and both were worth keeping in mind: a
+listener or timer that is not `unref`'d holds the event loop open and turns nine seconds
+into a hang, and measuring "which file is slow" by running files one at a time with a
+`sleep` costs more than every test in the repository.
 
 ### The demo is one script — do not add another
 
