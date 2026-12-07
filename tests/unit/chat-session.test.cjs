@@ -30,16 +30,29 @@ const chats = require('../../electron/chat-store.cjs')
 const harnesses = require('../../electron/harness-store.cjs')
 
 const LOG = path.join(PROFILE, 'spawns.log')
-const STUB = path.join(PROFILE, 'pi-stub.mjs')
+/* Two files, because the app hands a harness `--extension <file>` once a workspace
+   has an MCP server to offer (it does now, on every turn). A `#!/usr/bin/env node`
+   script would have that flag parsed by *node* and die before the stub ran, so the
+   executable is a shell wrapper and the body is a separate module. */
+const STUB = path.join(PROFILE, 'pi-stub')
+const STUB_JS = path.join(PROFILE, 'pi-stub.mjs')
+fs.writeFileSync(
+  STUB,
+  `#!/bin/sh
+# The MCP version probe is not a turn.
+if [ "$1" = "--version" ]; then echo "0.99.0"; exit 0; fi
+exec ${JSON.stringify(process.execPath)} ${JSON.stringify(STUB_JS)} "$@"
+`,
+  { mode: 0o755 },
+)
 
 /* A stand-in for `pi -p --mode json`: it records the argv and stdin it was
    handed, files a session in `--session-dir` the way pi does, and streams one
    answer. `STUB_FAIL=1` makes it exit non-zero after filing one, which is the
    case where a resumed context must be dropped. */
 fs.writeFileSync(
-  STUB,
-  `#!/usr/bin/env node
-import fs from 'node:fs'
+  STUB_JS,
+  `import fs from 'node:fs'
 const argv = process.argv.slice(2)
 const flag = (name) => {
   const at = argv.indexOf(name)
