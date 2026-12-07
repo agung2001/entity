@@ -115,7 +115,7 @@ be a real endpoint.
 | --- | --- |
 | **Automations** (`/<ws>/automations`) | every record: icon, name, entity, trigger, status, last run. Sorted `blocked → paused → active → archived`, then by the soonest firing. Filter by status, and six starting points while the list is empty |
 | **Month** (`/<ws>/automations/calendar`) | the same records as chips on a month grid — a projection of the trigger, never a second store |
-| **The record page** | the hero (the entity page's band: face, name, schedule, chips, and the `LV`/XP block counted in this automation's runs), the prompt (editor + source, saved through `automations.update`, with `Enhance`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header |
+| **The record page** | the hero (the entity page's band: face, name, schedule, chips, and the `LV`/XP block counted in this automation's runs), the prompt (editor + source, saved through `automations.update`, with `Enhance`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header, and a running row in Runs carrying its own `Stop` |
 | **Enhance** (the prompt's own verb) | `PromptEnhanceDialog` in its two-step mode: who rewrites it + how it should read (the app composer, so `/` and `@` describe the change), then the **difference** site by site, side by side in the app's own diff table. `Apply` writes the field, `Save prompt` commits it — nothing here starts a turn |
 | **The create dialog** | the five fields, the live preview sentence, the entity and model selectors, `Load from a sample` |
 | **The row menu** | `Run now` · `Pause`/`Resume` · `Archive`/`Restore` · `Delete…`, plus `Bind a machine` on a blocked row |
@@ -232,7 +232,8 @@ Check it worked: `Mondays 09:00`, and a run whose timeline shows it reading run 
 
 | verb | on the row | what it means |
 | --- | --- | --- |
-| **Run now** | row menu, record page header | the one turn path: `run.start`, then `automations.ran`. Blocked rows say `Bind a machine` instead |
+| **Run now** | row menu, record page header | the one turn path: `run.start`, then `automations.ran`. Blocked rows say `Bind a machine` instead. The receipt is the app's own toast — one line, and the run is already a row in Runs |
+| **Stop** | the running run's own row in Runs | `run.cancel` on that run id. The row is the receipt: its state pill reads `running` until the signal answers `stopped`, and the toast only says the ask went out |
 | **Pause / Resume** | row menu | `status` only. The trigger, the next firing and the history survive, so resuming restores the cadence rather than recomputing one from the click |
 | **Archive / Restore** | row menu | the record leaves `active` and is never deleted by it. `Delete` is the delete |
 | **Delete…** | row menu | the dialog names the record and what goes with it: the record and its webhook token. The runs it already started stay in the entity's history |

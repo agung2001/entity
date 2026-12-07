@@ -35,7 +35,6 @@ import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
-import AutomationToast from '@/components/automation/AutomationToast.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
@@ -75,8 +74,6 @@ const record = computed(() => automationById(id.value))
 
 const failure = ref('')
 const starting = ref(false)
-const toastFor = ref(null)
-const stopping = ref(false)
 const openedRun = ref('')
 /* `Delete…` is the page's, and the dialog names what goes before anything does */
 const deleteOpen = ref(false)
@@ -238,9 +235,13 @@ async function runNow() {
       note: record.value.output === 'artifact' ? ARTIFACT_RULE : '',
     })
     if (answer?.runId) {
-      toastFor.value = answer.runId
       await stampRun(id.value, answer.runId, workspace.value)
     }
+    /* The receipt is the app's own pill, not a surface of its own: the run is a row
+       in Runs below the button before the toast is read, and that row carries its
+       own Stop. The reassurance is the half worth keeping, and it is one line — a
+       pill is one line. */
+    toast('Run started — the turn keeps its own process')
     loadRuns(workspace.value).catch(() => {})
     loadArtifacts(workspace.value).catch(() => {})
   } catch (problem) {
@@ -250,19 +251,27 @@ async function runNow() {
   }
 }
 
-async function stop() {
-  if (!toastFor.value) return
-  stopping.value = true
+/**
+ * Stop is the running row's own verb, not a toast's: a toast outlives nothing, and a
+ * page can have two rows going at once. The row's state pill is the receipt the
+ * signal writes — this only asks.
+ */
+async function stopRun(run) {
   try {
-    await cancelRun(toastFor.value)
+    await cancelRun(run.id)
     toast(`Stopped ${record.value?.name || 'the run'}`)
   } catch (problem) {
     toast(problem?.message || 'The run could not be stopped.')
-  } finally {
-    stopping.value = false
-    toastFor.value = null
   }
 }
+
+/**
+ * Asked, not yet gone. The click returns as soon as the signal is sent, but the
+ * process can take a moment to die (SIGTERM, then SIGKILL), so the label holds on
+ * the journal's own word — the live entry the runner publishes reads `canceled`
+ * before the exit line lands.
+ */
+const isStopping = (run) => runs.cancelling === run.id || runs.live[run.id]?.status === 'canceled'
 
 /** per run id: the artifacts the shelf says that run wrote (see `src/lib/runlog.js`) */
 const wroteByRun = computed(() => {
@@ -485,9 +494,9 @@ onMounted(() => {
                     Nothing has run yet. `Run now` starts one, and a schedule starts one when it fires.
                   </div>
                   <!-- A row that opens a dialog is a button, so it cannot *contain* the
-                       artifact's button. The opener is a stretched layer under the row
-                       and the artifact is a real control above it: two targets, no
-                       nesting. -->
+                       artifact's button or the running run's `Stop`. The opener is a
+                       stretched layer under the row and every real control is above it:
+                       three targets, no nesting. -->
                   <div v-for="run in history" :key="run.id" class="run-r">
                     <button
                       class="run-open"
@@ -503,10 +512,26 @@ onMounted(() => {
                       >caught up {{ clockOf(record.lastRun.caughtUpFrom) }}</em>
                     </span>
                     <span class="why">
-                      <span class="state" :data-s="run.status === 'ok' ? 'ok' : run.status === 'running' ? 'live' : 'fail'">
-                        <i aria-hidden="true"></i>{{ run.status === 'canceled' ? 'stopped' : run.status }}
+                      <span class="why-txt">
+                        <span class="state" :data-s="run.status === 'ok' ? 'ok' : run.status === 'running' ? 'live' : 'fail'">
+                          <i aria-hidden="true"></i>{{ run.status === 'canceled' ? 'stopped' : run.status }}
+                        </span>
+                        <template v-if="run.error"> · {{ run.error }}</template>
                       </span>
-                      <template v-if="run.error"> · {{ run.error }}</template>
+                      <!-- The one verb a row can carry, beside the state it changes:
+                           it is gone the moment the run settles, and it sits above
+                           the row's stretched opener so a click stops the run
+                           instead of opening it. -->
+                      <button
+                        v-if="run.status === 'running'"
+                        class="btn btn-sm run-stop"
+                        type="button"
+                        :disabled="isStopping(run)"
+                        :title="`Stop the run started ${run.startedAt ? stampOf(run.startedAt) : 'now'}`"
+                        @click.stop="stopRun(run)"
+                      >
+                        {{ isStopping(run) ? 'Stopping…' : 'Stop' }}
+                      </button>
                     </span>
                     <span class="run-wrote-cell">
                       <template v-if="wroteByRun.get(run.id)?.length">
@@ -720,13 +745,5 @@ onMounted(() => {
          `Wrote` cell is a quick look, not a navigation. Same surface a chat or a
          goal opens for its files. -->
     <ArtifactDialog />
-
-    <AutomationToast
-      v-if="toastFor"
-      :run-id="toastFor"
-      :busy="stopping"
-      @stop="stop"
-      @close="toastFor = null"
-    />
   </div>
 </template>

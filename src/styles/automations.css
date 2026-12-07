@@ -1981,12 +1981,29 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+/* The state pill and its error are the half that may be cut; the verb beside them
+   is not. `.why` used to truncate as one run of text, which would have clipped a
+   button riding in it — hence the wrapping span, which takes the ellipsis. */
+.automations-page .run-r .why-txt {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .automations-page .run-r > :last-child {
   justify-self: end;
+}
+/* The running row's one verb. `.btn` paints it; these lines only place it — above
+   the row's stretched opener, which covers the row at `z-index: 0` while the
+   row's text cells sit at `1` with pointer events off. `margin-left: auto` keeps
+   every Stop on the same right edge, which is the Result column's. */
+.automations-page .run-stop {
+  position: relative;
+  z-index: 2;
+  margin-left: auto;
+  flex: none;
+  pointer-events: auto;
 }
 .automations-page .runs-empty {
   padding: 12px;
@@ -2011,50 +2028,6 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-/* ── the answer to Run now ────────────────────────────────────────────── */
-/* `position: fixed` **and** teleported: the box this toast means is the corner of
-   the window you are looking at, and the page under it is a scroller. Two traps,
-   both paid for here — an absolute toast inside the page parks itself at the
-   bottom of 3000 px of content, and a toast that is a child of `.detail-view`
-   inherits that rule's reading measure (it measured 1180 × 67 instead of 352). */
-.automation-toast {
-  position: fixed;
-  right: 22px;
-  bottom: 22px;
-  z-index: 60;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  width: min(352px, 100% - 44px);
-  padding: 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--bg);
-  box-shadow: 0 20px 46px -20px rgba(10, 10, 10, 0.44);
-  animation: toast-in 160ms ease-out both;
-}
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-.automation-toast .tb {
-  min-width: 0;
-  flex: 1;
-}
-.automation-toast b {
-  display: block;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-.automation-toast p {
-  margin: 3px 0 0;
-  font-size: var(--fs-secondary);
-  line-height: 1.5;
-  color: var(--muted);
 }
 
 /* ── the month ────────────────────────────────────────────────────────── */
@@ -2413,8 +2386,7 @@
   .automations-page .skel {
     animation: none;
   }
-  .automations-page .arow.is-new,
-  .automation-toast {
+  .automations-page .arow.is-new {
     animation: none;
   }
 }
