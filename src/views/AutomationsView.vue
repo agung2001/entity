@@ -60,6 +60,18 @@ const FILTERS = [
   { id: 'done', label: 'Done' },
 ]
 const filter = ref('all')
+/* Who it is for (ENTITY-108): every row, the ones only this machine holds, or the
+   workspace's shared ones. A second segment, because it cuts across status. */
+const AUDIENCES = [
+  { id: 'everyone', label: 'Everyone' },
+  { id: 'mine', label: 'Mine' },
+  { id: 'workspace', label: 'Workspace' },
+]
+const audience = ref('everyone')
+const audienceCounts = computed(() => {
+  const shared = automations.items.filter((row) => row.scope === 'shared').length
+  return { everyone: automations.items.length, mine: automations.items.length - shared, workspace: shared }
+})
 const query = ref('')
 const searchEl = ref(null)
 const searchKey = shortcutLabel('inventory-search')
@@ -100,6 +112,8 @@ const missedBits = computed(() => {
 })
 const rows = computed(() =>
   automations.items.filter((row) => {
+    if (audience.value === 'mine' && row.scope === 'shared') return false
+    if (audience.value === 'workspace' && row.scope !== 'shared') return false
     if (filter.value === 'all') return true
     if (filter.value === 'blocked') return row.blocked
     if (filter.value === 'missed') return Boolean(owedFiring(row)?.cause)
@@ -388,6 +402,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             {{ entry.label }} <b>{{ reading ? '—' : counts[entry.id] }}</b>
           </button>
         </div>
+        <div class="ent-seg" role="group" aria-label="Filter by who it is for">
+          <button
+            v-for="entry in AUDIENCES"
+            :key="entry.id"
+            type="button"
+            :aria-pressed="audience === entry.id"
+            @click="audience = entry.id"
+          >
+            {{ entry.label }} <b>{{ reading ? '—' : audienceCounts[entry.id] }}</b>
+          </button>
+        </div>
         <span class="ent-count">{{ shown.length }} of {{ rows.length }}</span>
       </div>
 
@@ -404,11 +429,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         <div class="ent-ribbon-b">
           <b>
             {{ automations.unreadable.length === 1 ? 'One row' : `${automations.unreadable.length} rows` }}
-            in automations.json could not be read
+            {{ automations.unreadable.some((entry) => entry.file) ? 'could not be read' : 'in automations.json could not be read' }}
           </b>
           <p class="mono">
-            <template v-for="(entry, index) in automations.unreadable" :key="entry.row">
-              {{ index ? ' · ' : '' }}row {{ entry.row }}{{ entry.name ? ` “${entry.name}”` : '' }}: {{ entry.why }}
+            <template v-for="(entry, index) in automations.unreadable" :key="entry.file || entry.row">
+              {{ index ? ' · ' : '' }}{{ entry.file ? entry.file : `row ${entry.row}` }}{{ entry.name ? ` “${entry.name}”` : '' }}: {{ entry.why }}
             </template>
           </p>
           <p>It is kept in the file as it was written — fix it there and it comes back.</p>

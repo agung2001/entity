@@ -108,7 +108,11 @@ function createRunDeleter({ runner }) {
     try {
       run = runner.read({ workspace, runId: id })
     } catch {
-      throw refusal('That run is not in this workspace.', 'not_found')
+      /* a shared record's run may have run on another machine: its summary is
+         what this workspace holds of it, and deleting it is deleting the row */
+      const summary = summaryOf(workspace, record, id)
+      if (!summary) throw refusal('That run is not in this workspace.', 'not_found')
+      return deleteSummary(workspace, record, summary, { deleteArtifacts, asked, probes })
     }
     if (run.automation !== record.id) {
       throw refusal(`That run was not started by “${record.name}”, so it is not this page's to delete.`, 'invalid')
@@ -145,6 +149,45 @@ function createRunDeleter({ runner }) {
     return { ...automations.read({ workspace, probes }), removed: { runIds: [id], artifacts: removed } }
   }
 
+  /** The summary of one shared run, or null for a personal record or an unknown id. */
+  function summaryOf(workspace, record, runId) {
+    if (record.scope !== 'shared') return null
+    return automations.summaries({ workspace, id: record.id }).find((entry) => entry.runId === runId) || null
+  }
+
+  /**
+   * Delete a shared run this machine only knows as a summary. The log is on the
+   * machine that ran it; what goes here is the summary (and, after a sync, every
+   * member's copy of it), plus the files it wrote when asked — the summary's own
+   * list, the same one the row showed.
+   */
+  function deleteSummary(workspace, record, summary, { deleteArtifacts = false, asked, probes } = {}) {
+    if (summary.state === 'running') {
+      throw refusal('That run is still going on the machine that runs it.', 'running')
+    }
+    let removable = []
+    if (deleteArtifacts === true) {
+      if (Array.isArray(asked)) {
+        const ids = asked.map(artifactIdOf)
+        const stray = ids.find((entry) => !summary.wrote.includes(entry))
+        if (stray) throw refusal(`${stray} was not written by this run.`, 'invalid')
+        removable = ids
+      } else {
+        removable = summary.wrote
+      }
+    }
+    automations.forgetRuns({ workspace, id: record.id, runIds: [summary.runId], next: null })
+    const removed = []
+    for (const file of removable) {
+      try {
+        if (artifacts.remove({ workspace, id: file }).removed) removed.push(file)
+      } catch {
+        /* a file that refused stays on the shelf, where the person can see it */
+      }
+    }
+    return { ...automations.read({ workspace, probes }), removed: { runIds: [summary.runId], artifacts: removed } }
+  }
+
   /**
    * `automations.clearFailedRuns { workspace, automation }` — every failed or
    * stopped run of this automation, in one write. A run still going is never one
@@ -156,7 +199,16 @@ function createRunDeleter({ runner }) {
       .filter((run) => FAILED.includes(run.status) && !isActive(run.id))
       .map((run) => run.id)
     if (runIds.length) forget(workspace, record, runIds)
-    return { ...automations.read({ workspace, probes }), removed: { runIds, artifacts: [] } }
+    /* a shared record's failed runs that ran elsewhere are summaries here */
+    const elsewhere =
+      record.scope === 'shared'
+        ? automations
+            .summaries({ workspace, id: record.id })
+            .filter((entry) => ['failed', 'stopped'].includes(entry.state) && !runIds.includes(entry.runId))
+            .map((entry) => entry.runId)
+        : []
+    if (elsewhere.length) automations.forgetRuns({ workspace, id: record.id, runIds: elsewhere, next: null })
+    return { ...automations.read({ workspace, probes }), removed: { runIds: [...runIds, ...elsewhere], artifacts: [] } }
   }
 
   return { deleteRun, clearFailedRuns }

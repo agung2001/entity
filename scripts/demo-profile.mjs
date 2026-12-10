@@ -1074,6 +1074,115 @@ function seedAutomations(workspaceId) {
 
 seedAutomations(studio.id)
 
+/*
+ * A workspace automation (ENTITY-108): a weekly KPI check the whole studio sees,
+ * fired by the shared server. Its record, the server's receipt and five weeks of
+ * run summaries are the synced files a laptop would have pulled — so the list's
+ * Workspace mark, the KPIs panel's trend and the Runs panel's summary rows are on
+ * screen without a server or a model turn. Every number is invented.
+ */
+function seedSharedKpis(workspaceId) {
+  const dir = workspaces.open(workspaceId).path
+  const id = 'aut_kpis01'
+  const home = path.join(dir, 'automations', id)
+  mkdirSync(path.join(home, 'runs'), { recursive: true })
+  const kpis = [
+    { key: 'orders', label: 'Weekly orders', unit: 'orders', target: 40, direction: 'up', setBy: DEMO.name, setAt: daysAgoDate(40) },
+    { key: 'revenue', label: 'Revenue', unit: 'EUR', target: 3200, direction: 'up', setBy: DEMO.name, setAt: daysAgoDate(40) },
+    { key: 'returns', label: 'Return rate', unit: '%', target: 4, direction: 'down', setBy: DEMO.name, setAt: daysAgoDate(33) },
+  ]
+  const record = {
+    id,
+    name: 'Weekly KPIs',
+    entity: 'campaign-writer',
+    icon: '📊',
+    output: 'kpi',
+    scope: 'shared',
+    owner: OWNER,
+    kpis,
+    status: 'active',
+    createdBy: DEMO.name,
+    createdAt: daysAgoDate(42),
+    prompt:
+      '1. Read this week\'s orders, revenue and returns from the shop connector.\n2. Measure each KPI target for the week that just ended.\n3. Write one page: the numbers, what moved, and the one thing to look at.',
+    trigger: { kind: 'schedule', time: { kind: 'at', time: '08:00' }, days: { kind: 'weekly', daysOfWeek: [1] }, tz: 'Europe/Amsterdam' },
+    catchUp: true,
+    catchUpWindow: 24,
+    dispatch: null,
+    post: null,
+    answeredUntil: '',
+    deliveries: [],
+    statusAt: '',
+  }
+  writeFileSync(path.join(dir, 'automations', `${id}.json`), `${JSON.stringify({ schema: 1, automation: record }, null, 2)}\n`)
+  /* five Mondays: orders and revenue climb past their targets, returns drift up, and
+     the newest run could not reach the returns export — a gap, with its reason */
+  const weeks = [
+    { days: 35, orders: 31, revenue: 2650, returns: 3.1 },
+    { days: 28, orders: 36, revenue: 2980, returns: 3.4 },
+    { days: 21, orders: 34, revenue: 3050, returns: 3.9 },
+    { days: 14, orders: 42, revenue: 3310, returns: 4.6 },
+    { days: 7, orders: 45, revenue: 3480, returns: null },
+  ]
+  /* on the record's own clock: the Mondays 08:00 (07:00 UTC in winter) it fired */
+  const monday = new Date()
+  monday.setUTCHours(7, 0, 4, 0)
+  while (monday.getUTCDay() !== 1 || monday.getTime() > Date.now()) monday.setUTCDate(monday.getUTCDate() - 1)
+  const firedAt = (days) => new Date(monday.getTime() - (days - 7) * 86_400_000).toISOString()
+  for (const [index, week] of weeks.entries()) {
+    const at = firedAt(week.days)
+    const runId = `run_demo_kpis${index + 1}`
+    const file = `automations/weekly-kpis/${at.slice(0, 10)}.html`
+    writeFileSync(
+      path.join(home, 'runs', `${runId}.json`),
+      `${JSON.stringify(
+        {
+          schema: 1,
+          runId,
+          automation: id,
+          at,
+          endedAt: new Date(new Date(at).getTime() + 52_000).toISOString(),
+          ok: true,
+          ms: 52_000,
+          exit: 0,
+          canceled: false,
+          stoppedBy: '',
+          caughtUpFrom: '',
+          state: 'ok',
+          by: null,
+          where: 'server',
+          wrote: [file],
+          metrics: {
+            state: 'metrics',
+            period: `week ending ${at.slice(0, 10)}`,
+            artifact: file,
+            metrics: [
+              { key: 'orders', value: week.orders, source: 'connectors/shopify', note: '' },
+              { key: 'revenue', value: week.revenue, source: 'connectors/shopify', note: '' },
+              {
+                key: 'returns',
+                value: week.returns,
+                source: week.returns === null ? '' : 'Studio/returns.csv',
+                note: week.returns === null ? 'the returns export was not in the folder this week' : '',
+              },
+            ],
+          },
+        },
+        null,
+        2,
+      )}\n`,
+    )
+  }
+  const last = firedAt(7)
+  const occurrence = new Date(Date.parse(last) - 4_000).toISOString()
+  writeFileSync(
+    path.join(home, 'firing.json'),
+    `${JSON.stringify({ schema: 1, lastFiring: { occurrence, at: last, outcome: 'started', reason: '', runId: 'run_demo_kpis5' } }, null, 2)}\n`,
+  )
+}
+
+seedSharedKpis(studio.id)
+
 /* ── a year of quiet activity, so the charts are not one lonely bar ─ */
 const BEATS = [
   { entity: 'campaign-writer', title: 'A line for the window card' },

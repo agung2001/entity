@@ -67,7 +67,10 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
 | `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
 | `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
-| `output` | `run_only`, `artifact`, `items` or `post`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule — the member's prompt is never rewritten |
+| `output` | `run_only`, `artifact`, `items`, `post` or `kpi`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule; `kpi` (*KPI check*) adds the artifact rule **and** the metrics rule — the member's prompt is never rewritten |
+| `scope` | `personal` (the default, and every record written before the field) or `shared` — *Who it is for*. See [Shared automations](#shared-automations) |
+| `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
+| `kpis` | `[]` until Properties → KPI targets adds one, then `[{ key, label, unit, target, direction, setBy, setAt }]` with `direction` `up` or `down` — see [KPI check](#kpi-check). A file without it loads unchanged |
 | `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
 | `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project, parentProject }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
@@ -181,6 +184,13 @@ for `Run now`. The window hears `automations-changed` on the event stream and re
 | the entity is busy with another turn, or a bound machine does not answer its probe | a **wait**, not a refusal: nothing is written and the next tick inside the window runs it |
 | the runner refuses the start (no such entity, a disabled harness) | recorded `lastFiring: failed` with the runner's own words, and not retried every tick |
 
+**One runner for a shared record.** The clock skips every `scope: 'shared'` record unless
+it runs in the shared server's process (`server/index.cjs` builds the call table with
+`host: true`, and the scheduler is created with it). A member's laptop reads the same
+synced record and never fires it — five members are not five runs — and its page says
+`fires on the shared server`, or `no shared server — this record does not fire` when the
+workspace has no connection to one. See [Shared automations](#shared-automations).
+
 A fired occurrence is never fired again: the record's `lastRun.at` and
 `lastFiring.occurrence` mark everything before them as answered, so a second tick, a
 restart or a second process reading the same file starts nothing. The window fires
@@ -228,6 +238,9 @@ stays (the runs it already started).
 | `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file. The state line carries `automation`, the id of the record that started it |
 | `<ws>/dispatches.json` | the dispatch receipts, one entry per run — see [Dispatch](#dispatch) |
 | `<ws>/outbox.json` | the Threads drafts, one entry per run — see [Post to Threads](#post-to-threads) |
+| `<ws>/automations/<id>.json` | one **shared** record's definition, `{ schema: 1, automation }` — synced |
+| `<ws>/automations/<id>/firing.json` | the shared server's firing receipt for it, `{ schema: 1, lastFiring }` — synced, written only by the server |
+| `<ws>/automations/<id>/runs/<runId>.json` | one summary per shared run (the newest 60 are kept) — synced |
 
 | verb | what it answers |
 | --- | --- |
@@ -250,7 +263,14 @@ stays (the runs it already started).
 | `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
 | `automations.publishDraft` | `{ workspace, automation, runId, confirm? }` → the entry — **Publish** and **Retry**. Refused with code `confirm` for a stale draft or a repeat until `confirm: true`; resumes a kept container instead of creating one |
 | `automations.discardDraft` | `{ workspace, automation, runId }` → the entry. Refused for a draft already posted |
-| `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays |
+| `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays. On a shared record it clears the failed summaries too |
+| `automations.kpis` | `{ workspace, automation }` → `{ kpis, runs: [{ runId, at, state, where, read, period, line, why, artifact, values }] }` — the targets and what each of the newest 12 runs measured (`read`: `metrics` · `unreadable` · `none`). A shared record's values come from its summaries; a run whose log is here is read from its report |
+
+Every list a read or a write answers is **decorated** for the account asking: each row
+carries `can: { read, run, edit, token }` and `firesOn` (`here` · `server` · `nowhere`),
+and the answer carries `sharedServer: { here, connected }` and `actor: { name, role }`. A
+verb the account may not use on a shared record is refused before anything is written,
+with code `forbidden` (see [Who may do what](#who-may-do-what)).
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
 name answers `conflict`, and a record that could not fire answers `invalid`. Each
@@ -534,6 +554,171 @@ with `ENTITY_THREADS_ORIGIN=http://127.0.0.1:18766`, paste any token on the Thre
 connector page, and posts land there (`GET /__posts` lists them; `POST
 /__fail?publish=1` fails the next publish after its container exists).
 
+## Shared automations
+
+An automation can belong to the workspace, not only to one person on one machine
+(ENTITY-108). *Who it is for* is a field of the dialog — **Just me** (the default; every
+record written before the field reads this way) or **The workspace** — and choosing the
+workspace shows its four consequences as facts before the click:
+
+| | personal (*Just me*) | shared (*The workspace*) |
+| --- | --- | --- |
+| the record | a row in `<ws>/automations.json`, on this machine | its own file, `<ws>/automations/<id>.json`, carried by remote sync beside `entities/` |
+| fires on | this machine's clock | **the shared server only**. No shared server → the record does not fire, and says so |
+| output | the personal shelf (the artifacts brief) | the shared shelf, `artifacts/automations/<slug>/…`, claimed at the run's exit so it syncs |
+| runs panel | this machine's run logs | the run logs this machine holds, plus a **summary** per run from the team — never a transcript |
+| who edits | whoever opens the app | the owner and workspace owners/admins; any member reads it and runs it; the webhook token stays the owner's |
+
+The list wears a **Workspace** mark on a shared row, its subtitle says where it fires,
+and a second segment filters **Everyone · Mine · Workspace**. Properties has a *Who it is
+for* fact, and the hero a *for the workspace* chip.
+
+### Where a shared record lives, and why three files
+
+```
+<ws>/automations.json                     personal rows only — what an older build reads
+<ws>/automations/<id>.json                { schema, automation }   the definition
+<ws>/automations/<id>/firing.json         { schema, lastFiring }   the shared server's receipt
+<ws>/automations/<id>/runs/<runId>.json   one summary per run
+```
+
+The personal file keeps its shape and holds only personal rows, so an older build still
+reads every row it knows and never meets one it would have to drop (and the newer build
+never writes a shared row into it). Shared rows go in their own folder rather than in a
+flag on the old file because remote sync carries **files**: a marked row inside
+`automations.json` would need a merge rule the sync does not have, and would carry every
+personal row with it.
+
+A shared record is three kinds of file because three processes write them. The
+definition is written only by an edit; the receipt only by the shared server's clock;
+each summary only by the process that ran that run (a run id is unique, so two summaries
+are never one file). An owner fixing a prompt on a laptop and the server stamping the
+08:00 firing therefore never write the same file — on one file, the next sync would have
+turned one of them into a conflict copy. `lastRun` (the newest summary) and `lastFiring`
+(the receipt) are attached on every read and never stored in the definition. One record
+is still one write: an edit rewrites its definition and nothing else, and a write that
+changes nothing on disk writes nothing (so the sync has nothing to push).
+
+Moving a record between the two is an edit of *Who it is for*: personal → shared moves the
+row into its own file (the sharer becomes its owner, and `answeredUntil` keeps the
+firings its local runs answered); shared → personal moves it back into the mover's
+`automations.json` and removes the shared files, which the next sync carries to everyone.
+
+Secrets never travel: the webhook token stays in `automations.tokens.json` on the machine
+that minted it, and only its owner can `Copy` or `Rotate` it.
+
+### The one runner
+
+Decided by the product owner: **a shared automation needs a shared server**, and a shared
+run uses **the runner's** credentials — the harness, model login and connectors of the
+process that runs it. The scheduler fires a shared record only in the shared server's
+process; everywhere else it is skipped. Idempotence is the clock's own (`lastFiring`):
+the server is the only owner of the occurrence, its receipt is the synced `firing.json`,
+and a restart or a second tick reads it and starts nothing.
+
+`Run now` belongs to every member: on a laptop it runs **there**, with that member's own
+credentials, writes to the shared shelf, and leaves a summary that names who ran it. On
+the server's own web page it runs on the server.
+
+### Run summaries
+
+The process that ran a shared run writes its summary on the run's `exit`
+(`electron/automation-shared.cjs`, fed every runner event beside the scheduler, the
+dispatcher and the outbox): `{ runId, at, endedAt, state (running · ok · failed ·
+stopped), ok, ms, exit, canceled, stoppedBy, caughtUpFrom, by, where (server · member),
+wrote, metrics }`. The start stamp writes `running`; the exit settles it. `wrote` is the
+files the run wrote under `artifacts/automations/` (the same window derivation as the
+`Wrote` cell), and those files are claimed in the shelf's scope index right then — a file
+the index has not claimed does not travel. The Runs panel draws a summary as a row with
+no timeline to open (`· on the shared server` or `· by Casey`), its `Wrote` cell from the
+summary's own list. Deleting a summary row (owner/admin) deletes the summary, and its
+files only when ticked.
+
+### Who may do what
+
+| right | who | verbs |
+| --- | --- | --- |
+| read | every member | `automations.read`, `items`, `outbox`, `dispatches`, `kpis` |
+| run | every member | `Run now` (`automations.ran`) |
+| edit | the record's owner, workspace owners and admins | `update` (fields, KPI targets, Dispatch settings, *Who it is for*), `status` (pause, resume, archive), `delete`, `deleteRun`, `clearFailedRuns`, `dispatch`, `editDraft`, `publishDraft`, `discardDraft` |
+| token | the record's owner only | `token`, `rotate` |
+
+The account is the one the main process trusts (`currentUser`: the desktop's account, or
+the signed-in server user), its role the workspace roster's (`members.json`); on a clone
+the email is the one the connection signed in with, the same one the server checks.
+`electron/automation-access.cjs` holds the table: the call table refuses with
+`forbidden` before writing, every row carries `can` so the page hides what would be
+refused (a member sees the prompt read-only, no Pause, no Delete, no Danger panel, no
+webhook URL), and the shared server's sync route applies the same rights to a pushed
+`automations/` file — a laptop's file edited by hand is not a way around the window.
+
+### Open decisions, answered here
+
+- **A prompt is visible to every member** — it is part of the synced record. Only the
+  transcript stays private.
+- **Notifying a member when a shared run finishes or a KPI turns off track** is not
+  implemented (ENTITY-101 #9).
+
+## KPI check
+
+The first team use case on top of shared automations: set the company's KPIs together,
+and check them on a clock. Output **KPI check** (`output: 'kpi'`) carries the targets on
+the record, edited in **Properties → KPI targets** — a small table, *KPI · Target · Set
+by*, with **Add a KPI**, **Edit** and **Remove** for whoever may edit the record:
+
+```js
+kpis: [
+  { key: 'mrr', label: 'MRR', unit: 'USD', target: 25000, direction: 'up', setBy: 'Avery', setAt: '…' },
+  { key: 'churn', label: 'Churn', unit: '%', target: 3, direction: 'down', setBy: 'Blake', setAt: '…' },
+]
+```
+
+The key is a target's identity across runs (a new one is folded from its name and kept
+through an edit); at most 20 targets; `setBy` is stamped by the main process for a new or
+changed row and kept for an unchanged one. A write that does not check is refused naming
+the row (`KPI 2 (Churn) needs a target that is a number`).
+
+### The rule and the block
+
+`noteFor` adds `metricsRule(kpis)` after the artifact rule, naming every target —
+`mrr — MRR (USD), target 25000, higher is better` — and asking for one block inside the
+report's HTML:
+
+```html
+<script type="application/json" id="entity-metrics">
+{"schema":1,"period":"2026-W14","metrics":[{"key":"mrr","value":24100,"source":"billing","note":""},
+ {"key":"churn","value":null,"note":"the billing connector did not answer"}]}
+</script>
+```
+
+`electron/automation-metrics.cjs` reads it deterministically (the `findBlock` /
+`blockOfRun` plumbing the work items and the post share): `metrics`, `unreadable` (the
+line of the report file it failed on, and why — `metric mrr's value is not a number`,
+`two metrics share the key a`, `schema is 2, not 1`), or `none`. `null` with a note is an
+answer — *no value*, with the reason; a string or a missing value is `unreadable`. A
+shared run keeps what it read on its summary, so every member's machine draws the trend
+without the report and without a model.
+
+### The KPIs panel
+
+On the record page, under Runs: pills (`n on track · n off track · n no value`), then one
+row per target — **KPI · Target (`≥ 25,000 USD`) · Latest · Trend · Status**. The trend
+is an inline SVG sparkline in the app's tokens over the last 8 runs, oldest on the left,
+with the target as a dashed line on the same scale and a gap where a run had no value.
+The status is `src/lib/kpi.js`'s arithmetic: `up` is on track at or above the target,
+`down` at or below; no value is never zero. Every *no value* is listed under the table
+with its reason, and the foot names the newest run's period and, when its block did not
+read, the line.
+
+The values history is derived from the run summaries (and, for a run whose log is on
+this machine, from its report), so it is shared with the team without a store of its own.
+A personal record can be a KPI check too; its history is its own runs.
+
+**Off-track KPIs as Dispatch items** is a follow-up, not built: the metrics block and the
+items block are separate contracts, and joining them (an off-track KPI becoming an
+`entity-items` item) needs a rule for its priority and its acceptance that nobody has
+decided yet.
+
 ## Use cases
 
 The six starting points are the six jobs people already do by hand. Each one is a
@@ -662,6 +847,14 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
 | switching a record from schedule to webhook | works — the token is written with the switch |
 | a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
+| *Who it is for* — a shared record, synced beside `entities/`, the Workspace mark, the *Everyone · Mine · Workspace* filter | works (ENTITY-108) |
+| a shared record firing once for the team | works — only the shared server's clock fires it; a laptop says `fires on the shared server`, or `no shared server — this record does not fire` |
+| a shared run's output on the shared shelf, and its summary for every member | works — `artifacts/automations/<slug>/`, claimed at the run's exit; one summary per run, synced |
+| edit/run/token rights on a shared record | works — owner + admins edit, every member reads and runs, the owner alone holds the token; refused in the call table and on the server's sync route |
+| Output *KPI check*: targets in Properties, the metrics rule, the deterministic reader, the KPIs panel with trend and status | works |
+| a shared automation firing on a named member machine when there is no server | **not implemented** — decided: a shared record needs a shared server |
+| telling a member a shared run finished or a KPI turned off track | not implemented (ENTITY-101 #9) |
+| an off-track KPI becoming a Dispatch item | not implemented — a follow-up |
 
 Until the **not implemented** row is closed, a webhook automation is a **saved turn with a
 one-click start**; a schedule fires on its own.
@@ -678,6 +871,10 @@ one-click start**; a schedule fires on its own.
 - **A post's day is 24 hours, not a calendar day**: the cap counts automatic posts whose first part went out in the last 24 hours.
 - **A publish that dies between Meta's answer and the file write** can leave a container this app never recorded; Retry then creates a new one. The window is one request long.
 - **Resolved is what Refresh last read.** Auto dispatch's de-duplication treats an issue as unresolved until the panel's Refresh read it resolved.
+- **A shared summary arrives on the next sync**, not live: the server writes it at the run's exit, and a laptop pulls it on its next pass (a local edit, the six-hour poll, or *Sync now*).
+- **A shared record's folder on the shelf is its name, folded** (`automations/weekly-kpis/`): a rename starts a new folder. Each summary keeps the paths its own run wrote.
+- **A summary left `running`** by a shared server that died mid-run stays `running` until that run's log is settled on the server; a laptop cannot settle a run it does not have.
+- **Deleting a member's Run now summary** does not move `answeredUntil` on the server until the edit syncs, so a firing that run discharged may be owed again on the server in between.
 - **One trigger per record.** Two reasons to run are two automations.
 - **Names are unique**, case-insensitively: the rotate confirmation types the name back.
 - **Five deliveries, seven days.** The panel is a window on the recent past, not an audit

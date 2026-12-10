@@ -333,6 +333,23 @@
   background: currentColor;
 }
 
+/* Workspace is who a record is for (ENTITY-108), not a state: the accent ink on a
+   hairline, beside the subtitle — a mark you scan for, never a fault colour. */
+.automations-page .tag[data-st='shared'],
+.automation-dialog .tag[data-st='shared'] {
+  color: var(--accent-ink);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  margin-right: 4px;
+}
+/* inside the row's subtitle it sits inline, ahead of the words, not on a line of its own */
+.automations-page .nm span.tag[data-st='shared'] {
+  display: inline-flex;
+  margin-top: 0;
+  padding: 0 4px;
+  vertical-align: baseline;
+}
+
 /* ── the row's menu ───────────────────────────────────────────────────── */
 .automations-page .tmenu {
   display: grid;
@@ -2527,4 +2544,44 @@
    the card's left edge */
 .automations-band .blank svg {
   margin-inline: auto;
+}
+
+/* ── KPI check (ENTITY-108) ───────────────────────────────────────────────
+   The KPIs panel and the targets table are the Runs table again — one grid, the
+   same rows — with their own columns. Nothing in either row opens a run, so
+   neither lifts on hover. */
+.automations-page .runs[data-kpis] {
+  --rt: minmax(0, 1fr) 96px 96px 128px 92px;
+}
+.automations-page .runs[data-targets] {
+  --rt: minmax(96px, 1fr) 92px minmax(0, 84px) auto;
+}
+.automations-page .runs[data-kpis] .run-r:hover,
+.automations-page .runs[data-targets] .run-r:hover {
+  background: var(--bg);
+}
+.automations-page .runs[data-kpis] .run-r > span,
+.automations-page .runs[data-targets] .run-r > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .runs[data-targets] .run-r > span:last-child {
+  pointer-events: auto;
+  display: flex;
+  gap: 4px;
+}
+.automations-page .runs[data-kpis] svg {
+  display: block;
+  overflow: visible;
+}
+@media (max-width: 600px) {
+  .automations-page .runs[data-kpis] {
+    --rt: minmax(0, 1fr) 72px 72px 64px;
+  }
+  .automations-page .runs[data-kpis] .run-h > :nth-child(4),
+  .automations-page .runs[data-kpis] .run-r > :nth-child(4) {
+    display: none;
+  }
 }

@@ -527,12 +527,71 @@ export const POST_RULE = [
 ].join('\n')
 
 /**
+ * A shared automation's folder on the shared shelf (ENTITY-108):
+ * `automations/<slug>` under `<ws>/artifacts/`. The slug is the record's name,
+ * folded — the folder a member finds by reading the list — and the id when the
+ * name has no letters to fold. A rename starts a new folder; the run summaries
+ * keep each run's own paths, so nothing already written is lost.
+ */
+export function shelfOf(record) {
+  const slug = String(record?.name || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '')
+  return `automations/${slug || String(record?.id || 'automation').replace(/[^A-Za-z0-9_-]/g, '')}`
+}
+
+/**
+ * What a **shared** automation that writes is told on top of the artifact rule.
+ * The turn's instructions also carry the personal-shelf brief ("never write on the
+ * shared shelf"), which is right for a person's own work and wrong for a page the
+ * whole workspace asked for — so this sentence names the exception, and the one
+ * folder it covers, rather than leaving a harness to pick between two rules.
+ */
+export const sharedShelfRule = (record) =>
+  `This is a **shared** automation: its page is for the whole workspace. Unlike the personal-shelf rule above, write it on the workspace's SHARED shelf, inside \`${shelfOf(record)}/\` there (for example \`${shelfOf(record)}/2025-03-12.html\`), and nowhere else on that shelf.`
+
+/* The ceiling on how many targets one KPI check carries — a dashboard of fifty
+   numbers is not a check anybody reads. The store refuses past it. */
+export const KPI_MAX = 20
+
+/** `mrr — MRR (USD), target 25000, higher is better` — one KPI as the rule names it. */
+const kpiLine = (kpi) =>
+  `${kpi.key} — ${kpi.label}${kpi.unit ? ` (${kpi.unit})` : ''}, target ${kpi.target}, ${kpi.direction === 'down' ? 'lower' : 'higher'} is better`
+
+/**
+ * What an automation whose Output is *KPI check* is told on top of the artifact
+ * rule (ENTITY-108). The run measures; Entity reads the block **deterministically**
+ * (`electron/automation-metrics.cjs`) and draws on track / off track / no value —
+ * no model decides the status. A value it could not measure is `null` with the
+ * reason, never a zero: a zero is a measurement, and an off-track KPI nobody
+ * measured is a false alarm.
+ */
+export const metricsRule = (kpis = []) =>
+  [
+    'This run is a KPI check. Measure each KPI listed below from the sources this workspace is connected to, write the report as described above, and put **one** block inside its HTML, exactly like this:',
+    '<script type="application/json" id="entity-metrics">{"schema":1,"period":"2026-W14","metrics":[{"key":"mrr","value":24100,"source":"…","note":""}]}</script>',
+    'Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); one entry per KPI key below; `value` is a plain number in the KPI\'s unit (no unit sign, no thousands separators); when you cannot measure a KPI write `"value":null` and say why in `note` — never guess, and never write 0 for unknown; `source` names where the number came from; `period` names the window you measured.',
+    (Array.isArray(kpis) && kpis.length
+      ? ['The KPIs:', ...kpis.map((kpi) => `- ${kpiLine(kpi)}`)]
+      : ['No KPI has a target yet: write `"metrics":[]`.']
+    ).join('\n'),
+  ].join('\n')
+
+/**
  * The note one record's turn carries — the same for `Run now` and for the clock,
- * because both call this and nothing else composes it.
+ * because both call this and nothing else composes it. A shared record that writes
+ * is also told where its page goes: the shared shelf, in its own folder.
  */
 export const noteFor = (record) => {
-  if (record?.output === 'artifact') return ARTIFACT_RULE
-  if (record?.output === 'items') return `${ARTIFACT_RULE}\n\n${ITEMS_RULE}`
-  if (record?.output === 'post') return `${ARTIFACT_RULE}\n\n${POST_RULE}`
+  const shared = record?.scope === 'shared' && record?.output && record.output !== 'run_only'
+  const artifact = shared ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}` : ARTIFACT_RULE
+  if (record?.output === 'artifact') return artifact
+  if (record?.output === 'items') return `${artifact}\n\n${ITEMS_RULE}`
+  if (record?.output === 'post') return `${artifact}\n\n${POST_RULE}`
+  if (record?.output === 'kpi') return `${artifact}\n\n${metricsRule(record?.kpis)}`
   return ''
 }

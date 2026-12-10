@@ -62,6 +62,9 @@ function createScheduler({
   now = () => new Date(),
   probe = localData.probeSshHost,
   intervalMs = INTERVAL_MS,
+  /* True only in the shared server process (`server/index.cjs` builds the call
+     table with `host: true`). A shared record fires here and nowhere else. */
+  host = false,
 } = {}) {
   let timer = null
   let bootTimer = null
@@ -156,6 +159,11 @@ function createScheduler({
           }
           const probes = new Map()
           for (const record of records) {
+            /* One runner for a shared record (ENTITY-108): the shared server. A
+               member's laptop reads the same synced record and never fires it —
+               five members must not be five runs, and two clocks owning one
+               occurrence is a double run waiting for a race. */
+            if (record.scope === 'shared' && !host) continue
             /* `blocked` is the renderer's derivation from its probes; here the
                probe is asked directly, and only for a record that is due */
             const owed = lib.owedFiring({ ...record, blocked: false }, at)
@@ -212,6 +220,7 @@ function createScheduler({
           stoppedBy: String(data.stoppedBy || ''),
           caughtUpFrom: stamp.caughtUpFrom,
         },
+        where: host ? 'server' : 'member',
       })
       changed(stamp.workspace, { id: stamp.id, outcome: 'settled', runId: event.runId })
     } catch {
@@ -253,6 +262,8 @@ function createScheduler({
     lastTickAt: state.lastTickAt,
     intervalMs,
     lastError: state.lastError,
+    /* whether this clock is the shared server's — the only one that fires a shared record */
+    host,
   })
 
   const api = { start, stop, tick, status, onRunEvent }
