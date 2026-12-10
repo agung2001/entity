@@ -26,6 +26,7 @@ const path = require('node:path')
 const auth = require('./auth.cjs')
 const manifest = require('../electron/remote-manifest.cjs')
 const workspaces = require('../electron/workspace-store.cjs')
+const automationAccess = require('../electron/automation-access.cjs')
 
 const MAX_BODY = manifest.MAX_FILE_BYTES + 1024 * 1024
 const LOGIN_WINDOW_MS = 5 * 60 * 1000
@@ -343,6 +344,32 @@ function trashFile(record, rel) {
 
 /* ── HTTP glue ────────────────────────────────────────────────────── */
 
+/* ── shared automations (ENTITY-108) ──────────────────────────────── */
+
+function readMaybe(file) {
+  try {
+    return fs.readFileSync(file)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A push under `automations/` carries the same rights the call table checks:
+ * only the record's owner or a workspace admin changes a shared record, nobody
+ * but this server writes its firing receipt, and a member may add the summary of
+ * a run they ran. The window's refusal is not the only door — a laptop's file can
+ * be edited by hand — so the route reads the paths itself.
+ */
+function automationWriteAllowed(record, rel, { role, user, body = null, deleting = false }) {
+  if (!String(rel).startsWith('automations/')) return true
+  const parts = String(rel).split('/')
+  const current = readMaybe(manifest.absoluteFor(record.path, rel))
+  const definition = parts.length > 2 ? readMaybe(manifest.absoluteFor(record.path, `automations/${parts[1]}.json`)) : null
+  return automationAccess.syncWriteAllowed({ rel, role, user, current, incoming: body, definition, deleting })
+}
+
+
 function sendJson(res, status, payload, headers = {}) {
   res.statusCode = status
   res.setHeader('content-type', 'application/json; charset=utf-8')
@@ -610,6 +637,10 @@ async function handle(req, res, url) {
         sendJson(res, 400, { error: 'The body does not match its checksum.' })
         return true
       }
+      if (!automationWriteAllowed(record, rel, { role, user, body })) {
+        sendJson(res, 403, { error: 'Only the owner or a workspace admin can change a shared automation.' })
+        return true
+      }
 
       if (rel === 'workspace.json') {
         let parsed
@@ -692,6 +723,10 @@ async function handle(req, res, url) {
       const file = manifest.absoluteFor(record.path, rel)
       if (!fs.existsSync(file)) {
         sendJson(res, 404, { error: 'No such file.' })
+        return true
+      }
+      if (!automationWriteAllowed(record, rel, { role, user, deleting: true })) {
+        sendJson(res, 403, { error: 'Only the owner or a workspace admin can delete a shared automation.' })
         return true
       }
       /* Stage the trash copy first: a delete that cannot be undone is worse

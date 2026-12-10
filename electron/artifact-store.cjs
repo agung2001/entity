@@ -653,6 +653,43 @@ function unshare({ workspace, id } = {}) {
   return metadata(record, rel, fs.statSync(dest), index, 'personal')
 }
 
+/**
+ * Claim files a shared automation's run already wrote **inside** the shared tree
+ * (ENTITY-108). A person shares by moving a file out of their shelf; a shared run
+ * writes straight onto the workspace's, into its own `automations/<slug>/` folder,
+ * and the claim is what makes that page travel — a path is not consent, the index
+ * is (`remote-manifest`'s `claimed`). Only a file that is there and unclaimed is
+ * claimed; an id somebody already shared keeps its owner.
+ */
+function claim({ workspace, ids = [], owner = null } = {}) {
+  const record = workspaces.open(workspace)
+  const index = readScope(record)
+  const claimed = []
+  for (const value of Array.isArray(ids) ? ids : []) {
+    let rel
+    let file
+    try {
+      rel = safeRelative(value)
+      file = fileUnder(artifactsDir(record), rel)
+    } catch {
+      continue
+    }
+    if (index.shared[rel]) continue
+    try {
+      if (!fs.statSync(file).isFile()) continue
+    } catch {
+      continue
+    }
+    index.shared[rel] = {
+      owner: owner ? { name: String(owner.name || '').slice(0, 80), email: String(owner.email || '').slice(0, 160) } : null,
+      at: new Date().toISOString(),
+    }
+    claimed.push(rel)
+  }
+  if (claimed.length) writeScope(record, index)
+  return { claimed }
+}
+
 /** Files written since a timestamp, newest first. Used to attach a turn's
  *  output to the chat answer instead of making the person hunt the shelf. */
 function recent({ workspace, since, limit = 12 } = {}) {
@@ -1024,6 +1061,7 @@ module.exports = {
   list,
   share,
   unshare,
+  claim,
   recent,
   openedMap,
   read,

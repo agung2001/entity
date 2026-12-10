@@ -33,7 +33,21 @@ const FILE = 'automations.json'
    every list read and into every log line that prints one. */
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
-const OUTPUTS = ['run_only', 'artifact', 'items', 'post']
+const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'kpi']
+/*
+ * Who a record is for (ENTITY-108). `personal` is every record written before the
+ * field existed, and it stays exactly where it always was: a row in
+ * `automations.json`, on this machine. `shared` lives in its own synced folder —
+ * see "Shared records" below — so an older build reading `automations.json` still
+ * reads every row it knows, and never meets a row it would have to drop.
+ */
+const SCOPES = ['personal', 'shared']
+const SHARED_DIR = 'automations'
+/* the summaries kept per shared record: the KPI trend and the Runs panel read the
+   newest dozen, and the folder must not grow with every run for a year */
+const SUMMARY_KEEP = 60
+const KPI_MAX = 20
+const KPI_KEY = /^[a-z][a-z0-9_-]{0,39}$/
 /* The window a missed firing is still owed inside; `0` is any time. A value not in
    this list is an old or hand-edited file, and it reads as the default 24 h rather
    than as a promise nobody can see. */
@@ -356,6 +370,90 @@ function postOf(raw) {
   return { account, mode: POST_MODES.includes(String(raw.mode)) ? String(raw.mode) : 'review' }
 }
 
+const scopeOf = (value) => (SCOPES.includes(String(value)) ? String(value) : 'personal')
+
+/**
+ * Who owns a record, as the main process saw them when it was written — never a
+ * name the window sent. `createdBy` stays the display name it always was; this is
+ * what a shared record's permissions compare against (`automation-access.cjs`).
+ */
+function ownerOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const email = text(raw.email, 200)
+  const name = text(raw.name, 200)
+  return email || name ? { name, email } : null
+}
+
+/**
+ * One KPI target (ENTITY-108): `{ key, label, unit, target, direction }`, plus who
+ * set it. `strict` is a write — it answers the sentence that names the row, so a
+ * Properties table that sent a bad target is told which one. A read is lenient: a
+ * row this build cannot check is left out of the panel rather than drawn as zero.
+ */
+function kpiOf(raw, index, { strict = false } = {}) {
+  const at = `KPI ${index + 1}`
+  const fail = (why) => (strict ? `${at} ${why}` : null)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('is not a target')
+  const label = text(raw.label, 80)
+  if (!label) return fail('has no name')
+  const key = text(raw.key, 40).toLowerCase()
+  if (!KPI_KEY.test(key)) return fail(`(${label}) needs a key of letters, digits, - or _, starting with a letter`)
+  const target = typeof raw.target === 'string' && raw.target.trim() ? Number(raw.target) : raw.target
+  if (typeof target !== 'number' || !Number.isFinite(target)) return fail(`(${label}) needs a target that is a number`)
+  const direction = raw.direction === 'down' ? 'down' : raw.direction === 'up' || raw.direction === undefined ? 'up' : ''
+  if (!direction) return fail(`(${label}) is better either up or down`)
+  return {
+    key,
+    label,
+    unit: text(raw.unit, 16),
+    target,
+    direction,
+    setBy: text(raw.setBy, 200),
+    setAt: Number.isFinite(Date.parse(String(raw.setAt || ''))) ? String(raw.setAt) : '',
+  }
+}
+
+/** The targets a record carries; `strict` throws the first refusal, naming the row. */
+function kpisOf(raw, { strict = false } = {}) {
+  const list = Array.isArray(raw) ? raw : []
+  if (strict && list.length > KPI_MAX) throw refusal(`A KPI check carries at most ${KPI_MAX} targets.`, 'invalid')
+  const out = []
+  const seen = new Set()
+  for (const [index, entry] of list.slice(0, KPI_MAX).entries()) {
+    const kpi = kpiOf(entry, index, { strict })
+    if (typeof kpi === 'string') throw refusal(`${kpi}.`, 'invalid')
+    if (!kpi) continue
+    if (seen.has(kpi.key)) {
+      if (strict) throw refusal(`Two KPIs share the key “${kpi.key}”.`, 'invalid')
+      continue
+    }
+    seen.add(kpi.key)
+    out.push(kpi)
+  }
+  return out
+}
+
+/**
+ * Who set each target, from the main process's own account — a row the write did
+ * not change keeps who set it and when; a new or changed one is the actor's now.
+ * The window's `setBy` is never trusted: "set by Avery" is what a team reads to
+ * know whom to ask about a target.
+ */
+function stampKpis(next, previous, by) {
+  const at = new Date().toISOString()
+  return next.map((kpi) => {
+    const was = previous.find((entry) => entry.key === kpi.key)
+    const same =
+      was &&
+      was.label === kpi.label &&
+      was.unit === kpi.unit &&
+      was.target === kpi.target &&
+      was.direction === kpi.direction
+    if (same) return { ...kpi, setBy: was.setBy, setAt: was.setAt }
+    return { ...kpi, setBy: by?.name || by?.email || '', setAt: at }
+  })
+}
+
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -382,6 +480,11 @@ function recordOf(raw) {
     dispatch: dispatchOf(raw.dispatch),
     /* `null` unless the Output is (or was) Post to Threads; a file without it loads unchanged */
     post: postOf(raw.post),
+    /* who it is for; a row written before the field existed is personal (ENTITY-108) */
+    scope: scopeOf(raw.scope),
+    owner: ownerOf(raw.owner),
+    /* the KPI check's targets; `[]` until Properties adds one, kept when Output moves away */
+    kpis: kpisOf(raw.kpis),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
     /* the run a person deleted had answered a firing; this keeps it answered */
@@ -450,14 +553,14 @@ function parseLine(body, message) {
   return body.slice(0, Number(position[1])).split('\n').length
 }
 
-function readFile(workspace) {
+function readPersonal(workspace) {
   const file = fileOf(workspace)
   let body
   try {
     body = fs.readFileSync(file, 'utf8')
   } catch (error) {
     /* No file is an empty workspace: the first create writes one. */
-    if (error?.code === 'ENOENT') return { records: [], kept: [] }
+    if (error?.code === 'ENOENT') return { records: [], kept: [], body: null }
     throw refusal(`The automation list could not be read (${error.message}).`, 'unreadable')
   }
   let raw
@@ -484,26 +587,266 @@ function readFile(workspace) {
        from disk, so it is kept exactly as it was written and reported. */
     else kept.push({ row, index, why: whyNot(row) })
   })
-  return { records, kept }
+  /* a row that says `shared` in the personal file is a hand edit or a newer build:
+     it is drawn where it lives, as personal, rather than half-moved */
+  return { records: records.map((record) => ({ ...record, scope: 'personal' })), kept, body }
+}
+
+/*
+ * Shared records (ENTITY-108) — one folder beside `entities/`, carried by remote
+ * sync (`remote-manifest.cjs` walks `automations/`):
+ *
+ *   automations/<id>.json             { schema, automation }   the definition
+ *   automations/<id>/firing.json      { schema, lastFiring }   the shared server's receipt
+ *   automations/<id>/runs/<runId>.json                         one summary per run
+ *
+ * Three files because three different processes write them, and a file with two
+ * writers is a sync conflict waiting for a clock: an owner editing the prompt on a
+ * laptop must not collide with the server stamping the 08:00 firing. So the
+ * definition is written only by an edit, the receipt only by the shared server
+ * (the one runner), and each summary only by the process that ran that run — a
+ * run id is unique, so two summaries can never be one file. `lastRun` and
+ * `lastFiring` are never in the definition: they are attached on every read.
+ *
+ * A file that does not parse is named in `unreadable` and never rewritten or
+ * removed by a write here, the same promise the personal file's rows get.
+ */
+const SHARED_FILE = /^([A-Za-z0-9_-]{1,80})\.json$/
+const RUN_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/
+
+function sharedDirOf(workspace) {
+  workspaces.open(workspace)
+  return path.join(workspaces.workspaceDir(workspace), SHARED_DIR)
+}
+
+function safeId(id) {
+  const value = String(id || '')
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(value)) throw refusal('That is not an automation id.', 'invalid')
+  return value
+}
+
+function sharedPaths(workspace, id) {
+  const dir = sharedDirOf(workspace)
+  const own = safeId(id)
+  return {
+    file: path.join(dir, `${own}.json`),
+    home: path.join(dir, own),
+    firing: path.join(dir, own, 'firing.json'),
+    runs: path.join(dir, own, 'runs'),
+  }
+}
+
+/* The sync walk skips a dot-name, so the staged half of a write never travels:
+   a `<file>.<pid>.tmp` beside the record would be pushed as a file of its own. */
+function writeSynced(file, value) {
+  const body = `${JSON.stringify(value, null, 2)}\n`
+  try {
+    if (fs.readFileSync(file, 'utf8') === body) return value
+  } catch {
+    /* a first write */
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`)
+  fs.writeFileSync(tmp, body, 'utf8')
+  fs.renameSync(tmp, file)
+  return value
+}
+
+function readJsonFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+const STATES = ['running', 'ok', 'failed', 'stopped']
+
+/** What a member's machine knows of a shared run it did not run (ENTITY-108). */
+function summaryOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const runId = text(raw.runId, 120)
+  if (!RUN_ID.test(runId) || !Number.isFinite(Date.parse(String(raw.at || '')))) return null
+  const run = lastRunOf(raw)
+  const person = ownerOf(raw.by)
+  const metrics = raw.metrics && typeof raw.metrics === 'object' ? raw.metrics : null
+  return {
+    ...run,
+    runId,
+    automation: text(raw.automation, 80),
+    endedAt: Number.isFinite(Date.parse(String(raw.endedAt || ''))) ? String(raw.endedAt) : '',
+    state: STATES.includes(String(raw.state)) ? String(raw.state) : run.canceled ? 'stopped' : run.ok ? 'ok' : 'failed',
+    by: person,
+    /* `server` — the shared server fired or ran it; `member` — a member's own Run now */
+    where: raw.where === 'server' ? 'server' : 'member',
+    wrote: (Array.isArray(raw.wrote) ? raw.wrote : [])
+      .map((id) => text(id, 300))
+      .filter((id) => id && !id.startsWith('/') && !id.split('/').includes('..'))
+      .slice(0, 20),
+    metrics:
+      metrics?.state === 'metrics'
+        ? {
+            state: 'metrics',
+            period: text(metrics.period, 80),
+            artifact: text(metrics.artifact, 300),
+            metrics: (Array.isArray(metrics.metrics) ? metrics.metrics : []).slice(0, 50).flatMap((entry) => {
+              const key = text(entry?.key, 40)
+              if (!key) return []
+              const value = typeof entry.value === 'number' && Number.isFinite(entry.value) ? entry.value : null
+              return [{ key, value, source: text(entry.source, 300), note: text(entry.note, 1000) }]
+            }),
+          }
+        : metrics?.state === 'unreadable'
+          ? { state: 'unreadable', line: Math.max(0, Number(metrics.line) || 0), why: text(metrics.why, 300), artifact: text(metrics.artifact, 300) }
+          : null,
+  }
+}
+
+/** One shared record's summaries, newest first. */
+function readSummaries(workspace, id) {
+  const { runs } = sharedPaths(workspace, id)
+  let names = []
+  try {
+    names = fs.readdirSync(runs).filter((name) => SHARED_FILE.test(name) || /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.json$/.test(name))
+  } catch {
+    return []
+  }
+  return names
+    .map((name) => summaryOf(readJsonFile(path.join(runs, name))))
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.runId.localeCompare(a.runId))
+}
+
+function readShared(workspace) {
+  const dir = sharedDirOf(workspace)
+  let names = []
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && SHARED_FILE.test(entry.name))
+  } catch {
+    return { records: [], unreadable: [], summaries: new Map() }
+  }
+  const records = []
+  const unreadable = []
+  const summaries = new Map()
+  for (const entry of names.map((item) => item.name).sort()) {
+    const id = SHARED_FILE.exec(entry)[1]
+    const file = `${SHARED_DIR}/${entry}`
+    const raw = readJsonFile(path.join(dir, entry))
+    const row = raw && typeof raw === 'object' ? raw.automation : null
+    const record = raw?.schema === 1 ? recordOf(row) : null
+    if (!record || record.id !== id) {
+      unreadable.push({
+        row: 0,
+        file,
+        id: row && typeof row === 'object' ? text(row.id, 80) : id,
+        name: row && typeof row === 'object' ? text(row.name, NAME_MAX) : '',
+        why: !raw ? 'JSON.parse failed — open the file and fix it' : !record ? whyNot(row) : 'its id does not match its file name',
+      })
+      continue
+    }
+    const runs = readSummaries(workspace, id)
+    summaries.set(id, runs)
+    const firing = readJsonFile(sharedPaths(workspace, id).firing)
+    records.push({
+      ...record,
+      scope: 'shared',
+      /* attached, never stored in the definition: see the comment above */
+      lastRun: runs[0] ? lastRunOf(runs[0]) : null,
+      lastFiring: lastFiringOf(firing?.lastFiring),
+    })
+  }
+  return { records, unreadable, summaries }
+}
+
+function readFile(workspace) {
+  const personal = readPersonal(workspace)
+  const shared = readShared(workspace)
+  return {
+    records: [...personal.records, ...shared.records],
+    kept: personal.kept,
+    body: personal.body,
+    sharedUnreadable: shared.unreadable,
+    summaries: shared.summaries,
+  }
 }
 
 function readRecords(workspace) {
   return readFile(workspace).records
 }
 
+/** The definition a shared file holds: the record minus what is attached on read. */
+function definitionOf(record) {
+  const { lastRun, lastFiring, summaries, blocked, ...definition } = record
+  return { ...definition, scope: 'shared' }
+}
+
 function writeRecords(workspace, automations) {
+  const personal = automations
+    .filter((record) => record.scope !== 'shared')
+    .map(({ summaries, blocked, ...record }) => ({ ...record, scope: 'personal' }))
+  const shared = automations.filter((record) => record.scope === 'shared')
   /* The rows this build could not read go back exactly as they were: a person
      can fix a hand-edited `25:00`, and a newer build may read what this one
      cannot. They are re-read here, at the write, so no caller can forget them. */
-  const { kept } = readFile(workspace)
-  /* `writeJson` is the workspace store's staged rename: a reader never sees half
+  const { kept, body } = readPersonal(workspace)
+  const next = { schema: 1, automations: [...personal, ...kept.map((entry) => entry.row)] }
+  /* One record, one write: a write that only touched a shared record leaves the
+     personal file alone, and a file that never existed is not created empty.
+     `writeJson` is the workspace store's staged rename: a reader never sees half
      a file, and a failed write leaves the previous one whole. */
-  workspaces.writeJson(fileOf(workspace), {
-    schema: 1,
-    automations: [...automations, ...kept.map((entry) => entry.row)],
-  })
+  if ((body !== null || next.automations.length) && `${JSON.stringify(next, null, 2)}\n` !== body) {
+    workspaces.writeJson(fileOf(workspace), next)
+  }
+  for (const record of shared) {
+    writeSynced(sharedPaths(workspace, record.id).file, { schema: 1, automation: definitionOf(record) })
+  }
+  /* A shared record that is no longer in the list was deleted, or moved back to
+     its owner's personal file: its definition and its runtime go together. A file
+     that could not be read is not in either list, so it is never removed here. */
+  const keep = new Set(shared.map((record) => record.id))
+  for (const record of readShared(workspace).records) {
+    if (keep.has(record.id)) continue
+    const paths = sharedPaths(workspace, record.id)
+    fs.rmSync(paths.file, { force: true })
+    fs.rmSync(paths.home, { recursive: true, force: true })
+  }
   return automations
 }
+
+/**
+ * Merge one run's facts into its summary — written by whichever process ran it:
+ * the start stamp, the exit, and what the run wrote and measured
+ * (`automation-shared.cjs`). Fields a later write does not carry are kept, so the
+ * exit never erases the files the settle hook found, and the reverse.
+ */
+function writeSummary({ workspace, id, runId, patch = {} } = {}) {
+  const run = String(runId || '')
+  if (!RUN_ID.test(run)) throw refusal('That is not a run id.', 'invalid')
+  const { runs } = sharedPaths(workspace, id)
+  const file = path.join(runs, `${run}.json`)
+  const current = readJsonFile(file) || {}
+  const defined = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined))
+  const merged = { ...current, ...defined, schema: 1, runId: run, automation: String(id) }
+  if (!defined.caughtUpFrom && current.caughtUpFrom) merged.caughtUpFrom = current.caughtUpFrom
+  if (!Array.isArray(defined.wrote) && Array.isArray(current.wrote)) merged.wrote = current.wrote
+  if (defined.metrics === undefined && current.metrics) merged.metrics = current.metrics
+  const summary = summaryOf(merged)
+  if (!summary) throw refusal('A run summary needs a start time.', 'invalid')
+  writeSynced(file, { schema: 1, ...summary })
+  /* the folder keeps the newest SUMMARY_KEEP; the run logs are the runner's own */
+  const all = readSummaries(workspace, id)
+  for (const old of all.slice(SUMMARY_KEEP)) fs.rmSync(path.join(runs, `${old.runId}.json`), { force: true })
+  return summary
+}
+
+/** A start stamp reads `running`; anything with an exit says what the exit said. */
+function stateOf(entry, settled) {
+  if (!settled) return 'running'
+  if (entry.canceled) return 'stopped'
+  return entry.ok ? 'ok' : 'failed'
+}
+
+const settledOf = (entry) => entry.ms > 0 || entry.canceled || entry.exit !== 0 || entry.ok === false
 
 function readTokens(workspace) {
   try {
@@ -526,17 +869,28 @@ const newId = () => `aut_${crypto.randomBytes(3).toString('hex')}`
 
 /** The whole list, sorted. `probes` is the fleet's alias → state map. */
 function read({ workspace, probes } = {}) {
-  const { records, kept } = readFile(workspace)
-  const items = records.map((record) => ({ ...record, blocked: blockedOf(record, probes) })).sort(compare)
+  const { records, kept, sharedUnreadable, summaries } = readFile(workspace)
+  const items = records
+    .map((record) => ({
+      ...record,
+      blocked: blockedOf(record, probes),
+      /* a shared record's runs, as every member sees them — the Runs panel's rows
+         when the run log is on another machine (ENTITY-108) */
+      ...(record.scope === 'shared' ? { summaries: (summaries.get(record.id) || []).slice(0, 12) } : {}),
+    }))
+    .sort(compare)
   /* `unreadable` names every row the list could not draw — its position in the
      file, and its id and name when it has them — so the page can say so instead
-     of a row vanishing without a word (ENTITY-96). */
-  const unreadable = kept.map(({ row, index, why }) => ({
-    row: index + 1,
-    id: row && typeof row === 'object' ? text(row.id, 80) : '',
-    name: row && typeof row === 'object' ? text(row.name, NAME_MAX) : '',
-    why,
-  }))
+     of a row vanishing without a word (ENTITY-96). A shared file names itself. */
+  const unreadable = [
+    ...kept.map(({ row, index, why }) => ({
+      row: index + 1,
+      id: row && typeof row === 'object' ? text(row.id, 80) : '',
+      name: row && typeof row === 'object' ? text(row.name, NAME_MAX) : '',
+      why,
+    })),
+    ...sharedUnreadable,
+  ]
   return { automations: items, unreadable }
 }
 
@@ -544,7 +898,7 @@ function read({ workspace, probes } = {}) {
  * One new automation. Every field is validated here, not in the dialog: a second
  * door into the same file must not be able to write half a record.
  */
-function create({ workspace, automation, probes } = {}) {
+function create({ workspace, automation, probes, actor = null } = {}) {
   const records = readRecords(workspace)
   const name = text(automation?.name, NAME_MAX)
   if (!name) throw refusal('An automation needs a name.', 'invalid')
@@ -563,6 +917,9 @@ function create({ workspace, automation, probes } = {}) {
   const output = OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
   const post = postOf(automation?.post)
   if (output === 'post' && !post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  const scope = scopeOf(automation?.scope)
+  const by = ownerOf(actor) || ownerOf({ name: automation?.createdBy })
+  const kpis = stampKpis(kpisOf(automation?.kpis, { strict: true }), [], by)
 
   const id = newId()
   const record = {
@@ -582,11 +939,16 @@ function create({ workspace, automation, probes } = {}) {
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     dispatch: null,
     post,
+    scope,
+    /* the account the main process saw make it — what a shared record's edit and
+       token rights compare against, never a name the window sent */
+    owner: by,
+    kpis,
     lastRun: null,
     lastFiring: null,
     answeredUntil: '',
     deliveries: [],
-    createdBy: text(automation?.createdBy, 200),
+    createdBy: text(automation?.createdBy, 200) || by?.name || '',
     createdAt: new Date().toISOString(),
     statusAt: '',
   }
@@ -609,11 +971,12 @@ function create({ workspace, automation, probes } = {}) {
  * A refusal names the field: a duplicate name is the same refusal `create` gives,
  * because the rotate confirmation asks a person to type that name.
  */
-function update({ workspace, id, patch, probes } = {}) {
+function update({ workspace, id, patch, probes, actor = null } = {}) {
   const records = readRecords(workspace)
   const at = records.findIndex((entry) => entry.id === String(id || ''))
   if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
   const record = { ...records[at] }
+  const by = ownerOf(actor)
 
   if (patch?.name !== undefined) {
     const name = text(patch.name, NAME_MAX)
@@ -643,6 +1006,24 @@ function update({ workspace, id, patch, probes } = {}) {
     record.post = postOf(patch.post)
   }
   if (record.output === 'post' && !record.post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  if (patch?.kpis !== undefined) {
+    record.kpis = stampKpis(kpisOf(patch.kpis, { strict: true }), record.kpis || [], by)
+  }
+  if (patch?.scope !== undefined) {
+    if (!SCOPES.includes(String(patch.scope))) throw refusal('That is not who an automation can be for.', 'invalid')
+    const next = String(patch.scope)
+    if (next === 'shared' && record.scope !== 'shared') {
+      /* the person who shared it owns the shared record, unless it already had one */
+      record.owner = record.owner || by
+      /* the runs it made on this machine stay here, so a firing they answered
+         must stay answered on the runner that picks it up */
+      const marks = [record.answeredUntil, record.lastRun?.at, record.lastFiring?.occurrence].filter((value) =>
+        Number.isFinite(Date.parse(value || '')),
+      )
+      record.answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
+    }
+    record.scope = next
+  }
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
   if (patch?.dispatch !== undefined) {
     const next = patch.dispatch === null ? null : dispatchOf({ ...(record.dispatch || {}), ...patch.dispatch })
@@ -812,9 +1193,30 @@ function readDeliveries({ workspace, id } = {}) {
  * run writer finishes one. Without it the list would show `never ran` beside a run
  * that is visibly in the history.
  */
-function ran({ workspace, id, lastRun, probes } = {}) {
+function ran({ workspace, id, lastRun, probes, by = null, where = 'member' } = {}) {
   const entry = lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun })
   if (!entry) throw refusal('A run needs a time.', 'invalid')
+  const record = readRecords(workspace).find((row) => row.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  if (record.scope === 'shared') {
+    /* a shared record's last run is its newest summary: the stamp lands there, so
+       every member reads it after a sync, and the definition stays the owner's */
+    if (entry.runId) {
+      const settled = settledOf(entry)
+      writeSummary({
+        workspace,
+        id: record.id,
+        runId: entry.runId,
+        patch: {
+          ...entry,
+          state: stateOf(entry, settled),
+          ...(by ? { by: ownerOf(by) } : {}),
+          where: where === 'server' ? 'server' : 'member',
+        },
+      })
+    }
+    return read({ workspace, probes })
+  }
   return patch({
     workspace,
     id,
@@ -841,6 +1243,17 @@ function fired({ workspace, id, firing, lastRun, probes } = {}) {
   const entry = lastFiringOf({ at: new Date().toISOString(), ...firing })
   if (!entry) throw refusal('A firing needs the occurrence it answers.', 'invalid')
   const run = lastRun ? lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun }) : null
+  const record = readRecords(workspace).find((row) => row.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  if (record.scope === 'shared') {
+    /* the receipt is the runner's own file, and the run it started is a summary:
+       a firing never rewrites the definition an owner may be editing */
+    writeSynced(sharedPaths(workspace, record.id).firing, { schema: 1, lastFiring: entry })
+    if (run?.runId) {
+      writeSummary({ workspace, id: record.id, runId: run.runId, patch: { ...run, state: 'running', where: 'server' } })
+    }
+    return read({ workspace, probes })
+  }
   return patch({
     workspace,
     id,
@@ -861,6 +1274,24 @@ function fired({ workspace, id, firing, lastRun, probes } = {}) {
  */
 function forgetRuns({ workspace, id, runIds, next, probes } = {}) {
   const gone = new Set((Array.isArray(runIds) ? runIds : []).map(String))
+  const record = readRecords(workspace).find((row) => row.id === String(id || ''))
+  if (record?.scope === 'shared') {
+    /* the summaries go with the runs; `lastRun` is the newest summary left, so
+       only the mark has to be written, and only when the newest one went */
+    const { runs } = sharedPaths(workspace, record.id)
+    for (const runId of gone) {
+      if (RUN_ID.test(runId)) fs.rmSync(path.join(runs, `${runId}.json`), { force: true })
+    }
+    if (record.lastRun?.runId && gone.has(record.lastRun.runId)) {
+      const marks = [record.answeredUntil, record.lastRun.at].filter((value) => Number.isFinite(Date.parse(value || '')))
+      const answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
+      writeRecords(
+        workspace,
+        readRecords(workspace).map((row) => (row.id === record.id ? { ...row, answeredUntil } : row)),
+      )
+    }
+    return read({ workspace, probes })
+  }
   return patch({
     workspace,
     id,
@@ -874,11 +1305,26 @@ function forgetRuns({ workspace, id, runIds, next, probes } = {}) {
   })
 }
 
+/** One shared record's summaries, newest first — `[]` for a personal record. */
+function summaries({ workspace, id } = {}) {
+  return readSummaries(workspace, safeId(id))
+}
+
 module.exports = {
   FILE,
   TOKEN_FILE,
+  SHARED_DIR,
+  SUMMARY_KEEP,
+  SCOPES,
+  KPI_MAX,
   STATUSES,
   OUTPUTS,
+  scopeOf,
+  kpisOf,
+  ownerOf,
+  summaryOf,
+  summaries,
+  writeSummary,
   PRIORITIES,
   EXECUTORS,
   AUTO_CAP,

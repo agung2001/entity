@@ -17,6 +17,7 @@ import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { lastRunText, monthDayOf, owedFiring, outputWord, STATUS_WORDS, statusOf, triggerLine } from '@/lib/schedule'
+import { firesOnWords, isShared, rightsOf } from '@/stores/automations'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -43,6 +44,10 @@ const statusWord = computed(() => STATUS_WORDS[status.value])
 const line = computed(() => triggerLine(props.automation))
 const last = computed(() => lastRunText(props.automation))
 const archived = computed(() => props.automation.status === 'archived')
+/* who it is for (ENTITY-108): a shared row wears the Workspace mark, and a laptop
+   says where — or whether — it fires */
+const shared = computed(() => isShared(props.automation))
+const can = computed(() => rightsOf(props.automation))
 
 /** `writes an artifact · run by Avery` — and the pause note when there is one. */
 const subtitle = computed(() => {
@@ -53,7 +58,8 @@ const subtitle = computed(() => {
     const when = props.automation.statusAt ? ` · ${monthDayOf(props.automation.statusAt)}` : ''
     return `${output} · paused${who ? ` by ${who}` : ''}${when}`
   }
-  return who ? `${output} · run by ${who}` : output
+  const base = who ? `${output} · run by ${who}` : output
+  return shared.value ? `${base} · ${firesOnWords(props.automation)}` : base
 })
 
 const rowLabel = computed(
@@ -64,6 +70,11 @@ const rowLabel = computed(
 )
 
 const actions = computed(() => {
+  /* a member who may not edit a shared record keeps the one verb every member
+     has: the main process would refuse the rest, so the menu does not offer it */
+  if (!can.value.edit) {
+    return [{ id: 'run', label: 'Run now', disabled: archived.value || props.automation.blocked }]
+  }
   if (props.automation.blocked) {
     return [
       { id: 'bind', label: 'Bind a machine' },
@@ -133,7 +144,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     <AutomationIcon :icon="automation.icon" />
     <span class="nm">
       <b :title="automation.name">{{ automation.name }}</b>
-      <span>{{ subtitle }}</span>
+      <span><span v-if="shared" class="tag" data-st="shared" title="A workspace automation — the whole team sees it">Workspace</span> {{ subtitle }}</span>
     </span>
     <span class="c-agent">
       <span class="ent">

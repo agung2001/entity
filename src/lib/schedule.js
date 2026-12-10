@@ -357,4 +357,6 @@ export const outputWord = (output) =>
       ? 'writes a report with work items'
       : output === 'post'
         ? 'posts to Threads'
-        : 'run only'
+        : output === 'kpi'
+          ? 'checks KPIs'
+          : 'run only'

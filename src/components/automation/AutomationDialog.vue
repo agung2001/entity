@@ -40,7 +40,7 @@ import {
   timeZoneName,
   WEEKDAYS,
 } from '@/lib/schedule'
-import { entityChoices, loadPostAccounts } from '@/stores/automations'
+import { automations, entityChoices, loadPostAccounts } from '@/stores/automations'
 import { autoSentence } from '@/lib/outbox'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
@@ -99,7 +99,27 @@ const form = reactive({
   /* Post to Threads (ENTITY-107): the account it posts as, and whether a person
      reviews each draft first. Review is the default; auto is a choice made here. */
   post: { account: seed?.post?.account || '', mode: seed?.post?.mode === 'auto' ? 'auto' : 'review' },
+  /* Who it is for (ENTITY-108): just me, or the workspace. A sample and a new
+     record start personal, so nothing changes for anybody who never picks. */
+  scope: props?.automation?.scope === 'shared' ? 'shared' : 'personal',
 })
+
+/* The four consequences of *The workspace*, stated as facts before the click:
+   where it fires, where its output lands, what members can do, what the runs
+   panel shares. The first one depends on this workspace having a shared server. */
+const sharedFacts = computed(() => [
+  {
+    k: 'Fires on',
+    v: automations.sharedServer?.here
+      ? 'this shared server — one run per firing'
+      : automations.sharedServer?.connected
+        ? 'the shared server — never a member’s laptop'
+        : 'the shared server — none yet, so it will not fire',
+  },
+  { k: 'Output', v: 'the shared shelf, artifacts/automations/<name>/' },
+  { k: 'Members', v: 'read and Run now; you and admins edit; the token stays yours' },
+  { k: 'Runs panel', v: 'a summary per run, never the transcript' },
+])
 
 const errors = reactive({ name: '', entity: '', prompt: '', time: '' })
 const failure = ref('')
@@ -309,6 +329,7 @@ const dirty = computed(() => {
       form.output !== seed.output ||
       form.post.account !== (seed.post?.account || '') ||
       form.post.mode !== (seed.post?.mode || 'review') ||
+      form.scope !== (seed.scope === 'shared' ? 'shared' : 'personal') ||
       form.icon !== seed.icon ||
       form.model !== (seed.model || '') ||
       form.machine !== (seed.machine || 'local') ||
@@ -320,7 +341,7 @@ const dirty = computed(() => {
           JSON.stringify(now.days) !== JSON.stringify(seed.trigger?.days || {})))
     )
   }
-  if (!seed) return Boolean(name.value || form.entity || form.prompt.trim())
+  if (!seed) return Boolean(name.value || form.entity || form.prompt.trim() || form.scope === 'shared')
   return (
     name.value !== seed.name ||
     form.entity !== seed.entity ||
@@ -355,6 +376,7 @@ async function submit() {
       entity: form.entity,
       prompt: form.prompt,
       output: form.output,
+      scope: form.scope,
       /* kept when the Output moves away, so switching back restores the account */
       ...(form.post.account ? { post: { account: form.post.account, mode: form.post.mode } } : {}),
       catchUp: form.catchUp,
@@ -694,6 +716,44 @@ onMounted(() =>
         </div>
 
         <div class="fld">
+          <label>Who it is for</label>
+          <div class="radios" role="radiogroup" aria-label="Who it is for">
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.scope === 'personal' ? 'true' : 'false'"
+              @click="form.scope = 'personal'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Just me</b>
+                <span>It lives and fires on this machine; its output lands on your own shelf.</span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.scope === 'shared' ? 'true' : 'false'"
+              @click="form.scope = 'shared'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>The workspace</b>
+                <span>One record the whole team sees, fired once for the team by the shared server.</span>
+              </span>
+            </button>
+          </div>
+          <ul v-if="form.scope === 'shared'" class="confirm-list">
+            <li v-for="fact in sharedFacts" :key="fact.k">
+              <b>{{ fact.k }}</b>
+              <span>{{ fact.v }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="fld">
           <label>Output <kbd class="fld-key">{{ keys.output }}</kbd></label>
           <div class="radios" role="radiogroup" aria-label="Output">
             <button
@@ -751,6 +811,22 @@ onMounted(() =>
                 <span>
                   The run writes the post (or a short chain) into its page; Entity checks every part and publishes it —
                   the model never does.
+                </span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.output === 'kpi' ? 'true' : 'false'"
+              @click="form.output = 'kpi'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>KPI check</b>
+                <span>
+                  The run measures each KPI target and writes a report with a metrics block; Entity reads it and draws
+                  on track, off track or no value. The targets are set in Properties.
                 </span>
               </span>
             </button>

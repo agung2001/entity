@@ -68,6 +68,8 @@ const { createScheduler } = require('./automation-scheduler.cjs')
 const { createRunDeleter } = require('./automation-runs.cjs')
 const { createDispatcher } = require('./automation-dispatch.cjs')
 const { createOutbox } = require('./automation-outbox.cjs')
+const { createSharedRuns } = require('./automation-shared.cjs')
+const automationAccess = require('./automation-access.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -201,6 +203,7 @@ function createRpc({
   let scheduler = null
   let dispatcher = null
   let outbox = null
+  let sharedRuns = null
   const runner = createRunner({
     emit: (event) => {
       emit(event)
@@ -211,14 +214,19 @@ function createRpc({
       /* a Post to Threads run writes its draft to the Outbox; the record's own
          `post.mode: 'auto'` is the one thing that publishes it unclicked (ENTITY-107) */
       outbox?.onRunEvent(event)
+      /* a shared automation's run leaves a summary the team can read, and claims
+         the pages it wrote on the shared shelf (ENTITY-108) */
+      sharedRuns?.onRunEvent(event)
     },
   })
   /* Automations fire here, in the process that owns the runner — the desktop
      app, the dev server and the shared server all build this table, so all three
      tick. One clock per process: `start` retires the previous table's scheduler,
      and every timer is unref'd. `ENTITY_SCHEDULER=off` turns it off. */
-  scheduler = createScheduler({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  scheduler = createScheduler({ runner, emit, host, log: (line) => console.log(`[entity] ${line}`) })
   scheduler.start()
+  /* the shared run's summary and the KPI values, written by the process that ran it */
+  sharedRuns = createSharedRuns({ runner, emit, host, log: (line) => console.log(`[entity] ${line}`) })
   /* Deleting a run asks the runner whether it is still going and reads its log
      through the runner, so it is built beside it (ENTITY-106). */
   const runDeleter = createRunDeleter({ runner })
@@ -269,6 +277,61 @@ function createRpc({
   /* Threads are private to their account; the server's per-request identity has
      to reach the chat store, not just the call table. */
   chats.setIdentityResolver(() => currentUser())
+
+  /* ── automations: who is asking, and where a shared record fires (ENTITY-108) ──
+     The account is the one this process trusts (`currentUser`), and its role is
+     read from the workspace's roster — never a name or a role the window sent. */
+  const automationActor = (workspace) => {
+    let record = null
+    try {
+      record = workspaces.open(workspace)
+    } catch {
+      record = null
+    }
+    const user = currentUser()
+    /* On a clone, the roster and the shared server know this person by the account
+       the connection signed in with — the same email a push is checked against —
+       so that is the email a shared record's owner is stamped with here. */
+    let remoteEmail = ''
+    if (!host) {
+      try {
+        remoteEmail = String(remoteSync.status({ id: workspace }).accountEmail || '')
+      } catch {
+        remoteEmail = ''
+      }
+    }
+    return automationAccess.actorOf(record, remoteEmail ? { ...(user || {}), email: remoteEmail } : user, { host })
+  }
+  /* a shared record fires on the shared server: here when this process is it,
+     else only when this workspace has a connection to one */
+  const sharedServerConnected = (workspace) => {
+    if (host) return true
+    try {
+      return remoteSync.status({ id: workspace }).connected === true
+    } catch {
+      return false
+    }
+  }
+  /**
+   * One automation verb: refuse what this account may not do on a shared record,
+   * before anything is written, then answer with the list decorated with what the
+   * account may do on each row and where each one fires.
+   */
+  const automationCall = (fn, run) => async (args = {}) => {
+    const actor = automationActor(args.workspace)
+    if (automationAccess.NEEDS[fn]) {
+      let records = []
+      try {
+        records = automationsStore.read({ workspace: args.workspace }).automations
+      } catch {
+        /* an unreadable file is the verb's own refusal to give */
+      }
+      automationAccess.guard(fn, args, { records, actor })
+    }
+    const answer = await run(args, actor)
+    if (!answer || !Array.isArray(answer.automations)) return answer
+    return automationAccess.decorate(answer, { actor, host, connected: sharedServerConnected(args.workspace) })
+  }
 
   const handlers = {
     /* The cards a harness proposed on a thread. Reading and dismissing are the
@@ -597,29 +660,44 @@ function createRpc({
        `read` is the list; the four writes answer with the whole list, so the list,
        the page and the month cannot disagree after a click. `token` is `Copy`: the
        secret is built here, at click time, and never rides on a read. */
-    'automations.read': (args) => automationsStore.read(args),
-    'automations.create': (args) => automationsStore.create(args),
+    'automations.read': automationCall('automations.read', (args) => automationsStore.read(args)),
+    /* the owner is the account this process trusts, never one the window names */
+    'automations.create': automationCall('automations.create', (args, actor) =>
+      automationsStore.create({ ...args, actor: { name: actor.name, email: actor.email } }),
+    ),
     /* The page's own edit: prompt, name, entity, model override, output, machine,
        trigger. The dialog still owns "new"; this owns "already exists". */
-    'automations.update': (args) => automationsStore.update(args),
+    'automations.update': automationCall('automations.update', (args, actor) =>
+      automationsStore.update({ ...args, actor: { name: actor.name, email: actor.email } }),
+    ),
     /* A delete is a delete: the record and its token go. The runs it already
        started stay in the entity's own history. */
-    'automations.delete': (args) => automationsStore.remove(args),
-    'automations.status': (args) => automationsStore.setStatus(args),
-    'automations.rotate': (args) => automationsStore.rotate(args),
-    'automations.token': (args) => automationsStore.token(args),
+    'automations.delete': automationCall('automations.delete', (args) => automationsStore.remove(args)),
+    'automations.status': automationCall('automations.status', (args) => automationsStore.setStatus(args)),
+    /* the webhook token is a credential: on a shared record only its owner holds it */
+    'automations.rotate': automationCall('automations.rotate', (args) => automationsStore.rotate(args)),
+    'automations.token': automationCall('automations.token', (args) => automationsStore.token(args)),
     /* The row's last-run cell, stamped by `Run now` through the one turn path
        (`run.start`). The scheduler writes the same field when it fires, in the
        same write as its own `lastFiring` (`automations-scheduler.cjs`). */
-    'automations.ran': (args) => automationsStore.ran(args),
+    'automations.ran': automationCall('automations.ran', (args, actor) =>
+      automationsStore.ran({
+        ...args,
+        /* a shared run's summary names who ran it, and where */
+        by: { name: actor.name, email: actor.email },
+        where: host ? 'server' : 'member',
+      }),
+    ),
     /* Whether a clock is ticking in this process, and when it last looked — so
        the page can say "a schedule starts one when it fires" and mean it. */
     'automations.schedulerStatus': () => scheduler.status(),
     /* One run of this automation, out of its Runs panel: refused for a run that
        does not name it or is still going; its artifacts only when asked. Both
        answer with the whole list, plus what was removed. */
-    'automations.deleteRun': (args) => runDeleter.deleteRun(args),
-    'automations.clearFailedRuns': (args) => runDeleter.clearFailedRuns(args),
+    'automations.deleteRun': automationCall('automations.deleteRun', (args) => runDeleter.deleteRun(args)),
+    'automations.clearFailedRuns': automationCall('automations.clearFailedRuns', (args) => runDeleter.clearFailedRuns(args)),
+    /* the KPIs panel (ENTITY-108): the targets and what each recent run measured */
+    'automations.kpis': (args) => sharedRuns.kpis(args),
     /* Dispatch (ENTITY-105). `items` is what each run's report carries — the rule
        behind `Dispatch N`; `detect` reads the facts behind Code or General;
        `dispatch` writes the YouTrack parent and issues (the receipt, idempotent
@@ -627,7 +705,7 @@ function createRpc({
        the issues' State back. */
     'automations.items': (args) => dispatcher.items(args),
     'automations.detect': (args) => dispatcher.detect(args),
-    'automations.dispatch': (args) => dispatcher.dispatch(args),
+    'automations.dispatch': automationCall('automations.dispatch', (args) => dispatcher.dispatch(args)),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
     /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which
        accounts can publish, and why the others cannot); `outbox` is the panel and
@@ -636,9 +714,9 @@ function createRpc({
        automatic path is the record's own setting, heard on the run's exit. */
     'automations.postAccounts': (args) => outbox.accounts(args),
     'automations.outbox': (args) => outbox.outbox(args),
-    'automations.editDraft': (args) => outbox.editDraft(args),
-    'automations.publishDraft': (args) => outbox.publishDraft(args),
-    'automations.discardDraft': (args) => outbox.discardDraft(args),
+    'automations.editDraft': automationCall('automations.editDraft', (args) => outbox.editDraft(args)),
+    'automations.publishDraft': automationCall('automations.publishDraft', (args) => outbox.publishDraft(args)),
+    'automations.discardDraft': automationCall('automations.discardDraft', (args) => outbox.discardDraft(args)),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),

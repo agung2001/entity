@@ -42,6 +42,14 @@ export const automations = reactive({
   /* moves whenever the main process wrote `outbox.json` (a draft landed, a post
      went out on its own), so the page re-reads its Outbox and run rows */
   outboxTick: 0,
+  /* moves whenever a shared run's summary was written (ENTITY-108), so the KPIs
+     panel re-reads the values */
+  summaryTick: 0,
+  /* where a shared record fires, from this machine's point of view: `here` is the
+     shared server's own window, `connected` a workspace with a server to fire it */
+  sharedServer: { here: false, connected: false },
+  /* this account in this workspace: `{ name, role }` — what the controls are drawn for */
+  actor: { name: '', role: '' },
 })
 
 export const resetAutomations = () => {
@@ -98,6 +106,7 @@ function listen() {
       const data = event.data || {}
       if (data.outcome === 'dispatched') automations.dispatchTick += 1
       if (data.outcome === 'outbox') automations.outboxTick += 1
+      if (data.outcome === 'summary' || data.outcome === 'settled') automations.summaryTick += 1
       if (data.outcome === 'started' || data.outcome === 'settled') loadRuns(event.workspace).catch(() => {})
       if (data.outcome === 'started' && data.late) {
         toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
@@ -150,6 +159,8 @@ export function applyAutomations(workspace, answer) {
   automations.error = ''
   NEXT.clear()
   automations.unreadable = Array.isArray(answer?.unreadable) ? answer.unreadable : []
+  if (answer?.sharedServer) automations.sharedServer = answer.sharedServer
+  if (answer?.actor) automations.actor = answer.actor
   automations.items = (Array.isArray(answer?.automations) ? answer.automations : [])
     .map((record) => ({ ...record, blocked: blockedFor(record) }))
     .map((record) => {
@@ -276,6 +287,29 @@ export const publishDraft = (id, runId, { confirm = false } = {}, workspace = hu
 
 export const discardDraft = (id, runId, workspace = hub.workspace) =>
   call('automations.discardDraft', { workspace, automation: id, runId })
+
+/* ── shared automations and KPI checks (ENTITY-108) ─────────────────── */
+
+/** The targets and what each recent run measured: `{ kpis, runs: [{ runId, at, read, values, … }] }`. */
+export const loadKpis = (id, workspace = hub.workspace) => call('automations.kpis', { workspace, automation: id })
+
+/** Who it is for, read off the record: a row written before the field is personal. */
+export const isShared = (record) => record?.scope === 'shared'
+
+/** What this account may do on one row — the main process decided it; a personal row is all yours. */
+export const rightsOf = (record) => record?.can || { read: true, run: true, edit: true, token: true }
+
+/**
+ * Where a record fires, in the words the row and the page print. A personal
+ * record fires on this machine's clock; a shared one only on the shared server —
+ * so a laptop says so, and says when there is no server to do it.
+ */
+export function firesOnWords(record) {
+  if (!isShared(record)) return ''
+  if (record.firesOn === 'here') return 'fires here — this is the shared server'
+  if (record.firesOn === 'server') return 'fires on the shared server'
+  return 'no shared server — this record does not fire'
+}
 
 /** Delete the saved turn and its webhook token. Runs already started stay in the
     entity's history — this removes the reason to run, not what it did. */

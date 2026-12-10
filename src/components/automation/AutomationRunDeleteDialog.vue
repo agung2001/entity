@@ -114,8 +114,11 @@ async function remove() {
 
         <ul class="confirm-list">
           <li>
-            <b>The run log</b>
-            <span>runs/{{ run?.id }}.jsonl · {{ result }}</span>
+            <b>{{ run?.summary ? 'The run summary' : 'The run log' }}</b>
+            <!-- a shared run that ran elsewhere is a summary here; its log stays
+                 on the machine that ran it (ENTITY-108) -->
+            <span v-if="run?.summary">every member's copy, after a sync · {{ result }}</span>
+            <span v-else>runs/{{ run?.id }}.jsonl · {{ result }}</span>
           </li>
           <li>
             <b>{{ wrote.length ? (alsoFiles ? 'What it wrote — goes' : 'What it wrote — stays') : 'What it wrote' }}</b>

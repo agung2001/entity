@@ -25,7 +25,15 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 
-const SCOPES = ['entities', 'artifacts', 'skills']
+/* `automations/` is the shared automations' folder (ENTITY-108): a shared
+   record, the shared server's firing receipt and one summary per run. The
+   personal list (`automations.json`), its token file and the run logs sit beside
+   it at the workspace root, outside every scope, so they never travel. */
+const SCOPES = ['entities', 'artifacts', 'skills', 'automations']
+/* The scopes a peer may not walk yet: one that omits a scope from its manifest
+   cannot store its files, and pushing them would read as a remote deletion on the
+   next pass. `skills` and `automations` arrived after the first servers. */
+const LATE_SCOPES = ['skills', 'automations']
 const VIRTUAL = ['workspace.json', 'mcp.json', 'skills.json']
 /* The one hidden file the manifest carries. It is workspace config, not shelf
    content: the artifact store hides it from `walk()` so it never lists as an
@@ -103,6 +111,17 @@ function safeRel(value) {
   if (!SCOPES.includes(parts[0])) return null
   if (parts.length < 2) return null
   return joined
+}
+
+/**
+ * The late scope a path belongs to when the other side does not advertise it —
+ * `''` when the path may travel. `remoteScopes` is the peer manifest's `scopes`;
+ * an older server omits the field and carries only the first scopes.
+ */
+function unsupportedScope(rel, remoteScopes) {
+  const top = String(rel || '').split('/')[0]
+  if (!LATE_SCOPES.includes(top)) return ''
+  return Array.isArray(remoteScopes) && remoteScopes.includes(top) ? '' : top
 }
 
 function isVirtual(rel) {
@@ -660,6 +679,8 @@ function writeAtomic(file, buffer, { mode } = {}) {
 
 module.exports = {
   SCOPES,
+  LATE_SCOPES,
+  unsupportedScope,
   VIRTUAL,
   SCOPE_REL,
   mergeScopeIndex,

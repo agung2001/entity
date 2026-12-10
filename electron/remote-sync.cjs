@@ -867,13 +867,11 @@ async function performSync(record, state, reason, { progress = () => {} } = {}) 
      skill files local until the server is updated and says it supports them. */
   const remoteSupportsSkills =
     Array.isArray(remote.scopes) && remote.scopes.includes('skills')
-  if (!remoteSupportsSkills) {
-    const isSkill = (entry) => String(entry?.path || entry || '').startsWith('skills/')
-    plan.pull = plan.pull.filter((entry) => !isSkill(entry))
-    plan.push = plan.push.filter((entry) => !isSkill(entry))
-    plan.deleteLocal = plan.deleteLocal.filter((entry) => !isSkill(entry))
-    plan.deleteRemote = plan.deleteRemote.filter((entry) => !isSkill(entry))
-    plan.conflict = plan.conflict.filter((entry) => !isSkill(entry))
+  /* The same holds for shared automations (ENTITY-108): a server that does not
+     walk `automations/` keeps them local until it is updated. */
+  const unsupported = (entry) => Boolean(manifest.unsupportedScope(String(entry?.path || entry || ''), remote.scopes))
+  for (const key of ['pull', 'push', 'deleteLocal', 'deleteRemote', 'conflict']) {
+    plan[key] = plan[key].filter((entry) => !unsupported(entry))
   }
   /* The manifest's skill roster is authoritative when present; an older server
      omits it, and then the pulled skills.json is the fallback. */
@@ -890,6 +888,9 @@ async function performSync(record, state, reason, { progress = () => {} } = {}) 
     if (localSkillFiles.length) {
       blockedEntries.push('skills/: this server does not sync skill files yet; update the server')
     }
+  }
+  if ([...local.byPath.keys()].some((rel) => manifest.unsupportedScope(rel, remote.scopes) === 'automations')) {
+    blockedEntries.push('automations/: this server does not sync shared automations yet; update the server')
   }
   let pullBytes = 0
   for (const entry of plan.pull) {
@@ -1067,12 +1068,10 @@ async function performSync(record, state, reason, { progress = () => {} } = {}) 
   /* ---- push: recompute so merges and conflict copies are included ---- */
   const after = await manifest.manifestForRecord(record)
   const pushPlan = diff(nextBase, after.byPath, remoteFiles)
-if (!remoteSupportsSkills) {
-  pushPlan.push = pushPlan.push.filter((entry) => !entry.path.startsWith('skills/'))
-  pushPlan.deleteRemote = pushPlan.deleteRemote.filter(
-    (entry) => !entry.path.startsWith('skills/'),
-  )
-}
+/* the same late-scope rule as the first plan: skills and shared automations stay
+   local until the server walks them */
+pushPlan.push = pushPlan.push.filter((entry) => !unsupported(entry))
+pushPlan.deleteRemote = pushPlan.deleteRemote.filter((entry) => !unsupported(entry))
 /* Sending a roster that is a strict subset of the server's is a no-op: the
    server unions it, and the local side cannot attach the missing bodies.
    Without this, every pass pushes an empty or partial skills.json and the
