@@ -4,8 +4,9 @@
  * profile, serve it, print where it is.
  *
  * Nothing here touches the real profile — the seeder writes `.tmp/demo/` and the
- * server is pointed at it with `ENTITY_HOME` **and** a scratch `HOME` (the ssh
- * reader resolves `~` against that one), so no real host, account or path can
+ * server is pointed at it with `ENTITY_HOME` **and** a scratch home (`HOME`, and
+ * `USERPROFILE` on Windows — the ssh reader resolves `~` against it), so no real
+ * host, account or path can
  * reach a frame. No caller sets an environment variable.
  *
  *   npm run demo                              # serve, stay in the foreground
@@ -24,6 +25,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { DEMO, seedDemo } from './demo-profile.mjs'
+import { homeEnv } from './demo-home.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -381,10 +383,12 @@ const child = spawn(
     cwd: ROOT,
     env: {
       ...process.env,
-      /* both are needed: ENTITY_HOME is the app's profile, HOME is what the ssh
-         reader resolves `~` against */
+      /* both are needed: ENTITY_HOME is the app's profile, and the scratch home is
+         what every `~` resolves against — the ssh reader, a profile path shown as
+         `~\…`, an entity's working directory. HOME alone misses Windows, where
+         os.homedir() reads USERPROFILE. */
       ENTITY_HOME: DEMO.profile,
-      HOME: DEMO.scratch,
+      ...homeEnv(DEMO.scratch),
       /* the machine names itself in the hero's Local row and in the rail; a
          recording must not publish the machine it was taken on */
       ENTITY_HOSTNAME: DEMO.hostname,
