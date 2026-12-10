@@ -20,11 +20,10 @@ import { reactive } from 'vue'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { computed } from 'vue'
 import { moodGlyph, markFor } from '@/composables/entityMark'
-import { clockOf, nextRuns, owedFiring } from '@/lib/schedule'
-import { ARTIFACT_RULE } from '@/lib/runlog'
+import { anchorOf, clockOf, nextRuns, owedFiring } from '@/lib/schedule'
 import { fleet } from '@/stores/fleet'
 import { hub, toast } from '@/stores/hub'
-import { runs, startRun } from '@/stores/runs'
+import { loadRuns } from '@/stores/runs'
 
 export const automations = reactive({
   loading: false,
@@ -32,6 +31,11 @@ export const automations = reactive({
   error: '',
   workspace: '',
   items: [],
+  /* rows `automations.json` holds that this build cannot draw — kept on disk,
+     named here (ENTITY-96) */
+  unreadable: [],
+  /* the main process's clock: `{ running, lastTickAt, … }`, or null before it answers */
+  scheduler: null,
 })
 
 export const resetAutomations = () => {
@@ -40,6 +44,7 @@ export const resetAutomations = () => {
   automations.error = ''
   automations.workspace = ''
   automations.items = []
+  automations.unreadable = []
 }
 
 /** The rail's number: every automation in the workspace, 0 until a read lands. */
@@ -68,47 +73,48 @@ const blockedFor = (record) => {
   return (fleet.probes[machine]?.state) !== 'ok'
 }
 
-/* One key per firing, added *before* the await: two sweeps in flight would
-   otherwise both pass the guard and start the same firing twice. */
-const SWEPT = new Set()
-
 /**
- * The automation discharges its own debt: the most recent firing the clock owed
- * while the app was shut or the machine was busy, run once, now.
- *
- * Sequential on purpose — `startRun` is a single-flight gate, and two concurrent
- * calls is exactly the bug it guards. No button calls this and no run is started
- * for a firing the person did not ask to catch up (`owedFiring` answers the cause).
+ * The scheduler lives in the main process (`electron/automation-scheduler.cjs`)
+ * and is the **only** thing that fires a schedule — on time, or once to catch up
+ * a missed firing. The window used to sweep missed firings itself when the list
+ * loaded; two owners of one firing is a double run waiting for a race, so the
+ * window now only listens: the scheduler says `automations-changed` on the event
+ * stream, and the list, the runs and the toast follow.
  */
-export async function sweepCatchUp(workspace = hub.workspace, now = new Date()) {
-  if (!workspace) return
-  /* a snapshot: `stampRun` replaces `items` mid-pass */
-  for (const record of [...automations.items]) {
-    const owed = owedFiring(record, now)
-    if (!owed || owed.cause) continue
-    /* a run already starting, or one in flight for this entity, is picked up by
-       the next sweep instead of by a second start. */
-    if (runs.starting) continue
-    if (Object.values(runs.live).some((run) => run.workspace === workspace && run.entity === record.entity)) continue
-    const key = `${record.id}:${owed.at.toISOString()}`
-    if (SWEPT.has(key)) continue
-    SWEPT.add(key)
-    try {
-      const answer = await startRun({
-        name: record.entity,
-        prompt: record.prompt,
-        model: record.model || '',
-        note: record.output === 'artifact' ? ARTIFACT_RULE : '',
-        /* a caught-up firing is this record's run, exactly like `Run now` */
-        automation: record.id,
-      })
-      await stampRun(record.id, answer.runId, workspace, { caughtUpFrom: owed.at.toISOString() })
-      toast(`${record.name} caught up — the ${clockOf(owed.at)} firing ran at ${clockOf(new Date())}`)
-    } catch {
-      /* a failure stays in the row (`missed · no machine`); toasting it would
-         report the same fact twice. The next sweep tries again. */
-    }
+let listening = null
+function listen() {
+  if (listening) return
+  try {
+    listening = onRunEvent((event) => {
+      if (event?.kind !== 'automations-changed' || !event.workspace) return
+      if (event.workspace !== automations.workspace) return
+      refresh(event.workspace).catch(() => {})
+      const data = event.data || {}
+      if (data.outcome === 'started' || data.outcome === 'settled') loadRuns(event.workspace).catch(() => {})
+      if (data.outcome === 'started' && data.late) {
+        toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
+      } else if (data.outcome === 'failed') {
+        toast(`${data.name} did not start at ${clockOf(data.occurrence)} — ${data.reason}`)
+      }
+    })
+  } catch {
+    listening = null
   }
+}
+
+/** A quiet re-read: no loading state, so a row does not flash when the clock writes. */
+async function refresh(workspace) {
+  applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+}
+
+/** What the page may promise about the clock in this process. */
+export async function loadSchedulerStatus() {
+  try {
+    automations.scheduler = await call('automations.schedulerStatus', {})
+  } catch {
+    automations.scheduler = null
+  }
+  return automations.scheduler
 }
 
 const RANK = { blocked: 0, paused: 1, active: 2, archived: 3 }
@@ -135,11 +141,12 @@ export function applyAutomations(workspace, answer) {
   automations.loaded = true
   automations.error = ''
   NEXT.clear()
+  automations.unreadable = Array.isArray(answer?.unreadable) ? answer.unreadable : []
   automations.items = (Array.isArray(answer?.automations) ? answer.automations : [])
     .map((record) => ({ ...record, blocked: blockedFor(record) }))
     .map((record) => {
       const runs = ['active', 'blocked'].includes(record.status)
-        ? nextRuns(record.trigger, { from: now, anchor: record.lastRun?.at || null })
+        ? nextRuns(record.trigger, { from: now, anchor: anchorOf(record) })
         : []
       NEXT.set(record.id, runs[0]?.getTime() || 0)
       return { ...record, nextRuns: runs.map((when) => when.toISOString()) }
@@ -165,9 +172,7 @@ export async function loadAutomations(workspace = hub.workspace) {
        learn from; this is the only place the list is read, so it is the one place
        that can correct it */
     reconcileStamps(workspace).catch(() => {})
-    /* the page's own read is also the sweep's trigger — no second clock, no
-       daemon, and a firing owed while the app was shut is run when the list lands. */
-    sweepCatchUp(workspace).catch(() => {})
+    listen()
     return answer
   } catch (problem) {
     /* The message names the file and the line — it is the fix, not an apology. */
@@ -359,7 +364,7 @@ export function statusCounts() {
 /** The page's Next-firings panel: derived, never stored (§8). */
 export const firingsOf = (record, count = 3) =>
   record
-    ? nextRuns(record.trigger, { from: new Date(), anchor: record.lastRun?.at || null, count }).map((when) =>
+    ? nextRuns(record.trigger, { from: new Date(), anchor: anchorOf(record), count }).map((when) =>
         when.toISOString(),
       )
     : []

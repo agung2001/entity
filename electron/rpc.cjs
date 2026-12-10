@@ -64,6 +64,7 @@ const voice = require('./voice.cjs')
 const { createUpdateStore } = require('./update-store.cjs')
 const { createTerminal } = require('./terminal-store.cjs')
 const { createRunner } = require('./runner-local.cjs')
+const { createScheduler } = require('./automation-scheduler.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -192,7 +193,21 @@ function createRpc({
      version to install. */
   update = createUpdateStore(),
 } = {}) {
-  const runner = createRunner({ emit })
+  /* The scheduler hears every runner event so it can settle the runs it started
+     from their own exit line; the window hears them exactly as before. */
+  let scheduler = null
+  const runner = createRunner({
+    emit: (event) => {
+      emit(event)
+      scheduler?.onRunEvent(event)
+    },
+  })
+  /* Automations fire here, in the process that owns the runner — the desktop
+     app, the dev server and the shared server all build this table, so all three
+     tick. One clock per process: `start` retires the previous table's scheduler,
+     and every timer is unref'd. `ENTITY_SCHEDULER=off` turns it off. */
+  scheduler = createScheduler({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  scheduler.start()
   /* A six-hour poll plus a debounce after the watcher reports a local edit.
      `start` is idempotent, so a dev-server reload does not stack timers. */
   remoteSync.start({ emit })
@@ -574,8 +589,12 @@ function createRpc({
     'automations.rotate': (args) => automationsStore.rotate(args),
     'automations.token': (args) => automationsStore.token(args),
     /* The row's last-run cell, stamped by `Run now` through the one turn path
-       (`run.start`). A scheduler would write the same field when it fires. */
+       (`run.start`). The scheduler writes the same field when it fires, in the
+       same write as its own `lastFiring` (`automations-scheduler.cjs`). */
     'automations.ran': (args) => automationsStore.ran(args),
+    /* Whether a clock is ticking in this process, and when it last looked — so
+       the page can say "a schedule starts one when it fires" and mean it. */
+    'automations.schedulerStatus': () => scheduler.status(),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),
@@ -1326,6 +1345,7 @@ function createRpc({
         /* a shell that already exited is not a failed shutdown */
       }
       remoteSync.stop()
+      scheduler.stop()
       backups.stop()
       update.stop()
       /* A connector that started a server stops it here: quitting the app is a

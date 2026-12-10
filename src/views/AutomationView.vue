@@ -39,7 +39,7 @@ import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import { ARTIFACT_RULE, artifactsInRun, runsOfAutomation } from '@/lib/runlog'
+import { artifactsInRun, noteFor, runsOfAutomation } from '@/lib/runlog'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
 import {
@@ -48,6 +48,7 @@ import {
   automations,
   firingsOf,
   loadAutomations,
+  loadSchedulerStatus,
   setAutomationStatus,
   stampRun,
   updateAutomation,
@@ -176,8 +177,28 @@ const lastRunFact = computed(() => {
 const scheduleNext = computed(() => firings.value[0] || '')
 const scheduleMeta = computed(() => {
   if (record.value?.blocked) return `${record.value.machine || 'a machine'} is not answering`
-  if (scheduleNext.value) return `next ${stampOf(scheduleNext.value)}`
+  /* printed in the record's own zone: the zone's name sits beside it */
+  if (scheduleNext.value) return `next ${stampOf(scheduleNext.value, record.value?.trigger?.tz)}`
   return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
+})
+
+/* What the clock last did with this record — the one fact a person cannot see
+   in the run list when the answer was "not run": a skip or a refused start. */
+const lastFiringFact = computed(() => {
+  const firing = record.value?.lastFiring
+  if (!firing?.occurrence) return ''
+  const at = stampOf(firing.occurrence, record.value?.trigger?.tz)
+  if (firing.outcome === 'skipped') return `${at} · skipped — the previous run was still going`
+  if (firing.outcome === 'failed') return `${at} · did not start — ${firing.reason || 'the runner refused it'}`
+  return `${at} · started on the clock`
+})
+/* The Next-firings head says whether a clock is actually ticking in the process
+   this page talks to, and when it last looked — not a promise, a reading. */
+const clockFact = computed(() => {
+  const scheduler = automations.scheduler
+  if (!scheduler) return 'computed'
+  if (!scheduler.running) return 'computed · no clock is running here'
+  return scheduler.lastTickAt ? `computed · clock checked ${clockOf(scheduler.lastTickAt)}` : 'computed · clock starting'
 })
 
 /* The catch-up row reads the record's two fields, in words; the dialog is where
@@ -235,7 +256,7 @@ async function runNow() {
       name: record.value.entity,
       prompt: prompt.value,
       model: record.value.model || '',
-      note: record.value.output === 'artifact' ? ARTIFACT_RULE : '',
+      note: noteFor(record.value),
       /* whose run this is: the log keeps it, so editing the prompt below cannot
          orphan the row this click is about to write */
       automation: id.value,
@@ -293,6 +314,7 @@ onMounted(() => {
   loadArtifacts(workspace.value).catch(() => {})
   if (!runs.loaded || runs.workspace !== workspace.value) loadRuns(workspace.value).catch(() => {})
   if (!automationById(id.value)) loadAutomations(workspace.value)
+  loadSchedulerStatus().catch(() => {})
 })
 </script>
 
@@ -497,7 +519,9 @@ onMounted(() => {
                     <span>Started</span><span>Result</span><span>Wrote</span><span>Took</span>
                   </div>
                   <div v-if="!history.length" class="runs-empty">
-                    Nothing has run yet. `Run now` starts one, and a schedule starts one when it fires.
+                    Nothing has run yet. <b>Run now</b> starts one{{
+                      webhook ? '.' : ', and the schedule starts one when it fires.'
+                    }}
                   </div>
                   <!-- A row that opens a dialog is a button, so it cannot *contain* the
                        artifact's button or the running run's `Stop`. The opener is a
@@ -628,6 +652,10 @@ onMounted(() => {
                       </button>
                     </dd>
                   </div>
+                  <div v-if="!webhook && lastFiringFact" class="prop">
+                    <dt>Last firing</dt>
+                    <dd class="mono">{{ lastFiringFact }}</dd>
+                  </div>
                   <div class="prop">
                     <dt>Last run</dt>
                     <dd class="mono">
@@ -664,7 +692,7 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Next firings</span>
-                <span class="sm">{{ webhook ? 'on an event' : 'computed' }}</span>
+                <span class="sm">{{ webhook ? 'on an event' : clockFact }}</span>
               </div>
               <div class="panel-b">
                 <div v-if="webhook" class="trgrow">
@@ -681,7 +709,7 @@ onMounted(() => {
                 </div>
                 <div v-for="when in firings" :key="when" class="trgrow">
                   <span class="b">
-                    <b>{{ stampOf(when) }}</b>
+                    <b>{{ stampOf(when, record.trigger?.tz) }}</b>
                     <span>{{ gap(new Date(), when) }}</span>
                   </span>
                 </div>

@@ -12,10 +12,12 @@
  * meaning the same thing as the two dials, and one of the three would go stale.
  */
 import { computed, ref, watch } from 'vue'
-import { nextRuns, nextTwoText, previewSentence, timeZoneLabel, WEEKDAYS } from '@/lib/schedule'
+import { nextRuns, nextTwoText, previewSentence, timeZoneLabel, timeZoneName, WEEKDAYS } from '@/lib/schedule'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
+  /** the zone the dials mean — the record's own on an edit, this machine's on a create */
+  tz: { type: String, default: '' },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -54,10 +56,11 @@ const trigger = computed(() => ({
   kind: 'schedule',
   time: { kind: 'at', time: props.modelValue.time },
   days: allDays.value ? { kind: 'every' } : { kind: 'weekly', daysOfWeek: props.modelValue.days },
+  tz: props.tz || timeZoneName(),
 }))
 
 const sentence = computed(() => previewSentence(trigger.value))
-const next = computed(() => nextTwoText(nextRuns(trigger.value)))
+const next = computed(() => nextTwoText(nextRuns(trigger.value), trigger.value.tz))
 
 function toggleDay(day) {
   const days = props.modelValue.days.includes(day)
@@ -92,7 +95,7 @@ function toggleDay(day) {
           aria-label="Minute"
           @blur="settle('minute')"
         />
-        <span class="tz">{{ timeZoneLabel() }}</span>
+        <span class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
       </span>
     </div>
 
