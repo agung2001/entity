@@ -683,6 +683,22 @@ onMounted(() =>
                 <span>The prompt says where. The page is written as HTML — the shelf reads Markdown as source.</span>
               </span>
             </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.output === 'items' ? 'true' : 'false'"
+              @click="form.output = 'items'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Write a report with work items</b>
+                <span>
+                  The same HTML page, with a work-items block Entity adds to the instructions — never to your prompt.
+                  A run that names its items gets a Dispatch button.
+                </span>
+              </span>
+            </button>
           </div>
         </div>
 

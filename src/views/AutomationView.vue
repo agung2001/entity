@@ -34,6 +34,8 @@ import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDial
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
 import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDeleteDialog.vue'
+import AutomationDispatchDialog from '@/components/automation/AutomationDispatchDialog.vue'
+import AutomationDispatchSettings from '@/components/automation/AutomationDispatchSettings.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
@@ -41,6 +43,7 @@ import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { artifactsInRun, noteFor, runsOfAutomation } from '@/lib/runlog'
+import { dispatchGaps, executorWord, kindWord, pickWord, PRIORITY_WORDS, runCell } from '@/lib/dispatch'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
 import {
@@ -48,7 +51,10 @@ import {
   automationById,
   automations,
   clearFailedAutomationRuns,
+  dispatchRun,
   firingsOf,
+  loadDispatches,
+  runItems,
   loadAutomations,
   loadSchedulerStatus,
   setAutomationStatus,
@@ -347,6 +353,130 @@ async function clearFailed() {
   }
 }
 
+/* ── dispatch (ENTITY-105) ────────────────────────────────────────────
+   Whether a run row draws `Dispatch N` is the main process's reading of the
+   report that run wrote (`automations.items`) — never a guess here, and never
+   for a record whose Output is not *a report with work items*. */
+const itemsMode = computed(() => record.value?.output === 'items')
+const itemsByRun = ref({})
+const dispatchOf = (run) => itemsByRun.value[run.id] || null
+const cellOf = (run) => runCell(dispatchOf(run))
+
+async function loadItems() {
+  if (!itemsMode.value || !record.value) {
+    itemsByRun.value = {}
+    return
+  }
+  const ids = history.value.filter((run) => run.status !== 'running').map((run) => run.id)
+  if (!ids.length) return
+  try {
+    itemsByRun.value = (await runItems(id.value, ids, workspace.value))?.runs || {}
+  } catch {
+    /* a run row without its Dispatch cell is the honest fallback */
+    itemsByRun.value = {}
+  }
+}
+
+/* The panel: one row per dispatched item, read from `dispatches.json`; Refresh
+   is the only thing that asks YouTrack for State again. */
+const panel = ref({ dispatches: [], error: '', readAt: '' })
+const refreshingPanel = ref(false)
+async function loadPanel({ refresh = false } = {}) {
+  if (!record.value || !(itemsMode.value || record.value.dispatch)) {
+    panel.value = { dispatches: [], error: '', readAt: '' }
+    return
+  }
+  if (refresh) refreshingPanel.value = true
+  try {
+    panel.value = await loadDispatches(id.value, { refresh }, workspace.value)
+  } catch (problem) {
+    panel.value = { dispatches: [], error: problem?.message || 'dispatches.json could not be read.', readAt: '' }
+  } finally {
+    refreshingPanel.value = false
+  }
+}
+const dispatchedRows = computed(() =>
+  panel.value.dispatches.flatMap((entry) => entry.items.map((line) => ({ entry, line, key: `${entry.id}:${line.id}` }))),
+)
+const panelExecutor = computed(() => record.value?.dispatch?.executor?.type || 'none')
+const runWord = (line) => {
+  const exec = line.executor
+  if (!exec) return '—'
+  if (exec.state === 'failed') return `failed${exec.error ? ` · ${exec.error}` : ''}`
+  return exec.state || '—'
+}
+const spawnWord = (entry) => {
+  const exec = entry.executor
+  if (!exec) return '—'
+  if (exec.state === 'spawned') return `spawned · job #${exec.job}`
+  return exec.state === 'failed' ? `failed · ${exec.error}` : exec.state
+}
+const trackerWord = (line) => {
+  if (line.already) return `already ${line.already}`
+  if (!line.key) return line.error ? 'failed' : '—'
+  return `${line.key}${line.state ? ` · ${line.state}` : ''}${line.linked ? '' : ' · not linked'}`
+}
+
+watch(
+  () => [
+    itemsMode.value,
+    history.value.map((run) => `${run.id}:${run.status}`).join(','),
+    artifacts.items.length,
+    automations.dispatchTick,
+  ],
+  () => {
+    loadItems()
+    loadPanel()
+  },
+  { immediate: true },
+)
+
+const dispatching = ref(null)
+const dispatchSettingsOpen = ref(false)
+const dispatchSettings = computed(() => record.value?.dispatch || null)
+const dispatchGapsNow = computed(() => dispatchGaps(dispatchSettings.value))
+const autoWord = computed(() => {
+  const auto = dispatchSettings.value?.auto
+  if (!auto?.enabled) {
+    return dispatchGapsNow.value.length ? `off — first ${dispatchGapsNow.value[0]}` : 'off — a click files each report'
+  }
+  return `after each run · up to ${auto.cap} items · ${auto.through ? 'through to the executor' : 'YouTrack only'}`
+})
+
+const openDispatch = (run) => {
+  dispatching.value = run
+}
+
+/* "Change in Properties": the dialog closes and the one editing surface opens */
+function toSettings() {
+  dispatching.value = null
+  dispatchSettingsOpen.value = true
+}
+
+function onDispatchSaved() {
+  dispatchSettingsOpen.value = false
+  toast('Dispatch settings saved')
+}
+
+function onDispatchClosed() {
+  dispatching.value = null
+  loadItems()
+}
+
+/** The failed auto dispatch's Retry: the same pick, through the same idempotent write. */
+async function retryAuto(run) {
+  const picked = dispatchOf(run)?.dispatch?.auto?.picked || []
+  if (!picked.length) return openDispatch(run)
+  try {
+    await dispatchRun(id.value, run.id, picked, workspace.value)
+    toast('Auto dispatch retried — the receipt is on the run')
+  } catch (problem) {
+    toast(problem?.message || 'The retry did not write anything.')
+  }
+  loadItems()
+  loadPanel()
+}
+
 onMounted(() => {
   loadFleet().catch(() => {})
   loadArtifacts(workspace.value).catch(() => {})
@@ -566,7 +696,7 @@ onMounted(() => {
                 </span>
               </div>
               <div class="panel-b">
-                <div class="runs">
+                <div class="runs" :data-items="itemsMode ? '1' : undefined">
                   <div class="run-h">
                     <span>Started</span><span>Result</span><span>Wrote</span><span>Took</span>
                   </div>
@@ -640,9 +770,79 @@ onMounted(() => {
                         </button>
                         <em v-if="wroteByRun.get(run.id).length > 1">+{{ wroteByRun.get(run.id).length - 1 }}</em>
                       </template>
-                      <template v-else>—</template>
+                      <template v-else-if="!cellOf(run).kind">—</template>
+                      <!-- The rule made visible: a valid block draws Dispatch, an empty one
+                           says so, an unreadable one names its line — and a report with
+                           no block draws nothing. -->
+                      <template v-if="cellOf(run).kind === 'dispatch'">
+                        <button class="run-art" type="button" :title="cellOf(run).title" @click.stop="openDispatch(run)">
+                          <span>{{ cellOf(run).label }}</span>
+                        </button>
+                        <em
+                          v-if="cellOf(run).note"
+                          :title="dispatchOf(run)?.dispatch?.auto?.error || cellOf(run).note"
+                        >{{ cellOf(run).note }}</em>
+                        <button
+                          v-if="cellOf(run).retry"
+                          class="run-art"
+                          type="button"
+                          title="Retry the auto dispatch — only the lines that failed are written"
+                          @click.stop="retryAuto(run)"
+                        >
+                          <span>Retry</span>
+                        </button>
+                      </template>
+                      <em v-else-if="cellOf(run).kind" :title="cellOf(run).title">{{ cellOf(run).label }}</em>
                     </span>
                     <span>{{ run.ms === null || run.ms === undefined ? '—' : duration(run.ms) }}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Read-only: one row per dispatched item, stage by stage. The file is
+                 drawn on open; Refresh is the one read that asks YouTrack again. -->
+            <section v-if="itemsMode || record.dispatch" class="panel">
+              <div class="panel-h">
+                <span class="t">Dispatches</span>
+                <span class="pact">
+                  <span class="sm">{{ panel.readAt ? `State read ${clockOf(panel.readAt)}` : 'from dispatches.json' }}</span>
+                  <button
+                    v-if="dispatchedRows.length"
+                    class="btn btn-sm"
+                    type="button"
+                    :disabled="refreshingPanel"
+                    title="Read each issue's State back from YouTrack"
+                    @click="loadPanel({ refresh: true })"
+                  >
+                    {{ refreshingPanel ? 'Reading…' : 'Refresh' }}
+                  </button>
+                </span>
+              </div>
+              <div class="panel-b">
+                <div v-if="panel.error" class="errbar" role="status">
+                  <div>
+                    <b>YouTrack could not be read</b>
+                    <p>{{ panel.error }}</p>
+                  </div>
+                </div>
+                <div class="runs" data-dispatches="1">
+                  <div class="run-h">
+                    <span>Item</span><span>Title</span><span>YouTrack</span>
+                    <span>{{ panelExecutor === 'entity' ? 'Run' : panelExecutor === 'orca' ? 'Server' : 'After' }}</span>
+                  </div>
+                  <div v-if="!dispatchedRows.length" class="runs-empty">
+                    Nothing dispatched yet. A run whose report names its items gets <b>Dispatch</b> in its Wrote cell.
+                  </div>
+                  <div v-for="row in dispatchedRows" :key="row.key" class="run-r">
+                    <span :title="row.entry.parent?.key ? `parent ${row.entry.parent.key}` : ''">
+                      {{ PRIORITY_WORDS[row.line.priority] }} · {{ row.line.id }}
+                    </span>
+                    <span class="why"><span class="why-txt" :title="row.line.title">{{ row.line.title }}</span></span>
+                    <span :title="row.line.error || ''">{{ trackerWord(row.line) }}</span>
+                    <span :title="row.line.executor?.error || row.entry.executor?.error || ''">
+                      {{ panelExecutor === 'orca' ? spawnWord(row.entry) : panelExecutor === 'entity' ? runWord(row.line) : '—' }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -694,6 +894,55 @@ onMounted(() => {
                       </button>
                     </dd>
                   </div>
+                  <!-- Dispatch's four facts, each opening the one sheet that sets them. -->
+                  <template v-if="itemsMode || record.dispatch">
+                    <div class="prop">
+                      <dt>Dispatch</dt>
+                      <dd>
+                        <button class="prop-open" type="button" :disabled="readOnly" @click="dispatchSettingsOpen = true">
+                          {{ kindWord(dispatchSettings) }}
+                          <span class="prop-sub">
+                            {{
+                              dispatchSettings?.confirmedBy
+                                ? `confirmed by ${dispatchSettings.confirmedBy}`
+                                : dispatchSettings?.kind
+                                  ? 'confirmed'
+                                  : 'read the signals and confirm Code or General'
+                            }}
+                          </span>
+                        </button>
+                      </dd>
+                    </div>
+                    <div class="prop">
+                      <dt>Tracker</dt>
+                      <dd class="mono">
+                        <button class="prop-open" type="button" :disabled="readOnly" @click="dispatchSettingsOpen = true">
+                          {{
+                            dispatchSettings?.tracker?.project
+                              ? `issues in ${dispatchSettings.tracker.project} · parent in ${dispatchSettings.tracker.parentProject || '—'}`
+                              : 'not set'
+                          }}
+                        </button>
+                      </dd>
+                    </div>
+                    <div class="prop">
+                      <dt>Executor</dt>
+                      <dd>
+                        <button class="prop-open" type="button" :disabled="readOnly" @click="dispatchSettingsOpen = true">
+                          {{ executorWord(dispatchSettings) }}
+                          <span class="prop-sub">default pick {{ pickWord(dispatchSettings?.pick) }}</span>
+                        </button>
+                      </dd>
+                    </div>
+                    <div class="prop">
+                      <dt>Auto dispatch</dt>
+                      <dd>
+                        <button class="prop-open" type="button" :disabled="readOnly" @click="dispatchSettingsOpen = true">
+                          {{ autoWord }}
+                        </button>
+                      </dd>
+                    </div>
+                  </template>
                   <!-- The trigger's two facts live here now: the clock row said them
                        twice, and a second panel is a second thing to keep in step. -->
                   <div class="prop">
@@ -835,6 +1084,25 @@ onMounted(() => {
       :wrote="deletingRun ? wroteByRun.get(deletingRun.id) || [] : []"
       @close="deletingRun = null"
       @deleted="onRunDeleted"
+    />
+
+    <AutomationDispatchDialog
+      :open="Boolean(dispatching)"
+      :automation="record"
+      :workspace="workspace"
+      :run="dispatching"
+      :read="dispatching ? dispatchOf(dispatching) : null"
+      @settings="toSettings"
+      @dispatched="loadPanel()"
+      @close="onDispatchClosed"
+    />
+
+    <AutomationDispatchSettings
+      :open="dispatchSettingsOpen"
+      :automation="record"
+      :workspace="workspace"
+      @saved="onDispatchSaved"
+      @close="dispatchSettingsOpen = false"
     />
 
     <AutomationDeleteDialog

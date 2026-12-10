@@ -827,6 +827,10 @@ function forget(workspace) {
 module.exports = {
   probe,
   dashboard,
+  /* The one reading of `mcp.json`'s youtrack server: the dispatch write
+     (`write.cjs`) takes its origin and header from here, so the two cannot
+     disagree about where the tracker is or which token it takes. */
+  definitionOf,
   /* The cache, dropped. A test wants a clean read; nothing on the page calls it. */
   forget,
 }

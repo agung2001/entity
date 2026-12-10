@@ -17,7 +17,7 @@
    and `Run now` compose one note (`noteFor`) from one sentence. The run's window
    on the shelf lives there too, because deleting a run asks it in the main
    process (`automations.deleteRun`) and the dialog must list the same files. */
-export { ARTIFACT_RULE, artifactsInRun, noteFor } from '../../electron/automation-firing.mjs'
+export { ARTIFACT_RULE, ITEMS_RULE, artifactsInRun, noteFor } from '../../electron/automation-firing.mjs'
 
 /**
  * Which runs belong to one automation.

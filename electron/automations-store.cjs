@@ -33,7 +33,7 @@ const FILE = 'automations.json'
    every list read and into every log line that prints one. */
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
-const OUTPUTS = ['run_only', 'artifact']
+const OUTPUTS = ['run_only', 'artifact', 'items']
 /* The window a missed firing is still owed inside; `0` is any time. A value not in
    this list is an old or hand-edited file, and it reads as the default 24 h rather
    than as a promise nobody can see. */
@@ -256,6 +256,89 @@ function lastFiringOf(raw) {
 const catchUpOf = (value) => value !== false
 const catchUpWindowOf = (value) => (CATCH_UP_WINDOWS.includes(Number(value)) ? Number(value) : 24)
 
+/*
+ * Dispatch settings (ENTITY-105), set once per automation in Properties → Dispatch
+ * and read back as facts by the Dispatch dialog. Nothing here is a guess:
+ *
+ * - `kind` is the person's answer to "is this code work?" — '' until confirmed.
+ *   Detection only *suggests* (`automation-detect.cjs`); this is what dispatch uses.
+ * - `tracker` names YouTrack project keys. No board, sprint or project is a
+ *   constant in the code: a key is whatever the record says.
+ * - `executor` is where the items go after the tracker: nobody, one entity, or
+ *   orca-board on a server (code only, off by default).
+ * - `pick` is the default selection, as the priorities ticked.
+ * - `auto` is the opt-in that dispatches without the click, capped.
+ */
+const DISPATCH_KINDS = ['code', 'general']
+const EXECUTORS = ['none', 'entity', 'orca']
+const PRIORITIES = ['critical', 'high', 'medium', 'low', 'info']
+const AUTO_CAP = 10
+const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,19}$/
+const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
+
+const projectKeyOf = (value) => {
+  const key = text(value, 20).toUpperCase()
+  return PROJECT_KEY.test(key) ? key : ''
+}
+
+/** The default pick when a person confirms a kind: Critical–Medium for code, High–Medium otherwise. */
+const defaultPick = (kind) => (kind === 'code' ? ['critical', 'high', 'medium'] : ['high', 'medium'])
+
+function dispatchOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const kind = DISPATCH_KINDS.includes(String(raw.kind)) ? String(raw.kind) : ''
+  const executor = raw.executor && typeof raw.executor === 'object' ? raw.executor : {}
+  let type = EXECUTORS.includes(String(executor.type)) ? String(executor.type) : 'none'
+  /* orca-board takes a pull request's worth of work: general work never goes there */
+  if (type === 'orca' && kind !== 'code') type = 'none'
+  const repo = text(executor.repo, 201)
+  const pick = [...new Set((Array.isArray(raw.pick) ? raw.pick : []).map((p) => String(p).toLowerCase()))].filter((p) =>
+    PRIORITIES.includes(p),
+  )
+  const auto = raw.auto && typeof raw.auto === 'object' ? raw.auto : {}
+  const cap = Math.round(Number(auto.cap))
+  return {
+    kind,
+    confirmedBy: text(raw.confirmedBy, 200),
+    confirmedAt: String(raw.confirmedAt || ''),
+    tracker: {
+      project: projectKeyOf(raw.tracker?.project),
+      parentProject: projectKeyOf(raw.tracker?.parentProject),
+    },
+    executor: {
+      type,
+      entity: type === 'entity' ? text(executor.entity, 200) : '',
+      /* the per-automation default server; `ubuntu` until a person names another */
+      server: text(executor.server, 80).replace(/[^A-Za-z0-9_.-]/g, '') || 'ubuntu',
+      repo: REPO.test(repo) ? repo : '',
+    },
+    pick: pick.length ? PRIORITIES.filter((p) => pick.includes(p)) : kind ? defaultPick(kind) : [],
+    auto: {
+      enabled: auto.enabled === true,
+      cap: Number.isInteger(cap) && cap >= 1 && cap <= 50 ? cap : AUTO_CAP,
+      /* YouTrack only unless a person opted in: code going to orca-board without a
+         click is spend on a server */
+      through: auto.through === true,
+    },
+  }
+}
+
+/**
+ * What is still missing before a dispatch can be written without asking — the
+ * facts the dialog reads back. `[]` means a click (or the auto opt-in) can act.
+ */
+function dispatchGaps(dispatch) {
+  const gaps = []
+  if (!dispatch?.kind) gaps.push('confirm Code or General')
+  if (!dispatch?.tracker?.project) gaps.push('name the tracker project')
+  if (!dispatch?.tracker?.parentProject) gaps.push('name the parent project')
+  const executor = dispatch?.executor || {}
+  if (executor.type === 'entity' && !executor.entity) gaps.push('pick the entity that runs the items')
+  if (executor.type === 'orca' && !executor.repo) gaps.push('name the GitHub repository')
+  if (!dispatch?.pick?.length) gaps.push('choose the default pick')
+  return gaps
+}
+
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -278,6 +361,8 @@ function recordOf(raw) {
     model: text(raw.model, 120),
     catchUp: catchUpOf(raw.catchUp),
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
+    /* `null` until a person opens Properties → Dispatch; a file without it loads unchanged */
+    dispatch: dispatchOf(raw.dispatch),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
     /* the run a person deleted had answered a firing; this keeps it answered */
@@ -473,6 +558,7 @@ function create({ workspace, automation, probes } = {}) {
     model: text(automation?.model, 120),
     catchUp: catchUpOf(automation?.catchUp),
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
+    dispatch: null,
     lastRun: null,
     lastFiring: null,
     answeredUntil: '',
@@ -530,6 +616,16 @@ function update({ workspace, id, patch, probes } = {}) {
     record.output = String(patch.output)
   }
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
+  if (patch?.dispatch !== undefined) {
+    const next = patch.dispatch === null ? null : dispatchOf({ ...(record.dispatch || {}), ...patch.dispatch })
+    if (next?.auto.enabled && dispatchGaps(next).length) {
+      throw refusal(`Dispatch cannot run on its own yet — ${dispatchGaps(next).join(', ')}.`, 'invalid')
+    }
+    if (patch.dispatch?.executor?.type === 'orca' && next?.executor.type !== 'orca') {
+      throw refusal('orca-board takes code work only — confirm Code first.', 'invalid')
+    }
+    record.dispatch = next
+  }
   if (patch?.catchUp !== undefined) {
     if (typeof patch.catchUp !== 'boolean') {
       throw refusal('That is not a catch-up answer this automation can hold.', 'invalid')
@@ -755,7 +851,13 @@ module.exports = {
   TOKEN_FILE,
   STATUSES,
   OUTPUTS,
+  PRIORITIES,
+  EXECUTORS,
+  AUTO_CAP,
   ICONS,
+  dispatchOf,
+  dispatchGaps,
+  defaultPick,
   WEBHOOK_EVENTS,
   read,
   create,

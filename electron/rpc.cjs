@@ -66,6 +66,7 @@ const { createTerminal } = require('./terminal-store.cjs')
 const { createRunner } = require('./runner-local.cjs')
 const { createScheduler } = require('./automation-scheduler.cjs')
 const { createRunDeleter } = require('./automation-runs.cjs')
+const { createDispatcher } = require('./automation-dispatch.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -197,10 +198,14 @@ function createRpc({
   /* The scheduler hears every runner event so it can settle the runs it started
      from their own exit line; the window hears them exactly as before. */
   let scheduler = null
+  let dispatcher = null
   const runner = createRunner({
     emit: (event) => {
       emit(event)
       scheduler?.onRunEvent(event)
+      /* an executor run settles its dispatch line; an automation run that opted
+         in dispatches its report on its own (ENTITY-105) */
+      dispatcher?.onRunEvent(event)
     },
   })
   /* Automations fire here, in the process that owns the runner — the desktop
@@ -212,6 +217,9 @@ function createRpc({
   /* Deleting a run asks the runner whether it is still going and reads its log
      through the runner, so it is built beside it (ENTITY-106). */
   const runDeleter = createRunDeleter({ runner })
+  /* Dispatch reads a run's report and writes YouTrack issues, then hands them to
+     an executor through the same runner — so it is built beside it too. */
+  dispatcher = createDispatcher({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
   /* A six-hour poll plus a debounce after the watcher reports a local edit.
      `start` is idempotent, so a dev-server reload does not stack timers. */
   remoteSync.start({ emit })
@@ -604,6 +612,15 @@ function createRpc({
        answer with the whole list, plus what was removed. */
     'automations.deleteRun': (args) => runDeleter.deleteRun(args),
     'automations.clearFailedRuns': (args) => runDeleter.clearFailedRuns(args),
+    /* Dispatch (ENTITY-105). `items` is what each run's report carries — the rule
+       behind `Dispatch N`; `detect` reads the facts behind Code or General;
+       `dispatch` writes the YouTrack parent and issues (the receipt, idempotent
+       per run + item); `dispatches` is the read-only panel, `refresh` reading
+       the issues' State back. */
+    'automations.items': (args) => dispatcher.items(args),
+    'automations.detect': (args) => dispatcher.detect(args),
+    'automations.dispatch': (args) => dispatcher.dispatch(args),
+    'automations.dispatches': (args) => dispatcher.dispatches(args),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),

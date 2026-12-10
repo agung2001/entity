@@ -495,7 +495,25 @@ export const ARTIFACT_RULE =
   'This is an automation run. If it produces a page, write it as **one self-contained HTML file** under the workspace\'s `artifacts/` folder (for example `artifacts/reports/2025-03-12.html`) — the shelf renders Markdown as source, so a `.md` page is unreadable there. One file per run, named so runs sort in order; do not rewrite an older run\'s page.'
 
 /**
+ * What an automation whose Output is *a report with work items* is told on top of
+ * the artifact rule (ENTITY-105). The report is still a page a person reads; the
+ * block inside it is what Entity reads, deterministically, to draw `Dispatch N` —
+ * no model re-reads the HTML. The shape lives here, once, so a member never has to
+ * remember it and the reader (`electron/automation-items.cjs`) checks the same
+ * keys this sentence names.
+ */
+export const ITEMS_RULE = [
+  'This run writes a report with work items. Write the report as described above, and put **one** block inside its HTML, exactly like this:',
+  '<script type="application/json" id="entity-items">{"schema":1,"repo":"owner/name","items":[{"id":"F-1","title":"…","priority":"high","kind":"bug","description":"…","acceptance":"…","location":"src/file.js:42"}]}</script>',
+  'Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); `priority` is one of critical, high, medium, low, info; `id` is unique in the report; `description` and `acceptance` must stand alone as the whole spec for whoever picks the item up; `location` (`path:line`) only for code; `repo` only when the work is in one GitHub repository. A run that finds nothing writes `"items":[]`.',
+].join('\n')
+
+/**
  * The note one record's turn carries — the same for `Run now` and for the clock,
  * because both call this and nothing else composes it.
  */
-export const noteFor = (record) => (record?.output === 'artifact' ? ARTIFACT_RULE : '')
+export const noteFor = (record) => {
+  if (record?.output === 'artifact') return ARTIFACT_RULE
+  if (record?.output === 'items') return `${ARTIFACT_RULE}\n\n${ITEMS_RULE}`
+  return ''
+}

@@ -2023,6 +2023,46 @@
   flex: none;
   pointer-events: auto;
 }
+/* Dispatch (ENTITY-105). A record whose Output is a report with work items says
+   one more thing in its Wrote cell — `Dispatch 9`, `0 items`, `unreadable · l.12`,
+   `auto-dispatched 8 · 2 already filed` — so that column gets the room and may
+   wrap to a second line rather than cut the receipt. */
+.automations-page .runs[data-items] {
+  --rt: 132px minmax(0, 1fr) 220px 72px;
+}
+.automations-page .runs[data-items] .run-r > span.run-wrote-cell {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding: 4px 0;
+}
+/* The Dispatches panel is the same table, one row per dispatched item. Nothing in
+   it is a control: its rows do not lift on hover. */
+.automations-page .runs[data-dispatches] {
+  --rt: 96px minmax(0, 1fr) 128px minmax(72px, 128px);
+}
+.automations-page .runs[data-dispatches] .run-r:hover {
+  background: var(--bg);
+}
+.automations-page .runs[data-dispatches] .run-r > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* a phone keeps the four columns and gives up width, never the receipt's words */
+@media (max-width: 600px) {
+  .automations-page .runs[data-items] {
+    --rt: 96px minmax(0, 1fr) 128px 52px;
+  }
+  .automations-page .runs[data-dispatches] {
+    --rt: 72px minmax(0, 1fr) 96px 64px;
+  }
+}
+/* the receipt: a failed line names its cause in the danger ink */
+.automation-dialog .confirm-list li[data-state='failed'] b,
+.automation-dialog .confirm-list li[data-state='failed'] span {
+  color: var(--danger);
+}
 .automations-page .runs-empty {
   padding: 12px;
   border-top: 1px solid var(--border);

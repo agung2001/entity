@@ -67,7 +67,8 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
 | `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
 | `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
-| `output` | `run_only` or `artifact`. `artifact` adds the artifact rule to the turn's instructions — the member's prompt is never rewritten |
+| `output` | `run_only`, `artifact` or `items`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule — the member's prompt is never rewritten |
+| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project, parentProject }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
@@ -224,6 +225,7 @@ stays (the runs it already started).
 | `<ws>/automations.json` | the records |
 | `<ws>/automations.tokens.json` | `{ schema: 1, tokens: { [id]: "whk_…" } }`, mode `0600` |
 | `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file. The state line carries `automation`, the id of the record that started it |
+| `<ws>/dispatches.json` | the dispatch receipts, one entry per run — see [Dispatch](#dispatch) |
 
 | verb | what it answers |
 | --- | --- |
@@ -237,11 +239,174 @@ stays (the runs it already started).
 | `automations.ran` | the whole list, with `lastRun` stamped (once at the start, again with the run's own exit) |
 | `automations.schedulerStatus` | `{ running, startedAt, lastTickAt, intervalMs, lastError }` — the clock in this process |
 | `automations.deleteRun` | `{ workspace, automation, runId, deleteArtifacts?, artifacts? }` → the whole list, plus `removed: { runIds, artifacts }`. Refuses a run whose log does not carry `automation: <id>` (a chat's run, another record's, a log older than the field), a run still going (`running` — Stop first), and a run id that is not a filename. Removes `<ws>/runs/<runId>.jsonl`; with `deleteArtifacts` it also removes the shelf files `artifactsInRun` derives for that run — the list the dialog showed — and refuses the whole delete if `artifacts` names a file the run did not write or a path that leaves the shelf. `lastRun` follows the newest run that is left |
+| `automations.items` | `{ workspace, automation, runIds }` → `{ runs: { [runId]: { state, items, repo, line, why, artifact, dispatch } } }` — what each run's report carries (`items` · `empty` · `unreadable` · `none`), and the dispatch entry it already has |
+| `automations.detect` | `{ workspace, automation }` → `{ suggest, repo, signals }` — the five Code-or-General signals, read now |
+| `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
+| `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back |
 | `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays |
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
 name answers `conflict`, and a record that could not fire answers `invalid`. Each
 refusal ends with *Nothing was changed.*
+
+## Dispatch
+
+A run's report can name **work**, and Dispatch turns that work into YouTrack issues
+and, when the automation says so, hands them to an executor (ENTITY-105). Three
+layers, each with one job, none depending on the next:
+
+| layer | what it is | where it lives |
+| --- | --- | --- |
+| **items** | what the report names — read deterministically, never by a model | `electron/automation-items.cjs` |
+| **tracker** | YouTrack: one new parent per report, one issue per item, each issue **relates to** the parent | `electron/connectors/youtrack/write.cjs` |
+| **executor** | nobody · one run per item on an entity · orca-board spawn through the local hub | `electron/automation-dispatch.cjs` |
+
+```mermaid
+flowchart LR
+  R["run → HTML report<br/>+ entity-items block"] --> I{"automations.items<br/>(deterministic)"}
+  I -->|"≥ 1 item"| D["Dispatch N<br/>(run row)"]
+  I -->|"0 items"| E["0 items"]
+  I -->|"does not parse"| U["unreadable · l.12"]
+  D --> Y["YouTrack: parent in DEMO<br/>+ issues in ACME, relates to"]
+  Y --> X{"executor"}
+  X -->|"none"| N["issues wait for a person"]
+  X -->|"entity"| EN["one run per item,<br/>queued per entity"]
+  X -->|"orca"| O["POST hub/&lt;server&gt;/spawn<br/>{parent, repo}"]
+```
+
+### When Dispatch appears
+
+1. **Output says it.** The third option, *Write a report with work items*
+   (`output: 'items'`), adds `ITEMS_RULE` to the run's instructions through the same
+   `noteFor` the clock and `Run now` share — the artifact rule plus one sentence that
+   asks for this block inside the HTML:
+
+   ```html
+   <script type="application/json" id="entity-items">
+   {"schema":1,"repo":"acme/storefront","items":[{"id":"F-1","title":"…","priority":"high","kind":"bug",
+     "description":"…","acceptance":"…","location":"src/cart.js:42"}]}
+   </script>
+   ```
+
+2. **The run writes the work.** The AI decides *what the work is*, never whether a
+   button is drawn.
+3. **Entity reads the report the run wrote** — the HTML files `artifactsInRun`
+   derives for that run, newest first — and answers one of four states:
+
+| the report carries | the run row's Wrote cell |
+| --- | --- |
+| a valid block with ≥ 1 item | **`Dispatch N`** |
+| a valid block with 0 items | `0 items` |
+| a block that does not parse or check | `unreadable · l.12` — the line of the report file the parser stopped on (a shape error names the item: `item 3 has no acceptance`, `two items share the id F-2`) |
+| no block, no report, a run still going, or Output is not *items* | nothing |
+
+The reader refuses rather than cuts: 100 items, a 256 KB block and per-field limits
+(title 240, description 8 000, acceptance 4 000 characters) are ceilings; a priority
+off `critical · high · medium · low · info`, a schema other than `1` or a `repo` that
+is not `owner/name` is `unreadable` with the reason. A raw `</script>` inside a
+string ends the element, as a browser would — the rule asks for `</script>`.
+
+### Code or general
+
+A separate fact from whether Dispatch appears: it only decides where the items go.
+**Properties → Dispatch** reads five signals in the main process
+(`automations.detect`, `electron/automation-detect.cjs`) and prints them as facts:
+
+| # | signal | how |
+| --- | --- | --- |
+| 1 | the last report's block names a `repo` | `entity-items.repo` |
+| 2 | the prompt mentions `@orca:<project>` | `orca repo list` (only while the Orca connector is on) → path → `git remote get-url origin` |
+| 3 | the prompt names an absolute path in a git work tree | `git -C <path> rev-parse --is-inside-work-tree` → origin |
+| 4 | the entity's `dir` is a git work tree | the same check |
+| 5 | the items carry `path:line` locations | a count, never decisive |
+
+Any of 1–4 resolving to a GitHub origin **suggests Code** with the repository
+prefilled; otherwise General, and orca-board is not offered. Every git call has a 5 s
+timeout; a missing `git` or `orca` is a signal that says so. The suggestion is never
+applied: the person flips `Code | General` and the stored `dispatch.kind` is what
+dispatch uses. A suggestion that differs from the stored answer is said, not applied.
+
+### The settings, and the dialog
+
+Set once in Properties → Dispatch and read back by the dialog as facts with
+*Change in Properties*: kind, **tracker project** (the issues) and **parent project**
+(the parent), executor, and the **default pick** — Critical–Medium for code,
+High–Medium for general. No board, sprint or project key is a constant in the code;
+the keys are the record's.
+
+The **Dispatch dialog** ticks the default pick, lists every item (priority · id ·
+title · kind · location), and says in one sentence what the click writes —
+`Creates 1 parent in DEMO + 9 issues in ACME, then starts 9 runs on writer, one at a
+time.` After the click it is the **receipt**: one line per write (`DEMO-1`,
+`ACME-14`, `run on writer · queued`, `job #12`), a failed line names its cause, and
+**Retry failed lines** writes only those.
+
+### What is written
+
+| step | REST call | notes |
+| --- | --- | --- |
+| the parent | `POST /api/issues` in the parent project | `<automation name> — <run date>`; one per report, created once |
+| each item | `POST /api/issues` in the tracker project | summary = title; description = description + **Acceptance** + location + where it came from |
+| the link | `POST /api/commands` `relates to <parent>` | the shape orca-board reads |
+| the priority | `POST /api/commands` `Priority <value>` | critical → Critical, high → Major, medium → Normal, low/info → Minor. Best-effort: a tracker whose Priority holds other names keeps the issue, and the line says `priority not set` |
+
+The base URL and the token are the YouTrack connector's own (`<ws>/mcp.json`'s
+`youtrack` server: the REST origin of its `url`, its `Authorization` header). No
+reply, error or log line carries the token. Nothing here sets `tutorial-video`, a
+state, a comment or an assignee.
+
+### `<ws>/dispatches.json` — the receipt and the idempotence
+
+`{ schema: 1, dispatches: [...] }`, one entry per run, `id: "<automation>:<runId>"`:
+`parent { key, title, error }`, `order`, `items { [itemId]: { key, linked,
+fingerprint, already, error, state, resolved, executor } }`, the orca `executor`
+`{ server, repo, job, state, error }`, and `auto`. Every write is saved the moment it
+lands, so a refusal or a crash halfway leaves a file that says which lines exist:
+
+- a retry **never duplicates** — a line with a key is skipped, a filed issue whose
+  link failed retries only the link, a parent is created once;
+- a **failed line retries alone**;
+- a file that does not parse is refused, never read as empty (an empty receipt is
+  how one click files everything twice).
+
+### Executors
+
+| executor | what happens | the Dispatches panel's last column |
+| --- | --- | --- |
+| `none` | the issues wait for a person | — |
+| `entity` | one run per filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait | **Run** — `queued · running · ok · failed` |
+| `orca` (code only, **off by default**) | one `POST http://127.0.0.1:17767/api/hub/<server>/spawn` per parent, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`; the server defaults to `ubuntu` per automation. A hub that does not answer is a line: *The orca-board hub is not answering on 127.0.0.1:17767 — start the local board, then Retry.* | **Server** — `spawned · job #12` |
+
+orca-board clusters the issues itself (`autoSpawn`). An executor run is not this
+automation's run (it carries no `automation` id), so it never lands in Runs and never
+auto-dispatches.
+
+### Auto dispatch
+
+**Properties → Dispatch → Dispatch automatically after each run** — drawn disabled
+until kind, tracker project, parent project, executor and default pick are answered,
+with the missing fact named. It is the same write minus the click, heard in the main
+process on the run's exit (`dispatcher.onRunEvent`, fed every runner event beside the
+scheduler), so it follows `Run now`, a catch-up and a clock firing alike:
+
+- the **default pick** chooses the items;
+- **never the same work twice across runs**: an item whose fingerprint (title +
+  location for code, title + kind otherwise) already has a filed, linked and
+  unresolved issue from an earlier run is linked to it (`already ACME-160`) and not
+  filed. *Resolved* is what the panel's last **Refresh** read from YouTrack;
+- **a cap, then a person**: more fresh items than the cap (default **10**) writes
+  nothing and the row says `Dispatch 23 · 23 over the auto limit of 10`;
+- **never on an unreadable block**;
+- **YouTrack only** by default; *Go through to the executor* is a second opt-in;
+- the row says `auto-dispatched 8 · 2 already filed`, or `auto-dispatch failed ·
+  Retry` — a failure is never retried on its own and never blocks the next run.
+
+### The Dispatches panel
+
+Read-only, on the record page under Runs: one row per dispatched item — `Item ·
+Title · YouTrack · Run | Server`. It draws `dispatches.json` on open (no network);
+**Refresh** is the one read that asks YouTrack for each issue's State
+(`GET /api/issues?query=issue id: …`).
 
 ## Use cases
 
@@ -352,6 +517,13 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | the trigger model, the preview sentence, Next firings, the month grid | works — all derived from one trigger by `electron/automation-firing.mjs`, in the record's own zone |
 | a trigger that fires once on a date | works — fires once (on time or caught up), then reads `done`; a past date is refused at save |
 | deleting a run, and clearing failed runs | works — from the record page's Runs panel; the artifact goes only when ticked |
+| Output *Write a report with work items*, and `Dispatch N` / `0 items` / `unreadable · l.N` on the run row | works — read deterministically from the report the run wrote |
+| Dispatch to YouTrack (parent + issues, relates to), the receipt, retry of failed lines | works — idempotent per run + item in `dispatches.json` |
+| Code or General detection and the Dispatch settings | works — five signals, a person confirms |
+| executor: an entity (one run per item, queued) · orca-board (hub spawn, off by default) | works — orca-board needs the local hub running |
+| auto dispatch after a run | works — opt-in, capped at 10, fingerprint de-duplication, YouTrack only unless opted through |
+| the local review loop (orca-board readiness, `Resume review loop`), PR status read-back, issue links in the panel | **not implemented** — ENTITY-105 phase 3 |
+| placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |
 | a retention rule (keep the last N runs) | not implemented — `automations.deleteRun` is its primitive (ENTITY-101 #17) |
 | webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
 | a schedule firing on its own | works — the main-process scheduler ticks every 30 s, catches a missed firing up once inside its window, and never starts a second run of an automation still going |
@@ -372,6 +544,8 @@ one-click start**; a schedule fires on its own.
 - **What a run wrote is a time window, not a recorded list.** `Also delete what it
   wrote` removes the shelf files modified inside the run's window — the same files the
   run dialog lists — because the log records the process, not the files.
+- **A dispatch reads the report by the run's time window**, like `Wrote`: two reports written inside one run's window are read newest first, and the first with a block is the report. A run does not stamp the artifact it wrote yet.
+- **Resolved is what Refresh last read.** Auto dispatch's de-duplication treats an issue as unresolved until the panel's Refresh read it resolved.
 - **One trigger per record.** Two reasons to run are two automations.
 - **Names are unique**, case-insensitively: the rotate confirmation types the name back.
 - **Five deliveries, seven days.** The panel is a window on the recent past, not an audit
