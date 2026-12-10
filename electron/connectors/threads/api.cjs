@@ -17,7 +17,13 @@
  * The mention and the tab read the same `sumMetrics()`/`rates()`, so their totals
  * cannot disagree.
  */
-const GRAPH = 'https://graph.threads.net/v1.0'
+/* `ENTITY_THREADS_ORIGIN` points every Threads call — the reads, the publish, the
+   token's identity read and its refresh (`oauth-providers.cjs`) — at another host.
+   It exists for one reason: a manual pass against `tests/support/fake-threads-server.cjs`,
+   so a scheduled post can be clicked through without speaking to Meta. Unset, it is
+   Meta's own host. */
+const ORIGIN = String(process.env.ENTITY_THREADS_ORIGIN || 'https://graph.threads.net').replace(/\/+$/, '')
+const GRAPH = `${ORIGIN}/v1.0`
 const SITE = 'https://www.threads.net'
 const FETCH_TIMEOUT_MS = 20_000
 /* The reference implementation stops recursing at five: a Threads reply tree is a

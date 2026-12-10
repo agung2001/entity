@@ -1193,6 +1193,13 @@
   border-color: var(--border-strong);
   background: var(--surface);
 }
+/* a choice drawn with its reason but not pickable (a Threads account that cannot post) */
+.automation-dialog .radio:disabled {
+  cursor: not-allowed;
+  background: var(--bg);
+  border-color: var(--border);
+  opacity: 0.62;
+}
 .automation-dialog .radio[aria-checked='true'] {
   border-color: var(--field-edge);
   background: var(--surface);
@@ -2086,6 +2093,19 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+/* The Outbox (ENTITY-107) is the Next-firings row grammar, one row per draft: the
+   post's words are quoted in full — a draft cut at a height is a draft nobody can
+   approve — and its verbs sit under the last part. */
+.automations-page .trgrow .prompt-retry-quote {
+  max-height: none;
+  margin: 8px 0 2px;
+}
+.automations-page .trgrow .danger-row {
+  margin-top: 8px;
+}
+.automations-page .trgrow .confirm-error {
+  margin: 8px 0 0;
 }
 
 /* ── the month ────────────────────────────────────────────────────────── */

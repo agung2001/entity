@@ -67,7 +67,8 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
 | `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
 | `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
-| `output` | `run_only`, `artifact` or `items`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule — the member's prompt is never rewritten |
+| `output` | `run_only`, `artifact`, `items` or `post`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule — the member's prompt is never rewritten |
+| `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
 | `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project, parentProject }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
@@ -226,6 +227,7 @@ stays (the runs it already started).
 | `<ws>/automations.tokens.json` | `{ schema: 1, tokens: { [id]: "whk_…" } }`, mode `0600` |
 | `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file. The state line carries `automation`, the id of the record that started it |
 | `<ws>/dispatches.json` | the dispatch receipts, one entry per run — see [Dispatch](#dispatch) |
+| `<ws>/outbox.json` | the Threads drafts, one entry per run — see [Post to Threads](#post-to-threads) |
 
 | verb | what it answers |
 | --- | --- |
@@ -243,6 +245,11 @@ stays (the runs it already started).
 | `automations.detect` | `{ workspace, automation }` → `{ suggest, repo, signals }` — the five Code-or-General signals, read now |
 | `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
 | `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back |
+| `automations.postAccounts` | `{ workspace }` → `{ accounts: [{ account, canPost, why }] }` — the connected Threads accounts, and why one cannot post |
+| `automations.outbox` | `{ workspace, automation, runIds }` → `{ drafts, runs: { [runId]: { state, posts, part, count, line, why, draft } }, cap }` — the Outbox panel and the run rows (`draft` · `over` · `unreadable` · `none`). A read never publishes |
+| `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
+| `automations.publishDraft` | `{ workspace, automation, runId, confirm? }` → the entry — **Publish** and **Retry**. Refused with code `confirm` for a stale draft or a repeat until `confirm: true`; resumes a kept container instead of creating one |
+| `automations.discardDraft` | `{ workspace, automation, runId }` → the entry. Refused for a draft already posted |
 | `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays |
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
@@ -408,6 +415,125 @@ Title · YouTrack · Run | Server`. It draws `dispatches.json` on open (no netwo
 **Refresh** is the one read that asks YouTrack for each issue's State
 (`GET /api/issues?query=issue id: …`).
 
+## Post to Threads
+
+A scheduled automation that **posts to Threads** (ENTITY-107): the run writes the
+post, and Entity publishes it through the connector's own `publish.cjs` — after a
+person presses Publish, or on its own only when the record says so. The pattern is
+Dispatch's: an Output that states the intent, a block the run writes, a
+deterministic reader, a receipt file, and an opt-in automatic mode with guards.
+
+```mermaid
+flowchart LR
+  R["run → HTML page<br/>+ entity-post block"] --> P{"automation-post.cjs<br/>check() on every part"}
+  P -->|"valid"| O["outbox.json<br/>waiting"]
+  P -->|"a part over 500"| V["over · part 2 · 612/500"]
+  P -->|"does not parse"| U["unreadable · l.12"]
+  O -->|"Publish (a button)"| T["publish.cjs"]
+  O -->|"mode: auto, guards pass"| T
+  O -->|"mode: auto, a guard refuses"| W["waits, with the reason"]
+  T --> D["posted · permalink"]
+  T --> F["failed · reason → Retry<br/>(the container is resumed)"]
+```
+
+### The Output, and the rule
+
+*Post to Threads* is the fourth Output. The dialog lists the Threads accounts this
+machine holds (`automations.postAccounts`): one that cannot publish — no token here,
+`needs sign-in`, or a workspace whose Threads tier is *Read posts* (the `full` tier is
+the one with `threads_content_publish`) — is drawn with that reason and cannot be
+picked. Under it, **Before it posts**: *Review first* (the default) or *Publish
+automatically*. `noteFor` adds `POST_RULE` after the artifact rule:
+
+```html
+<script type="application/json" id="entity-post">
+{"schema":1,"posts":[{"text":"Launch day — the notes are up."},{"text":"What changed, in three lines…"}]}
+</script>
+```
+
+inside a short HTML page that says *why this post* (the sources, the angle). Several
+entries are a **chain**: part 2 is posted as a reply to part 1, at most **5** parts. The
+rule tells the run not to post — it has nothing to post with.
+
+### The reader
+
+`electron/automation-post.cjs` reads the page the run wrote (the same report rule as
+the work items: the run's HTML files, newest first) and runs **every part through
+`check()`** from `publish.cjs`, the function the publish itself runs:
+
+| the page carries | the run row's Wrote cell |
+| --- | --- |
+| a valid block | the Outbox outcome below |
+| a part over 500 characters | `over · part 2 · 612/500` — refused with the count, never cut |
+| a block that does not parse or check (an empty part, more than 5, schema ≠ 1) | `unreadable · l.12`, the why on hover |
+| no block, no page, a run still going | nothing |
+
+### The Outbox — `<ws>/outbox.json`
+
+`{ schema: 1, drafts: [...] }`, one entry per run, `id: "<automation>:<runId>"`:
+`account`, `state` (`waiting` · `publishing` · `published` · `failed` · `discarded`),
+`parts [{ text, id, url, containerId, postedAt, error }]`, `refused { reason, why }`,
+`auto`, `edited`, `by`. The entry is written when the run's exit is heard (or, after a
+restart, on the next read — and then it waits for a person whatever the mode says).
+The record page draws it as the **Outbox** panel under Runs.
+
+| run row | Outbox panel | meaning |
+| --- | --- | --- |
+| `waiting for review` | the chain, each part `132 / 500`, **Publish · Edit… · Discard** | the default |
+| `waiting for review · stale` | the same, and Publish asks once | the automation has run again since — derived on every read, never stored |
+| `refused · duplicate` · `waiting for review · over the daily cap` | the same, with the reason | the automatic path declined it |
+| `posted` + **permalink** | each part's permalink | |
+| `failed · <Meta's reason>` + **Retry** | `container kept for Retry` | |
+| `discarded` | — | nothing was posted |
+
+- **Publish is a button**, and the panel is the read-back: the account, every part in
+  full and its count. **Edit…** is the one place the words are a field
+  (`automations.editDraft`, every part through `check()` again) and it posts nothing.
+- **A retry never double-posts.** A part with a post id is never sent again; a publish
+  that failed after Meta created the container keeps `containerId`, and Retry finishes
+  *that* container with `publishContainer`. A draft any part of which reached Meta
+  cannot be edited.
+- A publish that died with its process (`publishing` with no process publishing it)
+  reads `failed — the publish was interrupted`, and Retry resumes from the part that
+  did not post.
+- A file that does not parse is refused, never read as empty.
+
+### Publish automatically
+
+`post.mode: 'auto'`, off by default, chosen in the dialog with one sentence naming the
+account and both guards. It is the same `publishEntry` minus the click, heard in the
+main process on the run's exit (`outbox.onRunEvent`, beside the dispatcher), so it
+follows `Run now`, a catch-up and a clock firing alike. Attempted **once per draft**;
+four guards, all deterministic, each landing the draft back in the Outbox with its
+reason instead of posting:
+
+| guard | rule |
+| --- | --- |
+| **duplicate** | a part whose text (case and spacing folded) matches a post this automation published in the last **7 days** → `refused · duplicate`. A person can still post it, after one ask |
+| **cap** | at most **3** automatic posts per account in 24 hours, in this workspace (`AUTO_POST_CAP`) → falls back to review |
+| **account** | the account cannot publish now (re-read at the moment of posting) |
+| **run** | the run did not finish ok |
+
+An invalid draft (`over`, `unreadable`) never reaches the Outbox, so it is never posted.
+
+### The rule this keeps
+
+`docs/connectors/threads.md`: *the one write lives in `publish.cjs` and is reached by a
+button, never by a mention.* An automation adds exactly one door, and it is on the
+record: `publishDraft` (a person's Publish or Retry — the renderer's only caller is the
+Outbox panel) and `autoPublish` (only when `post.mode === 'auto'`). A read never
+publishes, no call-table verb reaches the auto path, and a prompt or a mention cannot
+change the mode — `npm test` (`automation-outbox`) pins all of it.
+
+### A manual pass without Meta
+
+`ENTITY_THREADS_ORIGIN` points every Threads call — reads, the post, the token's
+identity read and its refresh — at another host. `tests/support/fake-threads-server.cjs`
+is that host: `node tests/support/fake-threads-server.cjs 18766 avery`, start the app
+with `ENTITY_THREADS_ORIGIN=http://127.0.0.1:18766`, paste any token on the Threads
+connector page, and posts land there (`GET /__posts` lists them; `POST
+/__fail?publish=1` fails the next publish after its container exists).
+
 ## Use cases
 
 The six starting points are the six jobs people already do by hand. Each one is a
@@ -524,6 +650,10 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | auto dispatch after a run | works — opt-in, capped at 10, fingerprint de-duplication, YouTrack only unless opted through |
 | the local review loop (orca-board readiness, `Resume review loop`), PR status read-back, issue links in the panel | **not implemented** — ENTITY-105 phase 3 |
 | placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |
+| Output *Post to Threads*: the post rule, the deterministic reader, the Outbox (Publish · Edit · Discard · Retry), run-row outcomes | works — every part checked by `publish.cjs`'s `check()`; a retry resumes a kept container |
+| publish automatically | works — opt-in per record, 7-day duplicate guard, 3 automatic posts per account in 24 h, fallback to the Outbox with the reason |
+| the month view showing what was posted or is waiting | not implemented — the month still shows firings only (ENTITY-107's content calendar) |
+| the daily cap as a workspace setting | not implemented — a constant (`AUTO_POST_CAP = 3`) |
 | a retention rule (keep the last N runs) | not implemented — `automations.deleteRun` is its primitive (ENTITY-101 #17) |
 | webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
 | a schedule firing on its own | works — the main-process scheduler ticks every 30 s, catches a missed firing up once inside its window, and never starts a second run of an automation still going |
@@ -545,6 +675,8 @@ one-click start**; a schedule fires on its own.
   wrote` removes the shelf files modified inside the run's window — the same files the
   run dialog lists — because the log records the process, not the files.
 - **A dispatch reads the report by the run's time window**, like `Wrote`: two reports written inside one run's window are read newest first, and the first with a block is the report. A run does not stamp the artifact it wrote yet.
+- **A post's day is 24 hours, not a calendar day**: the cap counts automatic posts whose first part went out in the last 24 hours.
+- **A publish that dies between Meta's answer and the file write** can leave a container this app never recorded; Retry then creates a new one. The window is one request long.
 - **Resolved is what Refresh last read.** Auto dispatch's de-duplication treats an issue as unresolved until the panel's Refresh read it resolved.
 - **One trigger per record.** Two reasons to run are two automations.
 - **Names are unique**, case-insensitively: the rotate confirmation types the name back.

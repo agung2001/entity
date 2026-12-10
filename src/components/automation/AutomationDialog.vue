@@ -40,7 +40,8 @@ import {
   timeZoneName,
   WEEKDAYS,
 } from '@/lib/schedule'
-import { entityChoices } from '@/stores/automations'
+import { entityChoices, loadPostAccounts } from '@/stores/automations'
+import { autoSentence } from '@/lib/outbox'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
@@ -95,6 +96,9 @@ const form = reactive({
     date: seed?.trigger?.days?.kind === 'once' ? seed.trigger.days.date : '',
   },
   events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
+  /* Post to Threads (ENTITY-107): the account it posts as, and whether a person
+     reviews each draft first. Review is the default; auto is a choice made here. */
+  post: { account: seed?.post?.account || '', mode: seed?.post?.mode === 'auto' ? 'auto' : 'review' },
 })
 
 const errors = reactive({ name: '', entity: '', prompt: '', time: '' })
@@ -149,12 +153,43 @@ const trigger = computed(() =>
     : scheduleTrigger.value,
 )
 
+/* The connected Threads accounts, read when the Output first becomes a post: which
+   can publish is the main process's answer (token, sign-in, the workspace's tier),
+   and an account that cannot is drawn with its reason but cannot be picked. */
+const postAccounts = ref(null)
+const postAccountsError = ref('')
+watch(
+  () => form.output,
+  async (output) => {
+    if (output !== 'post' || postAccounts.value) return
+    try {
+      postAccounts.value = (await loadPostAccounts(props.workspace))?.accounts || []
+      postAccountsError.value = ''
+    } catch (problem) {
+      postAccounts.value = []
+      postAccountsError.value = problem?.message || 'The Threads accounts could not be read.'
+    }
+    /* one account that can post is not a choice; anything else is the person's */
+    const usable = postAccounts.value.filter((row) => row.canPost)
+    if (!form.post.account && usable.length === 1) form.post.account = usable[0].account
+  },
+  { immediate: true },
+)
+const postReady = computed(
+  () =>
+    form.output !== 'post' ||
+    Boolean(postAccounts.value?.some((row) => row.account === form.post.account && row.canPost)) ||
+    /* an edit keeps the account it saved while the list is still being read */
+    (editing.value && postAccounts.value === null && form.post.account === seed?.post?.account),
+)
+
 const nameOk = computed(() => Boolean(name.value) && name.value.length <= NAME_MAX && !duplicate.value)
 const complete = computed(
   () =>
     nameOk.value &&
     Boolean(form.entity) &&
     Boolean(form.prompt.trim()) &&
+    postReady.value &&
     (form.kind === 'webhook' || canFire(scheduleTrigger.value)),
 )
 
@@ -272,6 +307,8 @@ const dirty = computed(() => {
       form.entity !== seed.entity ||
       form.prompt !== seed.prompt ||
       form.output !== seed.output ||
+      form.post.account !== (seed.post?.account || '') ||
+      form.post.mode !== (seed.post?.mode || 'review') ||
       form.icon !== seed.icon ||
       form.model !== (seed.model || '') ||
       form.machine !== (seed.machine || 'local') ||
@@ -318,6 +355,8 @@ async function submit() {
       entity: form.entity,
       prompt: form.prompt,
       output: form.output,
+      /* kept when the Output moves away, so switching back restores the account */
+      ...(form.post.account ? { post: { account: form.post.account, mode: form.post.mode } } : {}),
       catchUp: form.catchUp,
       catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
@@ -699,6 +738,89 @@ onMounted(() =>
                 </span>
               </span>
             </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.output === 'post' ? 'true' : 'false'"
+              @click="form.output = 'post'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Post to Threads</b>
+                <span>
+                  The run writes the post (or a short chain) into its page; Entity checks every part and publishes it —
+                  the model never does.
+                </span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Post to Threads: the account, then who presses Publish. An account that
+             cannot publish is drawn with its reason and is not pickable. -->
+        <div v-if="form.output === 'post'" class="fld">
+          <label>Post as</label>
+          <p v-if="postAccounts === null" class="under-card">Reading the Threads accounts on this machine…</p>
+          <p v-else-if="postAccountsError" class="under-card">{{ postAccountsError }}</p>
+          <p v-else-if="!postAccounts.length" class="under-card">
+            No Threads account on this machine yet — add one on the Threads connector page, then come back.
+          </p>
+          <div v-else class="radios" role="radiogroup" aria-label="Post as">
+            <button
+              v-for="row in postAccounts"
+              :key="row.account"
+              class="radio"
+              type="button"
+              role="radio"
+              :disabled="!row.canPost"
+              :aria-checked="form.post.account === row.account ? 'true' : 'false'"
+              @click="form.post.account = row.account"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>@{{ row.account }}</b>
+                <span>{{ row.canPost ? 'Can post — threads_content_publish' : `Cannot post: ${row.why}` }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <div v-if="form.output === 'post'" class="fld">
+          <label>Before it posts</label>
+          <div class="radios" role="radiogroup" aria-label="Before it posts">
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.post.mode === 'review' ? 'true' : 'false'"
+              @click="form.post.mode = 'review'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Review first</b>
+                <span>Each draft waits in the Outbox on this automation's page. Publish is a button.</span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.post.mode === 'auto' ? 'true' : 'false'"
+              @click="form.post.mode = 'auto'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Publish automatically</b>
+                <span>Entity posts right after a run that finishes ok, through the same publish.</span>
+              </span>
+            </button>
+          </div>
+          <div v-if="form.post.mode === 'auto'" class="cx-said">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+              <path d="M8 2.2l5.6 10H2.4z" />
+              <path d="M8 6.6v2.6M8 10.9v.1" />
+            </svg>
+            <p><b>No review.</b> {{ autoSentence(form.post.account) }}</p>
           </div>
         </div>
 

@@ -33,7 +33,7 @@ const FILE = 'automations.json'
    every list read and into every log line that prints one. */
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
-const OUTPUTS = ['run_only', 'artifact', 'items']
+const OUTPUTS = ['run_only', 'artifact', 'items', 'post']
 /* The window a missed firing is still owed inside; `0` is any time. A value not in
    this list is an old or hand-edited file, and it reads as the default 24 h rather
    than as a promise nobody can see. */
@@ -339,6 +339,23 @@ function dispatchGaps(dispatch) {
   return gaps
 }
 
+/*
+ * Post to Threads (ENTITY-107): which account a run's post goes out as, and
+ * whether a person reviews it first. `review` is the default and the only answer
+ * a record without the field has; `auto` is the record's explicit opt-in, and the
+ * one way a post reaches Threads without a click (`automation-outbox.cjs`).
+ * Whether the account can publish is read when it is used, never stored: a token
+ * re-pasted with a narrower tier must stop the next post, not the next edit.
+ */
+const POST_MODES = ['review', 'auto']
+
+function postOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const account = text(raw.account, 80).replace(/^@/, '')
+  if (!account) return null
+  return { account, mode: POST_MODES.includes(String(raw.mode)) ? String(raw.mode) : 'review' }
+}
+
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -363,6 +380,8 @@ function recordOf(raw) {
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     /* `null` until a person opens Properties → Dispatch; a file without it loads unchanged */
     dispatch: dispatchOf(raw.dispatch),
+    /* `null` unless the Output is (or was) Post to Threads; a file without it loads unchanged */
+    post: postOf(raw.post),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
     /* the run a person deleted had answered a firing; this keeps it answered */
@@ -541,6 +560,9 @@ function create({ workspace, automation, probes } = {}) {
   const trigger = triggerOf(automation?.trigger)
   if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
   refusePast(trigger, null)
+  const output = OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
+  const post = postOf(automation?.post)
+  if (output === 'post' && !post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
 
   const id = newId()
   const record = {
@@ -548,7 +570,7 @@ function create({ workspace, automation, probes } = {}) {
     name,
     entity,
     prompt,
-    output: OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only',
+    output,
     icon: iconOf(automation?.icon),
     trigger,
     status: 'active',
@@ -559,6 +581,7 @@ function create({ workspace, automation, probes } = {}) {
     catchUp: catchUpOf(automation?.catchUp),
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     dispatch: null,
+    post,
     lastRun: null,
     lastFiring: null,
     answeredUntil: '',
@@ -615,6 +638,11 @@ function update({ workspace, id, patch, probes } = {}) {
     if (!OUTPUTS.includes(String(patch.output))) throw refusal('That is not an output this automation can write.', 'invalid')
     record.output = String(patch.output)
   }
+  if (patch?.post !== undefined) {
+    if (patch.post !== null && !postOf(patch.post)) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+    record.post = postOf(patch.post)
+  }
+  if (record.output === 'post' && !record.post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
   if (patch?.dispatch !== undefined) {
     const next = patch.dispatch === null ? null : dispatchOf({ ...(record.dispatch || {}), ...patch.dispatch })
@@ -857,6 +885,8 @@ module.exports = {
   ICONS,
   dispatchOf,
   dispatchGaps,
+  POST_MODES,
+  postOf,
   defaultPick,
   WEBHOOK_EVENTS,
   read,

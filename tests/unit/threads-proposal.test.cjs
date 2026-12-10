@@ -89,8 +89,15 @@ test('`publish.cjs` is called from exactly one place in the main process', () =>
     }
   }
   /* The connector's own call table declares the Dashboard verbs; the chat route is
-     the second. Anything else is a third way to post. */
-  assert.deepEqual(hits, [], `a top-level module reaches a connector's publish: ${hits.join(', ')}`)
+     the second. The automations' Outbox (ENTITY-107) is the one top-level door —
+     a person's Publish, or the record's own auto setting — and the post reader
+     beside it imports `check()` only; `automation-outbox.test.cjs` pins both.
+     Anything else is another way to post. */
+  assert.deepEqual(
+    hits.sort(),
+    ['automation-outbox.cjs', 'automation-post.cjs'],
+    `a top-level module reaches a connector's publish: ${hits.join(', ')}`,
+  )
   /* Exactly the connector's own call table — the only file that may reach the
      publish verbs — and nothing at the top level. */
   assert.deepEqual(owners.sort(), ['threads/connector.cjs'])

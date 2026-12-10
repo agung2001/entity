@@ -42,7 +42,8 @@ empty table.
 
 **Every read is a `GET`.** Nothing in this file posts, replies or deletes, and that is
 still true: the one write lives in `publish.cjs` and is reached by a button, never by a
-mention (see below). The browser-cookie path a separate cron uses to comment as an
+mention (see below) — or, for an automation, by the record's own explicit *Publish
+automatically* setting (see [From an automation](#from-an-automation)). The browser-cookie path a separate cron uses to comment as an
 account stays deliberately absent — a write made with somebody's stolen session is a
 message in their name.
 
@@ -93,6 +94,35 @@ The 500-character limit is checked before the request, and the dialog's counter 
 *before* a round trip. Publishing needs `threads_content_publish`: an account added with
 just `threads_basic` reads fine and is refused by the button, which is what the scope
 tier on the accounts card is for.
+
+## From an automation
+
+An automation whose Output is **Post to Threads** (ENTITY-107) is the second door to
+`publish.cjs`, and it keeps the rule above: the run **writes** the post — an
+`entity-post` block in the page it produces — and never calls the API. Entity reads the
+block by rule, runs every part through `check()`, and the draft waits in the record's
+**Outbox**, where Publish is a button. The only way a post goes out without a click is
+the record's own `post.mode: 'auto'`, chosen in the automation's dialog with one
+sentence naming the account, and even then a duplicate, a fourth automatic post in 24
+hours, an account that cannot publish or a failed run sends the draft back to the
+Outbox with its reason. A chain posts part 2 as a reply to part 1. A publish that
+failed after its container exists keeps the container id, and Retry finishes that
+container (`publishContainer`) instead of creating a second post. No mention, prompt or
+read reaches this path; `tests/unit/automation-outbox.test.cjs` pins the callers. The
+whole contract is in [Automations → Post to Threads](../automations.md#post-to-threads).
+
+Which accounts can post is read, not stored: a row that is `connected`, holds a token
+here, and a workspace whose tier is *Read and post* (`threads_content_publish`). An
+account that cannot is listed in the dialog with the reason and cannot be picked.
+
+### Testing without Meta
+
+`ENTITY_THREADS_ORIGIN` (unset: `https://graph.threads.net`) points every call in this
+folder, and the token's identity read, exchange and refresh in `oauth-providers.cjs`,
+at another host. It exists for `tests/support/fake-threads-server.cjs` — a fake Graph
+API that accepts any pasted token as the account it was started with
+(`node tests/support/fake-threads-server.cjs 18766 avery`). Never set it on a profile
+that holds a real token: the token would be sent to that host.
 
 ## The token
 

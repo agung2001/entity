@@ -67,6 +67,7 @@ const { createRunner } = require('./runner-local.cjs')
 const { createScheduler } = require('./automation-scheduler.cjs')
 const { createRunDeleter } = require('./automation-runs.cjs')
 const { createDispatcher } = require('./automation-dispatch.cjs')
+const { createOutbox } = require('./automation-outbox.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -199,6 +200,7 @@ function createRpc({
      from their own exit line; the window hears them exactly as before. */
   let scheduler = null
   let dispatcher = null
+  let outbox = null
   const runner = createRunner({
     emit: (event) => {
       emit(event)
@@ -206,6 +208,9 @@ function createRpc({
       /* an executor run settles its dispatch line; an automation run that opted
          in dispatches its report on its own (ENTITY-105) */
       dispatcher?.onRunEvent(event)
+      /* a Post to Threads run writes its draft to the Outbox; the record's own
+         `post.mode: 'auto'` is the one thing that publishes it unclicked (ENTITY-107) */
+      outbox?.onRunEvent(event)
     },
   })
   /* Automations fire here, in the process that owns the runner — the desktop
@@ -220,6 +225,9 @@ function createRpc({
   /* Dispatch reads a run's report and writes YouTrack issues, then hands them to
      an executor through the same runner — so it is built beside it too. */
   dispatcher = createDispatcher({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  /* The Outbox reads a run's post and is the automations' only door to
+     the Threads connector's publish — a button, or the record's auto setting. */
+  outbox = createOutbox({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
   /* A six-hour poll plus a debounce after the watcher reports a local edit.
      `start` is idempotent, so a dev-server reload does not stack timers. */
   remoteSync.start({ emit })
@@ -621,6 +629,16 @@ function createRpc({
     'automations.detect': (args) => dispatcher.detect(args),
     'automations.dispatch': (args) => dispatcher.dispatch(args),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
+    /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which
+       accounts can publish, and why the others cannot); `outbox` is the panel and
+       the run rows; the three writes are a person's buttons. Publishing reaches
+       `publish.cjs` through `automations.publishDraft` and nothing else here — the
+       automatic path is the record's own setting, heard on the run's exit. */
+    'automations.postAccounts': (args) => outbox.accounts(args),
+    'automations.outbox': (args) => outbox.outbox(args),
+    'automations.editDraft': (args) => outbox.editDraft(args),
+    'automations.publishDraft': (args) => outbox.publishDraft(args),
+    'automations.discardDraft': (args) => outbox.discardDraft(args),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),

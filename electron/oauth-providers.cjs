@@ -36,6 +36,12 @@
  */
 const catalog = require('./connector-catalog.cjs')
 
+/* Threads' host, overridable for a manual pass against the fake Threads server
+   (`tests/support/fake-threads-server.cjs`) — the same variable
+   `connectors/threads/api.cjs` reads for the Graph calls, so the paste, the
+   refresh and the post all reach one host. */
+const THREADS_ORIGIN = String(process.env.ENTITY_THREADS_ORIGIN || 'https://graph.threads.net').replace(/\/+$/, '')
+
 const PROVIDERS = {
   google: {
     label: 'Google',
@@ -197,7 +203,7 @@ const PROVIDERS = {
      `<username>@threads` — the same shape X uses for a handle. */
   threads: {
     label: 'Threads',
-    profile: 'https://graph.threads.net/v1.0/me?fields=id,username',
+    profile: `${THREADS_ORIGIN}/v1.0/me?fields=id,username`,
     baseScope: 'threads_basic',
     params: {},
     /* `{ id, username }` — no mailbox anywhere in it. */
@@ -211,9 +217,9 @@ const PROVIDERS = {
     secretRequired: false,
     /* The card draws a token field, not a Connect button. */
     pasteToken: true,
-    exchange: { url: 'https://graph.threads.net/access_token', grant: 'th_exchange_token' },
+    exchange: { url: `${THREADS_ORIGIN}/access_token`, grant: 'th_exchange_token' },
     tokenRefresh: {
-      url: 'https://graph.threads.net/refresh_access_token',
+      url: `${THREADS_ORIGIN}/refresh_access_token`,
       grant: 'th_refresh_token',
     },
   },
