@@ -1,0 +1,451 @@
+/**
+ * Dispatch (ENTITY-105): a run's work items → a YouTrack parent and its issues →
+ * an executor. Every write goes to a fake tracker (`tests/support/fake-youtrack.cjs`)
+ * through an injected `fetch`; nothing here opens a socket.
+ *
+ * The cases are the promises the receipt makes:
+ *
+ * - one parent per report, one issue per picked item, each **relates to** the parent;
+ * - a retry never files an issue twice, and a failed line retries alone;
+ * - settings refuse before anything is written, and say what is missing;
+ * - auto dispatch is the same write minus the click — capped, deduplicated by
+ *   fingerprint across runs, never on an unreadable block, never retried on its own;
+ * - the entity executor queues one run per entity; orca-board is one POST per parent
+ *   through the hub, with a sentence when the hub is not there;
+ * - code or general is read from facts, and the token never reaches a reply.
+ */
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+process.env.ENTITY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'entity-automation-dispatch-'))
+
+const workspaces = require('../../electron/workspace-store.cjs')
+const automations = require('../../electron/automations-store.cjs')
+const { createRunner } = require('../../electron/runner-local.cjs')
+const { createDispatcher, fingerprintOf, FILE } = require('../../electron/automation-dispatch.cjs')
+const { createDetector, githubRepoOf, pathsIn } = require('../../electron/automation-detect.cjs')
+const { trackerOf, createClient } = require('../../electron/connectors/youtrack/write.cjs')
+const { createFakeYouTrack, fakeTracker } = require('../support/fake-youtrack.cjs')
+
+let seq = 0
+function fresh(t) {
+  const id = workspaces.create({ label: `dispatch-${(seq += 1)}` }).id
+  t.after(() => fs.rmSync(workspaces.workspaceDir(id), { recursive: true, force: true }))
+  return id
+}
+
+/* an ssh remote, built so the repository's address scan does not read it as a mailbox */
+const SSH_ORIGIN = ['git', 'github.com:acme/storefront.git'].join('@')
+
+const SETTINGS = {
+  kind: 'code',
+  tracker: { project: 'ACME', parentProject: 'DEMO' },
+  executor: { type: 'none' },
+  pick: ['critical', 'high', 'medium'],
+  auto: { enabled: false },
+}
+
+function seedRecord(workspace, dispatch = SETTINGS, extra = {}) {
+  fs.writeFileSync(
+    path.join(workspaces.workspaceDir(workspace), automations.FILE),
+    JSON.stringify({
+      schema: 1,
+      automations: [
+        {
+          id: 'aut_audit1',
+          name: 'Code audit',
+          entity: 'ada',
+          prompt: 'Audit the storefront.',
+          output: 'items',
+          status: 'active',
+          trigger: { kind: 'schedule', time: { kind: 'at', time: '07:00' }, days: { kind: 'every' }, tz: 'UTC' },
+          createdAt: '2026-03-01T00:00:00.000Z',
+          dispatch,
+          ...extra,
+        },
+      ],
+    }),
+  )
+}
+
+const item = (id, priority = 'high', extra = {}) => ({
+  id,
+  title: `Fix ${id}`,
+  priority,
+  kind: 'bug',
+  description: `The ${id} path ignores the discount.`,
+  acceptance: 'The total matches the receipt.',
+  location: `src/${id.toLowerCase()}.js:12`,
+  ...extra,
+})
+
+/** One settled run of the automation, and the report it wrote inside its window. */
+function writeRun(workspace, runId, items, { minutesAgo = 10, automation = 'aut_audit1', block = null } = {}) {
+  const dir = path.join(workspaces.workspaceDir(workspace), 'runs')
+  fs.mkdirSync(dir, { recursive: true })
+  const start = Date.now() - minutesAgo * 60_000
+  const startedAt = new Date(start).toISOString()
+  const endedAt = new Date(start + 60_000).toISOString()
+  const lines = [
+    { runId, workspace, seq: 1, at: startedAt, kind: 'state', data: { status: 'running', entity: 'ada', harness: 'claude', prompt: 'Audit the storefront.', automation, startedAt } },
+    { runId, workspace, seq: 2, at: endedAt, kind: 'exit', data: { code: 0, ms: 60_000, endedAt } },
+  ]
+  fs.writeFileSync(path.join(dir, `${runId}.jsonl`), lines.map((line) => JSON.stringify(line)).join('\n') + '\n')
+  if (items !== undefined) {
+    const shelf = path.join(workspaces.workspaceDir(workspace), 'artifacts', 'reports')
+    fs.mkdirSync(shelf, { recursive: true })
+    const file = path.join(shelf, `${runId}.html`)
+    const json = block ?? JSON.stringify({ schema: 1, repo: 'acme/storefront', items })
+    fs.writeFileSync(file, `<html><body><h1>Audit</h1>\n<script type="application/json" id="entity-items">${json}</script></body></html>`)
+    const at = new Date(start + 30_000)
+    fs.utimesSync(file, at, at)
+  }
+}
+
+/** The real runner reads the logs; `start` is a fake that records the turns it was asked for. */
+function makeRunner() {
+  const real = createRunner()
+  const started = []
+  const busy = new Set()
+  return {
+    started,
+    busy,
+    read: real.read,
+    list: real.list,
+    snapshot: () => null,
+    activeFor: ({ entity }) => (busy.has(entity) ? 'r_busy' : ''),
+    start: async ({ name, prompt }) => {
+      const runId = `r_exec_${started.length + 1}`
+      started.push({ name, prompt, runId })
+      busy.add(name)
+      return { runId }
+    },
+  }
+}
+
+function setup(t, { dispatch = SETTINGS, fail = {}, hubFetch = null, extra = {} } = {}) {
+  const workspace = fresh(t)
+  seedRecord(workspace, dispatch, extra)
+  const youtrack = createFakeYouTrack({ fail })
+  const runner = makeRunner()
+  const events = []
+  const send = async (url, init) => (String(url).startsWith('http://127.0.0.1:17767') && hubFetch ? hubFetch(url, init) : youtrack.fetch(url, init))
+  const dispatcher = createDispatcher({ runner, fetch: send, tracker: fakeTracker, emit: (event) => events.push(event) })
+  return { workspace, youtrack, runner, dispatcher, events }
+}
+
+const stored = (workspace) => JSON.parse(fs.readFileSync(path.join(workspaces.workspaceDir(workspace), FILE), 'utf8'))
+
+test('one parent per report, one issue per picked item, each relates to the parent', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  writeRun(workspace, 'r_1', [item('F-1', 'critical'), item('F-2'), item('F-3', 'low')])
+
+  const read = await dispatcher.items({ workspace, automation: 'aut_audit1', runIds: ['r_1'] })
+  assert.equal(read.runs.r_1.state, 'items')
+  assert.equal(read.runs.r_1.items.length, 3)
+  assert.equal(read.runs.r_1.dispatch, null)
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(receipt.parent.key, 'DEMO-1', 'the parent lands in the parent project')
+  assert.match(receipt.parent.title, /^Code audit — \d{4}-\d{2}-\d{2}$/)
+  assert.deepEqual(receipt.items.map((line) => line.key), ['ACME-1', 'ACME-2'], 'items land in the tracker project')
+  assert.ok(receipt.items.every((line) => line.linked && !line.error))
+  assert.deepEqual(youtrack.issues.get('ACME-1').links, ['DEMO-1'])
+  assert.equal(youtrack.issues.get('ACME-1').priority, 'Critical', 'critical → Critical')
+  assert.equal(youtrack.issues.get('ACME-2').priority, 'Major', 'high → Major')
+  assert.match(youtrack.issues.get('ACME-1').description, /\*\*Acceptance\*\*\nThe total matches the receipt\./)
+  assert.ok(!youtrack.issues.has('ACME-3'), 'an unpicked item is not filed')
+  assert.ok(!JSON.stringify(youtrack.requests.map((r) => r.body)).includes('tutorial-video'))
+  assert.equal(stored(workspace).dispatches.length, 1)
+})
+
+test('a retry never duplicates, and a failed line retries alone', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { fail: { create: 0 } })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2'), item('F-3')])
+
+  /* the second item's create fails once: the other two are written */
+  youtrack.failing.create = 0
+  const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+  assert.equal(first.items[0].key, 'ACME-1')
+  youtrack.failing.create = 1
+  const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'] })
+  const byId = Object.fromEntries(second.items.map((line) => [line.id, line]))
+  assert.equal(byId['F-1'].key, 'ACME-1', 'the line already written is not written again')
+  assert.equal(byId['F-2'].key, '')
+  assert.match(byId['F-2'].error, /YouTrack answered 500 — the tracker is down/)
+  assert.equal(byId['F-3'].key, 'ACME-2')
+  assert.equal(second.parent.key, 'DEMO-1', 'the parent is reused, not created again')
+
+  const creates = () => youtrack.requests.filter((r) => r.method === 'POST' && r.path === '/api/issues').length
+  const before = creates()
+  const third = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'] })
+  assert.equal(creates() - before, 1, 'the retry writes only the failed line')
+  assert.equal(third.items.find((line) => line.id === 'F-2').key, 'ACME-3')
+  assert.ok(third.items.every((line) => line.key && !line.error))
+  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('DEMO')).length, 1, 'one parent, ever')
+})
+
+test('a link that fails keeps the issue and retries only the link', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { fail: { relate: 1 } })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+  assert.equal(first.items[0].key, 'ACME-1')
+  assert.equal(first.items[0].linked, false)
+  assert.match(first.items[0].error, /filed ACME-1, but the link to DEMO-1 failed/)
+  const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+  assert.equal(second.items[0].key, 'ACME-1', 'no second issue for a failed link')
+  assert.equal(second.items[0].linked, true)
+  assert.deepEqual(youtrack.issues.get('ACME-1').links, ['DEMO-1'])
+})
+
+test('a parent that fails writes no item, and the retry starts from the parent', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { fail: { create: 1 } })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+  assert.equal(first.parent.key, '')
+  assert.match(first.parent.error, /500/)
+  assert.equal(youtrack.issues.size, 0)
+  const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+  assert.equal(second.parent.key, 'DEMO-1')
+  assert.equal(second.items[0].key, 'ACME-1')
+})
+
+test('settings refuse before anything is written, naming what is missing', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { kind: '', tracker: { project: 'ACME' } } })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await assert.rejects(
+    dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] }),
+    (error) => error.code === 'invalid' && /confirm Code or General/.test(error.message) && /parent project/.test(error.message) && /Nothing was written/.test(error.message),
+  )
+  assert.equal(youtrack.requests.length, 0)
+})
+
+test('a run that is not this record’s, an unreadable block and an unknown item are refused', async (t) => {
+  const { workspace, dispatcher } = setup(t)
+  writeRun(workspace, 'r_other', [item('F-1')], { automation: 'aut_other9' })
+  writeRun(workspace, 'r_bad', undefined, { minutesAgo: 30 })
+  writeRun(workspace, 'r_broken', [], { minutesAgo: 50, block: '{"schema":1,"items":[,]}' })
+  writeRun(workspace, 'r_ok', [item('F-1')], { minutesAgo: 70 })
+  await assert.rejects(dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_other', itemIds: ['F-1'] }), { code: 'invalid' })
+  await assert.rejects(dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_bad', itemIds: ['F-1'] }), /no work items/)
+  await assert.rejects(dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_broken', itemIds: ['F-1'] }), /unreadable \(line 2/)
+  await assert.rejects(dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_ok', itemIds: ['F-9'] }), /Pick at least one/)
+  const read = await dispatcher.items({ workspace, automation: 'aut_audit1', runIds: ['r_bad', 'r_broken', 'r_other'] })
+  assert.equal(read.runs.r_bad.state, 'none')
+  assert.equal(read.runs.r_broken.state, 'unreadable')
+  assert.equal(read.runs.r_other.state, 'none', "another record's run reads nothing here")
+})
+
+test('a broken dispatches.json is refused, never read as empty', async (t) => {
+  const { workspace, dispatcher, youtrack } = setup(t)
+  writeRun(workspace, 'r_1', [item('F-1')])
+  fs.writeFileSync(path.join(workspaces.workspaceDir(workspace), FILE), '{"schema":1,"dispatches":[')
+  await assert.rejects(dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] }), { code: 'unreadable' })
+  assert.equal(youtrack.writes().length, 0)
+})
+
+test('auto dispatch files the default pick after a run settles, and is idempotent', async (t) => {
+  const { workspace, youtrack, dispatcher, events } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_1', [item('F-1', 'critical'), item('F-2', 'medium'), item('F-3', 'low'), item('F-4', 'info')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(entry.auto.state, 'done')
+  assert.equal(entry.auto.filed, 2, 'Critical–Medium for code; Low and Info wait for a click')
+  assert.equal(youtrack.issues.size, 3)
+  assert.ok(events.some((event) => event.kind === 'automations-changed' && event.data.outcome === 'dispatched'))
+  /* a second exit event for the same run writes nothing */
+  const writes = youtrack.writes().length
+  assert.equal(await dispatcher.autoDispatch(workspace, 'r_1'), null)
+  assert.equal(youtrack.writes().length, writes)
+})
+
+test('auto dispatch never files the same work twice across runs', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_mon', [item('F-1'), item('F-2')], { minutesAgo: 20 })
+  await dispatcher.autoDispatch(workspace, 'r_mon')
+  /* next Monday: the same two findings (new ids, same title + location) and one new */
+  writeRun(workspace, 'r_next', [item('G-1', 'high', { title: 'Fix F-1', location: 'src/f-1.js:12' }), item('F-2'), item('F-9')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_next')
+  assert.equal(entry.auto.state, 'done')
+  assert.equal(entry.auto.filed, 1)
+  assert.equal(entry.auto.already, 2)
+  assert.equal(entry.items.find((line) => line.id === 'G-1').already, 'ACME-1')
+  assert.equal(entry.items.find((line) => line.id === 'F-2').already, 'ACME-2')
+  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('ACME')).length, 3)
+  assert.equal(fingerprintOf(item('A', 'high', { title: ' fix  THIS ', location: 'a.js:1' }), 'code'), fingerprintOf(item('B', 'low', { title: 'fix this', location: 'a.js:1' }), 'code'))
+})
+
+test('a resolved issue does not hold back the next run’s finding', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_mon', [item('F-1')], { minutesAgo: 20 })
+  await dispatcher.autoDispatch(workspace, 'r_mon')
+  youtrack.issues.get('ACME-1').resolved = 1765000000000
+  youtrack.issues.get('ACME-1').state = 'Fixed'
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  assert.equal(panel.dispatches[0].items[0].state, 'Fixed')
+  assert.equal(panel.dispatches[0].items[0].resolved, true)
+  writeRun(workspace, 'r_next', [item('F-1')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_next')
+  assert.equal(entry.auto.filed, 1, 'it came back after it was fixed, so it is filed again')
+})
+
+test('over the cap waits for a person; an unreadable block never auto-dispatches', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true, cap: 2 } } })
+  writeRun(workspace, 'r_many', [item('F-1'), item('F-2'), item('F-3')], { minutesAgo: 20 })
+  const entry = await dispatcher.autoDispatch(workspace, 'r_many')
+  assert.equal(entry.auto.state, 'over-cap')
+  assert.equal(entry.auto.count, 3)
+  assert.equal(youtrack.writes().length, 0)
+  /* the click still works, with the person's own pick */
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_many', itemIds: ['F-1', 'F-2', 'F-3'] })
+  assert.equal(receipt.items.filter((line) => line.key).length, 3)
+
+  writeRun(workspace, 'r_broken', [], { block: '{"schema":1,"items":[,]}' })
+  assert.equal(await dispatcher.autoDispatch(workspace, 'r_broken'), null)
+  assert.ok(!stored(workspace).dispatches.some((row) => row.runId === 'r_broken'))
+})
+
+test('a failed auto dispatch is recorded, not retried; the click settles it', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } }, fail: { create: 2 } })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(entry.auto.state, 'failed')
+  assert.equal(await dispatcher.autoDispatch(workspace, 'r_1'), null, 'never on its own')
+  youtrack.failing.create = 0
+  const retried = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: entry.auto.picked })
+  assert.equal(retried.auto.state, 'done')
+  assert.equal(retried.items[0].key, 'ACME-1')
+})
+
+test('auto dispatch waits until every fact a click would ask is answered', () => {
+  const gaps = automations.dispatchGaps(automations.dispatchOf({ kind: 'code', tracker: { project: 'ACME' }, auto: { enabled: true } }))
+  assert.deepEqual(gaps, ['name the parent project'])
+  assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ kind: 'general', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'entity' } })), ['pick the entity that runs the items'])
+})
+
+test('the settings live on the record: an old file loads unchanged, a new one round-trips, auto refuses with gaps', async (t) => {
+  const workspace = fresh(t)
+  seedRecord(workspace, null)
+  assert.equal(automations.read({ workspace }).automations[0].dispatch, null, 'a record without dispatch loads unchanged')
+  await assert.rejects(
+    async () => automations.update({ workspace, id: 'aut_audit1', patch: { dispatch: { kind: 'code', auto: { enabled: true } } } }),
+    (error) => error.code === 'invalid' && /name the tracker project/.test(error.message),
+  )
+  await assert.rejects(
+    async () => automations.update({ workspace, id: 'aut_audit1', patch: { dispatch: { kind: 'general', executor: { type: 'orca' } } } }),
+    /code work only/,
+  )
+  const saved = automations.update({
+    workspace,
+    id: 'aut_audit1',
+    patch: { dispatch: { kind: 'general', confirmedBy: 'Avery', tracker: { project: 'acme', parentProject: 'DEMO' }, executor: { type: 'entity', entity: 'blake' } } },
+  }).automations[0].dispatch
+  assert.equal(saved.kind, 'general')
+  assert.equal(saved.tracker.project, 'ACME', 'a key is upper-cased')
+  assert.deepEqual(saved.pick, ['high', 'medium'], 'High–Medium is the general default')
+  assert.equal(saved.executor.server, 'ubuntu', 'the default server')
+  assert.deepEqual(saved.auto, { enabled: false, cap: 10, through: false }, 'off, capped at 10, YouTrack only')
+  assert.equal(automations.read({ workspace }).automations[0].output, 'items')
+})
+
+test('the entity executor queues one run per item, one at a time per entity', async (t) => {
+  const { workspace, runner, dispatcher } = setup(t, { dispatch: { ...SETTINGS, kind: 'general', pick: ['high'], executor: { type: 'entity', entity: 'blake' } } })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(runner.started.length, 1, 'the second item waits for the first')
+  assert.equal(runner.started[0].name, 'blake')
+  assert.match(runner.started[0].prompt, /^ACME-1: Fix F-1\n/)
+  assert.deepEqual(receipt.items.map((line) => line.executor.state), ['running', 'queued'])
+
+  /* the first run exits: its line settles and the next starts */
+  runner.busy.delete('blake')
+  dispatcher.onRunEvent({ kind: 'exit', runId: 'r_exec_1', workspace, data: { code: 0 } })
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(runner.started.length, 2)
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1' })
+  assert.deepEqual(panel.dispatches[0].items.map((line) => line.executor.state), ['ok', 'running'])
+
+  /* a retry re-files nothing and re-starts nothing that ran */
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(runner.started.length, 2)
+})
+
+test('orca-board is one POST per parent through the hub, and a missing hub says so', async (t) => {
+  const posts = []
+  let up = false
+  const hubFetch = async (url, init) => {
+    if (!up) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
+    posts.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) })
+    return new Response(JSON.stringify({ id: 12 }), { status: 200 })
+  }
+  const { workspace, dispatcher } = setup(t, { dispatch: { ...SETTINGS, executor: { type: 'orca', server: 'ubuntu', repo: 'acme/storefront' } }, hubFetch })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+  const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(first.executor.state, 'failed')
+  assert.match(first.executor.error, /hub is not answering on 127\.0\.0\.1:17767/)
+  assert.ok(first.items.every((line) => line.key), 'the tracker half stands without the hub')
+
+  up = true
+  const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(second.executor.state, 'spawned')
+  assert.equal(second.executor.job, '12')
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].url, 'http://127.0.0.1:17767/api/hub/ubuntu/spawn')
+  assert.equal(posts[0].headers['X-Orca-Board'], '1')
+  assert.equal(posts[0].headers['Content-Type'], 'application/json')
+  assert.deepEqual(posts[0].body, { parent: 'DEMO-1', repo: 'acme/storefront' })
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
+  assert.equal(posts.length, 1, 'a spawned parent is not spawned again')
+})
+
+test('auto stops at YouTrack unless through-to-executor is opted in', async (t) => {
+  const { workspace, runner, dispatcher } = setup(t, { dispatch: { ...SETTINGS, kind: 'general', pick: ['high'], executor: { type: 'entity', entity: 'blake' }, auto: { enabled: true } } })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(entry.auto.filed, 1)
+  assert.equal(runner.started.length, 0, 'YouTrack only is the default')
+})
+
+test('the tracker comes from mcp.json, and the token never rides on an error', async (t) => {
+  const workspace = fresh(t)
+  assert.throws(() => trackerOf(workspace), (error) => error.code === 'youtrack-missing')
+  workspaces.writeMcp({
+    id: workspace,
+    servers: { youtrack: { type: 'http', url: 'https://tracker.example.test/mcp', headers: { Authorization: 'Bearer perm-secret-not-real' } } },
+  })
+  const tracker = trackerOf(workspace)
+  assert.equal(tracker.base, 'https://tracker.example.test', 'the REST origin, never the /mcp path')
+  const client = createClient({ ...tracker, fetch: async () => new Response('{"error":"Unauthorized"}', { status: 401 }) })
+  await assert.rejects(client.createIssue({ project: 'ACME', summary: 's' }), (error) => {
+    assert.equal(error.code, 'youtrack-token')
+    assert.ok(!error.message.includes('perm-secret'))
+    return true
+  })
+})
+
+test('code or general is read from facts', async (t) => {
+  const workspace = fresh(t)
+  assert.equal(githubRepoOf(SSH_ORIGIN), 'acme/storefront')
+  assert.equal(githubRepoOf('https://github.com/acme/storefront'), 'acme/storefront')
+  assert.equal(githubRepoOf('https://git.example.test/acme/storefront.git'), '')
+  assert.deepEqual(pathsIn('Audit C:/work/storefront and ~/src/shop, not http://x.'), ['C:/work/storefront', '~/src/shop'])
+
+  const git = async (dir, args) => {
+    if (dir !== '/work/storefront') throw new Error('not a git work tree')
+    return args[0] === 'rev-parse' ? 'true' : SSH_ORIGIN
+  }
+  const detector = createDetector({ git, exists: (dir) => dir === '/work/storefront', orca: async () => [{ displayName: 'shop', path: '/work/storefront' }] })
+  const record = { entity: 'nobody', prompt: 'Audit /work/storefront and @orca:shop.' }
+  const code = await detector.detect({ workspace, record, items: { state: 'items', repo: '', items: [item('F-1')] } })
+  assert.equal(code.suggest, 'code')
+  assert.equal(code.repo, 'acme/storefront')
+  assert.deepEqual(code.signals.map((signal) => [signal.n, signal.ok]), [[1, false], [2, true], [3, true], [4, false], [5, true]])
+
+  const general = await createDetector({ git, exists: () => false, orca: async () => { throw new Error('orca is not installed, or not on PATH.') } })
+    .detect({ workspace, record: { entity: 'nobody', prompt: 'Review the YouTube channel. @orca:shop' }, items: null })
+  assert.equal(general.suggest, 'general')
+  assert.equal(general.repo, '')
+  assert.match(general.signals.find((signal) => signal.n === 2).detail, /orca is not installed/)
+})

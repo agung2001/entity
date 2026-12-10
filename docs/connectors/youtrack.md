@@ -32,6 +32,22 @@ In this workspace's `mcp.json`, `0600`, as a header on the server's definition. 
 definition that syncs from another machine arrives **parked** with the secret replaced by
 `***`, so the shape travels and the token does not.
 
+## The one write: Dispatch
+
+Everything above is a read. The connector has exactly one write, and it is not
+reached from a chat: an automation's **Dispatch** (see
+[Automations → Dispatch](../automations.md#dispatch)) files a report's work items as a
+parent issue plus one issue per item, each **relates to** the parent. It lives in its
+own file, `electron/connectors/youtrack/write.cjs`, and can only create an issue, run
+a `relates to` / `Priority` command, and read State back.
+
+It uses this connector's own binding — the REST origin of the `url` in `mcp.json` and
+its `Authorization` header — so there is no second credential, and pointing the
+`url` at another tracker (a fake one on `localhost` for a test) moves the write with
+it. The project keys come from the automation's settings; no board, sprint or project
+is fixed in the code. No reply or log line carries the token, and nothing it writes
+sets `tutorial-video`, a state, a comment or an assignee.
+
 ## Ask instead
 
 You do not have to remember the syntax above. Say it in words and Entity matches

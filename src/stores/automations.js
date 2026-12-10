@@ -36,6 +36,9 @@ export const automations = reactive({
   unreadable: [],
   /* the main process's clock: `{ running, lastTickAt, … }`, or null before it answers */
   scheduler: null,
+  /* moves whenever the main process wrote `dispatches.json` (an auto dispatch, an
+     executor run settling), so the page re-reads its run rows and its panel */
+  dispatchTick: 0,
 })
 
 export const resetAutomations = () => {
@@ -90,6 +93,7 @@ function listen() {
       if (event.workspace !== automations.workspace) return
       refresh(event.workspace).catch(() => {})
       const data = event.data || {}
+      if (data.outcome === 'dispatched') automations.dispatchTick += 1
       if (data.outcome === 'started' || data.outcome === 'settled') loadRuns(event.workspace).catch(() => {})
       if (data.outcome === 'started' && data.late) {
         toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
@@ -224,6 +228,26 @@ export async function clearFailedAutomationRuns(id, workspace = hub.workspace) {
   await loadRuns(workspace).catch(() => {})
   return answer
 }
+
+/* ── dispatch (ENTITY-105) ─────────────────────────────────────────────
+   Every read and write is the main process's: the renderer never parses a
+   report, never holds a YouTrack token and never decides whether Dispatch is
+   drawn — it draws what `automations.items` answered. */
+
+/** What each run's report carries: `{ runs: { [runId]: { state, items, line, why, dispatch } } }`. */
+export const runItems = (id, runIds, workspace = hub.workspace) =>
+  call('automations.items', { workspace, automation: id, runIds })
+
+/** The facts behind Code or General, read now. */
+export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
+
+/** File the picked items; answers the run's dispatch entry — the receipt. */
+export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
+  call('automations.dispatch', { workspace, automation: id, runId, itemIds })
+
+/** The Dispatches panel; `refresh` reads the issues' State back from YouTrack. */
+export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.workspace) =>
+  call('automations.dispatches', { workspace, automation: id, refresh })
 
 /** Delete the saved turn and its webhook token. Runs already started stay in the
     entity's history — this removes the reason to run, not what it did. */

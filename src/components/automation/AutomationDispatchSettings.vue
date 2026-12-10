@@ -1,0 +1,315 @@
+<script setup>
+/**
+ * Properties → Dispatch (ENTITY-105): the settings a dispatch reads back as facts,
+ * set once per automation.
+ *
+ * **Code or General is a person's answer, shown with its evidence.** On open the
+ * main process reads the five signals (`automations.detect`) — the report's `repo`,
+ * an `@orca:` mention, a path in the prompt, the entity's own directory, `path:line`
+ * locations — and this sheet prints them as facts beside the suggestion. The switch
+ * starts on what is stored; a suggestion that differs is said, never applied.
+ * orca-board is offered only for Code.
+ *
+ * **Auto dispatch is drawn disabled until a click would have nothing to ask**, and
+ * the missing fact is named under it. Through-to-the-executor is a second, separate
+ * opt-in: code going to orca-board without a click is spend on a server.
+ *
+ * One save writes the whole `dispatch` field through `automations.update`; the
+ * store re-validates it (a key is upper-cased, an auto with a gap is refused).
+ */
+import { computed, reactive, ref, watch } from 'vue'
+import PickMenu from '@/components/PickMenu.vue'
+import { useDialogDismiss } from '@/composables/useDialog'
+import { defaultPick, dispatchGaps, PRIORITIES, PRIORITY_WORDS } from '@/lib/dispatch'
+import { detectDispatch, entityChoices, updateAutomation } from '@/stores/automations'
+import { hub } from '@/stores/hub'
+
+const props = defineProps({
+  open: { type: Boolean, default: false },
+  automation: { type: Object, default: null },
+  workspace: { type: String, default: '' },
+})
+const emit = defineEmits(['close', 'saved'])
+
+const busy = ref(false)
+const failure = ref('')
+const detection = ref(null)
+const detecting = ref(false)
+
+const form = reactive({
+  kind: '',
+  project: '',
+  parentProject: '',
+  executor: 'none',
+  entity: '',
+  server: 'ubuntu',
+  repo: '',
+  pick: [],
+  auto: false,
+  through: false,
+  cap: 10,
+})
+
+const entities = computed(() => entityChoices.value)
+
+function seed() {
+  const stored = props.automation?.dispatch || null
+  form.kind = stored?.kind || ''
+  form.project = stored?.tracker?.project || ''
+  form.parentProject = stored?.tracker?.parentProject || ''
+  form.executor = stored?.executor?.type || 'none'
+  form.entity = stored?.executor?.entity || ''
+  form.server = stored?.executor?.server || 'ubuntu'
+  form.repo = stored?.executor?.repo || ''
+  form.pick = [...(stored?.pick || [])]
+  form.auto = stored?.auto?.enabled === true
+  form.through = stored?.auto?.through === true
+  form.cap = stored?.auto?.cap || 10
+}
+
+async function detect() {
+  if (!props.automation) return
+  detecting.value = true
+  try {
+    detection.value = await detectDispatch(props.automation.id, props.workspace)
+    if (!form.repo && detection.value?.repo) form.repo = detection.value.repo
+  } catch (problem) {
+    detection.value = { signals: [], suggest: '', error: problem?.message || 'The signals could not be read.' }
+  } finally {
+    detecting.value = false
+  }
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    failure.value = ''
+    detection.value = null
+    seed()
+    detect()
+  },
+  { immediate: true },
+)
+
+useDialogDismiss({
+  active: () => props.open,
+  close: () => {
+    if (!busy.value) emit('close')
+  },
+  guard: () => busy.value,
+})
+
+/** A kind confirmed for the first time brings its default pick; orca leaves with Code. */
+function setKind(kind) {
+  if (form.kind !== kind && !form.pick.length) form.pick = defaultPick(kind)
+  form.kind = kind
+  if (kind !== 'code' && form.executor === 'orca') form.executor = 'none'
+}
+
+const togglePick = (priority) => {
+  form.pick = form.pick.includes(priority) ? form.pick.filter((p) => p !== priority) : [...form.pick, priority]
+}
+
+const draft = computed(() => ({
+  kind: form.kind,
+  tracker: { project: form.project.trim().toUpperCase(), parentProject: form.parentProject.trim().toUpperCase() },
+  executor: { type: form.executor, entity: form.entity, server: form.server.trim() || 'ubuntu', repo: form.repo.trim() },
+  pick: PRIORITIES.filter((p) => form.pick.includes(p)),
+  auto: { enabled: form.auto, cap: Number(form.cap) || 10, through: form.through },
+}))
+const gaps = computed(() => dispatchGaps(draft.value))
+const autoBlocked = computed(() => gaps.value.length > 0)
+const differs = computed(() => detection.value?.suggest && form.kind && detection.value.suggest !== form.kind)
+
+watch(autoBlocked, (blocked) => {
+  if (blocked) form.auto = false
+})
+
+async function save() {
+  if (busy.value || !props.automation) return
+  busy.value = true
+  failure.value = ''
+  try {
+    const answer = await updateAutomation(
+      props.automation.id,
+      {
+        dispatch: {
+          ...draft.value,
+          confirmedBy: form.kind ? hub.session?.name || '' : '',
+          confirmedAt: form.kind ? new Date().toISOString() : '',
+        },
+      },
+      props.workspace,
+    )
+    emit('saved', (answer?.automations || []).find((row) => row.id === props.automation.id) || null)
+  } catch (problem) {
+    failure.value = problem?.message || 'Dispatch was not saved.'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="scrim scrim-dialog" data-open="1" @click="busy || emit('close')" />
+    <div
+      v-if="open"
+      class="modal automation-dialog"
+      data-open="1"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dispatch-settings-t"
+      tabindex="-1"
+    >
+      <header class="mo-head">
+        <h2 id="dispatch-settings-t">Dispatch · {{ automation?.name }}</h2>
+        <p>Set once. Every run's report is then one click — or none — from YouTrack.</p>
+        <button class="x mo-x" type="button" aria-label="Close" :disabled="busy" @click="emit('close')">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="mo-body">
+        <div v-if="failure" class="errbar" role="status">
+          <div>
+            <b>Dispatch was not saved</b>
+            <p>{{ failure }}</p>
+          </div>
+        </div>
+
+        <div class="fld">
+          <label>Is this code work?</label>
+          <!-- The facts first, then the person's answer: a bare label would be a guess. -->
+          <ul class="confirm-list">
+            <li v-if="detecting"><b>Reading the signals…</b><span>git, Orca, the last report</span></li>
+            <li v-else-if="detection?.error"><b>The signals could not be read</b><span>{{ detection.error }}</span></li>
+            <li v-for="signal in detection?.signals || []" v-else :key="`${signal.n}-${signal.label}`">
+              <b>{{ signal.ok ? '✓' : '–' }} {{ signal.label }}</b>
+              <span :title="signal.detail">{{ signal.detail }}</span>
+            </li>
+          </ul>
+          <span v-if="detection?.suggest" class="hint">
+            The signals suggest <b>{{ detection.suggest === 'code' ? 'Code' : 'General' }}</b>{{
+              detection.repo ? ` — github.com/${detection.repo}` : ' — no GitHub repository found, so orca-board is not offered'
+            }}.<template v-if="differs"> Your stored answer differs; it stays until you change it.</template>
+          </span>
+          <div class="radios" role="radiogroup" aria-label="Kind of work">
+            <button class="radio" type="button" role="radio" :aria-checked="form.kind === 'code' ? 'true' : 'false'" @click="setKind('code')">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Code</b>
+                <span>Items are pull requests' worth of work in one repository. orca-board can take them.</span>
+              </span>
+            </button>
+            <button class="radio" type="button" role="radio" :aria-checked="form.kind === 'general' ? 'true' : 'false'" @click="setKind('general')">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>General</b>
+                <span>Content, ops, research — an entity or a person picks each item up.</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="fld">
+          <label for="dispatch-project">Issues go to project</label>
+          <input id="dispatch-project" v-model="form.project" class="acct-input" type="text" autocomplete="off" maxlength="20" placeholder="ACME" />
+          <span class="hint">One YouTrack issue per item, in this project's key.</span>
+        </div>
+        <div class="fld">
+          <label for="dispatch-parent">Parent goes to project</label>
+          <input id="dispatch-parent" v-model="form.parentProject" class="acct-input" type="text" autocomplete="off" maxlength="20" placeholder="DEMO" />
+          <span class="hint">A new parent per report; every item relates to it. The tracker is this workspace's YouTrack connector.</span>
+        </div>
+
+        <div class="fld">
+          <label>After YouTrack</label>
+          <div class="radios" role="radiogroup" aria-label="Executor">
+            <button class="radio" type="button" role="radio" :aria-checked="form.executor === 'none' ? 'true' : 'false'" @click="form.executor = 'none'">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx"><b>Nobody</b><span>The issues wait for a person.</span></span>
+            </button>
+            <button class="radio" type="button" role="radio" :aria-checked="form.executor === 'entity' ? 'true' : 'false'" @click="form.executor = 'entity'">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx"><b>An entity</b><span>One run per item on the entity below, one at a time.</span></span>
+            </button>
+            <button
+              v-if="form.kind === 'code'"
+              class="radio"
+              type="button"
+              role="radio"
+              :aria-checked="form.executor === 'orca' ? 'true' : 'false'"
+              @click="form.executor = 'orca'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx"><b>orca-board</b><span>Spawns agents on a server through the local hub at 127.0.0.1:17767.</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="form.executor === 'entity'" class="fld">
+          <label>Entity</label>
+          <PickMenu v-model="form.entity" class="field-select" head="Entity" icons="entity" :options="entities" />
+        </div>
+        <template v-if="form.executor === 'orca'">
+          <div class="fld">
+            <label for="dispatch-server">Server</label>
+            <input id="dispatch-server" v-model="form.server" class="acct-input" type="text" autocomplete="off" maxlength="80" />
+          </div>
+          <div class="fld">
+            <label for="dispatch-repo">GitHub repository</label>
+            <input id="dispatch-repo" v-model="form.repo" class="acct-input" type="text" autocomplete="off" placeholder="owner/name" />
+          </div>
+        </template>
+
+        <div class="fld">
+          <label>Default pick</label>
+          <div class="kinds" role="group" aria-label="Default pick">
+            <button
+              v-for="priority in PRIORITIES"
+              :key="priority"
+              class="kind"
+              type="button"
+              :aria-pressed="form.pick.includes(priority) ? 'true' : 'false'"
+              @click="togglePick(priority)"
+            >
+              {{ PRIORITY_WORDS[priority] }}
+            </button>
+          </div>
+          <span class="hint">The items ticked when the Dispatch dialog opens — and the ones auto dispatch files.</span>
+        </div>
+
+        <label class="del-check" for="dispatch-auto">
+          <input id="dispatch-auto" v-model="form.auto" type="checkbox" :disabled="busy || autoBlocked" />
+          <span>
+            <b>Dispatch automatically after each run</b>
+            <span v-if="autoBlocked">Needs every fact a click would ask first — {{ gaps.join(', ') }}.</span>
+            <span v-else>
+              The default pick is filed without a click. More than
+              <input v-model.number="form.cap" class="win-sel" type="number" min="1" max="50" aria-label="Auto limit" :disabled="!form.auto" />
+              new items in one run waits for a person; an unreadable block never dispatches; an item already filed and
+              unresolved is linked, not filed again.
+            </span>
+          </span>
+        </label>
+        <label v-if="form.executor !== 'none'" class="del-check" for="dispatch-through">
+          <input id="dispatch-through" v-model="form.through" type="checkbox" :disabled="busy || !form.auto" />
+          <span>
+            <b>Go through to the executor</b>
+            <span>Off: auto dispatch stops at YouTrack and the executor waits for a click. On: {{ form.executor === 'orca' ? 'orca-board spawns on the server' : 'the entity runs the items' }} without one.</span>
+          </span>
+        </label>
+      </div>
+
+      <footer class="mo-foot">
+        <span class="why">{{ gaps.length ? `Missing: ${gaps.join(', ')}` : 'Save writes these settings to the automation.' }}</span>
+        <button class="btn" type="button" :disabled="busy" @click="emit('close')">Cancel</button>
+        <button class="btn btn-primary" type="button" :disabled="busy" @click="save">{{ busy ? 'Saving…' : 'Save' }}</button>
+      </footer>
+    </div>
+  </Teleport>
+</template>
