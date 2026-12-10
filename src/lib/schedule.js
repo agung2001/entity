@@ -351,4 +351,10 @@ export const STATUS_WORDS = {
 
 /** The sentence under the empty state's six starting points. */
 export const outputWord = (output) =>
-  output === 'artifact' ? 'writes an artifact' : output === 'items' ? 'writes a report with work items' : 'run only'
+  output === 'artifact'
+    ? 'writes an artifact'
+    : output === 'items'
+      ? 'writes a report with work items'
+      : output === 'post'
+        ? 'posts to Threads'
+        : 'run only'

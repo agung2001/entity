@@ -43,13 +43,18 @@ const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 /* `path:line` (or `path:line:col`) — the code signal, and the location an item may carry */
 const LOCATION = /[\w./\\-]+\.[\w]+:\d+/
 
-/** The opening tag of the block: any attribute order, either quote, any case. */
-function findBlock(html) {
+/**
+ * The opening tag of a block: any attribute order, either quote, any case. `id` is
+ * the element id — `entity-items` here, `entity-post` for the post reader
+ * (`automation-post.cjs`), which finds its block with this same function.
+ */
+function findBlock(html, id = 'entity-items') {
   const open = /<script\b([^>]*)>/gi
+  const named = new RegExp(`\\bid\\s*=\\s*(["'])${id}\\1`, 'i')
   let match
   while ((match = open.exec(html))) {
     const attrs = match[1]
-    if (!/\bid\s*=\s*(["'])entity-items\1/i.test(attrs)) continue
+    if (!named.test(attrs)) continue
     if (!/\btype\s*=\s*(["'])application\/json\1/i.test(attrs)) {
       return { start: match.index, bodyAt: open.lastIndex, wrongType: true }
     }
@@ -165,14 +170,16 @@ function parseItems(html) {
 const locatedCount = (items) => (items || []).filter((item) => LOCATION.test(String(item.location || ''))).length
 
 /**
- * The items a run's report carries, from the files it wrote.
- * `run` is the runner's summary (`startedAt`, `endedAt`, `ms`, `status`).
+ * The first block `parse` finds in the HTML files a run wrote, newest first.
+ * `run` is the runner's summary (`startedAt`, `endedAt`, `ms`, `status`). The
+ * post reader (`automation-post.cjs`) reads its block through this too, so
+ * "which report" is one rule for both blocks.
  */
-async function itemsOfRun({ workspace, run, shelf = null } = {}) {
+async function blockOfRun({ workspace, run, shelf = null, parse } = {}) {
   if (!run || run.status === 'running' || !run.startedAt) return { state: 'none' }
   const { artifactsInRun } = await loadFiring()
   const list = shelf || artifacts.list({ workspace }).items
-  const wrote = artifactsInRun(run, list).filter((item) => /\.html?$/i.test(item.id)).reverse()
+  const wrote = artifactsInRun(run, list).filter((item) => /.html?$/i.test(item.id)).reverse()
   const record = workspaces.open(workspace)
   for (const item of wrote) {
     let html
@@ -183,10 +190,27 @@ async function itemsOfRun({ workspace, run, shelf = null } = {}) {
     } catch {
       continue
     }
-    const found = parseItems(html)
+    const found = parse(html)
     if (found) return { ...found, artifact: item.id, name: path.basename(item.id) }
   }
   return { state: 'none' }
 }
 
-module.exports = { PRIORITIES, MAX_ITEMS, MAX_BLOCK_BYTES, FIELD_MAX, LOCATION, parseItems, itemsOfRun, locatedCount }
+/** The items a run's report carries, from the files it wrote. */
+const itemsOfRun = ({ workspace, run, shelf = null } = {}) => blockOfRun({ workspace, run, shelf, parse: parseItems })
+
+module.exports = {
+  PRIORITIES,
+  MAX_ITEMS,
+  MAX_BLOCK_BYTES,
+  FIELD_MAX,
+  LOCATION,
+  parseItems,
+  itemsOfRun,
+  locatedCount,
+  /* the block plumbing the post reader shares */
+  findBlock,
+  lineAt,
+  positionOf,
+  blockOfRun,
+}

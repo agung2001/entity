@@ -36,6 +36,7 @@ import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue
 import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDeleteDialog.vue'
 import AutomationDispatchDialog from '@/components/automation/AutomationDispatchDialog.vue'
 import AutomationDispatchSettings from '@/components/automation/AutomationDispatchSettings.vue'
+import AutomationOutbox from '@/components/automation/AutomationOutbox.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
@@ -44,6 +45,7 @@ import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { artifactsInRun, noteFor, runsOfAutomation } from '@/lib/runlog'
 import { dispatchGaps, executorWord, kindWord, pickWord, PRIORITY_WORDS, runCell } from '@/lib/dispatch'
+import { AUTO_POST_CAP, postCell } from '@/lib/outbox'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
 import {
@@ -54,6 +56,7 @@ import {
   dispatchRun,
   firingsOf,
   loadDispatches,
+  loadOutbox,
   runItems,
   loadAutomations,
   loadSchedulerStatus,
@@ -431,6 +434,48 @@ watch(
   { immediate: true },
 )
 
+/* ── Post to Threads (ENTITY-107) ─────────────────────────────────────
+   The run row's outcome and the Outbox panel are one read of `automations.outbox`:
+   what each run's page carries (draft · over · unreadable) and the Outbox entries.
+   The page never reads a post block and never publishes on its own — Publish and
+   Retry are the Outbox panel's buttons. */
+const postMode = computed(() => record.value?.output === 'post')
+const outboxRead = ref({ drafts: [], runs: {}, error: '' })
+const outboxPanel = ref(null)
+const postCellOf = (run) => (postMode.value ? postCell(outboxRead.value.runs?.[run.id]) : { kind: '' })
+const postFact = computed(() => {
+  const post = record.value?.post
+  if (!post?.account) return 'no account picked'
+  return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
+})
+
+async function loadPosts() {
+  if (!record.value || !(postMode.value || record.value.post)) {
+    outboxRead.value = { drafts: [], runs: {}, error: '' }
+    return
+  }
+  const ids = history.value.filter((run) => run.status !== 'running').map((run) => run.id)
+  try {
+    outboxRead.value = { ...(await loadOutbox(id.value, ids, workspace.value)), error: '' }
+  } catch (problem) {
+    outboxRead.value = { drafts: [], runs: {}, error: problem?.message || 'outbox.json could not be read.' }
+  }
+}
+
+watch(
+  () => [
+    postMode.value,
+    history.value.map((run) => `${run.id}:${run.status}`).join(','),
+    artifacts.items.length,
+    automations.outboxTick,
+  ],
+  () => loadPosts(),
+  { immediate: true },
+)
+
+/** The row's Retry is the Outbox's own button, pressed from the row. */
+const retryPost = (run) => outboxPanel.value?.retry(run.id)
+
 const dispatching = ref(null)
 const dispatchSettingsOpen = ref(false)
 const dispatchSettings = computed(() => record.value?.dispatch || null)
@@ -696,7 +741,7 @@ onMounted(() => {
                 </span>
               </div>
               <div class="panel-b">
-                <div class="runs" :data-items="itemsMode ? '1' : undefined">
+                <div class="runs" :data-items="itemsMode || postMode ? '1' : undefined">
                   <div class="run-h">
                     <span>Started</span><span>Result</span><span>Wrote</span><span>Took</span>
                   </div>
@@ -770,7 +815,31 @@ onMounted(() => {
                         </button>
                         <em v-if="wroteByRun.get(run.id).length > 1">+{{ wroteByRun.get(run.id).length - 1 }}</em>
                       </template>
-                      <template v-else-if="!cellOf(run).kind">—</template>
+                      <template v-else-if="!cellOf(run).kind && !postCellOf(run).kind">—</template>
+                      <!-- Post to Threads: the outcome the Outbox recorded for this run —
+                           posted with its permalink, waiting, failed with Retry, discarded,
+                           refused — or why the page's post never reached the Outbox. -->
+                      <template v-if="postCellOf(run).kind">
+                        <em :title="postCellOf(run).title">{{ postCellOf(run).label }}</em>
+                        <a
+                          v-if="postCellOf(run).url"
+                          class="run-art"
+                          :href="postCellOf(run).url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          :title="postCellOf(run).url"
+                          @click.stop
+                        ><span>permalink</span></a>
+                        <button
+                          v-if="postCellOf(run).retry"
+                          class="run-art"
+                          type="button"
+                          title="Retry the post — a container Threads already holds is published, never created twice"
+                          @click.stop="retryPost(run)"
+                        >
+                          <span>Retry</span>
+                        </button>
+                      </template>
                       <!-- The rule made visible: a valid block draws Dispatch, an empty one
                            says so, an unreadable one names its line — and a report with
                            no block draws nothing. -->
@@ -799,6 +868,16 @@ onMounted(() => {
                 </div>
               </div>
             </section>
+
+            <AutomationOutbox
+              v-if="postMode || outboxRead.drafts.length"
+              ref="outboxPanel"
+              :automation="record"
+              :workspace="workspace"
+              :drafts="outboxRead.drafts"
+              :error="outboxRead.error"
+              @changed="loadPosts"
+            />
 
             <!-- Read-only: one row per dispatched item, stage by stage. The file is
                  drawn on open; Refresh is the one read that asks YouTrack again. -->
@@ -891,6 +970,19 @@ onMounted(() => {
                     <dd>
                       <button class="prop-open" type="button" :disabled="readOnly" @click="openEdit">
                         {{ outputWord(record.output) }}
+                      </button>
+                    </dd>
+                  </div>
+                  <div v-if="postMode" class="prop">
+                    <dt>Post</dt>
+                    <dd>
+                      <button class="prop-open" type="button" :disabled="readOnly" @click="openEdit">
+                        {{ postFact }}
+                        <span class="prop-sub">{{
+                          record.post?.mode === 'auto'
+                            ? `no review · never a repeat from 7 days · at most ${AUTO_POST_CAP} a day`
+                            : 'drafts wait in the Outbox · Publish is a button'
+                        }}</span>
                       </button>
                     </dd>
                   </div>

@@ -39,6 +39,9 @@ export const automations = reactive({
   /* moves whenever the main process wrote `dispatches.json` (an auto dispatch, an
      executor run settling), so the page re-reads its run rows and its panel */
   dispatchTick: 0,
+  /* moves whenever the main process wrote `outbox.json` (a draft landed, a post
+     went out on its own), so the page re-reads its Outbox and run rows */
+  outboxTick: 0,
 })
 
 export const resetAutomations = () => {
@@ -94,6 +97,7 @@ function listen() {
       refresh(event.workspace).catch(() => {})
       const data = event.data || {}
       if (data.outcome === 'dispatched') automations.dispatchTick += 1
+      if (data.outcome === 'outbox') automations.outboxTick += 1
       if (data.outcome === 'started' || data.outcome === 'settled') loadRuns(event.workspace).catch(() => {})
       if (data.outcome === 'started' && data.late) {
         toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
@@ -248,6 +252,30 @@ export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
 /** The Dispatches panel; `refresh` reads the issues' State back from YouTrack. */
 export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.workspace) =>
   call('automations.dispatches', { workspace, automation: id, refresh })
+
+/* ── Post to Threads (ENTITY-107) ──────────────────────────────────────
+   The renderer never reads a post block and never holds a Threads token: the
+   main process reads the run's page, checks every part, and owns the Outbox.
+   `publishDraft` is the one renderer path to a post, and the Outbox panel's
+   Publish / Retry buttons are its only callers. */
+
+/** The connected Threads accounts, each with whether it can publish and why not. */
+export const loadPostAccounts = (workspace = hub.workspace) => call('automations.postAccounts', { workspace })
+
+/** The Outbox and what each run's page carries: `{ drafts, runs: { [runId]: { state, draft, … } }, cap }`. */
+export const loadOutbox = (id, runIds, workspace = hub.workspace) =>
+  call('automations.outbox', { workspace, automation: id, runIds })
+
+/** Save edited parts — every one through `check()` again in the main process. */
+export const editDraft = (id, runId, texts, workspace = hub.workspace) =>
+  call('automations.editDraft', { workspace, automation: id, runId, texts })
+
+/** Publish (or Retry) one draft. `confirm` answers the one ask a stale or repeated draft gets. */
+export const publishDraft = (id, runId, { confirm = false } = {}, workspace = hub.workspace) =>
+  call('automations.publishDraft', { workspace, automation: id, runId, confirm })
+
+export const discardDraft = (id, runId, workspace = hub.workspace) =>
+  call('automations.discardDraft', { workspace, automation: id, runId })
 
 /** Delete the saved turn and its webhook token. Runs already started stay in the
     entity's history — this removes the reason to run, not what it did. */

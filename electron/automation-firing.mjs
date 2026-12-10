@@ -508,6 +508,24 @@ export const ITEMS_RULE = [
   'Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); `priority` is one of critical, high, medium, low, info; `id` is unique in the report; `description` and `acceptance` must stand alone as the whole spec for whoever picks the item up; `location` (`path:line`) only for code; `repo` only when the work is in one GitHub repository. A run that finds nothing writes `"items":[]`.',
 ].join('\n')
 
+/* How many parts one post may chain. A sixth reply under your own post is a blog
+   post in slices; the reader refuses past it rather than cutting the chain. */
+export const POST_PARTS_MAX = 5
+
+/**
+ * What an automation whose Output is *Post to Threads* is told on top of the
+ * artifact rule (ENTITY-107). The run writes the words; **Entity publishes them** —
+ * after a person presses Publish in the Outbox, or on its own only when the record
+ * says *Publish automatically*. The model is never handed the publish API, so this
+ * sentence says so: a run that tries to post has nothing to post with.
+ * `electron/automation-post.cjs` reads the block this names, by rule.
+ */
+export const POST_RULE = [
+  'This run writes a Threads post. Do **not** post it yourself — Entity publishes it. Write a short HTML page as described above that says why this post (the sources, the angle), and put **one** block inside its HTML, exactly like this:',
+  '<script type="application/json" id="entity-post">{"schema":1,"posts":[{"text":"…"}]}</script>',
+  `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the post itself, at most 500 characters counted as a reader counts them (an emoji is one), line breaks kept; a chain is several entries, each posted as a reply to the one before, at most ${POST_PARTS_MAX}. Write \`<\\/script>\` for a literal closing tag inside a text.`,
+].join('\n')
+
 /**
  * The note one record's turn carries — the same for `Run now` and for the clock,
  * because both call this and nothing else composes it.
@@ -515,5 +533,6 @@ export const ITEMS_RULE = [
 export const noteFor = (record) => {
   if (record?.output === 'artifact') return ARTIFACT_RULE
   if (record?.output === 'items') return `${ARTIFACT_RULE}\n\n${ITEMS_RULE}`
+  if (record?.output === 'post') return `${ARTIFACT_RULE}\n\n${POST_RULE}`
   return ''
 }
