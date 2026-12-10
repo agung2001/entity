@@ -75,6 +75,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `model` | `''` means the entity's own model; this only ever overrides one |
 | `lastRun` | `{ at, ok, ms, runId, exit, canceled, stoppedBy, caughtUpFrom }` — stamped when a run starts, settled by its exit line |
 | `lastFiring` | `{ occurrence, at, outcome, reason, runId }` — the scheduler's receipt: the scheduled instant it last acted on and what it did (`started` · `skipped` · `failed`). `null` until the clock first acts; a file without it loads unchanged |
+| `answeredUntil` | an ISO stamp, `''` by default — written only when a person deletes the run `lastRun` named. `lastRun` moves back to the run before it, and this keeps the firing the deleted run answered *answered*, so the clock does not owe it again |
 | `deliveries` | the last five webhook requests, seven days at most |
 
 A run's own file names the automation that started it (`automation` on the state
@@ -102,6 +103,7 @@ the next read, so the row cannot disagree with the panel under it.
 | --- | --- | --- |
 | `{ kind: 'schedule', time: { kind: 'at', time: 'HH:MM' }, days: { kind: 'every' } }` | the dialog | every day at that clock |
 | `… days: { kind: 'weekly', daysOfWeek: [1…0] }` | the dialog | on those weekdays, Monday-first, Sunday is `0` |
+| `… days: { kind: 'once', date: 'YYYY-MM-DD' }` | the dialog (Repeat → *Once, on a date*) | once, on that date at that clock, in `tz` — then never again |
 | `{ kind: 'schedule', time: { kind: 'every', hours: 1…24 }, … }` | the file only | every N hours, anchored on the last run so pausing does not slide the cadence |
 | `{ kind: 'webhook', url, events: [...], tokenRef }` | the dialog | an event arrives: `pull_request.opened`, `pull_request.synchronize`, `pull_request.closed`, `issue.created`, `push` |
 
@@ -124,6 +126,31 @@ fires an hour later on the wall, the way calendars do.
 
 The arithmetic lives in one file, `electron/automation-firing.mjs`, which the scheduler
 imports and `src/lib/schedule.js` re-exports, so the page and the clock cannot disagree.
+
+### Run once
+
+A one-off job — *post the launch thread on 15 Dec 09:00* — is a **day mode**, not a new
+trigger kind: `days: { kind: 'once', date }` beside `every` and `weekly`, on the same
+clock and the same `tz`. So `nextRuns`, the sentence, the month and the scheduler keep
+one code path. The dialog's schedule box gets a **Repeat** choice (*Every week* · *Once,
+on a date*); picking once swaps the weekday chips for a native date field (`min` is the
+zone's today, so past days are greyed out), and the sentence reads
+`Runs once, on Tue 15 Dec at 09:00.` with `Fires Tue 15 Dec 09:00, then it is done` under
+it.
+
+| rule | where |
+| --- | --- |
+| a date + time already behind now is **refused at Save**, with the sentence `… has already passed — pick a date and time ahead of now.` | the dialog (`pastOnce`) and the store (`refusePast`), so a second door cannot write it either. Only a save that *changes* the date or time is checked: a done record keeps its past date through a rename |
+| `nextRuns` answers the one occurrence while it is ahead (whatever `count` asks for), `[]` after | `automation-firing.mjs` |
+| it fires through the scheduler on time, or once as a catch-up inside its window — and never again | `owedFiring`, unchanged: the fired occurrence is answered |
+| after it ran, the record is **done**: the status tag says `Done`, the trigger cell `Once Tue 15 Dec 09:00 · done`, the last-run cell `ran once · ok · 41 s`. The month keeps the dot on that day | `onceState` → `done`, derived, never stored |
+| a once-trigger that passed without running — shut beyond the window, catch-up off, paused through it, or skipped by the clock — is **missed**, `missed · Tue 15 Dec 09:00`, never done | `onceState` → `missed` |
+| `Run now` still works on a done record; **Edit → a new date** re-arms it | a new occurrence is ahead of every answered mark |
+
+`done` is derived, not a stored status: a stored one would outlive the edit that re-arms
+the record. The list counts it apart — its own filter (`Done`), its own number in the
+meter's foot (`2 paused · 1 done`) — and never as paused or blocked: nobody stopped it,
+and nothing is wrong with it. It is not counted as a row that can fire.
 
 ## The clock
 
@@ -184,6 +211,7 @@ be a real endpoint.
 | **The create dialog** | the five fields, the live preview sentence, the entity and model selectors, `Load from a sample` |
 | **The row menu** | `Run now` · `Pause`/`Resume` · `Archive`/`Restore` · `Delete…`, plus `Bind a machine` on a blocked row |
 | **The run dialog** | one run's timeline, its steps, and what it wrote to the shelf |
+| **Delete a run** | the record page's Runs panel: a quiet `Delete` on every settled row this record started (where `Stop` sits on a running row), and **Clear failed runs · N** in the panel head while a failed or stopped run exists. The confirm names the run by its start, lists what goes (the log) and what stays (what it wrote, what it sent elsewhere, the automation), and offers an unticked **Also delete what it wrote** with every file listed |
 
 A row is a link, not a button: it contains a menu button, and a button may not contain a
 button. The delete dialog names what goes (the record and its webhook token) and what
@@ -208,6 +236,8 @@ stays (the runs it already started).
 | `automations.token` | the full URL, at click time |
 | `automations.ran` | the whole list, with `lastRun` stamped (once at the start, again with the run's own exit) |
 | `automations.schedulerStatus` | `{ running, startedAt, lastTickAt, intervalMs, lastError }` — the clock in this process |
+| `automations.deleteRun` | `{ workspace, automation, runId, deleteArtifacts?, artifacts? }` → the whole list, plus `removed: { runIds, artifacts }`. Refuses a run whose log does not carry `automation: <id>` (a chat's run, another record's, a log older than the field), a run still going (`running` — Stop first), and a run id that is not a filename. Removes `<ws>/runs/<runId>.jsonl`; with `deleteArtifacts` it also removes the shelf files `artifactsInRun` derives for that run — the list the dialog showed — and refuses the whole delete if `artifacts` names a file the run did not write or a path that leaves the shelf. `lastRun` follows the newest run that is left |
+| `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays |
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
 name answers `conflict`, and a record that could not fire answers `invalid`. Each
@@ -302,6 +332,8 @@ Check it worked: `Mondays 09:00`, and a run whose timeline shows it reading run 
 | --- | --- | --- |
 | **Run now** | row menu, record page header | the one turn path: `run.start`, then `automations.ran`. Blocked rows say `Bind a machine` instead. The receipt is the app's own toast — one line, and the run is already a row in Runs |
 | **Stop** | the running run's own row in Runs | `run.cancel` on that run id. The row is the receipt: its state pill reads `running` until the signal answers `stopped`, and the toast only says the ask went out |
+| **Delete** (a run) | a settled run's own row in Runs | `automations.deleteRun`, behind a confirmation. The log goes; the artifact stays unless ticked; a run still going has `Stop` in that place instead |
+| **Clear failed runs · N** | the Runs panel head, only while N > 0 | `automations.clearFailedRuns` — the clean-up after a model outage in one click |
 | **Pause / Resume** | row menu | `status` only. The trigger, the next firing and the history survive, so resuming restores the cadence rather than recomputing one from the click |
 | **Archive / Restore** | row menu | the record leaves `active` and is never deleted by it. `Delete` is the delete |
 | **Delete…** | row menu | the dialog names the record and what goes with it: the record and its webhook token. The runs it already started stay in the entity's history |
@@ -318,6 +350,9 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | saving, editing, pausing, archiving, deleting a record | works — every write answers with the whole list |
 | `Run now`, both doors | works — a real turn through `run.start`, and the Last run cell is stamped |
 | the trigger model, the preview sentence, Next firings, the month grid | works — all derived from one trigger by `electron/automation-firing.mjs`, in the record's own zone |
+| a trigger that fires once on a date | works — fires once (on time or caught up), then reads `done`; a past date is refused at save |
+| deleting a run, and clearing failed runs | works — from the record page's Runs panel; the artifact goes only when ticked |
+| a retention rule (keep the last N runs) | not implemented — `automations.deleteRun` is its primitive (ENTITY-101 #17) |
 | webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
 | a schedule firing on its own | works — the main-process scheduler ticks every 30 s, catches a missed firing up once inside its window, and never starts a second run of an automation still going |
 | **a webhook actually being received** | **not implemented** — there is no receiver and no `recordDelivery` caller, so the Deliveries panel is always empty (ENTITY-95) |
@@ -331,7 +366,12 @@ one-click start**; a schedule fires on its own.
 
 ## Ceilings
 
-- **No cron.** A time and a set of days, or an interval in whole hours.
+- **No cron.** A time and a set of days (or one date), or an interval in whole hours.
+- **No manual-only trigger.** A record that exists only to be started by `Run now` still
+  carries a clock; a once-trigger that has run is the closest thing (it stays `done`).
+- **What a run wrote is a time window, not a recorded list.** `Also delete what it
+  wrote` removes the shelf files modified inside the run's window — the same files the
+  run dialog lists — because the log records the process, not the files.
 - **One trigger per record.** Two reasons to run are two automations.
 - **Names are unique**, case-insensitively: the rotate confirmation types the name back.
 - **Five deliveries, seven days.** The panel is a window on the recent past, not an audit

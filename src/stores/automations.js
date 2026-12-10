@@ -20,7 +20,7 @@ import { reactive } from 'vue'
 import { call, onRunEvent } from '@/composables/localBridge'
 import { computed } from 'vue'
 import { moodGlyph, markFor } from '@/composables/entityMark'
-import { anchorOf, clockOf, nextRuns, owedFiring } from '@/lib/schedule'
+import { anchorOf, clockOf, nextRuns, owedFiring, statusOf } from '@/lib/schedule'
 import { fleet } from '@/stores/fleet'
 import { hub, toast } from '@/stores/hub'
 import { loadRuns } from '@/stores/runs'
@@ -202,6 +202,29 @@ export const rotateWebhook = (id, workspace) => write('automations.rotate', { id
 export const updateAutomation = (id, patch, workspace) =>
   write('automations.update', { id, patch }, workspace)
 
+/**
+ * Delete one run of this automation from its Runs panel (ENTITY-106). The main
+ * process refuses a run that is not this record's or is still going, and removes
+ * only the artifacts named here that the run actually wrote. The run list is
+ * re-read so the row is gone from the panel as well as from the disk.
+ */
+export async function deleteAutomationRun(id, runId, { artifacts = [] } = {}, workspace = hub.workspace) {
+  const answer = await write(
+    'automations.deleteRun',
+    { automation: id, runId, deleteArtifacts: artifacts.length > 0, artifacts },
+    workspace,
+  )
+  await loadRuns(workspace).catch(() => {})
+  return answer
+}
+
+/** Every failed or stopped run of this automation, in one write. What they wrote stays. */
+export async function clearFailedAutomationRuns(id, workspace = hub.workspace) {
+  const answer = await write('automations.clearFailedRuns', { automation: id }, workspace)
+  await loadRuns(workspace).catch(() => {})
+  return answer
+}
+
 /** Delete the saved turn and its webhook token. Runs already started stay in the
     entity's history — this removes the reason to run, not what it did. */
 export const deleteAutomation = (id, workspace) => write('automations.delete', { id }, workspace)
@@ -346,14 +369,18 @@ async function reconcileStamps(workspace) {
 export const automationById = (id) =>
   automations.items.find((entry) => entry.id === String(id || '')) || null
 
-/** The filter's five numbers, in the order the seg draws them. */
+/** The filter's numbers, in the order the seg draws them. */
 export function statusCounts() {
   const rows = automations.items
   const count = (name) => rows.filter((row) => row.status === name).length
+  /* a once-trigger that ran is still `active` on disk, but it can no longer
+     fire: it is counted apart, and never as paused (ENTITY-106) */
+  const done = rows.filter((row) => !row.blocked && statusOf(row) === 'done').length
   return {
     all: rows.length,
-    active: count('active') - rows.filter((row) => row.blocked).length,
+    active: count('active') - rows.filter((row) => row.blocked).length - done,
     paused: count('paused'),
+    done,
     blocked: rows.filter((row) => row.blocked).length,
     /* all three causes: the bar counts every firing the promise did not keep. */
     missed: rows.filter((row) => owedFiring(row)?.cause).length,

@@ -30,7 +30,16 @@ import ModelInput from '@/components/ModelInput.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { SAMPLES } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { canFire, CATCH_UP_WINDOWS, DEFAULT_TIME, NAME_MAX, timeZoneName, WEEKDAYS } from '@/lib/schedule'
+import {
+  canFire,
+  CATCH_UP_WINDOWS,
+  DEFAULT_TIME,
+  NAME_MAX,
+  pastOnce,
+  scheduleTrigger as triggerOfDials,
+  timeZoneName,
+  WEEKDAYS,
+} from '@/lib/schedule'
 import { entityChoices } from '@/stores/automations'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
@@ -81,6 +90,9 @@ const form = reactive({
   schedule: {
     time: seed?.trigger?.time?.kind === 'at' ? seed.trigger.time.time : DEFAULT_TIME,
     days: seedDays,
+    /* Repeat: every week, or once on a date (ENTITY-106) */
+    once: seed?.trigger?.days?.kind === 'once',
+    date: seed?.trigger?.days?.kind === 'once' ? seed.trigger.days.date : '',
   },
   events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
 })
@@ -107,17 +119,30 @@ const duplicate = computed(
     Boolean(name.value) &&
     props.taken.some((entry) => String(entry).toLowerCase() === name.value.toLowerCase()),
 )
-const scheduleTrigger = computed(() => ({
-  kind: 'schedule',
-  time: { kind: 'at', time: form.schedule.time },
-  days:
-    form.schedule.days.length === 7
-      ? { kind: 'every' }
-      : { kind: 'weekly', daysOfWeek: [...form.schedule.days] },
-  /* an edit keeps the zone the record was made in: opening it from a laptop in
-     another zone must not move its 07:00 (ENTITY-94) */
-  tz: editing.value ? props.automation?.trigger?.tz || timeZoneName() : timeZoneName(),
-}))
+const scheduleTrigger = computed(() =>
+  triggerOfDials(
+    form.schedule,
+    /* an edit keeps the zone the record was made in: opening it from a laptop in
+       another zone must not move its 07:00 (ENTITY-94) */
+    editing.value ? props.automation?.trigger?.tz || timeZoneName() : timeZoneName(),
+  ),
+)
+/* A once-trigger whose day and time are behind now is refused at Save — but only
+   when this save changes them: a done record keeps its past date through a
+   rename, which is what being done means. The store refuses the same way. */
+const sameOnce = computed(() => {
+  const was = seed?.trigger
+  const now = scheduleTrigger.value
+  return (
+    editing.value &&
+    was?.days?.kind === 'once' &&
+    was.days.date === now.days.date &&
+    was.time?.time === now.time.time
+  )
+})
+const pastWords = computed(() =>
+  form.kind === 'schedule' && !sameOnce.value ? pastOnce(scheduleTrigger.value) : '',
+)
 const trigger = computed(() =>
   form.kind === 'webhook'
     ? { kind: 'webhook', events: [...form.events] }
@@ -185,6 +210,7 @@ function applySample(sample) {
     form.schedule.time = sample.trigger.time.time
     form.schedule.days =
       sample.trigger.days.kind === 'weekly' ? [...sample.trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n)
+    form.schedule.once = false
   }
   samplesOpen.value = false
   nextTick(() => nameEl.value?.focus())
@@ -205,7 +231,14 @@ function validate() {
         : ''
   errors.entity = form.entity ? '' : 'Pick the entity this turn runs as.'
   errors.prompt = form.prompt.trim() ? '' : 'Write the prompt — it is the whole turn.'
-  errors.time = form.kind === 'webhook' || canFire(scheduleTrigger.value) ? '' : 'Pick a time it can fire at.'
+  errors.time =
+    form.kind === 'webhook'
+      ? ''
+      : !canFire(scheduleTrigger.value)
+        ? form.schedule.once
+          ? 'Pick the date it fires on.'
+          : 'Pick a time it can fire at.'
+        : pastWords.value
   return !errors.name && !errors.entity && !errors.prompt && !errors.time
 }
 
@@ -213,7 +246,12 @@ function firstInvalid() {
   if (errors.name) return nameEl.value
   if (errors.entity) return comboEl.value?.querySelector('.pickbtn')
   if (errors.prompt) return document.querySelector('.automation-dialog .slash-input')
-  if (errors.time) return document.querySelector('.automation-dialog .time input')
+  if (errors.time) {
+    return (
+      (form.schedule.once && document.querySelector('.automation-dialog .sched input[type="date"]')) ||
+      document.querySelector('.automation-dialog .time input')
+    )
+  }
   return null
 }
 
@@ -240,7 +278,9 @@ const dirty = computed(() => {
       form.catchUp !== (seed.catchUp !== false) ||
       Number(form.catchUpWindow) !== (Number(seed.catchUpWindow) || 24) ||
       now.kind !== seed.trigger?.kind ||
-      (now.kind === 'schedule' && now.time.time !== seed.trigger?.time?.time)
+      (now.kind === 'schedule' &&
+        (now.time.time !== seed.trigger?.time?.time ||
+          JSON.stringify(now.days) !== JSON.stringify(seed.trigger?.days || {})))
     )
   }
   if (!seed) return Boolean(name.value || form.entity || form.prompt.trim())
@@ -332,7 +372,9 @@ function onFieldKey(event) {
     (matchesShortcut('automation-entity', event) && comboEl.value?.querySelector('.pickbtn')) ||
     (matchesShortcut('automation-prompt', event) && sheet.value?.querySelector('.slash-input')) ||
     (matchesShortcut('automation-time', event) && form.kind === 'schedule' && sheet.value?.querySelector('.time input')) ||
-    (matchesShortcut('automation-days', event) && form.kind === 'schedule' && sheet.value?.querySelector('.day')) ||
+    (matchesShortcut('automation-days', event) &&
+      form.kind === 'schedule' &&
+      sheet.value?.querySelector('.sched .day, .sched input[type="date"]')) ||
     (matchesShortcut('automation-output', event) && sheet.value?.querySelector('.radio[aria-checked="true"]')) ||
     null
   if (!target) return

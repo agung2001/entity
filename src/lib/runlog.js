@@ -14,11 +14,10 @@
  */
 
 /* What an automation that writes is told lives beside the scheduler, so the clock
-   and `Run now` compose one note (`noteFor`) from one sentence. */
-export { ARTIFACT_RULE, noteFor } from '../../electron/automation-firing.mjs'
-
-/** ±5 s of slack: a turn's last write can land after its exit line. */
-const SLACK_MS = 5_000
+   and `Run now` compose one note (`noteFor`) from one sentence. The run's window
+   on the shelf lives there too, because deleting a run asks it in the main
+   process (`automations.deleteRun`) and the dialog must list the same files. */
+export { ARTIFACT_RULE, artifactsInRun, noteFor } from '../../electron/automation-firing.mjs'
 
 /**
  * Which runs belong to one automation.
@@ -57,21 +56,6 @@ export function runsOfAutomation(history, record) {
     if (stamped && run?.id === stamped) return true
     return !run?.prompt || run.prompt === prompt
   })
-}
-
-export function artifactsInRun(run, items) {
-  const start = Date.parse(run?.startedAt || '')
-  if (!Number.isFinite(start)) return []
-  const end = Date.parse(run?.endedAt || '')
-  const finish = Number.isFinite(end) ? end : Number.isFinite(run?.ms) ? start + run.ms : start
-  const from = start - 1_000
-  const to = finish + SLACK_MS
-  return (items || [])
-    .filter((item) => {
-      const at = Date.parse(item?.modifiedAt || '')
-      return Number.isFinite(at) && at >= from && at <= to
-    })
-    .sort((a, b) => String(a.modifiedAt).localeCompare(String(b.modifiedAt)))
 }
 
 /** `12 s`, `41 s`, `1 m 12 s` — the run row's duration, already formatted. */

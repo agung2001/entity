@@ -304,6 +304,15 @@
   color: var(--muted);
   background: transparent;
 }
+/* Done is a once-trigger that ran (ENTITY-106): finished, so not the amber of a
+   live fill and not the grey fill of a person's pause — the ink of a receipt on a
+   hairline, because nothing is owed and nothing is wrong. */
+.automations-page .tag[data-st='done'],
+.automation-dialog .tag[data-st='done'] {
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+}
 /* Missed is neither a fault (`--danger`, the dashed edge) nor a live fill
    (`--accent`, the amber chip): a solid late edge and a dot, because it is a
    promise that broke and is still owed. */
@@ -1053,8 +1062,17 @@
   align-items: center;
   gap: 12px;
 }
-.sched-row + .sched-row {
+.sched-row + .sched-row,
+.sched .kinds + .sched-row {
   margin-top: 10px;
+}
+/* Once, on a date (ENTITY-106): the native date field in the dialog's own field
+   box, sized to a date rather than to the row — the days row it replaces is not
+   full-width either. */
+.sched .sched-row .acct-input[type='date'] {
+  width: auto;
+  height: 32px;
+  font-family: var(--mono);
 }
 .sched-lab {
   width: 42px;

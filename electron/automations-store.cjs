@@ -68,6 +68,74 @@ const text = (value, max = 600) => String(value ?? '').trim().slice(0, max)
 
 const isTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''))
 
+/** `2026-12-15`, and a day the calendar has — the same check the firing module makes. */
+function isDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  if (!match) return false
+  const [y, m, d] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])]
+  const date = new Date(Date.UTC(y, m, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m && date.getUTCDate() === d
+}
+
+/**
+ * The instant a once-trigger names — `date` at `time` in `tz`. A copy of
+ * `instantOf` in `automation-firing.mjs`, for the same reason `triggerOf` is a
+ * copy: this file is required synchronously and that one is ESM. It only has to
+ * answer one question here — *is it already past?* — and the unit pack checks the
+ * two agree.
+ */
+function onceInstant(trigger) {
+  const [y, m, d] = trigger.days.date.split('-').map(Number)
+  const [h, min] = trigger.time.time.split(':').map(Number)
+  let zone = String(trigger.tz || '')
+  try {
+    if (zone) new Intl.DateTimeFormat('en-US', { timeZone: zone })
+  } catch {
+    zone = ''
+  }
+  const format = new Intl.DateTimeFormat('en-US', {
+    ...(zone ? { timeZone: zone } : {}),
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+  })
+  const offsetAt = (ms) => {
+    const parts = {}
+    for (const { type, value } of format.formatToParts(new Date(ms))) parts[type] = Number(value)
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour % 24, parts.minute, parts.second) - (ms - (ms % 1000))
+  }
+  const wanted = Date.UTC(y, m - 1, d, h, min)
+  const first = wanted - offsetAt(wanted)
+  const second = wanted - offsetAt(first)
+  const wall = {}
+  for (const { type, value } of format.formatToParts(new Date(second))) wall[type] = Number(value)
+  return wall.hour % 24 === h && wall.minute === min ? second : first
+}
+
+/**
+ * A once-trigger whose instant is already behind `now` cannot be saved: it would
+ * be a record that was missed the moment it was written (ENTITY-106). Only a
+ * trigger the write *changes* is checked — a done record keeps its past date
+ * through a rename, and that is the point of it being done.
+ */
+function refusePast(trigger, previous, now = Date.now()) {
+  if (trigger?.kind !== 'schedule' || trigger.days?.kind !== 'once') return
+  const same =
+    previous?.kind === 'schedule' &&
+    previous.days?.kind === 'once' &&
+    previous.days.date === trigger.days.date &&
+    previous.time?.time === trigger.time.time &&
+    String(previous.tz || '') === String(trigger.tz || '')
+  if (same) return
+  if (onceInstant(trigger) <= now) {
+    throw refusal(`${trigger.days.date} at ${trigger.time.time} has already passed — pick a date and time ahead of now.`, 'invalid')
+  }
+}
+
 /**
  * A trigger, normalised. This is the same model `src/lib/schedule.js` validates in
  * the renderer — deliberately a copy rather than a `require` of an ESM module from
@@ -94,6 +162,11 @@ function triggerOf(raw) {
     clock = { kind: 'at', time: String(time.time) }
   }
   const days = raw.days || {}
+  /* a day mode, not a trigger kind: one date, at the clock above, in `tz` */
+  if (days.kind === 'once') {
+    if (clock.kind !== 'at' || !isDate(days.date)) return null
+    return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz: text(raw.tz, 80) }
+  }
   const weekly = [...new Set(
     (Array.isArray(days.daysOfWeek) ? days.daysOfWeek : [])
       .map((n) => Math.round(Number(n)))
@@ -207,6 +280,8 @@ function recordOf(raw) {
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
+    /* the run a person deleted had answered a firing; this keeps it answered */
+    answeredUntil: Number.isFinite(Date.parse(String(raw.answeredUntil || ''))) ? String(raw.answeredUntil) : '',
     deliveries: (Array.isArray(raw.deliveries) ? raw.deliveries : []).map(deliveryOf).filter(Boolean).slice(-MAX_DELIVERIES),
     createdBy: text(raw.createdBy, 200),
     createdAt: String(raw.createdAt || ''),
@@ -380,6 +455,7 @@ function create({ workspace, automation, probes } = {}) {
   if (!prompt) throw refusal('An automation needs a prompt.', 'invalid')
   const trigger = triggerOf(automation?.trigger)
   if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
+  refusePast(trigger, null)
 
   const id = newId()
   const record = {
@@ -399,6 +475,7 @@ function create({ workspace, automation, probes } = {}) {
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     lastRun: null,
     lastFiring: null,
+    answeredUntil: '',
     deliveries: [],
     createdBy: text(automation?.createdBy, 200),
     createdAt: new Date().toISOString(),
@@ -468,6 +545,7 @@ function update({ workspace, id, patch, probes } = {}) {
   if (patch?.trigger !== undefined) {
     const trigger = triggerOf(patch.trigger)
     if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
+    refusePast(trigger, record.trigger)
     /* a webhook keeps its token and URL: editing the events list must not mint a
        second URL, which would break every sender that already holds the first */
     const token = record.trigger?.kind === 'webhook' ? record.trigger : null
@@ -647,6 +725,31 @@ function fired({ workspace, id, firing, lastRun, probes } = {}) {
   })
 }
 
+/**
+ * The record's side of deleting runs: `lastRun` follows the newest run that is
+ * left, and the deleted one's start stays *answered*.
+ *
+ * `next` is the newest remaining run of this automation as `lastRun` holds it,
+ * or `null` when none is left. It is only written when the run `lastRun` named
+ * is among the deleted — an older run going does not change the cell. The mark
+ * (`answeredUntil`) is what stops the clock from owing again the firing the
+ * deleted run answered: `lastRun` moves backwards here, and nothing else may.
+ */
+function forgetRuns({ workspace, id, runIds, next, probes } = {}) {
+  const gone = new Set((Array.isArray(runIds) ? runIds : []).map(String))
+  return patch({
+    workspace,
+    id,
+    probes,
+    change: (record) => {
+      if (!record.lastRun?.runId || !gone.has(record.lastRun.runId)) return record
+      const marks = [record.answeredUntil, record.lastRun.at].filter((value) => Number.isFinite(Date.parse(value || '')))
+      const answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
+      return { ...record, lastRun: next ? lastRunOf(next) : null, answeredUntil }
+    },
+  })
+}
+
 module.exports = {
   FILE,
   TOKEN_FILE,
@@ -665,4 +768,7 @@ module.exports = {
   readDeliveries,
   ran,
   fired,
+  forgetRuns,
+  triggerOf,
+  onceInstant,
 }

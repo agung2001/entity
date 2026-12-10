@@ -1011,6 +1011,8 @@ function seedAutomations(workspaceId) {
           dir: '~/Studio',
           prompt: automation.prompt,
           startedAt: at,
+          /* the tag a real run writes, so the demo's runs are this record's to delete */
+          automation: automation.id,
         },
       },
       { runId, workspace: workspaceId, seq: 2, at: endedAt, kind: 'stdout', data: 'One page, no loose ends.\n' },
