@@ -1,0 +1,165 @@
+/**
+ * Deleting an automation's runs (ENTITY-106) — the one way out of a Runs panel
+ * that only ever grew.
+ *
+ * A run is the entity's own history (`<ws>/runs/<runId>.jsonl`), so this file is
+ * careful about whose run it removes and what goes with it:
+ *
+ * - **only a run that names this automation.** The log's state line carries
+ *   `automation: <id>`; a chat's run, another automation's run, or a run written
+ *   before the field existed is refused — this verb is reached from one record's
+ *   page, and that is the only history it may touch.
+ * - **never a run that is still going.** `Stop` first; the row already has it.
+ * - **the artifacts stay** unless the person ticked *Also delete what it wrote*,
+ *   and then only the files `artifactsInRun` answers for this run — the same
+ *   derivation the dialog listed — inside the shelf, through `artifacts.remove`,
+ *   which refuses a path that walks out of it. A caller cannot name a file of its
+ *   own choosing: an id the run did not write refuses the whole delete.
+ * - **`lastRun` follows** the newest run that is left (`forgetRuns`), and the
+ *   firing the deleted run answered stays answered.
+ *
+ * A dispatched run's issues and its `dispatches.json` entry are not this run's
+ * files, so nothing here reaches them.
+ */
+const fs = require('node:fs')
+const path = require('node:path')
+const workspaces = require('./workspace-store.cjs')
+const automations = require('./automations-store.cjs')
+const artifacts = require('./artifact-store.cjs')
+
+/* the firing module is ESM, shared with the renderer; one import per process */
+let firingLib = null
+const loadFiring = () => (firingLib ||= import('./automation-firing.mjs'))
+
+/* the statuses `Clear failed runs` removes: a failure and a run somebody stopped */
+const FAILED = ['error', 'canceled']
+
+function refusal(message, code = 'run') {
+  const error = new Error(`${message} Nothing was changed.`)
+  error.code = code
+  return error
+}
+
+/** A run id is a filename: anything that could leave `runs/` is not one. */
+function runIdOf(value) {
+  const id = String(value || '')
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/.test(id) || id.includes('..')) {
+    throw refusal('That is not a run id.', 'invalid')
+  }
+  return id
+}
+
+/** An artifact id is a relative path under the shelf, and nothing else. */
+function artifactIdOf(value) {
+  const id = String(value || '').replace(/\\/g, '/')
+  if (!id || id.startsWith('/') || /^[A-Za-z]:/.test(id) || id.split('/').some((part) => part === '..' || part === '.')) {
+    throw refusal(`“${String(value)}” is not a file on this workspace's shelf.`, 'invalid')
+  }
+  return id
+}
+
+/** The record this verb answers for, or the refusal every write here gives. */
+function recordOf(workspace, id) {
+  const record = automations.read({ workspace }).automations.find((entry) => entry.id === String(id || ''))
+  if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+  return record
+}
+
+/** One run as `lastRun` holds it — the shape `automations.ran` writes on exit. */
+function lastRunFrom(run) {
+  if (!run?.startedAt) return null
+  return {
+    runId: run.id,
+    at: run.startedAt,
+    ok: run.status === 'ok' || run.status === 'running',
+    ms: Math.max(0, Number(run.ms) || 0),
+    exit: Number.isFinite(Number(run.exitCode)) && run.exitCode !== null ? Number(run.exitCode) : 0,
+    canceled: run.status === 'canceled',
+    stoppedBy: String(run.stoppedBy || ''),
+    caughtUpFrom: '',
+  }
+}
+
+function createRunDeleter({ runner }) {
+  const isActive = (runId) => Boolean(runner.snapshot({ runId }))
+
+  /** This automation's runs, newest first, as the run list summarises them. */
+  const runsOf = (workspace, id) => runner.list({ workspace }).filter((run) => run.automation === id)
+
+  /** Remove the logs, then let `lastRun` follow what is left — one write. */
+  function forget(workspace, record, runIds) {
+    const dir = path.join(workspaces.open(workspace).path, 'runs')
+    for (const runId of runIds) fs.rmSync(path.join(dir, `${runId}.jsonl`), { force: true })
+    const next = runsOf(workspace, record.id).find((run) => !runIds.includes(run.id)) || null
+    return automations.forgetRuns({ workspace, id: record.id, runIds, next: lastRunFrom(next) })
+  }
+
+  /**
+   * `automations.deleteRun { workspace, automation, runId, deleteArtifacts?, artifacts? }`.
+   *
+   * `artifacts` is the list the dialog showed; when it is given, every id must be
+   * one this run wrote, or nothing is deleted. Without it, `deleteArtifacts`
+   * removes exactly what the derivation answers.
+   */
+  async function deleteRun({ workspace, automation, runId, deleteArtifacts = false, artifacts: asked, probes } = {}) {
+    const record = recordOf(workspace, automation)
+    const id = runIdOf(runId)
+    let run
+    try {
+      run = runner.read({ workspace, runId: id })
+    } catch {
+      throw refusal('That run is not in this workspace.', 'not_found')
+    }
+    if (run.automation !== record.id) {
+      throw refusal(`That run was not started by “${record.name}”, so it is not this page's to delete.`, 'invalid')
+    }
+    /* a log that still says `running` with no child in this process died with
+       the hub — the run list already calls it stopped, and so does this */
+    if (isActive(id)) {
+      throw refusal('That run is still going — stop it first.', 'running')
+    }
+
+    let removable = []
+    if (deleteArtifacts === true) {
+      const { artifactsInRun } = await loadFiring()
+      const wrote = artifactsInRun(run, artifacts.list({ workspace }).items).map((item) => item.id)
+      if (Array.isArray(asked)) {
+        const ids = asked.map(artifactIdOf)
+        const stray = ids.find((entry) => !wrote.includes(entry))
+        if (stray) throw refusal(`${stray} was not written by this run.`, 'invalid')
+        removable = ids
+      } else {
+        removable = wrote
+      }
+    }
+
+    forget(workspace, record, [id])
+    const removed = []
+    for (const file of removable) {
+      try {
+        if (artifacts.remove({ workspace, id: file }).removed) removed.push(file)
+      } catch {
+        /* a file that refused stays on the shelf, where the person can see it */
+      }
+    }
+    return { ...automations.read({ workspace, probes }), removed: { runIds: [id], artifacts: removed } }
+  }
+
+  /**
+   * `automations.clearFailedRuns { workspace, automation }` — every failed or
+   * stopped run of this automation, in one write. A run still going is never one
+   * of them, and what those runs wrote stays on the shelf.
+   */
+  function clearFailedRuns({ workspace, automation, probes } = {}) {
+    const record = recordOf(workspace, automation)
+    const runIds = runsOf(workspace, record.id)
+      .filter((run) => FAILED.includes(run.status) && !isActive(run.id))
+      .map((run) => run.id)
+    if (runIds.length) forget(workspace, record, runIds)
+    return { ...automations.read({ workspace, probes }), removed: { runIds, artifacts: [] } }
+  }
+
+  return { deleteRun, clearFailedRuns }
+}
+
+module.exports = { createRunDeleter, FAILED }

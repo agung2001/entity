@@ -65,6 +65,7 @@ const { createUpdateStore } = require('./update-store.cjs')
 const { createTerminal } = require('./terminal-store.cjs')
 const { createRunner } = require('./runner-local.cjs')
 const { createScheduler } = require('./automation-scheduler.cjs')
+const { createRunDeleter } = require('./automation-runs.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -208,6 +209,9 @@ function createRpc({
      and every timer is unref'd. `ENTITY_SCHEDULER=off` turns it off. */
   scheduler = createScheduler({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
   scheduler.start()
+  /* Deleting a run asks the runner whether it is still going and reads its log
+     through the runner, so it is built beside it (ENTITY-106). */
+  const runDeleter = createRunDeleter({ runner })
   /* A six-hour poll plus a debounce after the watcher reports a local edit.
      `start` is idempotent, so a dev-server reload does not stack timers. */
   remoteSync.start({ emit })
@@ -595,6 +599,11 @@ function createRpc({
     /* Whether a clock is ticking in this process, and when it last looked — so
        the page can say "a schedule starts one when it fires" and mean it. */
     'automations.schedulerStatus': () => scheduler.status(),
+    /* One run of this automation, out of its Runs panel: refused for a run that
+       does not name it or is still going; its artifacts only when asked. Both
+       answer with the whole list, plus what was removed. */
+    'automations.deleteRun': (args) => runDeleter.deleteRun(args),
+    'automations.clearFailedRuns': (args) => runDeleter.clearFailedRuns(args),
     /* The GOAL.js runner arrives with its own task; the verb is here so the
        surface has one address for `Refresh` and nothing else may add one. */
     'goals.refresh': (args) => goalsStore.refresh(args),

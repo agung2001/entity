@@ -16,7 +16,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { lastRunText, monthDayOf, owedFiring, outputWord, triggerLine } from '@/lib/schedule'
+import { lastRunText, monthDayOf, owedFiring, outputWord, STATUS_WORDS, statusOf, triggerLine } from '@/lib/schedule'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -33,16 +33,13 @@ const style = ref({})
 
 /* `Missed` is derived, never stored, and only ever shown for the three ways the
    promise breaks. `Blocked` still wins the chip: a firing nobody could run says
-   why it could not run, not that it was skipped. */
+   why it could not run, not that it was skipped. A once-trigger that ran is
+   `Done` — finished, not paused and not a fault (ENTITY-106). */
 const owed = computed(() => owedFiring(props.automation))
-const cause = computed(() => owed.value?.cause || '')
-const status = computed(() => {
-  if (props.automation.blocked) return 'blocked'
-  return cause.value === 'skipped' || cause.value === 'too_old' ? 'missed' : props.automation.status
-})
-const statusWord = computed(
-  () => ({ active: 'Active', paused: 'Paused', blocked: 'Blocked', archived: 'Archived', missed: 'Missed' })[status.value],
-)
+const status = computed(() => statusOf(props.automation))
+/* the late edge and the second line: a missed firing, or a once-trigger missed */
+const cause = computed(() => owed.value?.cause || (status.value === 'missed' ? 'missed' : ''))
+const statusWord = computed(() => STATUS_WORDS[status.value])
 const line = computed(() => triggerLine(props.automation))
 const last = computed(() => lastRunText(props.automation))
 const archived = computed(() => props.automation.status === 'archived')

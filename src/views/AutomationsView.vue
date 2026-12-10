@@ -28,7 +28,7 @@ import VoxelMark from '@/components/VoxelMark.vue'
 import { isEditable } from '@/lib/dom'
 import { stampOf } from '@/lib/schedule'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
-import { lastRunText, owedFiring, triggerLine } from '@/lib/schedule'
+import { lastRunText, owedFiring, statusOf, triggerLine } from '@/lib/schedule'
 import { SAMPLES } from '@/lib/automationSamples'
 import { noteFor } from '@/lib/runlog'
 import {
@@ -56,6 +56,8 @@ const FILTERS = [
   { id: 'paused', label: 'Paused' },
   { id: 'blocked', label: 'Blocked' },
   { id: 'missed', label: 'Missed' },
+  /* a once-trigger that ran: finished, so neither active nor paused (ENTITY-106) */
+  { id: 'done', label: 'Done' },
 ]
 const filter = ref('all')
 const query = ref('')
@@ -101,7 +103,8 @@ const rows = computed(() =>
     if (filter.value === 'all') return true
     if (filter.value === 'blocked') return row.blocked
     if (filter.value === 'missed') return Boolean(owedFiring(row)?.cause)
-    if (filter.value === 'active') return row.status === 'active' && !row.blocked
+    if (filter.value === 'done') return statusOf(row) === 'done'
+    if (filter.value === 'active') return row.status === 'active' && !row.blocked && statusOf(row) !== 'done'
     return row.status === filter.value
   }),
 )
@@ -126,8 +129,10 @@ const activePct = computed(() =>
 const meterFoot = computed(() => {
   if (reading.value) return '—'
   if (!counts.value.all) return 'no automation yet'
-  if (!counts.value.blocked && !counts.value.missed) return `${counts.value.paused} paused`
-  return `${counts.value.blocked} blocked · ${counts.value.missed} missed`
+  /* done is its own count: a once-trigger that ran is finished, not paused */
+  const done = counts.value.done ? ` · ${counts.value.done} done` : ''
+  if (!counts.value.blocked && !counts.value.missed) return `${counts.value.paused} paused${done}`
+  return `${counts.value.blocked} blocked · ${counts.value.missed} missed${done}`
 })
 const nextFiring = computed(() => {
   if (reading.value || automations.error) return '—'
@@ -330,7 +335,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           </div>
           <div>
             <dt>Active</dt>
-            <dd><b>{{ dash(counts.active) }}</b> · {{ dash(counts.paused) }} paused</dd>
+            <dd>
+              <b>{{ dash(counts.active) }}</b> · {{ dash(counts.paused) }} paused<template v-if="!reading && counts.done">
+                · {{ counts.done }} done</template>
+            </dd>
           </div>
           <div v-if="!reading && counts.missed">
             <dt>Missed</dt>

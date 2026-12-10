@@ -33,6 +33,7 @@ import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
+import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDeleteDialog.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
@@ -46,6 +47,7 @@ import {
   automate,
   automationById,
   automations,
+  clearFailedAutomationRuns,
   firingsOf,
   loadAutomations,
   loadSchedulerStatus,
@@ -63,8 +65,11 @@ import {
   gap,
   monthDayOf,
   outputWord,
+  onceState,
   previewSentence,
   stampOf,
+  STATUS_WORDS,
+  statusOf,
 } from '@/lib/schedule'
 
 const route = useRoute()
@@ -84,10 +89,10 @@ const deleteOpen = ref(false)
 const promptDraft = ref('')
 const savingPrompt = ref(false)
 
-const status = computed(() => (record.value?.blocked ? 'blocked' : record.value?.status || ''))
-const statusWord = computed(
-  () => ({ active: 'Active', paused: 'Paused', blocked: 'Blocked', archived: 'Archived' })[status.value] || '',
-)
+/* the same word the list prints — `Done` for a once-trigger that ran (ENTITY-106) */
+const status = computed(() => (record.value ? statusOf(record.value) : ''))
+const statusWord = computed(() => STATUS_WORDS[status.value] || '')
+const once = computed(() => (record.value ? onceState(record.value) : ''))
 const readOnly = computed(() => record.value?.status === 'archived')
 const webhook = computed(() => record.value?.trigger?.kind === 'webhook')
 const firings = computed(() => (readOnly.value || record.value?.blocked ? [] : firingsOf(record.value, 3)))
@@ -179,6 +184,8 @@ const scheduleMeta = computed(() => {
   if (record.value?.blocked) return `${record.value.machine || 'a machine'} is not answering`
   /* printed in the record's own zone: the zone's name sits beside it */
   if (scheduleNext.value) return `next ${stampOf(scheduleNext.value, record.value?.trigger?.tz)}`
+  if (once.value === 'done') return 'done — it ran once, nothing is scheduled again'
+  if (once.value === 'missed') return 'missed — edit the date to run it'
   return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
 })
 
@@ -309,6 +316,37 @@ const wroteByRun = computed(() => {
 
 const openArtifact = (item) => openArtifactPreview(item.id)
 
+/* ── deleting runs (ENTITY-106) ──────────────────────────────────────────
+   Only a settled run this record started can go: the main process refuses the
+   rest, and the row does not offer what would be refused. A run still going has
+   `Stop` in that place instead. */
+const deletingRun = ref(null)
+const clearing = ref(false)
+const deletable = (run) => run.automation === id.value && run.status !== 'running'
+const failedRuns = computed(() =>
+  allRuns.value.filter((run) => deletable(run) && (run.status === 'error' || run.status === 'canceled')),
+)
+
+function onRunDeleted({ run, removed }) {
+  const files = removed?.artifacts?.length || 0
+  toast(`Deleted the run from ${stampOf(run.startedAt)}${files ? ` and ${files === 1 ? 'its file' : `${files} files`}` : ''}`)
+}
+
+async function clearFailed() {
+  if (clearing.value || !failedRuns.value.length) return
+  clearing.value = true
+  failure.value = ''
+  try {
+    const answer = await clearFailedAutomationRuns(id.value, workspace.value)
+    const n = answer?.removed?.runIds?.length || 0
+    toast(`Cleared ${n} failed ${n === 1 ? 'run' : 'runs'} — what they wrote stays on the shelf`)
+  } catch (problem) {
+    failure.value = problem?.message || 'The failed runs were not cleared.'
+  } finally {
+    clearing.value = false
+  }
+}
+
 onMounted(() => {
   loadFleet().catch(() => {})
   loadArtifacts(workspace.value).catch(() => {})
@@ -403,7 +441,7 @@ onMounted(() => {
                 <h1>{{ record.name }}</h1>
                 <p class="entp-desc">{{ scheduleSentence }}</p>
                 <div class="entp-chips">
-                  <span class="state" :data-s="record.blocked ? 'fail' : record.status === 'active' ? 'ok' : 'sleep'">
+                  <span class="state" :data-s="record.blocked ? 'fail' : record.status === 'active' && status !== 'done' ? 'ok' : 'sleep'">
                     <i aria-hidden="true"></i>{{ statusWord }}
                   </span>
                   <span class="entp-chip">{{ outputWord(record.output) }}</span>
@@ -511,7 +549,21 @@ onMounted(() => {
             <section class="panel">
               <div class="panel-h">
                 <span class="t">Runs</span>
-                <span class="sm">last {{ history.length }} · from the run log</span>
+                <span class="pact">
+                  <span class="sm">last {{ history.length }} · from the run log</span>
+                  <!-- drawn only while there is something to clear: a header verb
+                       that does nothing is a header that lies -->
+                  <button
+                    v-if="failedRuns.length"
+                    class="btn btn-sm"
+                    type="button"
+                    :disabled="clearing"
+                    :title="`Delete the ${failedRuns.length} failed or stopped ${failedRuns.length === 1 ? 'run' : 'runs'} of this automation — what they wrote stays`"
+                    @click="clearFailed"
+                  >
+                    {{ clearing ? 'Clearing…' : `Clear failed runs · ${failedRuns.length}` }}
+                  </button>
+                </span>
               </div>
               <div class="panel-b">
                 <div class="runs">
@@ -561,6 +613,17 @@ onMounted(() => {
                         @click.stop="stopRun(run)"
                       >
                         {{ isStopping(run) ? 'Stopping…' : 'Stop' }}
+                      </button>
+                      <!-- A settled row's one verb sits where Stop sits on a running
+                           row, above the stretched opener, and asks first. -->
+                      <button
+                        v-else-if="deletable(run)"
+                        class="btn btn-sm btn-ghost run-stop"
+                        type="button"
+                        :title="`Delete the run started ${run.startedAt ? stampOf(run.startedAt) : ''}`"
+                        @click.stop="deletingRun = run"
+                      >
+                        Delete
                       </button>
                     </span>
                     <span class="run-wrote-cell">
@@ -704,7 +767,17 @@ onMounted(() => {
                 <div v-else-if="!firings.length" class="trgrow">
                   <span class="b">
                     <b>—</b>
-                    <span>{{ readOnly ? 'archived' : record.blocked ? 'needs a machine' : 'paused' }}</span>
+                    <span>{{
+                      readOnly
+                        ? 'archived'
+                        : record.blocked
+                          ? 'needs a machine'
+                          : once === 'done'
+                            ? 'done — it ran once; Edit sets a new date'
+                            : once === 'missed' || once === 'due'
+                              ? 'its one date has passed'
+                              : 'paused'
+                    }}</span>
                   </span>
                 </div>
                 <div v-for="when in firings" :key="when" class="trgrow">
@@ -752,6 +825,16 @@ onMounted(() => {
       :workspace="workspace"
       @open-artifact="openArtifact"
       @close="openedRun = ''"
+    />
+
+    <AutomationRunDeleteDialog
+      :open="Boolean(deletingRun)"
+      :run="deletingRun"
+      :automation="record"
+      :workspace="workspace"
+      :wrote="deletingRun ? wroteByRun.get(deletingRun.id) || [] : []"
+      @close="deletingRun = null"
+      @deleted="onRunDeleted"
     />
 
     <AutomationDeleteDialog

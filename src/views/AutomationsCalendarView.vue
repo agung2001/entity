@@ -22,7 +22,7 @@ import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
 import VoxelMark from '@/components/VoxelMark.vue'
-import { clockOf, gap, monthDayOf, runsBetween, stampOf } from '@/lib/schedule'
+import { clockOf, gap, monthDayOf, runsBetween, stampOf, STATUS_WORDS, statusOf } from '@/lib/schedule'
 import { automations, firingsOf, loadAutomations, statusCounts } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
 import { hub } from '@/stores/hub'
@@ -58,6 +58,12 @@ function go(value) {
 const step = (direction) => {
   const [year, month] = at.value.split('-').map(Number)
   go(stamp(new Date(year, month - 1 + direction, 1)))
+}
+
+/** The agenda's chip: blocked, done, or active — the three a firing on the clock can be. */
+const agendaStatus = (record) => {
+  if (record.blocked) return 'blocked'
+  return statusOf(record) === 'done' ? 'done' : 'active'
 }
 
 /** The agenda is the same month in one column: days that have something in them. */
@@ -262,8 +268,9 @@ onMounted(() => {
               <span class="at">{{ clockOf(entry.when) }}</span>
               <AutomationIcon :icon="entry.record.icon" xs />
               <span class="an">{{ entry.record.name }}</span>
-              <span class="tag" :data-st="entry.record.blocked ? 'blocked' : 'active'">
-                {{ entry.record.blocked ? 'Blocked' : 'Active' }}
+              <!-- a once-trigger that ran keeps its dot on the day, and says Done -->
+              <span class="tag" :data-st="agendaStatus(entry.record)">
+                {{ STATUS_WORDS[agendaStatus(entry.record)] }}
               </span>
             </router-link>
           </div>

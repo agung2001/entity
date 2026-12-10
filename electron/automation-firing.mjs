@@ -136,6 +136,21 @@ function dayOf(today, index) {
 
 export const isTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''))
 
+/** `2026-12-15`, and a day the calendar actually has — `2026-02-30` is not one. */
+export function isDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  if (!match) return false
+  const [y, m, d] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])]
+  const date = new Date(Date.UTC(y, m, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m && date.getUTCDate() === d
+}
+
+/** The calendar day `ms` falls on in `tz`, as `YYYY-MM-DD` — what a date input holds. */
+export function dayIn(ms, tz = '') {
+  const wall = wallOf(new Date(ms).getTime(), zoneOf(tz))
+  return `${wall.y}-${String(wall.m + 1).padStart(2, '0')}-${String(wall.d).padStart(2, '0')}`
+}
+
 const hoursOf = (value) => {
   const n = Math.round(Number(value))
   return Number.isInteger(n) && n >= 1 && n <= 24 ? n : 0
@@ -187,6 +202,15 @@ export function normaliseTrigger(raw) {
   }
 
   const days = raw.days || {}
+  const tz = String(raw.tz || timeZoneName())
+  /* A once-trigger is a day mode, not a trigger kind (ENTITY-106): the clock and
+     the zone stay, so the sentence, the month and the scheduler keep one path.
+     It needs a real date and a clock — an interval that fires once is not a
+     shape anybody can read. */
+  if (days.kind === 'once') {
+    if (clock.kind !== 'at' || !isDate(days.date)) return null
+    return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz }
+  }
   const weekly = normaliseDays(days.daysOfWeek)
   /* A weekly schedule with no day ticked never fires, so it is a form gap, not
      a record: `every` is the only shape that needs no days. */
@@ -196,15 +220,38 @@ export function normaliseTrigger(raw) {
     kind: 'schedule',
     time: clock,
     days: days.kind === 'weekly' ? { kind: 'weekly', daysOfWeek: weekly } : { kind: 'every' },
-    tz: String(raw.tz || timeZoneName()),
+    tz,
   }
 }
 
 /** Is this trigger complete enough to fire on its own? */
 export const canFire = (trigger) => Boolean(normaliseTrigger(trigger))
 
+/** The one instant a once-model names, in its own zone. */
+function onceInstant(model) {
+  const [y, m, d] = model.days.date.split('-').map(Number)
+  const [hour, minute] = model.time.time.split(':').map(Number)
+  return instantOf(y, m - 1, d, hour, minute, zoneOf(model.tz))
+}
+
+/**
+ * The instant a once-trigger fires at, or `null` for every other trigger.
+ *
+ * `15 Dec 09:00` in the trigger's own zone: the same arithmetic as a daily clock,
+ * on one day instead of seven.
+ */
+export function onceAt(trigger) {
+  const model = normaliseTrigger(trigger)
+  if (!model || model.kind !== 'schedule' || model.days.kind !== 'once') return null
+  return onceInstant(model)
+}
+
 /** The clock firings of one day-set, around `now`, in the record's own zone. */
 function clockFirings(model, now, fromIndex, toIndex) {
+  /* One instant, however far ahead or behind: a once-trigger set for March is
+     not outside a fortnight's window, it is simply the one firing. Every caller
+     filters by its own edge (`> now`, `<= now`, the month). */
+  if (model.days.kind === 'once') return [onceInstant(model)]
   const zone = zoneOf(model.tz)
   const [hour, minute] = model.time.time.split(':').map(Number)
   const wanted = model.days.kind === 'every' ? WEEKDAY_NUMBERS : model.days.daysOfWeek
@@ -326,12 +373,21 @@ export function anchorOf(record) {
 
 /**
  * The instant before which every firing is already answered for: the last run,
- * the last occurrence the scheduler acted on (it may have skipped it), or the
- * moment the record was made. `null` is a record with no history at all.
+ * the last occurrence the scheduler acted on (it may have skipped it), the mark a
+ * deleted run left behind (`answeredUntil`), or the moment the record was made.
+ * `null` is a record with no history at all.
+ *
+ * `answeredUntil` exists because deleting a run rewinds `lastRun` to an older
+ * one: without the mark, the firing the deleted run answered would be owed
+ * again, and the clock would run it a second time.
  */
 function dischargedAt(record) {
-  const marks = [stamp(record?.lastRun?.at), stamp(record?.lastFiring?.occurrence), stamp(record?.createdAt)]
-    .filter((value) => value !== null)
+  const marks = [
+    stamp(record?.lastRun?.at),
+    stamp(record?.lastFiring?.occurrence),
+    stamp(record?.answeredUntil),
+    stamp(record?.createdAt),
+  ].filter((value) => value !== null)
   return marks.length ? Math.max(...marks) : null
 }
 
@@ -371,6 +427,58 @@ export function owedFiring(record, now = new Date()) {
     return { at: owed, late, cause: 'too_old' }
   }
   return { at: owed, late, cause: '' }
+}
+
+/**
+ * Where a once-trigger stands — `''` for every other record.
+ *
+ * - `pending` — its instant is still ahead;
+ * - `due` — the instant passed and the scheduler may still start it;
+ * - `done` — it ran: the clock started its occurrence, or a run began at or
+ *   after it. Nothing is scheduled again, and `Run now` still works;
+ * - `missed` — it passed without running: the app was shut beyond the window,
+ *   catch-up was off, the record was paused through it, or the clock skipped it.
+ *   A missed once-trigger is never `done`, whatever else is true of the record.
+ *
+ * Derived on every read like every other firing fact: a stored `done` would
+ * outlive the edit that re-arms the record with a new date.
+ */
+export function onceState(record, now = new Date()) {
+  const at = onceAt(record?.trigger)
+  if (!at) return ''
+  const time = new Date(now).getTime()
+  if (at.getTime() > time) return 'pending'
+  const owed = owedFiring(record, now)
+  if (owed) return owed.cause ? 'missed' : 'due'
+  const firing = record?.lastFiring
+  if (firing && stamp(firing.occurrence) === at.getTime()) return firing.outcome === 'started' ? 'done' : 'missed'
+  const ran = stamp(record?.lastRun?.at)
+  return ran !== null && ran >= at.getTime() ? 'done' : 'missed'
+}
+
+/** ±5 s of slack: a turn's last write can land after its exit line. */
+const SLACK_MS = 5_000
+
+/**
+ * What a run touched on the shelf: the artifacts whose `modifiedAt` falls inside
+ * the run's window. The log records the process, not the files, so this is the
+ * shelf's own clock read honestly — and it is shared because two readers ask it:
+ * the run dialog lists it, and `automations.deleteRun` deletes *only* what this
+ * answers, never a path a caller names on its own.
+ */
+export function artifactsInRun(run, items) {
+  const start = Date.parse(run?.startedAt || '')
+  if (!Number.isFinite(start)) return []
+  const end = Date.parse(run?.endedAt || '')
+  const finish = Number.isFinite(end) ? end : Number.isFinite(run?.ms) ? start + run.ms : start
+  const from = start - 1_000
+  const to = finish + SLACK_MS
+  return (items || [])
+    .filter((item) => {
+      const at = Date.parse(item?.modifiedAt || '')
+      return Number.isFinite(at) && at >= from && at <= to
+    })
+    .sort((a, b) => String(a.modifiedAt).localeCompare(String(b.modifiedAt)))
 }
 
 /**

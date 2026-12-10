@@ -21,10 +21,14 @@ import {
   WEEKDAYS,
   anchorOf,
   canFire,
+  dayIn,
+  isDate,
   isTime,
   nextRuns,
   normaliseDays,
   normaliseTrigger,
+  onceAt,
+  onceState,
   owedFiring,
   previousFiring,
   runsBetween,
@@ -41,10 +45,14 @@ export {
   WEEKDAYS,
   anchorOf,
   canFire,
+  dayIn,
+  isDate,
   isTime,
   nextRuns,
   normaliseDays,
   normaliseTrigger,
+  onceAt,
+  onceState,
   owedFiring,
   previousFiring,
   runsBetween,
@@ -134,6 +142,28 @@ function dayWords(days) {
   return `${long.slice(0, -1).join(', ')} and ${long[long.length - 1]}`
 }
 
+/**
+ * The dials' own model — `{ time, days, once, date }` — as the trigger it saves.
+ * One composition for the editor's preview and the dialog's write, so the
+ * sentence under the dials is the record that gets written.
+ */
+export function scheduleTrigger(dials, tz = timeZoneName()) {
+  const days = dials?.once
+    ? { kind: 'once', date: String(dials.date || '') }
+    : (dials?.days || []).length === 7
+      ? { kind: 'every' }
+      : { kind: 'weekly', daysOfWeek: [...(dials?.days || [])] }
+  return { kind: 'schedule', time: { kind: 'at', time: String(dials?.time || '') }, days, tz }
+}
+
+/** A once-trigger already behind `now` — the sentence `Save` refuses with. */
+export function pastOnce(trigger, now = new Date()) {
+  const at = onceAt(trigger)
+  return at && at.getTime() <= new Date(now).getTime()
+    ? `${stampOf(at, trigger.tz)} has already passed — pick a date and time ahead of now.`
+    : ''
+}
+
 const sameSet = (days, set) => days.length === set.length && set.every((n) => days.includes(n))
 
 /**
@@ -150,6 +180,9 @@ export function previewSentence(trigger) {
     return `Runs when ${events.length === 1 ? 'this event arrives' : 'one of these events arrives'}: ${events.join(', ')}.`
   }
   if (model.time.kind === 'every') return `Runs every ${model.time.hours} h.`
+  if (model.days.kind === 'once') {
+    return `Runs once, on ${zoned(model.tz).date.format(onceAt(model))} at ${model.time.time}.`
+  }
   if (model.days.kind === 'every') return `Runs every day at ${model.time.time}.`
   const days = normaliseDays(model.days.daysOfWeek)
   if (sameSet(days, WEEKDAYS_ONLY)) return `Runs every weekday at ${model.time.time}.`
@@ -171,6 +204,7 @@ export function whenText(trigger) {
     return { when: 'Webhook', time: model.events[0] || 'no event' }
   }
   if (model.time.kind === 'every') return { when: `Every ${model.time.hours} h`, time: '' }
+  if (model.days.kind === 'once') return { when: 'Once', time: stampOf(onceAt(model), model.tz) }
   if (model.days.kind === 'every') return { when: 'Daily', time: model.time.time }
   const days = normaliseDays(model.days.daysOfWeek)
   if (days.length === 5 && WEEKDAYS_ONLY.every((n) => days.includes(n))) {
@@ -198,9 +232,13 @@ export function triggerLine(record, now = new Date()) {
   const status = blocked ? 'blocked' : String(record?.status || 'active')
   const off = status === 'paused' || status === 'archived'
   const runs = off || blocked ? [] : nextRuns(record?.trigger, { from: now })
+  const once = onceState(record, now)
   let detail = ''
   if (off) detail = 'off'
   else if (blocked) detail = 'needs a machine'
+  /* a once-trigger that ran is finished, not "no next firing": nothing is wrong */
+  else if (once === 'done') detail = 'done'
+  else if (once === 'missed' || once === 'due') detail = ''
   /* a webhook has no clock to be "in 2 h" from — the event decides when it runs */
   else if (record?.trigger?.kind === 'webhook') detail = ''
   else if (!runs.length) detail = record?.lastRun ? 'no next firing' : 'never ran'
@@ -226,6 +264,15 @@ export function duration(ms) {
  */
 export function lastRunText(record, now = new Date()) {
   const owed = owedFiring(record, now)
+  /* A once-trigger says which day it was missed on — there is no next one to
+     make up for it — and a done one says it ran once, in the words the list
+     reads (ENTITY-106). Blocked still wins below: nothing could run there. */
+  const once = record?.blocked === true || record?.status === 'blocked' ? '' : onceState(record, now)
+  if (once === 'missed') {
+    const at = stampOf(onceAt(record.trigger), record.trigger?.tz)
+    const why = owed?.cause ? ` · ${MISSED_WORDS[owed.cause]}` : ''
+    return { when: '—', detail: `missed · ${at}${why}`, late: true }
+  }
   if (record?.blocked === true || record?.status === 'blocked') {
     /* a blocked row keeps its own words — nothing can run here — unless a firing
        was actually missed, which is the fact this cell must not swallow. */
@@ -261,15 +308,45 @@ export function lastRunText(record, now = new Date()) {
      already uses — and it outranks the caught-up receipt, because a cell that
      says `caught up 07:00` over a run that never finished is the contradiction
      this cell exists to avoid. The receipt is kept, second. */
+  /* a once-trigger that ran says so first: the row has no next firing to show */
+  const ran = once === 'done' ? 'ran once · ' : ''
   if (last.canceled === true) {
-    return { when: stamp, detail: caughtUp ? `${caughtUp} · stopped` : 'stopped', late: true }
+    return { when: stamp, detail: `${ran}${caughtUp ? `${caughtUp} · stopped` : 'stopped'}`, late: true }
   }
   if (last.ok === false) {
     const failed = `failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
-    return { when: stamp, detail: caughtUp ? `${caughtUp} · ${failed}` : failed, late: true }
+    return { when: stamp, detail: `${ran}${caughtUp ? `${caughtUp} · ${failed}` : failed}`, late: true }
   }
-  if (caughtUp) return { when: stamp, detail: caughtUp, caught: true }
-  return { when: stamp, detail: `ok · ${duration(last.ms)}` }
+  if (caughtUp) return { when: stamp, detail: `${ran}${caughtUp}`, caught: true }
+  return { when: stamp, detail: `${ran}ok · ${duration(last.ms)}` }
+}
+
+/**
+ * The one status word a record wears in the list, the page and the filters.
+ *
+ * `blocked` and `missed` are the derived faults and win; `done` is a once-trigger
+ * that ran — it is neither paused (nobody stopped it) nor a fault, and it can no
+ * longer fire. Everything else is the stored status.
+ */
+export function statusOf(record, now = new Date()) {
+  if (record?.blocked) return 'blocked'
+  const cause = owedFiring(record, now)?.cause
+  if (cause === 'skipped' || cause === 'too_old') return 'missed'
+  if (record?.status === 'active') {
+    const once = onceState(record, now)
+    if (once === 'done') return 'done'
+    if (once === 'missed') return 'missed'
+  }
+  return String(record?.status || 'active')
+}
+
+export const STATUS_WORDS = {
+  active: 'Active',
+  paused: 'Paused',
+  blocked: 'Blocked',
+  archived: 'Archived',
+  missed: 'Missed',
+  done: 'Done',
 }
 
 /** The sentence under the empty state's six starting points. */
