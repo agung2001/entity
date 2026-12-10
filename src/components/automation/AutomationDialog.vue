@@ -28,7 +28,7 @@ import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import ModelInput from '@/components/ModelInput.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { SAMPLES } from '@/lib/automationSamples'
+import { SAMPLES, samplePrefill } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import {
   canFire,
@@ -99,9 +99,13 @@ const form = reactive({
   /* Post to Threads (ENTITY-107): the account it posts as, and whether a person
      reviews each draft first. Review is the default; auto is a choice made here. */
   post: { account: seed?.post?.account || '', mode: seed?.post?.mode === 'auto' ? 'auto' : 'review' },
-  /* Who it is for (ENTITY-108): just me, or the workspace. A sample and a new
-     record start personal, so nothing changes for anybody who never picks. */
-  scope: props?.automation?.scope === 'shared' ? 'shared' : 'personal',
+  /* Who it is for (ENTITY-108): just me, or the workspace. A new record starts
+     personal, so nothing changes for anybody who never picks; a sample that is a
+     team's job (the KPI check) starts as the workspace's. */
+  scope: seed?.scope === 'shared' ? 'shared' : 'personal',
+  /* A KPI check sample carries example targets; they are written with the record
+     on Create and edited afterwards in the KPI targets panel. */
+  kpis: !props?.automation && Array.isArray(seed?.kpis) ? seed.kpis.map((kpi) => ({ ...kpi })) : [],
 })
 
 /* The four consequences of *The workspace*, stated as facts before the click:
@@ -251,21 +255,26 @@ const keys = {
   create: shortcutLabel('automation-create'),
 }
 
-/** A sample fills the five fields; the entity is the one it leaves alone, because a
+/** A sample fills the form; the entity is the one field it leaves alone, because a
     sample names a job and this workspace names who runs it. */
-function applySample(sample) {
+function applySample(picked) {
+  const sample = samplePrefill(picked)
   form.name = sample.name
   form.prompt = sample.prompt
   form.output = sample.output
   form.icon = sample.icon
+  form.scope = sample.scope === 'shared' ? 'shared' : 'personal'
+  form.kpis = Array.isArray(sample.kpis) ? sample.kpis.map((kpi) => ({ ...kpi })) : []
+  if (sample.post) form.post.mode = sample.post.mode === 'auto' ? 'auto' : 'review'
   form.kind = sample.trigger.kind === 'webhook' ? 'webhook' : 'schedule'
   if (sample.trigger.kind === 'webhook') {
     form.events = [...sample.trigger.events]
   } else {
     form.schedule.time = sample.trigger.time.time
+    form.schedule.once = sample.trigger.days.kind === 'once'
+    form.schedule.date = form.schedule.once ? sample.trigger.days.date : ''
     form.schedule.days =
       sample.trigger.days.kind === 'weekly' ? [...sample.trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n)
-    form.schedule.once = false
   }
   samplesOpen.value = false
   nextTick(() => nameEl.value?.focus())
@@ -395,7 +404,13 @@ async function submit() {
       const saved = (answer?.automations || []).find((row) => row.id === seed.id) || null
       emit('saved', saved)
     } else {
-      const answer = await props.create({ ...payload, createdBy: hub.session?.name || '' })
+      const answer = await props.create({
+        ...payload,
+        /* a KPI check sample's example targets ride the create; afterwards the
+           KPI targets panel is where they change */
+        ...(form.output === 'kpi' && form.kpis.length ? { kpis: form.kpis } : {}),
+        createdBy: hub.session?.name || '',
+      })
       const created = (answer?.automations || []).find((row) => row.name === name.value) || null
       emit('created', created)
     }
@@ -535,13 +550,13 @@ onMounted(() =>
             {{ samplesOpen ? 'Hide the samples' : 'Load from a sample' }}
           </button>
           <span class="samples-bar-h">
-            Six saved turns — pick one and edit every word before it exists.
+            {{ SAMPLES.length }} saved turns — work items, a Threads post, a run once, a team KPI check among them. Pick one and edit every word before it exists.
           </span>
         </div>
 
         <div v-if="samplesOpen" id="automation-samples" class="samples-panel">
           <p class="samples-h">
-            Six starting points <span>· each is a prompt somebody already writes by hand</span>
+            {{ SAMPLES.length }} starting points <span>· each is a prompt somebody already writes by hand</span>
           </p>
           <button
             v-for="(sample, index) in SAMPLES"

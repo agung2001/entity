@@ -29,7 +29,7 @@ import { isEditable } from '@/lib/dom'
 import { stampOf } from '@/lib/schedule'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { lastRunText, owedFiring, statusOf, triggerLine } from '@/lib/schedule'
-import { SAMPLES } from '@/lib/automationSamples'
+import { SAMPLES, samplePrefill } from '@/lib/automationSamples'
 import { noteFor } from '@/lib/runlog'
 import {
   automate,
@@ -171,7 +171,8 @@ const shown = computed(() => {
 })
 
 function openDialog(from = null) {
-  template.value = from
+  /* a once-sample names a distance; the dialog needs the day it lands on */
+  template.value = from ? samplePrefill(from) : null
   dialog.value = true
 }
 
@@ -473,7 +474,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             </div>
           </div>
 
-          <!-- The six starting points belong to the one screen that has nothing on
+          <!-- The starting points belong to the one screen that has nothing on
                it — this one. A workspace that already has rows reads them in the
                dialog (`Load from a sample`), not as a second table under its own. -->
           <div class="cxns">

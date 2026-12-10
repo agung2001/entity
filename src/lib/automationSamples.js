@@ -1,8 +1,10 @@
 /**
- * The six starting points, each a prompt somebody already writes by hand.
+ * The starting points, each a prompt somebody already writes by hand — the six
+ * first jobs, then one per kind of output the feature grew: a report with work
+ * items, a Threads post, a run that happens once, and a KPI check the team shares.
  *
  * One list, two doors: the empty state draws them as the page's first lesson, and
- * the dialog offers the same six behind `Load from a sample…` — because after the
+ * the dialog offers the same list behind `Load from a sample…` — because after the
  * first automation exists the empty state is gone, and a starting point you can
  * only reach on a blank page is a starting point you lose on the second day.
  *
@@ -10,7 +12,7 @@
  * submitted, which is what keeps a sample a starting point rather than a side
  * effect. The entity is left alone — a sample names a job, not who runs it here.
  */
-import { outputWord, whenText } from '@/lib/schedule'
+import { dayIn, outputWord, timeZoneName, whenText } from '@/lib/schedule'
 
 export const SAMPLES = [
   {
@@ -93,6 +95,71 @@ export const SAMPLES = [
       days: { kind: 'weekly', daysOfWeek: [1] },
     },
   },
+  {
+    name: 'Content audit',
+    entity: '',
+    icon: '🔎',
+    output: 'items',
+    summary: "Audit last week's published pieces and list each fix as a work item — Dispatch files them in the tracker.",
+    prompt:
+      '1. Read every piece published in the last seven days.\n2. Check each one for a broken link, a stale price or date, a missing image description and a buried offer.\n3. List each fix as one work item: a title a person can act on, why it matters, and how to tell it is done.\n4. Rank them: High for anything a reader sees first, Low for polish.',
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '08:00' },
+      days: { kind: 'weekly', daysOfWeek: [1] },
+    },
+  },
+  {
+    name: 'Threads tip',
+    entity: '',
+    icon: '🧵',
+    output: 'post',
+    /* the account is this workspace's to pick; review first is the safe default */
+    post: { account: '', mode: 'review' },
+    summary: 'Write one practical tip from what the week taught us; it waits in the Outbox until someone presses Publish.',
+    prompt:
+      "1. Read this week's runs, briefs and notes.\n2. Pick the one thing a small team could use tomorrow.\n3. Write it as a post of at most 500 characters — or a chain of two — with one number you measured and no hashtags.\n4. Say on the page why this tip, and where the number came from.",
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '09:00' },
+      days: { kind: 'weekly', daysOfWeek: [1, 3, 5] },
+    },
+  },
+  {
+    name: 'Pre-release check',
+    entity: '',
+    icon: '🧹',
+    output: 'artifact',
+    summary: 'Runs once, a week from today: read what is about to ship and write what must be fixed first.',
+    prompt:
+      '1. Read everything merged since the last release.\n2. Run the checks the project already has and note every failure with its command.\n3. Write what must be fixed before the release, what can wait, and what changed for a person using it.\n4. Save it as artifacts/releases/pre-release-<date>.html.',
+    /* a distance, not a date: `samplePrefill` turns it into a day when the sample is used */
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '10:00' },
+      days: { kind: 'once', inDays: 7 },
+    },
+  },
+  {
+    name: 'Team KPI check',
+    entity: '',
+    icon: '📊',
+    output: 'kpi',
+    scope: 'shared',
+    kpis: [
+      { key: 'weekly_orders', label: 'Weekly orders', unit: 'orders', target: 40, direction: 'up' },
+      { key: 'revenue', label: 'Revenue', unit: 'USD', target: 3200, direction: 'up' },
+      { key: 'return_rate', label: 'Return rate', unit: '%', target: 4, direction: 'down' },
+    ],
+    summary: 'Every Monday, for the whole workspace: measure the targets the team set — on track, off track, or no value and why.',
+    prompt:
+      "1. Read this week's orders, revenue and returns from the connected sources.\n2. Measure each KPI target on this automation for the week that just ended.\n3. Explain every change in one sentence.\n4. A value you cannot read is reported as missing with the reason — never guessed, never zero.",
+    trigger: {
+      kind: 'schedule',
+      time: { kind: 'at', time: '08:00' },
+      days: { kind: 'weekly', daysOfWeek: [1] },
+    },
+  },
 ].map((entry) => ({ ...entry, uses: usesOf(entry) }))
 
 /** The `uses` line is generated from the prefill, so a sample cannot claim a
@@ -101,6 +168,22 @@ function usesOf(entry) {
   const head =
     entry.trigger.kind === 'webhook'
       ? `Webhook · ${entry.trigger.events[0]}`
-      : `${whenText(entry.trigger).when} ${whenText(entry.trigger).time}`
-  return `${head} · ${outputWord(entry.output)}`
+      : entry.trigger.days.kind === 'once'
+        ? `Once · ${entry.trigger.days.inDays} days after you use it, ${entry.trigger.time.time}`
+        : `${whenText(entry.trigger).when} ${whenText(entry.trigger).time}`
+  const scope = entry.scope === 'shared' ? ' · for the workspace' : ''
+  return `${head} · ${outputWord(entry.output)}${scope}`
+}
+
+/**
+ * A sample as the dialog's seed. A once-trigger names a distance (`inDays`), not a
+ * date that would be behind us next month, so the day is worked out the moment
+ * the sample is used, in the zone the record will be saved in.
+ */
+export function samplePrefill(sample, now = Date.now()) {
+  const days = sample?.trigger?.days
+  if (days?.kind !== 'once') return sample
+  const tz = timeZoneName()
+  const date = dayIn(now + (days.inDays || 1) * 86_400_000, tz)
+  return { ...sample, trigger: { ...sample.trigger, days: { kind: 'once', date }, tz } }
 }

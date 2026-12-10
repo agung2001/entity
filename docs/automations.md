@@ -216,7 +216,7 @@ be a real endpoint.
 
 | surface | what it answers |
 | --- | --- |
-| **Automations** (`/<ws>/automations`) | every record: icon, name, entity, trigger, status, last run. Sorted `blocked → paused → active → archived`, then by the soonest firing. Filter by status, and six starting points while the list is empty |
+| **Automations** (`/<ws>/automations`) | every record: icon, name, entity, trigger, status, last run. Sorted `blocked → paused → active → archived`, then by the soonest firing. Filter by status, and the starting points while the list is empty |
 | **Month** (`/<ws>/automations/calendar`) | the same records as chips on a month grid — a projection of the trigger, never a second store |
 | **The record page** | the hero (the entity page's band: face, name, schedule, chips, and the `LV`/XP block counted in this automation's runs), the prompt (editor + source, saved through `automations.update`, with `Enhance`), Triggers, Runs, Deliveries and Next firings. `Run now` in the header, and a running row in Runs carrying its own `Stop` |
 | **Enhance** (the prompt's own verb) | `PromptEnhanceDialog` in its two-step mode: who rewrites it + how it should read (the app composer, so `/` and `@` describe the change), then the **difference** site by site, side by side in the app's own diff table. `Apply` writes the field, `Save prompt` commits it — nothing here starts a turn |
@@ -721,8 +721,10 @@ decided yet.
 
 ## Use cases
 
-The six starting points are the six jobs people already do by hand. Each one is a
-prompt, a trigger and an output — a *record*, not a template language.
+The starting points are jobs people already do by hand: the first six, then one for
+each kind of output the feature grew (rows 07–10), so `Load from a sample` shows every
+shape a record can take. Each one is a prompt, a trigger and an output — a *record*,
+not a template language.
 
 | # | automation | the job | trigger | output |
 | --- | --- | --- | --- | --- |
@@ -732,6 +734,15 @@ prompt, a trigger and an output — a *record*, not a template language.
 | 04 | **Stale entity sweep** | list the entities nobody has opened in 30 days, and what each was for | daily 18:00 | run only |
 | 05 | **Connector health report** | probe every connector, write the one that is failing | daily 06:00 | an artifact |
 | 06 | **Weekly ops digest** | the week's runs: what failed, what each harness cost | Mondays 09:00 | run only |
+| 07 | **Content audit** | last week's published pieces, each fix a work item that Dispatch files | Mondays 08:00 | a report with work items |
+| 08 | **Threads tip** | one practical tip from the week, waiting in the Outbox for Publish | Mon, Wed, Fri 09:00 | posts to Threads (review first; the account is picked in the dialog) |
+| 09 | **Pre-release check** | read what is about to ship and write what must be fixed first | once, a week from the day the sample is used, 10:00 | an artifact |
+| 10 | **Team KPI check** | measure the team's targets for the whole workspace | Mondays 08:00 | KPI check, *for the workspace*, three example targets |
+
+A once-sample carries a distance (`inDays`), not a date — a date in a sample would be in
+the past a month later — and `samplePrefill` turns it into the day it lands on when the
+sample is used. The KPI sample's example targets are written with the record on
+`Create`; after that they change in the record's *KPI targets* panel.
 
 Applying a sample fills the form and creates nothing: the entity stays empty, because a
 sample names a job and the workspace names who runs it. The create dialog never fills the
