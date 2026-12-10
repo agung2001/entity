@@ -156,6 +156,28 @@ function lastRunOf(raw) {
   }
 }
 
+/**
+ * The scheduler's own receipt: the occurrence it last acted on, and what it did.
+ * `started` is a run, `skipped` is a firing it refused on purpose (`running` — the
+ * previous run of this automation was still going), `failed` is a start the
+ * runner refused (the reason is its message). The occurrence is what makes the
+ * clock idempotent: a restart, a second tick or a second process reads it and
+ * does not fire the same instant twice.
+ */
+const FIRING_OUTCOMES = ['started', 'skipped', 'failed']
+function lastFiringOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const occurrence = String(raw.occurrence || '')
+  if (!Number.isFinite(Date.parse(occurrence))) return null
+  return {
+    occurrence,
+    at: String(raw.at || ''),
+    outcome: FIRING_OUTCOMES.includes(String(raw.outcome)) ? String(raw.outcome) : 'started',
+    reason: text(raw.reason, 300),
+    runId: text(raw.runId, 120),
+  }
+}
+
 /* Two readings, one default each, so an `automations.json` written before this
    field existed needs no migration. */
 const catchUpOf = (value) => value !== false
@@ -184,11 +206,20 @@ function recordOf(raw) {
     catchUp: catchUpOf(raw.catchUp),
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     lastRun: lastRunOf(raw.lastRun),
+    lastFiring: lastFiringOf(raw.lastFiring),
     deliveries: (Array.isArray(raw.deliveries) ? raw.deliveries : []).map(deliveryOf).filter(Boolean).slice(-MAX_DELIVERIES),
     createdBy: text(raw.createdBy, 200),
     createdAt: String(raw.createdAt || ''),
     statusAt: String(raw.statusAt || ''),
   }
+}
+
+/** Why `recordOf` refused a row, in the words the list's ribbon prints. */
+function whyNot(raw) {
+  if (!raw || typeof raw !== 'object') return 'it is not a record'
+  if (!text(raw.id, 80)) return 'it has no id'
+  if (!text(raw.name, NAME_MAX)) return 'it has no name'
+  return 'its trigger cannot fire'
 }
 
 /**
@@ -240,14 +271,14 @@ function parseLine(body, message) {
   return body.slice(0, Number(position[1])).split('\n').length
 }
 
-function readRecords(workspace) {
+function readFile(workspace) {
   const file = fileOf(workspace)
   let body
   try {
     body = fs.readFileSync(file, 'utf8')
   } catch (error) {
     /* No file is an empty workspace: the first create writes one. */
-    if (error?.code === 'ENOENT') return []
+    if (error?.code === 'ENOENT') return { records: [], kept: [] }
     throw refusal(`The automation list could not be read (${error.message}).`, 'unreadable')
   }
   let raw
@@ -264,13 +295,34 @@ function readRecords(workspace) {
     )
   }
   if (!Array.isArray(raw?.automations)) throw refusal(`${FILE} does not hold an automation list.`, 'unreadable')
-  return raw.automations.map(recordOf).filter(Boolean)
+  const records = []
+  const kept = []
+  raw.automations.forEach((row, index) => {
+    const record = recordOf(row)
+    if (record) records.push(record)
+    /* A row this build cannot read is the file-level rule one level down: it is
+       not an empty slot. Dropping it here would let the next write delete it
+       from disk, so it is kept exactly as it was written and reported. */
+    else kept.push({ row, index, why: whyNot(row) })
+  })
+  return { records, kept }
+}
+
+function readRecords(workspace) {
+  return readFile(workspace).records
 }
 
 function writeRecords(workspace, automations) {
+  /* The rows this build could not read go back exactly as they were: a person
+     can fix a hand-edited `25:00`, and a newer build may read what this one
+     cannot. They are re-read here, at the write, so no caller can forget them. */
+  const { kept } = readFile(workspace)
   /* `writeJson` is the workspace store's staged rename: a reader never sees half
      a file, and a failed write leaves the previous one whole. */
-  workspaces.writeJson(fileOf(workspace), { schema: 1, automations })
+  workspaces.writeJson(fileOf(workspace), {
+    schema: 1,
+    automations: [...automations, ...kept.map((entry) => entry.row)],
+  })
   return automations
 }
 
@@ -295,10 +347,18 @@ const newId = () => `aut_${crypto.randomBytes(3).toString('hex')}`
 
 /** The whole list, sorted. `probes` is the fleet's alias → state map. */
 function read({ workspace, probes } = {}) {
-  const items = readRecords(workspace)
-    .map((record) => ({ ...record, blocked: blockedOf(record, probes) }))
-    .sort(compare)
-  return { automations: items }
+  const { records, kept } = readFile(workspace)
+  const items = records.map((record) => ({ ...record, blocked: blockedOf(record, probes) })).sort(compare)
+  /* `unreadable` names every row the list could not draw — its position in the
+     file, and its id and name when it has them — so the page can say so instead
+     of a row vanishing without a word (ENTITY-96). */
+  const unreadable = kept.map(({ row, index, why }) => ({
+    row: index + 1,
+    id: row && typeof row === 'object' ? text(row.id, 80) : '',
+    name: row && typeof row === 'object' ? text(row.name, NAME_MAX) : '',
+    why,
+  }))
+  return { automations: items, unreadable }
 }
 
 /**
@@ -338,6 +398,7 @@ function create({ workspace, automation, probes } = {}) {
     catchUp: catchUpOf(automation?.catchUp),
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     lastRun: null,
+    lastFiring: null,
     deliveries: [],
     createdBy: text(automation?.createdBy, 200),
     createdAt: new Date().toISOString(),
@@ -419,6 +480,17 @@ function update({ workspace, id, patch, probes } = {}) {
             events: trigger.events.length ? trigger.events : token?.events || [],
           }
         : trigger
+  }
+  /* A webhook needs a secret on file, whichever door made it one: `create`
+     mints it, and a schedule switched to a webhook here must too, or the record
+     shows a URL whose `Copy` answers `missing` (ENTITY-97). An existing token is
+     never replaced — senders already hold it. */
+  if (record.trigger.kind === 'webhook') {
+    const tokens = readTokens(workspace)
+    if (!tokens[record.id]) {
+      tokens[record.id] = newToken()
+      writeTokens(workspace, tokens)
+    }
   }
   records[at] = record
   writeRecords(workspace, records)
@@ -506,8 +578,8 @@ function patch({ workspace, id, change, probes } = {}) {
 /**
  * One delivery, kept for seven days, five at most (§10.5).
  *
- * Written by whatever received the request — the run writer, or the scheduler
- * that does not exist yet. The panel is why this feature exists: without the 401
+ * Written by whatever received the request — the run writer, or the webhook
+ * receiver that does not exist yet (ENTITY-95). The panel is why this feature exists: without the 401
  * row, a webhook that stopped working looks identical to a repository that
  * stopped opening pull requests.
  */
@@ -541,7 +613,38 @@ function readDeliveries({ workspace, id } = {}) {
 function ran({ workspace, id, lastRun, probes } = {}) {
   const entry = lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun })
   if (!entry) throw refusal('A run needs a time.', 'invalid')
-  return patch({ workspace, id, probes, change: (record) => ({ ...record, lastRun: entry }) })
+  return patch({
+    workspace,
+    id,
+    probes,
+    change: (record) => {
+      /* Settling a run (its second write) keeps the receipt its start wrote: two
+         writers can settle the same run — the scheduler and a window — and neither
+         may drop the caught-up firing the other recorded. */
+      const same = entry.runId && record.lastRun?.runId === entry.runId
+      return {
+        ...record,
+        lastRun: same && !entry.caughtUpFrom ? { ...entry, caughtUpFrom: record.lastRun.caughtUpFrom } : entry,
+      }
+    },
+  })
+}
+
+/**
+ * The scheduler's write: what it did with one occurrence, and — when it started a
+ * run — that run's start stamp, in the same write, so no reader can see a firing
+ * without its run or a run without its firing.
+ */
+function fired({ workspace, id, firing, lastRun, probes } = {}) {
+  const entry = lastFiringOf({ at: new Date().toISOString(), ...firing })
+  if (!entry) throw refusal('A firing needs the occurrence it answers.', 'invalid')
+  const run = lastRun ? lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun }) : null
+  return patch({
+    workspace,
+    id,
+    probes,
+    change: (record) => ({ ...record, lastFiring: entry, ...(run ? { lastRun: run } : {}) }),
+  })
 }
 
 module.exports = {
@@ -561,4 +664,5 @@ module.exports = {
   recordDelivery,
   readDeliveries,
   ran,
+  fired,
 }

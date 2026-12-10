@@ -726,7 +726,22 @@ function createRunner({ emit = () => {} } = {}) {
     }
   }
 
-  return { start, cancel, list, latest, read, snapshot, closeAll, activeCount: () => active.size }
+  /**
+   * The run still going for one automation, or for one entity — `''` when there
+   * is none. The scheduler asks before it fires: a second run of the same
+   * automation while the first is in flight is the duplicate it must never start,
+   * and an entity busy with another turn is a firing to try again next tick.
+   */
+  function activeFor({ workspace, automation = '', entity = '' } = {}) {
+    for (const run of active.values()) {
+      if (run.workspace !== workspace || run.finished) continue
+      if (automation && run.automation === automation) return run.runId
+      if (entity && run.entity === entity) return run.runId
+    }
+    return ''
+  }
+
+  return { start, cancel, list, latest, read, snapshot, closeAll, activeFor, activeCount: () => active.size }
 }
 
 module.exports = {

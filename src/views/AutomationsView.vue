@@ -30,7 +30,7 @@ import { stampOf } from '@/lib/schedule'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { lastRunText, owedFiring, triggerLine } from '@/lib/schedule'
 import { SAMPLES } from '@/lib/automationSamples'
-import { ARTIFACT_RULE } from '@/lib/runlog'
+import { noteFor } from '@/lib/runlog'
 import {
   automate,
   automations,
@@ -191,7 +191,7 @@ async function runNow(record) {
       name: record.entity,
       prompt: record.prompt,
       model: record.model || '',
-      note: record.output === 'artifact' ? ARTIFACT_RULE : '',
+      note: noteFor(record),
       /* the run names the record that started it, so the page can find its own
          history after the prompt is edited */
       automation: record.id,
@@ -389,6 +389,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           <p class="mono">{{ automations.error }}</p>
         </div>
         <button class="btn btn-sm" type="button" @click="reload">Try again</button>
+      </div>
+      <!-- A row the file holds and this build cannot draw is named, never dropped:
+           it stays on disk exactly as written, and the fix is in the file. -->
+      <div v-else-if="automations.unreadable.length" class="ent-ribbon" role="status">
+        <div class="ent-ribbon-b">
+          <b>
+            {{ automations.unreadable.length === 1 ? 'One row' : `${automations.unreadable.length} rows` }}
+            in automations.json could not be read
+          </b>
+          <p class="mono">
+            <template v-for="(entry, index) in automations.unreadable" :key="entry.row">
+              {{ index ? ' · ' : '' }}row {{ entry.row }}{{ entry.name ? ` “${entry.name}”` : '' }}: {{ entry.why }}
+            </template>
+          </p>
+          <p>It is kept in the file as it was written — fix it there and it comes back.</p>
+        </div>
+        <button class="btn btn-sm" type="button" @click="reload">Read again</button>
       </div>
 
       <div v-if="loading" class="alist" aria-busy="true" aria-label="Reading the automation list">

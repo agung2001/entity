@@ -15,8 +15,9 @@ asked for. That is the whole feature, and everything below is a consequence of i
 flowchart LR
   S["the saved turn<br/>entity · prompt · output"] --> T{"the reason<br/>to start it"}
   T -->|"a clock"| N["next firing<br/>(derived, never stored)"]
+  N --> C["the scheduler<br/>(main process, every 30 s)"]
   T -->|"a webhook"| W["URL with a token<br/>+ delivery log"]
-  N --> R["run.start — the one turn path"]
+  C --> R["runner.start — the one turn path"]
   W --> R
   M["Run now"] --> R
   R --> H["&lt;ws&gt;/runs/&lt;runId&gt;.jsonl"]
@@ -46,7 +47,11 @@ Three refusals are load-bearing, and each one says the second sentence a person 
    with a gap, not a record with a guess in it.
 2. **A malformed file is a read error, never a crash** — and never an empty list.
    Answering `[]` would let the next `Create` replace every automation with the one just
-   written, so the read names the file and the line `JSON.parse` stopped on.
+   written, so the read names the file and the line `JSON.parse` stopped on. The same rule
+   holds one level down: a **row** this build cannot read (a hand-edited `25:00`, a field a
+   newer build wrote) is kept on disk exactly as written through every write, and the read
+   names it in `unreadable` (`row`, `id`, `name`, `why`) — the list draws a ribbon over it
+   instead of the row vanishing.
 3. **A run whose machine is not answering is `blocked`, not `active`.** The list ranks
    `blocked` first, `Run now` becomes `Bind a machine`, and nothing in the file changed.
 
@@ -69,6 +74,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `machine` | `''` is this machine, an alias is the user's own ssh host |
 | `model` | `''` means the entity's own model; this only ever overrides one |
 | `lastRun` | `{ at, ok, ms, runId, exit, canceled, stoppedBy, caughtUpFrom }` — stamped when a run starts, settled by its exit line |
+| `lastFiring` | `{ occurrence, at, outcome, reason, runId }` — the scheduler's receipt: the scheduled instant it last acted on and what it did (`started` · `skipped` · `failed`). `null` until the clock first acts; a file without it loads unchanged |
 | `deliveries` | the last five webhook requests, seven days at most |
 
 A run's own file names the automation that started it (`automation` on the state
@@ -104,8 +110,56 @@ An interval is **readable and not creatable**: the dialog's two dials only ever 
 and a trigger line is a record's fact, not a control.
 
 `nextRuns` and `runsBetween` derive the next firings (and the month grid) from one
-trigger on every read. Nothing about a firing is stored: a saved next-run goes stale the
-moment the clock moves, and then the list lies about the one thing it is for.
+trigger on every read. Nothing about a *future* firing is stored: a saved next-run goes
+stale the moment the clock moves, and then the list lies about the one thing it is for.
+
+**The zone is the clock's.** A schedule carries `tz` (the IANA zone it was made in), and
+`07:00` means 07:00 *in that zone* on every machine that reads the record — the
+scheduler, the record page and the month grid compute the same instant whether the
+process runs in Jakarta or in UTC. The record page prints the time in that zone beside
+its name; the month grid places a chip on the viewer's own day. Editing a record keeps
+its zone. A record with no `tz` (or one the runtime does not know) reads in the
+runtime's own zone, which is what it always meant. A clock inside a spring-forward gap
+fires an hour later on the wall, the way calendars do.
+
+The arithmetic lives in one file, `electron/automation-firing.mjs`, which the scheduler
+imports and `src/lib/schedule.js` re-exports, so the page and the clock cannot disagree.
+
+## The clock
+
+The scheduler (`electron/automation-scheduler.cjs`) runs in the process that owns the
+runner — the desktop app, `npm run dev`'s server process and the shared server all build
+the call table, so all three tick. One clock per process: it starts once with the call
+table, a reloaded table retires the previous one, and its timers are `unref()`'d.
+`ENTITY_SCHEDULER=off` turns it off.
+
+Every 30 s (and once right after start) it reads every workspace's `automations.json`
+and asks `owedFiring` — the same function the page's `missed` chip reads — whether an
+**active schedule** owes a firing. When it does, it starts the run through
+`runner.start`, the call `Run now` reaches over `run.start`, with the same note
+(`noteFor`: the artifact rule for `output: 'artifact'`), and writes `lastFiring` and the
+`lastRun` start stamp in one write. The run's own exit line settles `lastRun` as it does
+for `Run now`. The window hears `automations-changed` on the event stream and re-reads.
+
+| case | what happens |
+| --- | --- |
+| the tick lands within 2 min of the occurrence | **on time**: it runs, whatever the catch-up setting says |
+| the app was shut at 07:00 and opened at 09:30 | **missed**: it runs **once**, on the first tick, if the record catches up and 07:00 is inside its window. The row says `caught up 07:00` |
+| the machine slept over 07:00 | the same: the first tick after wake is the catch-up |
+| the app was quit for three days | **one** run for the most recent occurrence, never one per missed day — and only inside the window (24 h by default), else the row says `missed · too old` |
+| the record does not catch up | a missed occurrence stays missed (`missed · skipped`) and the next one runs on the clock |
+| the previous run of this automation is still going | the occurrence is **skipped**, recorded `lastFiring: skipped · running`, and not run later — two turns writing one artifact is the bug, and an hourly job that outlives its hour must not queue |
+| the entity is busy with another turn, or a bound machine does not answer its probe | a **wait**, not a refusal: nothing is written and the next tick inside the window runs it |
+| the runner refuses the start (no such entity, a disabled harness) | recorded `lastFiring: failed` with the runner's own words, and not retried every tick |
+
+A fired occurrence is never fired again: the record's `lastRun.at` and
+`lastFiring.occurrence` mark everything before them as answered, so a second tick, a
+restart or a second process reading the same file starts nothing. The window fires
+nothing on its own — it used to sweep missed firings when the list loaded, and two
+owners of one firing is a double run waiting for a race. `automations.schedulerStatus`
+says whether a clock is running in the process the page talks to and when it last
+looked; the record page's Next firings head prints it, and its Properties panel shows
+the `Last firing` when the clock skipped or could not start one.
 
 ### The token
 
@@ -145,14 +199,15 @@ stays (the runs it already started).
 
 | verb | what it answers |
 | --- | --- |
-| `automations.read` | the whole list, `blocked` already derived from the probes |
+| `automations.read` | the whole list, `blocked` already derived from the probes, and `unreadable`: the rows on disk it could not draw |
 | `automations.create` | the whole list, after the record and (for a webhook) its token |
-| `automations.update` | the whole list — name, entity, prompt, model, output, machine, trigger |
+| `automations.update` | the whole list — name, entity, prompt, model, output, machine, trigger. A switch to a webhook writes its token if none is on file; an existing one is never replaced |
 | `automations.status` | the whole list — `active`, `paused`, `archived` |
 | `automations.delete` | the whole list, minus the record and its token |
 | `automations.rotate` | the whole list, with a new token in the token file |
 | `automations.token` | the full URL, at click time |
 | `automations.ran` | the whole list, with `lastRun` stamped (once at the start, again with the run's own exit) |
+| `automations.schedulerStatus` | `{ running, startedAt, lastTickAt, intervalMs, lastError }` — the clock in this process |
 
 Every write refuses before it writes: an unknown `id` answers `not_found`, a duplicate
 name answers `conflict`, and a record that could not fire answers `invalid`. Each
@@ -173,7 +228,10 @@ prompt, a trigger and an output — a *record*, not a template language.
 | 06 | **Weekly ops digest** | the week's runs: what failed, what each harness cost | Mondays 09:00 | run only |
 
 Applying a sample fills the form and creates nothing: the entity stays empty, because a
-sample names a job and the workspace names who runs it. The contract for every one of
+sample names a job and the workspace names who runs it. The create dialog never fills the
+entity on its own — the roster is sorted by name, so "the first entity" is an accident,
+not an answer — except in a workspace with exactly one entity, where there is no choice
+to make. The contract for every one of
 them is the same four steps — **open it, press `Create`, then press `Run now` and read
 the run** — and the run's row is the proof.
 
@@ -259,17 +317,17 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | --- | --- |
 | saving, editing, pausing, archiving, deleting a record | works — every write answers with the whole list |
 | `Run now`, both doors | works — a real turn through `run.start`, and the Last run cell is stamped |
-| the trigger model, the preview sentence, Next firings, the month grid | works — all derived from one trigger by `src/lib/schedule.js` |
+| the trigger model, the preview sentence, Next firings, the month grid | works — all derived from one trigger by `electron/automation-firing.mjs`, in the record's own zone |
 | webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
-| **a schedule firing on its own** | **not implemented** — nothing in the main process ticks a schedule; `Run now` is the only thing that starts a turn (ENTITY-93) |
+| a schedule firing on its own | works — the main-process scheduler ticks every 30 s, catches a missed firing up once inside its window, and never starts a second run of an automation still going |
 | **a webhook actually being received** | **not implemented** — there is no receiver and no `recordDelivery` caller, so the Deliveries panel is always empty (ENTITY-95) |
-| the `tz` on a schedule | stored and printed, but `nextRuns` reads the app's local zone (ENTITY-94) |
-| a record whose row is malformed on disk | the read drops it silently, and the next write deletes it from the file (ENTITY-96) |
-| switching a record from schedule to webhook | the URL is minted but no token is written, so `Copy` answers `missing` (ENTITY-97) |
+| the `tz` on a schedule | works — every firing is computed in the stored zone |
+| a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
+| switching a record from schedule to webhook | works — the token is written with the switch |
+| a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
 
-Until the two **not implemented** rows are closed, an automation is a **saved turn with a
-one-click start** — valuable on its own, and honest about the reason it is not yet a
-scheduler.
+Until the **not implemented** row is closed, a webhook automation is a **saved turn with a
+one-click start**; a schedule fires on its own.
 
 ## Ceilings
 

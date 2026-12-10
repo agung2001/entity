@@ -61,13 +61,15 @@ const seed = props?.automation || props?.template
 const allDays = WEEKDAYS.map((day) => day.n)
 const seedDays = seed?.trigger?.days?.kind === 'weekly' ? [...seed.trigger.days.daysOfWeek] : allDays
 
-/* The first entity is the default, the way New goal opens on `entities[0]`: a form
-   that starts empty asks a question the workspace has usually already answered. */
-const firstEntity = () => String(hub.agents?.[0]?.name || '')
+/* No silent default (ENTITY-100). The roster is sorted by name, so `entities[0]`
+   is whichever entity sorts first — not an answer anybody gave, and a field that
+   already reads filled is a field nobody checks before `Create`. The one default
+   left is the one that is not a choice: a workspace with a single entity. */
+const onlyEntity = () => ((hub.agents || []).length === 1 ? String(hub.agents[0]?.name || '') : '')
 
 const form = reactive({
   name: seed?.name || '',
-  entity: seed?.entity || firstEntity(),
+  entity: seed?.entity || onlyEntity(),
   prompt: seed?.prompt || '',
   output: seed?.output || 'run_only',
   catchUp: seed?.catchUp !== false,
@@ -112,7 +114,9 @@ const scheduleTrigger = computed(() => ({
     form.schedule.days.length === 7
       ? { kind: 'every' }
       : { kind: 'weekly', daysOfWeek: [...form.schedule.days] },
-  tz: timeZoneName(),
+  /* an edit keeps the zone the record was made in: opening it from a laptop in
+     another zone must not move its 07:00 (ENTITY-94) */
+  tz: editing.value ? props.automation?.trigger?.tz || timeZoneName() : timeZoneName(),
 }))
 const trigger = computed(() =>
   form.kind === 'webhook'
@@ -147,12 +151,12 @@ const modelChoices = computed(() => harnesses.models[harness.value]?.models || [
    models, and an edit must open with the one the record already carries. */
 watch(harness, (id) => loadModels(id).catch(() => {}), { immediate: true })
 
-/* The roster can land after the dialog opens; the default fills in then, and only
-   while nobody has picked anything. */
+/* The roster can land after the dialog opens; the single-entity default fills in
+   then, and only while nobody has picked anything. */
 watch(
   () => (hub.agents || []).length,
   () => {
-    if (!form.entity) form.entity = firstEntity()
+    if (!form.entity) form.entity = onlyEntity()
   },
 )
 
@@ -598,7 +602,7 @@ onMounted(() =>
             </button>
           </div>
 
-          <ScheduleEditor v-if="form.kind === 'schedule'" v-model="form.schedule" />
+          <ScheduleEditor v-if="form.kind === 'schedule'" v-model="form.schedule" :tz="scheduleTrigger.tz" />
           <WebhookSection
             v-else
             v-model:events="form.events"
