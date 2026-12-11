@@ -39,6 +39,8 @@ export const automations = reactive({
   /* moves whenever the main process wrote `dispatches.json` (an auto dispatch, an
      executor run settling), so the page re-reads its run rows and its panel */
   dispatchTick: 0,
+  /* a review round started, posted or re-queued (ENTITY-111) */
+  reviewTick: 0,
   /* moves whenever the main process wrote `outbox.json` (a draft landed, a post
      went out on its own), so the page re-reads its Outbox and run rows */
   outboxTick: 0,
@@ -105,9 +107,11 @@ function listen() {
       refresh(event.workspace).catch(() => {})
       const data = event.data || {}
       if (data.outcome === 'dispatched') automations.dispatchTick += 1
+      if (data.outcome === 'review') automations.reviewTick += 1
       if (data.outcome === 'outbox') automations.outboxTick += 1
       if (data.outcome === 'summary' || data.outcome === 'settled') automations.summaryTick += 1
-      if (data.outcome === 'started' || data.outcome === 'settled') loadRuns(event.workspace).catch(() => {})
+      /* a review round (ENTITY-111) is one of the automation's runs, so its start and its verdict reload Runs too */
+      if (data.outcome === 'started' || data.outcome === 'settled' || data.outcome === 'review') loadRuns(event.workspace).catch(() => {})
       if (data.outcome === 'started' && data.late) {
         toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
       } else if (data.outcome === 'failed') {
@@ -256,9 +260,24 @@ export const runItems = (id, runIds, workspace = hub.workspace) =>
 /** The facts behind Code or General, read now. */
 export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
 
-/** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` is the unsaved field. */
-export const dispatchReadiness = (id, server, workspace = hub.workspace) =>
-  call('automations.dispatchReadiness', { workspace, automation: id, server })
+/** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` and `repo` are the unsaved fields. */
+export const dispatchReadiness = (id, { server, repo }, workspace = hub.workspace) =>
+  call('automations.dispatchReadiness', { workspace, automation: id, server, repo })
+
+/* ── the review loop (ENTITY-111) ─────────────────────────────────────
+   GitHub, git and the reviewer's runs are the main process's; the page asks for
+   the panel and sends a switch or one PR's action. */
+
+/** The panel: `{ enabled, maxParallel, blocked, reviewer, rows, rounds, error }`. */
+export const reviewLoop = (id, workspace = hub.workspace) => call('automations.reviewLoop', { workspace, automation: id })
+
+/** Turn the workspace's loop on or off, or set how many rounds run at once. */
+export const setReviewLoop = (id, patch, workspace = hub.workspace) =>
+  call('automations.reviewLoopSet', { workspace, automation: id, ...patch })
+
+/** One PR: `review` · `rereview` · `unlock` · `pause` · `resume`. */
+export const reviewAct = (id, { repo, number, action }, workspace = hub.workspace) =>
+  call('automations.reviewAct', { workspace, automation: id, repo, number, action })
 
 /** File the picked items; answers the run's dispatch entry — the receipt. */
 export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>

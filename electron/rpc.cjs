@@ -67,6 +67,7 @@ const { createRunner } = require('./runner-local.cjs')
 const { createScheduler } = require('./automation-scheduler.cjs')
 const { createRunDeleter } = require('./automation-runs.cjs')
 const { createDispatcher } = require('./automation-dispatch.cjs')
+const { createReviewLoop } = require('./review-loop.cjs')
 const { createOutbox } = require('./automation-outbox.cjs')
 const { createSharedRuns } = require('./automation-shared.cjs')
 const automationAccess = require('./automation-access.cjs')
@@ -204,6 +205,7 @@ function createRpc({
   let dispatcher = null
   let outbox = null
   let sharedRuns = null
+  let reviewLoop = null
   const runner = createRunner({
     emit: (event) => {
       emit(event)
@@ -217,6 +219,8 @@ function createRpc({
       /* a shared automation's run leaves a summary the team can read, and claims
          the pages it wrote on the shared shelf (ENTITY-108) */
       sharedRuns?.onRunEvent(event)
+      /* a review round's exit is read and its verdict posted (ENTITY-111) */
+      reviewLoop?.onRunEvent(event)
     },
   })
   /* Automations fire here, in the process that owns the runner — the desktop
@@ -236,6 +240,11 @@ function createRpc({
   /* The Outbox reads a run's post and is the automations' only door to
      the Threads connector's publish — a button, or the record's auto setting. */
   outbox = createOutbox({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  /* Entity's own review loop for the server's pull requests (ENTITY-111). It needs
+     `gh` and `git` on this machine and starts runs here, so it ticks in the desktop
+     app and the dev server, never in the shared server build. */
+  reviewLoop = createReviewLoop({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  if (!host) reviewLoop.start()
   /* A six-hour poll plus a debounce after the watcher reports a local edit.
      `start` is idempotent, so a dev-server reload does not stack timers. */
   remoteSync.start({ emit })
@@ -705,7 +714,15 @@ function createRpc({
        the issues' State back. */
     'automations.items': (args) => dispatcher.items(args),
     'automations.detect': (args) => dispatcher.detect(args),
-    'automations.dispatchReadiness': (args) => dispatcher.readiness(args),
+    /* the server half (ssh, the board), then the review half (GitHub, no second loop) */
+    'automations.dispatchReadiness': async (args = {}) => {
+      const server = await dispatcher.readiness(args)
+      const review = await reviewLoop.readiness(args)
+      return { rows: [...server.rows, ...review.rows] }
+    },
+    'automations.reviewLoop': (args) => reviewLoop.status(args),
+    'automations.reviewLoopSet': automationCall('automations.reviewLoopSet', (args) => reviewLoop.set(args)),
+    'automations.reviewAct': automationCall('automations.reviewAct', (args) => reviewLoop.act(args)),
     'automations.dispatch': automationCall('automations.dispatch', (args) => dispatcher.dispatch(args)),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
     /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which
@@ -1364,7 +1381,8 @@ function createRpc({
     'sessions.list': (args) => sessions.list(args),
 
     /* runs */
-    'run.start': (args) => runner.start(args),
+    /* `cwd` is the review loop's own (ENTITY-111); a window never chooses where a run starts */
+    'run.start': (args = {}) => runner.start({ ...args, cwd: '' }),
     'run.cancel': (args) => runner.cancel(args),
     'run.list': (args) => runner.list(args),
     'run.latest': (args) => runner.latest(args),
@@ -1469,6 +1487,7 @@ function createRpc({
       }
       remoteSync.stop()
       scheduler.stop()
+      reviewLoop.stop()
       backups.stop()
       update.stop()
       /* A connector that started a server stops it here: quitting the app is a

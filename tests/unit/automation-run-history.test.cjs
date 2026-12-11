@@ -130,3 +130,17 @@ test('a record with no id or no entity claims no runs', async () => {
   assert.deepEqual(runsOfAutomation(history, { id: '', entity: 'chief-of-staff' }), [])
   assert.deepEqual(runsOfAutomation(history, { id: 'aut_1', entity: '' }), [])
 })
+
+test('a review round run as the record’s reviewer is the record’s run (ENTITY-111)', async () => {
+  const { runsOfAutomation } = await load()
+  const history = [
+    { id: 'r_audit', entity: 'chief-of-staff', prompt: 'Audit.', automation: 'aut_1' },
+    { id: 'r_round', entity: 'code-reviewer', prompt: 'Review pull request #214 …', automation: 'aut_1' },
+    { id: 'r_other', entity: 'code-reviewer', prompt: 'Review pull request #9 …', automation: 'aut_2' },
+    { id: 'r_chat', entity: 'code-reviewer', prompt: 'hello' },
+  ]
+  const record = { id: 'aut_1', entity: 'chief-of-staff', prompt: 'Audit.', dispatch: { kind: 'code', executor: { type: 'orca', reviewer: 'code-reviewer' } } }
+  assert.deepEqual(runsOfAutomation(history, record).map((run) => run.id), ['r_audit', 'r_round'])
+  const noReviewer = { ...record, dispatch: { kind: 'code', executor: { type: 'entity', entity: 'code-reviewer' } } }
+  assert.deepEqual(runsOfAutomation(history, noReviewer).map((run) => run.id), ['r_audit'], 'only the server executor’s reviewer')
+})

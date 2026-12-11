@@ -96,6 +96,8 @@ const NEEDS = {
   'automations.deleteRun': 'edit',
   'automations.clearFailedRuns': 'edit',
   'automations.dispatch': 'edit',
+  'automations.reviewLoopSet': 'edit',
+  'automations.reviewAct': 'edit',
   'automations.editDraft': 'edit',
   'automations.publishDraft': 'edit',
   'automations.discardDraft': 'edit',

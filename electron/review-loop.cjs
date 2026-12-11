@@ -1,0 +1,627 @@
+/**
+ * Entity's own review loop (ENTITY-111) — the laptop half of the Orca loop.
+ *
+ * The server's orca-board clusters, implements and revises; every pull request it
+ * opens waits in `orca:needs-review` for a reviewer on a laptop. This module is that
+ * reviewer, standing alone: no local board, no Orca app, no Python. Per workspace,
+ * off until a person turns it on, every minute (±10%, never overlapping):
+ *
+ *   1  candidates   open PRs labelled `orca:needs-review`, plus `orca:reviewing` whose
+ *                   claim is older than 120 minutes, in the repositories this
+ *                   workspace dispatches code to — oldest change first, at most
+ *                   `maxParallel` rounds at once (1 on a laptop)
+ *   2  claim        `orca:reviewing` + the claim comment, exactly as orca-review writes them
+ *   3  worktree     a detached checkout of the PR head (`review-worktree.cjs`)
+ *   4  run          one ordinary run of the automation's reviewer entity, in that
+ *                   worktree, with the review rule on its instructions — it tests and
+ *                   reviews, and writes `.entity-review/result.json`
+ *   5  verdict      on the run's exit Entity reads the result, CI and mergeability,
+ *                   and decides by rule (`orca-contract.cjs`); the comment and the
+ *                   label are Entity's, never the model's
+ *
+ * The server's revise loop picks the verdict up from the label and the marker; the
+ * two sides never call each other. A round that cannot be trusted posts nothing and
+ * re-queues the PR: no result, a result for another commit, a head that moved, a
+ * run that failed or was stopped. A reviewer that changed tracked files gets
+ * `needs-human`, and nothing is pushed — the worktree is detached.
+ *
+ * **Two loops would claim the same PR.** If orca-board's own laptop loop answers on
+ * `127.0.0.1:17767` with its loop on, this one does not tick and says why.
+ *
+ * `<ws>/review-loop.json` is this machine's: the switch, the limit, and one line per
+ * PR it has touched (round, run, note). The truth about a PR's stage is its label
+ * on GitHub; the file only remembers what this machine did.
+ */
+const fs = require('node:fs')
+const path = require('node:path')
+const workspaces = require('./workspace-store.cjs')
+const automations = require('./automations-store.cjs')
+const contract = require('./orca-contract.cjs')
+const { createGithub } = require('./review-github.cjs')
+const { createWorktrees, SCRATCH } = require('./review-worktree.cjs')
+
+const FILE = 'review-loop.json'
+const TICK_MS = 60_000
+const LOCAL_BOARD = 'http://127.0.0.1:17767'
+const MAX_PARALLEL = 5
+const PANEL_ROWS = 15
+const { STATES, MAX_ROUNDS, STALE_MINUTES } = contract
+
+/* ── the review rule: what the reviewer run is told, on its instructions ── */
+
+function reviewRule({ repo, number, round, sha, base }) {
+  return [
+    `You are the reviewer of pull request #${number} in ${repo}, round ${round} of ${MAX_ROUNDS}, in a detached checkout of its head ${sha}.`,
+    `The round's context is ${SCRATCH}/context.json: the title, the Test Plan, the issue ids, the changed files, and on round 2+ the previous review (its items and failed tests) and the last revision's answer to each item.`,
+    '',
+    'Rules:',
+    `- Read-only on the pull request: never edit tracked files, commit, push, comment, label, approve or merge. Installing dependencies and building are fine. Keep every scratch file under ${SCRATCH}/.`,
+    '- Verify before reporting: every failed test and every finding must be reproduced or confirmed against the real code. Drop what you cannot confirm.',
+    '- Never print secrets; redact tokens, keys and passwords from notes and evidence.',
+    '',
+    'Do this:',
+    '1. Set up the app. `.orca/profile.json` in the repository wins; otherwise read package.json / Cargo.toml / pyproject.toml and run the install and build. If setup fails and cannot be fixed without touching tracked files, record setup.status "fail" with the error and go to step 5.',
+    '2. Run every lint / typecheck / test command the project has. Record each as pass or fail with the first relevant error lines.',
+    '3. Manual tests. Round 1: every Test Plan row, the issues\' acceptance criteria, and one or two risky edge cases. Round 2+: re-run the previous failed_tests, every scenario touched since the previous review\'s sha, and new Test Plan rows; carry the other passes over as pass with the note "carried from round N". Drive web and Electron apps with Playwright. Save screenshots and logs to ' + `${SCRATCH}/evidence/` + '. Status: pass, fail, manual (a human must test it — say how), skip (say why).',
+    `4. Review the diff against origin/${base}. Report verified findings with severity P0–P3, file, line, title and fix. For every issue id, say whether it is done, partial or missing. On round 2+, check each previous item against the revision's answer: a "fixed" item that is not fixed is reported again; a "disputed" one is dropped or kept with a one-line counter-argument in its fix.`,
+    `5. Write ${SCRATCH}/result.json, exactly this shape, and nothing else is needed:`,
+    `{"sha":"${sha}","profile":"web","setup":{"status":"pass","detail":""},"checks":[{"name":"lint","status":"pass","detail":""}],"tests":[{"id":"T1","scenario":"…","status":"pass","notes":"","evidence":"t1.png"}],"coverage":[{"issue":"ACME-1","status":"done","notes":""}],"findings":[{"severity":"P1","file":"src/a.ts","line":42,"title":"…","fix":"…"}],"summary":"One paragraph for the human."}`,
+    `"sha" must be ${sha}. Entity reads this file after the run, decides the verdict by rule, posts the comment and moves the label — you do not.`,
+  ].join('\n')
+}
+
+const promptOf = ({ repo, number, round, title }) =>
+  `Review pull request #${number} in ${repo} (round ${round}): ${String(title || '').slice(0, 200)}\n\nWrite ${SCRATCH}/result.json when you are done.`
+
+/* ── the file ─────────────────────────────────────────────────────────── */
+
+const blank = () => ({ schema: 1, enabled: false, maxParallel: 1, blocked: '', lastTick: '', lastError: '', prs: {} })
+const fileOf = (workspace) => path.join(workspaces.open(workspace).path, FILE)
+
+function readState(workspace) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(fileOf(workspace), 'utf8'))
+    return { ...blank(), ...raw, prs: raw && typeof raw.prs === 'object' && raw.prs ? raw.prs : {} }
+  } catch {
+    return blank()
+  }
+}
+const saveState = (workspace, state) => workspaces.writeJson(fileOf(workspace), state)
+const prId = (repo, number) => `${repo}#${number}`
+
+function refusal(message, code = 'review') {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+function createReviewLoop({
+  runner,
+  emit = () => {},
+  log = () => {},
+  github = createGithub(),
+  worktrees = createWorktrees(),
+  fetch: send = globalThis.fetch,
+  now = () => Date.now(),
+  localBoard = process.env.ENTITY_ORCA_LOCAL_BOARD ?? LOCAL_BOARD,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.()),
+} = {}) {
+  /* runId → { workspace, id } of a round this process started */
+  const inflight = new Map()
+  /* one writer per workspace file, one tick per workspace */
+  const locks = new Map()
+  const ticking = new Set()
+  /* the finishes heard and not yet written — `settled()` waits for them */
+  const pending = new Set()
+  let timer = null
+
+  const withLock = (workspace, work) => {
+    const previous = locks.get(workspace) || Promise.resolve()
+    const next = previous.catch(() => {}).then(work)
+    locks.set(workspace, next)
+    next.finally(() => locks.get(workspace) === next && locks.delete(workspace)).catch(() => {})
+    return next
+  }
+  const changed = (workspace, data = {}) => {
+    try {
+      emit({ kind: 'automations-changed', workspace, at: new Date(now()).toISOString(), data: { outcome: 'review', ...data } })
+    } catch {
+      /* a window that is gone reads the file on its next load */
+    }
+  }
+  /** Patch one PR's line under the lock, and say so. */
+  const note = (workspace, id, patch) =>
+    withLock(workspace, () => {
+      const state = readState(workspace)
+      state.prs[id] = { ...(state.prs[id] || {}), ...patch, at: new Date(now()).toISOString() }
+      saveState(workspace, state)
+      changed(workspace, { pr: id })
+      return state.prs[id]
+    })
+
+  /** repo → { reviewer, automation, parents } for every record on the server executor. */
+  function watched(workspace) {
+    const out = new Map()
+    for (const record of automations.read({ workspace }).automations) {
+      const exec = record.dispatch?.executor
+      if (record.dispatch?.kind !== 'code' || exec?.type !== 'orca' || !exec.repo || !exec.reviewer) continue
+      if (!out.has(exec.repo)) out.set(exec.repo, { reviewer: exec.reviewer, automation: record.id, automations: [] })
+      out.get(exec.repo).automations.push(record.id)
+    }
+    return out
+  }
+
+  /** The parents this automation filed — the panel shows the PRs whose orca-meta names one. */
+  function parentsOf(workspace, automation) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(workspaces.open(workspace).path, 'dispatches.json'), 'utf8'))
+      return new Set((raw.dispatches || []).filter((row) => row.automation === automation).map((row) => row.parent?.key).filter(Boolean))
+    } catch {
+      return new Set()
+    }
+  }
+
+  /** orca-board's own laptop loop, if it answers here with its loop on. */
+  async function otherLoop() {
+    if (!localBoard) return ''
+    try {
+      const response = await send(`${localBoard}/api/state`, { signal: AbortSignal.timeout(2000) })
+      if (!response.ok) return ''
+      const body = await response.json()
+      return body?.loop?.enabled === true ? `orca-board at ${localBoard.replace(/^https?:\/\//, '')} has its review loop on` : ''
+    } catch {
+      return ''
+    }
+  }
+
+  /* ── a round ───────────────────────────────────────────────────────── */
+
+  /**
+   * Start one round on a PR: checks, claim, worktree, run. Answers
+   * `{ status: 'started' | 'skipped' | 'busy' | 'failed', note }`; never throws for a
+   * PR's own reasons, so one PR cannot stop the tick.
+   */
+  async function startRound(workspace, repo, number, { force = false, manual = false } = {}) {
+    const watch = watched(workspace).get(repo)
+    if (!watch) return { status: 'skipped', note: `${repo} is not reviewed by any automation in this workspace` }
+    const id = prId(repo, number)
+    const state = readState(workspace)
+    if (state.prs[id]?.paused && !manual) return { status: 'skipped', note: 'paused' }
+    if ([...inflight.values()].some((row) => row.workspace === workspace && row.id === id)) return { status: 'skipped', note: 'a round is already running' }
+    if (runner.activeFor({ workspace, entity: watch.reviewer })) return { status: 'busy', note: `${watch.reviewer} is busy — the next tick tries again` }
+
+    let pr
+    let comments
+    try {
+      pr = await github.pull(repo, number)
+      comments = await github.comments(repo, number)
+    } catch (error) {
+      return { status: 'failed', note: String(error?.message || error) }
+    }
+    const key = contract.prKey(pr)
+    const base = { repo, number, key, title: String(pr.title || ''), url: String(pr.html_url || ''), automation: watch.automation }
+    const skip = async (why) => {
+      await note(workspace, id, { ...base, note: why })
+      return { status: 'skipped', note: why }
+    }
+    if (pr.state !== 'open') return skip(`the pull request is ${pr.state}`)
+    if (pr.draft) return skip('a draft is not reviewed')
+    const label = contract.currentState(pr)
+    if (contract.readMeta(pr.body).kind === contract.VIDEO_KIND) return skip('a video pull request skips the AI review')
+    if (label === STATES.revising && !force) return skip('a revision is still running on the server')
+    if (!manual && ![STATES['needs-review'], STATES.reviewing].includes(label)) return skip(`labelled ${label || 'nothing'} — the loop takes needs-review only`)
+    const nowSec = Math.floor(now() / 1000)
+    if (!force && contract.freshClaimAge(comments, 'review', label, STATES.reviewing, STALE_MINUTES, nowSec) !== null) {
+      return skip('another reviewer holds a fresh claim')
+    }
+    const reviews = contract.markers(comments, 'review')
+    const previous = reviews[reviews.length - 1]
+    const sha = String(pr.head?.sha || '')
+    if (previous?.sha === sha && !force) return skip(`round ${previous.round} already reviewed ${sha.slice(0, 7)} — waiting for a revision`)
+    const round = reviews.length + 1
+
+    /* the claim: the label and the comment are the lock */
+    try {
+      await github.setState(repo, number, STATES.reviewing)
+      await github.comment(repo, number, contract.claimBody({ round, sha, at: nowSec }))
+    } catch (error) {
+      return { status: 'failed', note: `the claim failed — ${String(error?.message || error)}` }
+    }
+    const release = async (why) => {
+      await github.setState(repo, number, STATES['needs-review']).catch(() => {})
+      await note(workspace, id, { ...base, stage: 'requeued', runId: '', note: why })
+      return { status: 'failed', note: why }
+    }
+
+    let tree
+    try {
+      tree = await worktrees.sync({ repo, number, key, expectSha: sha })
+      const files = await github.files(repo, number)
+      const context = contract.prContext({ repo, pr, comments, files })
+      fs.writeFileSync(path.join(tree.path, SCRATCH, 'context.json'), `${JSON.stringify(context, null, 2)}\n`)
+    } catch (error) {
+      return release(`the worktree could not be prepared — ${String(error?.message || error)}`)
+    }
+
+    let answer
+    try {
+      answer = await runner.start({
+        workspace,
+        name: watch.reviewer,
+        prompt: promptOf({ repo, number, round, title: pr.title }),
+        note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main' }),
+        automation: watch.automation,
+        cwd: tree.path,
+      })
+    } catch (error) {
+      return release(`the reviewer run did not start — ${String(error?.message || error)}`)
+    }
+    inflight.set(answer.runId, { workspace, id })
+    await note(workspace, id, { ...base, stage: 'reviewing', round, sha, runId: answer.runId, verdict: '', items: 0, note: `round ${round} on ${watch.reviewer}`, startedAt: new Date(now()).toISOString() })
+    log(`review ${id}: round ${round} started on ${watch.reviewer} (${answer.runId})`)
+    return { status: 'started', note: `round ${round}`, runId: answer.runId }
+  }
+
+  /** A mergeable answer, asked up to three times: GitHub computes it lazily. */
+  async function mergeability(repo, number) {
+    for (let i = 0; i < 3; i += 1) {
+      const pr = await github.pull(repo, number)
+      if (pr.mergeable !== null && pr.mergeable !== undefined) return { mergeable: pr.mergeable, state: pr.mergeable_state || 'unknown', pr }
+      if (i < 2) await wait(2000)
+    }
+    return { mergeable: null, state: 'unknown', pr: null }
+  }
+
+  function readResult(dir) {
+    try {
+      const result = JSON.parse(fs.readFileSync(path.join(dir, SCRATCH, 'result.json'), 'utf8'))
+      if (!result || typeof result !== 'object' || Array.isArray(result)) return { why: 'result.json is not an object' }
+      if (!/^[0-9a-f]{7,40}$/.test(String(result.sha || ''))) return { why: 'result.json has no reviewed commit "sha"' }
+      return { result }
+    } catch (error) {
+      return { why: error?.code === 'ENOENT' ? 'the run ended without writing result.json' : 'result.json is not readable JSON' }
+    }
+  }
+
+  /** The run exited: read its result and post the verdict — or re-queue without posting. */
+  async function finishRound(workspace, id, { ok = true, cause = '' } = {}) {
+    const line = readState(workspace).prs[id]
+    if (!line?.repo) return
+    const { repo, number, key, round } = line
+    const requeue = async (why) => {
+      await github.setState(repo, number, STATES['needs-review']).catch(() => {})
+      await note(workspace, id, { stage: 'requeued', note: `${why} — re-queued, nothing posted` })
+      log(`review ${id}: ${why}`)
+    }
+    if (!ok) return requeue(cause || 'the reviewer run failed')
+    const dir = worktrees.pathOf(repo, number, key)
+    const { result, why } = readResult(dir)
+    if (!result) return requeue(why)
+    let head = ''
+    try {
+      head = await worktrees.head(dir)
+    } catch {
+      head = ''
+    }
+    if (head && head !== result.sha) return requeue(`result.json is for ${result.sha.slice(0, 7)} but the worktree is at ${head.slice(0, 7)}`)
+    let pr
+    let comments
+    try {
+      pr = await github.pull(repo, number)
+      comments = await github.comments(repo, number)
+    } catch (error) {
+      return note(workspace, id, { stage: 'requeued', note: `GitHub could not be read to post the verdict — ${String(error?.message || error)}` })
+    }
+    if (pr.head?.sha !== result.sha) {
+      return requeue(`the head moved during the review (${result.sha.slice(0, 7)} → ${String(pr.head?.sha || '').slice(0, 7)})`)
+    }
+
+    const posted = contract.markers(comments, 'review').length + 1
+    const roundNo = posted || round
+    let verdict
+    let reason
+    let items = []
+    let ci = { failing: [], pending: [] }
+    let mergeState = 'unknown'
+    const touched = await worktrees.changed(dir).catch(() => [])
+    if (touched.length) {
+      verdict = 'needs-human'
+      reason = `The reviewer changed ${touched.length} tracked file(s) in the review worktree, so the result is not trusted; nothing was pushed.`
+    } else {
+      try {
+        ci = contract.ciStatusOf(await github.checkRuns(repo, result.sha), await github.statuses(repo, result.sha))
+      } catch {
+        ci = { failing: [], pending: [] }
+      }
+      const merge = await mergeability(repo, number).catch(() => ({ mergeable: null, state: 'unknown' }))
+      const conflict = merge.mergeable === false && merge.state === 'dirty'
+      mergeState = conflict ? 'conflict' : merge.state || 'unknown'
+      items = contract.numberItems(contract.buildItems(result, ci.failing, conflict), roundNo)
+      ;[verdict, reason] = contract.decide(result, items, roundNo, MAX_ROUNDS)
+    }
+    const body = contract.renderComment({ round: roundNo, result, verdict, reason, items, ciFailing: ci.failing, ciPending: ci.pending, mergeState })
+    try {
+      await github.comment(repo, number, body)
+      await github.setState(repo, number, STATES[verdict])
+    } catch (error) {
+      return note(workspace, id, { stage: 'requeued', note: `the verdict could not be posted — ${String(error?.message || error)}` })
+    }
+    await note(workspace, id, { stage: 'posted', round: roundNo, verdict, items: items.length, note: reason })
+    log(`review ${id}: round ${roundNo} → ${verdict}`)
+  }
+
+  /* ── the tick ──────────────────────────────────────────────────────── */
+
+  async function tick(workspace) {
+    if (ticking.has(workspace)) return
+    ticking.add(workspace)
+    try {
+      const state = readState(workspace)
+      if (!state.enabled) return
+      const blocked = await otherLoop()
+      if (blocked !== state.blocked) {
+        await withLock(workspace, () => {
+          const fresh = readState(workspace)
+          fresh.blocked = blocked
+          saveState(workspace, fresh)
+        })
+        changed(workspace)
+      }
+      if (blocked) return
+
+      /* a round whose exit this process never heard (a restart) is read from its log */
+      for (const [id, line] of Object.entries(state.prs)) {
+        if (line.stage !== 'reviewing' || !line.runId || inflight.has(line.runId)) continue
+        let run = null
+        try {
+          run = runner.read({ workspace, runId: line.runId })
+        } catch {
+          run = null
+        }
+        if (run && run.status === 'running') continue
+        await finishRound(workspace, id, { ok: run?.status === 'ok', cause: run ? `the reviewer run ended ${run.status}` : 'the reviewer run log is gone' })
+      }
+
+      const mine = [...inflight.values()].filter((row) => row.workspace === workspace).length
+      let room = Math.max(0, Math.min(MAX_PARALLEL, Number(state.maxParallel) || 1) - mine)
+      if (!room) return
+      const candidates = []
+      const nowSec = Math.floor(now() / 1000)
+      for (const repo of watched(workspace).keys()) {
+        for (const label of [STATES['needs-review'], STATES.reviewing]) {
+          let rows = []
+          try {
+            rows = await github.withLabel(repo, label)
+          } catch (error) {
+            await withLock(workspace, () => {
+              const fresh = readState(workspace)
+              fresh.lastError = String(error?.message || error).slice(0, 300)
+              saveState(workspace, fresh)
+            })
+            continue
+          }
+          for (const row of rows) {
+            if (!row.pull_request) continue
+            const id = prId(repo, row.number)
+            if (state.prs[id]?.paused || [...inflight.values()].some((entry) => entry.id === id)) continue
+            if (label === STATES.reviewing) {
+              const comments = await github.comments(repo, row.number).catch(() => [])
+              if (contract.freshClaimAge(comments, 'review', label, label, STALE_MINUTES, nowSec) !== null) continue
+            }
+            candidates.push({ repo, number: row.number, updated: String(row.updated_at || '') })
+          }
+        }
+      }
+      candidates.sort((a, b) => a.updated.localeCompare(b.updated))
+      for (const candidate of candidates) {
+        if (!room) break
+        const answer = await startRound(workspace, candidate.repo, candidate.number)
+        if (answer.status === 'started') room -= 1
+        if (answer.status === 'busy') break
+      }
+      await withLock(workspace, () => {
+        const fresh = readState(workspace)
+        fresh.lastTick = new Date(now()).toISOString()
+        saveState(workspace, fresh)
+      })
+    } catch (error) {
+      log(`review loop ${workspace}: ${error?.message || error}`)
+    } finally {
+      ticking.delete(workspace)
+    }
+  }
+
+  function onRunEvent(event) {
+    if (event?.kind !== 'exit' || !event.runId) return
+    const mine = inflight.get(event.runId)
+    if (!mine) return
+    inflight.delete(event.runId)
+    const code = Number(event.data?.code)
+    const ok = code === 0 && event.data?.canceled !== true
+    const cause = event.data?.canceled ? 'the reviewer run was stopped' : `the reviewer run exited ${Number.isFinite(code) ? code : 'with an error'}`
+    const work = new Promise((resolve) => setImmediate(resolve))
+      .then(() => finishRound(mine.workspace, mine.id, { ok, cause }))
+      .catch((error) => log(`review ${mine.id}: ${error?.message || error}`))
+      .finally(() => pending.delete(work))
+    pending.add(work)
+  }
+
+  /** Every finish already heard, written. */
+  const settled = async () => {
+    while (pending.size) await Promise.all([...pending])
+  }
+
+  /** The clock: every workspace whose loop is on, every minute ±10%. Idempotent. */
+  function start() {
+    if (timer || process.env.ENTITY_REVIEW_LOOP === 'off') return
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        for (const row of workspaces.list()) {
+          if (readState(row.id).enabled) await tick(row.id)
+        }
+        schedule()
+      }, TICK_MS * (0.9 + Math.random() * 0.2))
+      timer.unref?.()
+    }
+    schedule()
+  }
+  const stop = () => {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+
+  /* ── verbs ─────────────────────────────────────────────────────────── */
+
+  /**
+   * `automations.reviewLoop { workspace, automation }` — the panel: the switch, why it
+   * is blocked, and one row per PR of this automation's repository whose orca-meta
+   * names a parent it filed (all of the repository's orca PRs when it filed none yet).
+   */
+  async function status({ workspace, automation } = {}) {
+    const state = readState(workspace)
+    const record = automations.read({ workspace }).automations.find((row) => row.id === String(automation || ''))
+    if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
+    const exec = record.dispatch?.executor
+    const out = {
+      enabled: state.enabled,
+      maxParallel: state.maxParallel,
+      blocked: state.blocked,
+      lastTick: state.lastTick,
+      lastError: state.lastError,
+      repo: exec?.type === 'orca' ? exec.repo : '',
+      reviewer: exec?.type === 'orca' ? exec.reviewer : '',
+      rows: [],
+      rounds: {},
+      error: '',
+      readAt: '',
+    }
+    for (const line of Object.values(state.prs)) {
+      if (line.runId) out.rounds[line.runId] = { repo: line.repo, number: line.number, round: line.round, verdict: line.verdict || '', items: line.items || 0, stage: line.stage || '' }
+    }
+    if (!out.repo) return out
+    const parents = parentsOf(workspace, record.id)
+    try {
+      const pulls = (await github.openPulls(out.repo)).filter((pr) => contract.currentState(pr))
+      const mine = pulls.filter((pr) => !parents.size || parents.has(contract.readMeta(pr.body).parent)).slice(0, PANEL_ROWS)
+      for (const pr of mine) {
+        const id = prId(out.repo, pr.number)
+        const line = state.prs[id] || {}
+        const comments = await github.comments(out.repo, pr.number).catch(() => null)
+        const reviews = comments ? contract.markers(comments, 'review').length : null
+        const label = contract.currentState(pr)
+        out.rows.push({
+          repo: out.repo,
+          number: pr.number,
+          key: contract.prKey(pr),
+          title: String(pr.title || ''),
+          url: String(pr.html_url || ''),
+          label,
+          stage: label ? label.replace('orca:', '') : '',
+          /* the round under way or next for a PR waiting on Entity, the last one posted otherwise */
+          round:
+            reviews === null
+              ? line.round || null
+              : [STATES.reviewing, STATES['needs-review']].includes(label)
+                ? reviews + 1
+                : Math.max(reviews, 1),
+          maxRounds: MAX_ROUNDS,
+          note: line.note || '',
+          runId: line.runId || '',
+          running: [...inflight.values()].some((row) => row.id === id),
+          paused: line.paused === true,
+          updated: String(pr.updated_at || ''),
+        })
+      }
+      out.readAt = new Date(now()).toISOString()
+    } catch (error) {
+      out.error = String(error?.message || error).slice(0, 300)
+    }
+    return out
+  }
+
+  /** `automations.reviewLoopSet { workspace, enabled?, maxParallel? }` — the switch. */
+  async function set({ workspace, enabled, maxParallel } = {}) {
+    const next = await withLock(workspace, () => {
+      const state = readState(workspace)
+      if (enabled !== undefined) state.enabled = enabled === true
+      if (maxParallel !== undefined) {
+        const n = Math.round(Number(maxParallel))
+        if (!Number.isInteger(n) || n < 1 || n > MAX_PARALLEL) throw refusal(`At most ${MAX_PARALLEL} reviews at once, at least 1.`, 'invalid')
+        state.maxParallel = n
+      }
+      if (!state.enabled) state.blocked = ''
+      saveState(workspace, state)
+      return state
+    })
+    changed(workspace)
+    if (next.enabled) {
+      const soon = setTimeout(() => void tick(workspace), 50)
+      soon.unref?.()
+    }
+    return { enabled: next.enabled, maxParallel: next.maxParallel }
+  }
+
+  /**
+   * `automations.reviewAct { workspace, automation, repo, number, action }` — one PR:
+   * `review` (now, ignoring the queue), `rereview` (the same head again, forced),
+   * `unlock` (back to needs-review), `pause` / `resume` (the loop skips it).
+   */
+  async function act({ workspace, repo, number, action } = {}) {
+    const n = Number(number)
+    if (!Number.isInteger(n) || n <= 0) throw refusal('That is not a pull request number.', 'invalid')
+    if (!watched(workspace).has(String(repo || ''))) throw refusal(`${repo} is not reviewed by any automation in this workspace.`, 'invalid')
+    const id = prId(repo, n)
+    if (action === 'pause' || action === 'resume') {
+      await note(workspace, id, { repo, number: n, paused: action === 'pause' })
+      return { status: action === 'pause' ? 'paused' : 'resumed' }
+    }
+    if (action === 'unlock') {
+      await github.setState(repo, n, STATES['needs-review'])
+      await note(workspace, id, { repo, number: n, stage: 'requeued', note: 'unlocked by hand — back to needs review' })
+      return { status: 'unlocked' }
+    }
+    if (action === 'review' || action === 'rereview') {
+      const answer = await startRound(workspace, repo, n, { manual: true, force: action === 'rereview' })
+      if (answer.status !== 'started') throw refusal(`Not started — ${answer.note}.`, answer.status)
+      return answer
+    }
+    throw refusal('That is not a review action.', 'invalid')
+  }
+
+  /**
+   * The review half of Properties → Dispatch's Check: GitHub can be written as the
+   * signed-in login, and no other review loop answers on this machine.
+   */
+  async function readiness({ workspace, automation, repo: given } = {}) {
+    const record = automations.read({ workspace }).automations.find((row) => row.id === String(automation || ''))
+    const repo = String(given ?? record?.dispatch?.executor?.repo ?? '')
+    const rows = []
+    if (!repo) rows.push({ id: 'github', ok: false, label: 'GitHub', detail: 'name the repository first' })
+    else {
+      try {
+        const [user, found] = await Promise.all([github.user(), github.repo(repo)])
+        const can = found?.permissions && (found.permissions.push || found.permissions.triage || found.permissions.maintain || found.permissions.admin)
+        rows.push({
+          id: 'github',
+          ok: Boolean(can),
+          label: 'GitHub',
+          detail: can ? `as ${user?.login || 'the signed-in login'} · can label and comment on ${repo}` : `${user?.login || 'this login'} cannot label ${repo} — it needs triage or write access`,
+        })
+      } catch (error) {
+        rows.push({ id: 'github', ok: false, label: 'GitHub', detail: String(error?.message || error).slice(0, 200) })
+      }
+    }
+    const other = await otherLoop()
+    rows.push({
+      id: 'loop',
+      ok: !other,
+      label: other ? 'Another review loop' : 'No other review loop',
+      detail: other ? `${other} — pause it there, or two loops claim the same PR` : `nothing answers on ${localBoard.replace(/^https?:\/\//, '') || 'this machine'}`,
+    })
+    return { rows }
+  }
+
+  return { start, stop, tick, status, set, act, readiness, onRunEvent, settled, startRound, finishRound }
+}
+
+module.exports = { createReviewLoop, reviewRule, FILE, TICK_MS }
