@@ -8,11 +8,17 @@
  * an `@orca:` mention, a path in the prompt, the entity's own directory, `path:line`
  * locations — and this sheet prints them as facts beside the suggestion. The switch
  * starts on what is stored; a suggestion that differs is said, never applied.
- * orca-board is offered only for Code.
+ * The server executor is offered only for Code.
  *
  * **Auto dispatch is drawn disabled until a click would have nothing to ask**, and
  * the missing fact is named under it. Through-to-the-executor is a second, separate
- * opt-in: code going to orca-board without a click is spend on a server.
+ * opt-in: code going to a server without a click is spend on that server.
+ *
+ * **The code executor is the server's orca-board plus Entity's own review**
+ * (ENTITY-111): the server clusters, implements and revises; the reviewer entity
+ * reviews each pull request here. Entity reaches the server through its own ssh
+ * tunnel, so nothing else has to run on this machine — and *Check* says whether
+ * the host and its board answer before anything is filed.
  *
  * One save writes the whole `dispatch` field through `automations.update`; the
  * store re-validates it (a key is upper-cased, an auto with a gap is refused).
@@ -21,7 +27,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { defaultPick, dispatchGaps, PRIORITIES, PRIORITY_WORDS } from '@/lib/dispatch'
-import { detectDispatch, entityChoices, updateAutomation } from '@/stores/automations'
+import { detectDispatch, dispatchReadiness, entityChoices, updateAutomation } from '@/stores/automations'
 import { hub } from '@/stores/hub'
 
 const props = defineProps({
@@ -42,8 +48,9 @@ const form = reactive({
   parentProject: '',
   executor: 'none',
   entity: '',
-  server: 'ubuntu',
+  server: '',
   repo: '',
+  reviewer: '',
   pick: [],
   auto: false,
   through: false,
@@ -59,8 +66,9 @@ function seed() {
   form.parentProject = stored?.tracker?.parentProject || ''
   form.executor = stored?.executor?.type || 'none'
   form.entity = stored?.executor?.entity || ''
-  form.server = stored?.executor?.server || 'ubuntu'
+  form.server = stored?.executor?.server || ''
   form.repo = stored?.executor?.repo || ''
+  form.reviewer = stored?.executor?.reviewer || ''
   form.pick = [...(stored?.pick || [])]
   form.auto = stored?.auto?.enabled === true
   form.through = stored?.auto?.through === true
@@ -80,14 +88,37 @@ async function detect() {
   }
 }
 
+/* Can the server be reached from here — read on open and on Check, never on each keystroke */
+const ready = ref(null)
+const checking = ref(false)
+async function check() {
+  if (!props.automation || checking.value) return
+  checking.value = true
+  try {
+    ready.value = await dispatchReadiness(props.automation.id, form.server.trim(), props.workspace)
+  } catch (problem) {
+    ready.value = { rows: [{ id: 'error', ok: false, label: 'Not checked', detail: problem?.message || 'The check could not run.' }] }
+  } finally {
+    checking.value = false
+  }
+}
+watch(
+  () => form.server,
+  () => {
+    ready.value = null
+  },
+)
+
 watch(
   () => props.open,
   (open) => {
     if (!open) return
     failure.value = ''
     detection.value = null
+    ready.value = null
     seed()
     detect()
+    if (form.executor === 'orca' && form.server) check()
   },
   { immediate: true },
 )
@@ -114,7 +145,7 @@ const togglePick = (priority) => {
 const draft = computed(() => ({
   kind: form.kind,
   tracker: { project: form.project.trim().toUpperCase(), parentProject: form.parentProject.trim().toUpperCase() },
-  executor: { type: form.executor, entity: form.entity, server: form.server.trim() || 'ubuntu', repo: form.repo.trim() },
+  executor: { type: form.executor, entity: form.entity, server: form.server.trim(), repo: form.repo.trim(), reviewer: form.reviewer },
   pick: PRIORITIES.filter((p) => form.pick.includes(p)),
   auto: { enabled: form.auto, cap: Number(form.cap) || 10, through: form.through },
 }))
@@ -194,7 +225,7 @@ async function save() {
           </ul>
           <span v-if="detection?.suggest" class="hint">
             The signals suggest <b>{{ detection.suggest === 'code' ? 'Code' : 'General' }}</b>{{
-              detection.repo ? ` — github.com/${detection.repo}` : ' — no GitHub repository found, so orca-board is not offered'
+              detection.repo ? ` — github.com/${detection.repo}` : ' — no GitHub repository found, so server agents are not offered'
             }}.<template v-if="differs"> Your stored answer differs; it stays until you change it.</template>
           </span>
           <div class="radios" role="radiogroup" aria-label="Kind of work">
@@ -202,7 +233,7 @@ async function save() {
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
                 <b>Code</b>
-                <span>Items are pull requests' worth of work in one repository. orca-board can take them.</span>
+                <span>Items are pull requests' worth of work in one repository. Server agents can take them.</span>
               </span>
             </button>
             <button class="radio" type="button" role="radio" :aria-checked="form.kind === 'general' ? 'true' : 'false'" @click="setKind('general')">
@@ -246,7 +277,10 @@ async function save() {
               @click="form.executor = 'orca'"
             >
               <span class="dot" aria-hidden="true"></span>
-              <span class="tx"><b>orca-board</b><span>Spawns agents on a server through the local hub at 127.0.0.1:17767.</span></span>
+              <span class="tx">
+                <b>Server agents · Entity review</b>
+                <span>orca-board on the server clusters, implements and revises; the reviewer below reviews each pull request here until it is merge-ready.</span>
+              </span>
             </button>
           </div>
         </div>
@@ -258,11 +292,31 @@ async function save() {
         <template v-if="form.executor === 'orca'">
           <div class="fld">
             <label for="dispatch-server">Server</label>
-            <input id="dispatch-server" v-model="form.server" class="acct-input" type="text" autocomplete="off" maxlength="80" />
+            <input id="dispatch-server" v-model="form.server" class="acct-input" type="text" autocomplete="off" maxlength="80" placeholder="build-1" />
+            <span class="hint">An ssh host from ~/.ssh/config, as on the Machines page. Entity opens its own tunnel to the board there for each call.</span>
           </div>
           <div class="fld">
             <label for="dispatch-repo">GitHub repository</label>
             <input id="dispatch-repo" v-model="form.repo" class="acct-input" type="text" autocomplete="off" placeholder="owner/name" />
+          </div>
+          <div class="fld">
+            <label>Reviewer</label>
+            <PickMenu v-model="form.reviewer" class="field-select" head="Reviewer" icons="entity" :options="entities" />
+            <span class="hint">Any entity. Each review round is one of its runs; the verdict is Entity's, from the result the run writes.</span>
+          </div>
+          <div class="fld">
+            <label>Ready</label>
+            <ul class="confirm-list" data-readiness="1">
+              <li v-if="checking"><b>Checking…</b><span>opening a tunnel to {{ form.server || 'the server' }}</span></li>
+              <li v-else-if="!ready"><b>Not checked yet</b><span>Check opens a tunnel, asks the board, and closes it</span></li>
+              <li v-for="row in ready?.rows || []" v-else :key="row.id">
+                <b>{{ row.ok ? '✓' : '–' }} {{ row.label }}</b>
+                <span :title="row.detail">{{ row.detail }}</span>
+              </li>
+            </ul>
+            <span class="hint">
+              <button class="btn btn-sm" type="button" :disabled="checking || !form.server.trim()" @click="check">{{ checking ? 'Checking…' : 'Check' }}</button>
+            </span>
           </div>
         </template>
 
@@ -300,7 +354,7 @@ async function save() {
           <input id="dispatch-through" v-model="form.through" type="checkbox" :disabled="busy || !form.auto" />
           <span>
             <b>Go through to the executor</b>
-            <span>Off: auto dispatch stops at YouTrack and the executor waits for a click. On: {{ form.executor === 'orca' ? 'orca-board spawns on the server' : 'the entity runs the items' }} without one.</span>
+            <span>Off: auto dispatch stops at YouTrack and the executor waits for a click. On: {{ form.executor === 'orca' ? 'agents spawn on the server' : 'the entity runs the items' }} without one.</span>
           </span>
         </label>
       </div>

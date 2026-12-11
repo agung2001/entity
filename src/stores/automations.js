@@ -256,6 +256,10 @@ export const runItems = (id, runIds, workspace = hub.workspace) =>
 /** The facts behind Code or General, read now. */
 export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
 
+/** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` is the unsaved field. */
+export const dispatchReadiness = (id, server, workspace = hub.workspace) =>
+  call('automations.dispatchReadiness', { workspace, automation: id, server })
+
 /** File the picked items; answers the run's dispatch entry — the receipt. */
 export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
   call('automations.dispatch', { workspace, automation: id, runId, itemIds })

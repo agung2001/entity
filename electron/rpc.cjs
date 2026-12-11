@@ -705,6 +705,7 @@ function createRpc({
        the issues' State back. */
     'automations.items': (args) => dispatcher.items(args),
     'automations.detect': (args) => dispatcher.detect(args),
+    'automations.dispatchReadiness': (args) => dispatcher.readiness(args),
     'automations.dispatch': automationCall('automations.dispatch', (args) => dispatcher.dispatch(args)),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
     /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which

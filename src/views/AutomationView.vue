@@ -46,7 +46,7 @@ import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { artifactsInRun, noteFor, runsOfAutomation, shelfOf } from '@/lib/runlog'
-import { dispatchGaps, executorWord, kindWord, pickWord, PRIORITY_WORDS, runCell } from '@/lib/dispatch'
+import { dispatchGaps, executorWord, kindWord, pickWord, PRIORITY_WORDS, runCell, serverCell } from '@/lib/dispatch'
 import { AUTO_POST_CAP, postCell } from '@/lib/outbox'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
@@ -461,12 +461,6 @@ const runWord = (line) => {
   if (!exec) return '—'
   if (exec.state === 'failed') return `failed${exec.error ? ` · ${exec.error}` : ''}`
   return exec.state || '—'
-}
-const spawnWord = (entry) => {
-  const exec = entry.executor
-  if (!exec) return '—'
-  if (exec.state === 'spawned') return `spawned · job #${exec.job}`
-  return exec.state === 'failed' ? `failed · ${exec.error}` : exec.state
 }
 const trackerWord = (line) => {
   if (line.already) return `already ${line.already}`
@@ -974,10 +968,11 @@ onMounted(() => {
                     <p>{{ panel.error }}</p>
                   </div>
                 </div>
-                <div class="runs" data-dispatches="1">
+                <div class="runs" data-dispatches="1" :data-server="panelExecutor === 'orca' ? '1' : null">
                   <div class="run-h">
                     <span>Item</span><span>Title</span><span>YouTrack</span>
                     <span>{{ panelExecutor === 'entity' ? 'Run' : panelExecutor === 'orca' ? 'Server' : 'After' }}</span>
+                    <span v-if="panelExecutor === 'orca'">PR</span>
                   </div>
                   <div v-if="!dispatchedRows.length" class="runs-empty">
                     Nothing dispatched yet. A run whose report names its items gets <b>Dispatch</b> in its Wrote cell.
@@ -988,9 +983,13 @@ onMounted(() => {
                     </span>
                     <span class="why"><span class="why-txt" :title="row.line.title">{{ row.line.title }}</span></span>
                     <span :title="row.line.error || ''">{{ trackerWord(row.line) }}</span>
-                    <span :title="row.line.executor?.error || row.entry.executor?.error || ''">
-                      {{ panelExecutor === 'orca' ? spawnWord(row.entry) : panelExecutor === 'entity' ? runWord(row.line) : '—' }}
+                    <span v-if="panelExecutor === 'orca'" :title="serverCell(row.entry, row.line).title">
+                      {{ serverCell(row.entry, row.line).label }}
                     </span>
+                    <span v-else :title="row.line.executor?.error || row.entry.executor?.error || ''">
+                      {{ panelExecutor === 'entity' ? runWord(row.line) : '—' }}
+                    </span>
+                    <span v-if="panelExecutor === 'orca'">{{ serverCell(row.entry, row.line).pr ? `#${serverCell(row.entry, row.line).pr}` : '—' }}</span>
                   </div>
                 </div>
               </div>

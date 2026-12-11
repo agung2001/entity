@@ -10,8 +10,9 @@
  * - settings refuse before anything is written, and say what is missing;
  * - auto dispatch is the same write minus the click — capped, deduplicated by
  *   fingerprint across runs, never on an unreadable block, never retried on its own;
- * - the entity executor queues one run per entity; orca-board is one POST per parent
- *   through the hub, with a sentence when the hub is not there;
+ * - the entity executor queues one run per entity; the server executor is one POST
+ *   per parent to the server's board, with a sentence when the server does not
+ *   answer, and Refresh reads the job back (ENTITY-111);
  * - code or general is read from facts, and the token never reaches a reply.
  */
 const fs = require('node:fs')
@@ -29,6 +30,7 @@ const { createDispatcher, fingerprintOf, FILE } = require('../../electron/automa
 const { createDetector, githubRepoOf, pathsIn } = require('../../electron/automation-detect.cjs')
 const { trackerOf, createClient } = require('../../electron/connectors/youtrack/write.cjs')
 const { createFakeYouTrack, fakeTracker } = require('../support/fake-youtrack.cjs')
+const { createServerClient } = require('../../electron/orca-server.cjs')
 
 let seq = 0
 function fresh(t) {
@@ -126,14 +128,16 @@ function makeRunner() {
   }
 }
 
-function setup(t, { dispatch = SETTINGS, fail = {}, hubFetch = null, extra = {} } = {}) {
+function setup(t, { dispatch = SETTINGS, fail = {}, boardFetch = null, extra = {} } = {}) {
   const workspace = fresh(t)
   seedRecord(workspace, dispatch, extra)
   const youtrack = createFakeYouTrack({ fail })
   const runner = makeRunner()
   const events = []
-  const send = async (url, init) => (String(url).startsWith('http://127.0.0.1:17767') && hubFetch ? hubFetch(url, init) : youtrack.fetch(url, init))
-  const dispatcher = createDispatcher({ runner, fetch: send, tracker: fakeTracker, emit: (event) => events.push(event) })
+  const send = async (url, init) => youtrack.fetch(url, init)
+  /* the server's board through a fixed origin: no ssh in a unit test */
+  const board = createServerClient({ fetch: boardFetch || (async () => new Response('{}', { status: 404 })), origin: 'http://board.test' })
+  const dispatcher = createDispatcher({ runner, fetch: send, tracker: fakeTracker, emit: (event) => events.push(event), board })
   return { workspace, youtrack, runner, dispatcher, events }
 }
 
@@ -345,7 +349,7 @@ test('the settings live on the record: an old file loads unchanged, a new one ro
   assert.equal(saved.kind, 'general')
   assert.equal(saved.tracker.project, 'ACME', 'a key is upper-cased')
   assert.deepEqual(saved.pick, ['high', 'medium'], 'High–Medium is the general default')
-  assert.equal(saved.executor.server, 'ubuntu', 'the default server')
+  assert.equal(saved.executor.server, '', 'no server until a person names one')
   assert.deepEqual(saved.auto, { enabled: false, cap: 10, through: false }, 'off, capped at 10, YouTrack only')
   assert.equal(automations.read({ workspace }).automations[0].output, 'items')
 })
@@ -372,32 +376,99 @@ test('the entity executor queues one run per item, one at a time per entity', as
   assert.equal(runner.started.length, 2)
 })
 
-test('orca-board is one POST per parent through the hub, and a missing hub says so', async (t) => {
+test('the server executor is one POST per parent to the server board, and an unreachable server says so', async (t) => {
   const posts = []
   let up = false
-  const hubFetch = async (url, init) => {
+  const boardFetch = async (url, init) => {
     if (!up) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })
-    posts.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) })
-    return new Response(JSON.stringify({ id: 12 }), { status: 200 })
+    if (init.method === 'POST') {
+      posts.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) })
+      return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    }
+    if (String(url).endsWith('/api/spawn/12')) {
+      return new Response(
+        JSON.stringify({
+          id: 12,
+          status: 'running',
+          clusters: [
+            { name: 'checkout', issues: '["ACME-1"]', status: 'pr-opened', pr: 214 },
+            { name: 'cart', issues: ['ACME-2'], status: 'running', pr: null },
+          ],
+        }),
+        { status: 200 },
+      )
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
   }
-  const { workspace, dispatcher } = setup(t, { dispatch: { ...SETTINGS, executor: { type: 'orca', server: 'ubuntu', repo: 'acme/storefront' } }, hubFetch })
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
   writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
   const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
   assert.equal(first.executor.state, 'failed')
-  assert.match(first.executor.error, /hub is not answering on 127\.0\.0\.1:17767/)
-  assert.ok(first.items.every((line) => line.key), 'the tracker half stands without the hub')
+  assert.match(first.executor.error, /did not answer/)
+  assert.ok(first.items.every((line) => line.key), 'the tracker half stands without the server')
 
   up = true
   const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
   assert.equal(second.executor.state, 'spawned')
   assert.equal(second.executor.job, '12')
   assert.equal(posts.length, 1)
-  assert.equal(posts[0].url, 'http://127.0.0.1:17767/api/hub/ubuntu/spawn')
+  assert.equal(posts[0].url, 'http://board.test/api/spawn')
   assert.equal(posts[0].headers['X-Orca-Board'], '1')
   assert.equal(posts[0].headers['Content-Type'], 'application/json')
   assert.deepEqual(posts[0].body, { parent: 'DEMO-1', repo: 'acme/storefront' })
   await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
   assert.equal(posts.length, 1, 'a spawned parent is not spawned again')
+
+  /* Refresh reads the job: each issue's cluster and the PR it opened */
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  const exec = panel.dispatches[0].executor
+  assert.equal(exec.jobStatus, 'running')
+  assert.deepEqual(exec.clusters.map((c) => [c.name, c.issues, c.pr]), [['checkout', ['ACME-1'], 214], ['cart', ['ACME-2'], null]])
+  assert.equal(exec.readError, '')
+})
+
+test('readiness says which half answers: the ssh host, then the server board', async (t) => {
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const health = async (url) =>
+    String(url).endsWith('/api/health')
+      ? new Response(JSON.stringify({ role: 'server', host: 'build-1', version: '0.0.1' }), { status: 200 })
+      : new Response('{}', { status: 404 })
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch: health })
+  const ok = await dispatcher.readiness({ workspace, automation: 'aut_audit1' })
+  assert.deepEqual(ok.rows.map((row) => [row.id, row.ok]), [['ssh', true], ['board', true]])
+  assert.match(ok.rows[1].detail, /orca-board 0\.0\.1 on build-1/)
+
+  const none = await dispatcher.readiness({ workspace, automation: 'aut_audit1', server: '' })
+  assert.deepEqual(none.rows.map((row) => [row.id, row.ok]), [['ssh', false]], 'an empty field is the first gap')
+  const bad = await dispatcher.readiness({ workspace, automation: 'aut_audit1', server: '-oProxyCommand=x' })
+  assert.match(bad.rows[0].detail, /not an ssh host name/, 'an option-shaped host never reaches ssh')
+
+  /* a local board answering on the far end is not a server board */
+  const local = createDispatcher({
+    runner: makeRunner(),
+    tracker: fakeTracker,
+    board: createServerClient({ fetch: async () => new Response(JSON.stringify({ role: 'local' }), { status: 200 }), origin: 'http://board.test' }),
+  })
+  const wrong = await local.readiness({ workspace, automation: 'aut_audit1' })
+  assert.deepEqual(wrong.rows.map((row) => [row.id, row.ok]), [['ssh', true], ['board', false]])
+})
+
+test('the server executor needs a server, a repository and a reviewer before it can act', () => {
+  const base = { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, pick: ['high'] }
+  assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ ...base, executor: { type: 'orca' } })), [
+    'name the server (an ssh host)',
+    'name the GitHub repository',
+    'pick the reviewer entity',
+  ])
+  const saved = automations.dispatchOf({ ...base, executor: { type: 'orca', server: '--evil host', repo: 'acme/storefront', reviewer: 'blake' } })
+  assert.equal(saved.executor.server, 'evilhost', 'no leading dash, no space')
+  assert.equal(saved.executor.reviewer, 'blake')
+  assert.equal(
+    automations.dispatchOf({ ...base, kind: 'general', executor: { type: 'entity', entity: 'blake', reviewer: 'x' } }).executor.reviewer,
+    '',
+    'a reviewer only on the server executor',
+  )
 })
 
 test('auto stops at YouTrack unless through-to-executor is opted in', async (t) => {

@@ -279,7 +279,10 @@ const catchUpWindowOf = (value) => (CATCH_UP_WINDOWS.includes(Number(value)) ? N
  * - `tracker` names YouTrack project keys. No board, sprint or project is a
  *   constant in the code: a key is whatever the record says.
  * - `executor` is where the items go after the tracker: nobody, one entity, or
- *   orca-board on a server (code only, off by default).
+ *   (code only, off by default) the server's orca-board, which clusters,
+ *   implements and revises, with Entity reviewing each pull request (ENTITY-111).
+ *   `server` is an ssh host — the tunnel's far end — and `reviewer` the entity
+ *   whose runs review the pull requests.
  * - `pick` is the default selection, as the priorities ticked.
  * - `auto` is the opt-in that dispatches without the click, capped.
  */
@@ -322,9 +325,10 @@ function dispatchOf(raw) {
     executor: {
       type,
       entity: type === 'entity' ? text(executor.entity, 200) : '',
-      /* the per-automation default server; `ubuntu` until a person names another */
-      server: text(executor.server, 80).replace(/[^A-Za-z0-9_.-]/g, '') || 'ubuntu',
+      /* an ssh host from ~/.ssh/config; never starting with `-`, so ssh cannot read it as an option */
+      server: text(executor.server, 80).replace(/[^A-Za-z0-9_.-]/g, '').replace(/^[^A-Za-z0-9]+/, ''),
       repo: REPO.test(repo) ? repo : '',
+      reviewer: type === 'orca' ? text(executor.reviewer, 200) : '',
     },
     pick: pick.length ? PRIORITIES.filter((p) => pick.includes(p)) : kind ? defaultPick(kind) : [],
     auto: {
@@ -348,7 +352,9 @@ function dispatchGaps(dispatch) {
   if (!dispatch?.tracker?.parentProject) gaps.push('name the parent project')
   const executor = dispatch?.executor || {}
   if (executor.type === 'entity' && !executor.entity) gaps.push('pick the entity that runs the items')
+  if (executor.type === 'orca' && !executor.server) gaps.push('name the server (an ssh host)')
   if (executor.type === 'orca' && !executor.repo) gaps.push('name the GitHub repository')
+  if (executor.type === 'orca' && !executor.reviewer) gaps.push('pick the reviewer entity')
   if (!dispatch?.pick?.length) gaps.push('choose the default pick')
   return gaps
 }
@@ -1031,7 +1037,7 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
       throw refusal(`Dispatch cannot run on its own yet — ${dispatchGaps(next).join(', ')}.`, 'invalid')
     }
     if (patch.dispatch?.executor?.type === 'orca' && next?.executor.type !== 'orca') {
-      throw refusal('orca-board takes code work only — confirm Code first.', 'invalid')
+      throw refusal('Server agents take code work only — confirm Code first.', 'invalid')
     }
     record.dispatch = next
   }
