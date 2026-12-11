@@ -1,0 +1,430 @@
+{
+  "source": "orca_common.py + orca_review.py, contract version 1",
+  "data": [
+    {
+      "value": {
+        "items": [],
+        "failed_tests": []
+      },
+      "json": "{\"items\":[],\"failed_tests\":[]}",
+      "encoded": "eyJpdGVtcyI6W10sImZhaWxlZF90ZXN0cyI6W119"
+    },
+    {
+      "value": {
+        "items": [
+          {
+            "id": "R1-1",
+            "kind": "test",
+            "text": "Test T1 \"Coupon — reload\" fails: total resets"
+          }
+        ],
+        "failed_tests": [
+          "T1"
+        ]
+      },
+      "json": "{\"items\":[{\"id\":\"R1-1\",\"kind\":\"test\",\"text\":\"Test T1 \\\"Coupon \\u2014 reload\\\" fails: total resets\"}],\"failed_tests\":[\"T1\"]}",
+      "encoded": "eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwia2luZCI6InRlc3QiLCJ0ZXh0IjoiVGVzdCBUMSBcIkNvdXBvbiBcdTIwMTQgcmVsb2FkXCIgZmFpbHM6IHRvdGFsIHJlc2V0cyJ9XSwiZmFpbGVkX3Rlc3RzIjpbIlQxIl19"
+    },
+    {
+      "value": {
+        "items": [
+          {
+            "id": "R2-1",
+            "kind": "finding",
+            "text": "[P1] src/cart.ts:42 Badge ünïcode → café 🎉 fix"
+          }
+        ],
+        "failed_tests": [
+          null,
+          "T3"
+        ]
+      },
+      "json": "{\"items\":[{\"id\":\"R2-1\",\"kind\":\"finding\",\"text\":\"[P1] src/cart.ts:42 Badge \\u00fcn\\u00efcode \\u2192 caf\\u00e9 \\ud83c\\udf89 fix\"}],\"failed_tests\":[null,\"T3\"]}",
+      "encoded": "eyJpdGVtcyI6W3siaWQiOiJSMi0xIiwia2luZCI6ImZpbmRpbmciLCJ0ZXh0IjoiW1AxXSBzcmMvY2FydC50czo0MiBCYWRnZSBcdTAwZmNuXHUwMGVmY29kZSBcdTIxOTIgY2FmXHUwMGU5IFx1ZDgzY1x1ZGY4OSBmaXgifV0sImZhaWxlZF90ZXN0cyI6W251bGwsIlQzIl19"
+    },
+    {
+      "value": {
+        "items": [
+          {
+            "id": "H1-1",
+            "kind": "human",
+            "text": "tab\there, newline\nthere, bell\u0007, del, quote \" and back\\slash"
+          }
+        ],
+        "failed_tests": []
+      },
+      "json": "{\"items\":[{\"id\":\"H1-1\",\"kind\":\"human\",\"text\":\"tab\\there, newline\\nthere, bell\\u0007, del\\u007f, quote \\\" and back\\\\slash\"}],\"failed_tests\":[]}",
+      "encoded": "eyJpdGVtcyI6W3siaWQiOiJIMS0xIiwia2luZCI6Imh1bWFuIiwidGV4dCI6InRhYlx0aGVyZSwgbmV3bGluZVxudGhlcmUsIGJlbGxcdTAwMDcsIGRlbFx1MDA3ZiwgcXVvdGUgXCIgYW5kIGJhY2tcXHNsYXNoIn1dLCJmYWlsZWRfdGVzdHMiOltdfQ=="
+    },
+    {
+      "value": {
+        "nested": {
+          "n": 3,
+          "ok": true,
+          "none": null,
+          "list": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "json": "{\"nested\":{\"n\":3,\"ok\":true,\"none\":null,\"list\":[1,2,3]}}",
+      "encoded": "eyJuZXN0ZWQiOnsibiI6Mywib2siOnRydWUsIm5vbmUiOm51bGwsImxpc3QiOlsxLDIsM119fQ=="
+    }
+  ],
+  "slugify": [
+    {
+      "text": "feature/Checkout-Coupons",
+      "slug": "feature-checkout-coupons"
+    },
+    {
+      "text": "Fix: the cart badge (again)!",
+      "slug": "fix-the-cart-badge-again"
+    },
+    {
+      "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "text": "storefront-checkout-coupons-reload-keeps-the-discount-code-applied",
+      "slug": "storefront-checkout-coupons-reload-keeps-the"
+    },
+    {
+      "text": "Ünïcode Brånch name",
+      "slug": "n-code-br-nch-name"
+    }
+  ],
+  "meta": [
+    {
+      "body": "Fixes ACME-161.\n\n<!-- orca-meta key=checkout-coupons parent=ACME-160 cluster=checkout issues=ACME-161,ACME-162 server=build-1 -->\n",
+      "meta": {
+        "key": "checkout-coupons",
+        "parent": "ACME-160",
+        "cluster": "checkout",
+        "branch": "",
+        "issues": "ACME-161,ACME-162",
+        "server": "build-1",
+        "kind": ""
+      }
+    },
+    {
+      "body": "<!-- orca-meta key=Bad_Key issues=nope,ACME-9 kind=video -->",
+      "meta": {
+        "key": "",
+        "parent": "",
+        "cluster": "",
+        "branch": "",
+        "issues": "ACME-9",
+        "server": "",
+        "kind": "video"
+      }
+    },
+    {
+      "body": "no marker here",
+      "meta": {
+        "key": "",
+        "parent": "",
+        "cluster": "",
+        "branch": "",
+        "issues": "",
+        "server": "",
+        "kind": ""
+      }
+    },
+    {
+      "body": "  <!-- orca-meta key=first -->\ntext\n<!-- orca-meta key=second-one parent=DEMO-1 -->",
+      "meta": {
+        "key": "second-one",
+        "parent": "DEMO-1",
+        "cluster": "",
+        "branch": "",
+        "issues": "",
+        "server": "",
+        "kind": ""
+      }
+    }
+  ],
+  "markers": {
+    "comments": [
+      {
+        "id": 1,
+        "created_at": "2026-12-14T08:00:00Z",
+        "body": "🔎 Orca review round 1 started on `aaaaaaa`.\n<!-- orca-claim role=review round=1 sha=aaaaaaaaaaaa at=1765699200 -->"
+      },
+      {
+        "id": 2,
+        "created_at": "2026-12-14T08:20:00Z",
+        "body": "## review\n<!-- orca-review round=1 sha=aaaaaaaaaaaa verdict=changes-requested data=eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwia2luZCI6InRlc3QiLCJ0ZXh0IjoieCJ9XSwiZmFpbGVkX3Rlc3RzIjpbIlQxIl19 -->"
+      },
+      {
+        "id": 3,
+        "created_at": "2026-12-14T09:00:00Z",
+        "body": "<!-- orca-revise round=1 sha=bbbbbbbbbbbb data=eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwic3RhdHVzIjoiZml4ZWQiLCJub3RlIjoiZG9uZSJ9XX0= -->"
+      }
+    ],
+    "review": [
+      {
+        "round": "1",
+        "sha": "aaaaaaaaaaaa",
+        "verdict": "changes-requested",
+        "data": "eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwia2luZCI6InRlc3QiLCJ0ZXh0IjoieCJ9XSwiZmFpbGVkX3Rlc3RzIjpbIlQxIl19"
+      }
+    ],
+    "revise": [
+      {
+        "round": "1",
+        "sha": "bbbbbbbbbbbb",
+        "data": "eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwic3RhdHVzIjoiZml4ZWQiLCJub3RlIjoiZG9uZSJ9XX0="
+      }
+    ],
+    "claim": [
+      {
+        "role": "review",
+        "round": "1",
+        "sha": "aaaaaaaaaaaa",
+        "at": "1765699200"
+      }
+    ]
+  },
+  "sections": [
+    {
+      "body": "Summary\n\n## Test Plan\n| # | Scenario |\n|---|---|\n| T1 | Apply a coupon and reload |\n\n## Notes\nnone",
+      "section": "| # | Scenario |\n|---|---|\n| T1 | Apply a coupon and reload |"
+    },
+    {
+      "body": "### Test plan\n- open the cart\n- remove an item",
+      "section": "- open the cart\n- remove an item"
+    },
+    {
+      "body": "nothing",
+      "section": null
+    }
+  ],
+  "comments": [
+    {
+      "round": 1,
+      "ci_failing": [
+        "lint"
+      ],
+      "ci_pending": [],
+      "conflict": false,
+      "merge_state": "clean",
+      "profile": null,
+      "result": {
+        "sha": "c0ffee1234567890c0ffee1234567890c0ffee12",
+        "profile": "web",
+        "setup": {
+          "status": "pass",
+          "detail": ""
+        },
+        "checks": [
+          {
+            "name": "lint",
+            "status": "fail",
+            "detail": "2 errors"
+          },
+          {
+            "name": "test",
+            "status": "pass"
+          }
+        ],
+        "tests": [
+          {
+            "id": "T1",
+            "scenario": "Apply a coupon and reload",
+            "status": "fail",
+            "notes": "total resets | twice",
+            "evidence": "t1.png"
+          },
+          {
+            "id": "T2",
+            "scenario": "Remove the last item",
+            "status": "pass",
+            "notes": "",
+            "evidence": ""
+          },
+          {
+            "scenario": "Rapid double click",
+            "status": "skip"
+          }
+        ],
+        "coverage": [
+          {
+            "issue": "ACME-161",
+            "status": "partial",
+            "notes": "reload not handled"
+          },
+          {
+            "status": "done"
+          }
+        ],
+        "findings": [
+          {
+            "severity": "P1",
+            "file": "src/cart.ts",
+            "line": 42,
+            "title": "coupon not persisted",
+            "fix": "save it in the store"
+          },
+          {
+            "severity": "P2",
+            "title": "naming",
+            "fix": "rename"
+          },
+          {
+            "severity": "P0",
+            "file": "src/pay.ts",
+            "title": "no line",
+            "fix": "x"
+          }
+        ],
+        "summary": "Close.\nOne more pass."
+      },
+      "items": [
+        [
+          "R1-1",
+          "check",
+          "`lint` fails: 2 errors"
+        ],
+        [
+          "R1-2",
+          "test",
+          "Test T1 \"Apply a coupon and reload\" fails: total resets | twice"
+        ],
+        [
+          "R1-3",
+          "coverage",
+          "ACME-161 is partial: reload not handled"
+        ],
+        [
+          "R1-4",
+          "finding",
+          "[P1] src/cart.ts:42 coupon not persisted → save it in the store"
+        ],
+        [
+          "R1-5",
+          "finding",
+          "[P0] src/pay.ts:None no line → x"
+        ],
+        [
+          "R1-6",
+          "ci",
+          "CI check `lint` is failing"
+        ]
+      ],
+      "verdict": "changes-requested",
+      "reason": "6 item(s) must be fixed.",
+      "body": "## 🤖 Orca Review — Round 1 · `c0ffee1` · ❌ CHANGES REQUESTED\n\n**Verdict:** 6 item(s) must be fixed.\n\n**Profile:** `web` · **Checks:** lint ❌ · test ✅ · **CI:** ❌ lint · **Mergeable:** clean\n\n### Manual tests\n| # | Scenario | Result | Notes | Evidence |\n|---|---|---|---|---|\n| T1 | Apply a coupon and reload | ❌ | total resets \\| twice | t1.png |\n| T2 | Remove the last item | ✅ |  |  |\n|  | Rapid double click | ⏭️ |  |  |\n\n### Issue coverage\n| Issue | Status | Notes |\n|---|---|---|\n| ACME-161 | 🟡 | reload not handled |\n| None | ✅ |  |\n\n### Code review\n| Sev | Location | Problem | Suggested fix |\n|---|---|---|---|\n| P1 | `src/cart.ts:42` | coupon not persisted | save it in the store |\n| P2 |  | naming | rename |\n| P0 | `src/pay.ts:None` | no line | x |\n\n### To fix\n\n- [ ] **R1-1** `lint` fails: 2 errors\n- [ ] **R1-2** Test T1 \"Apply a coupon and reload\" fails: total resets | twice\n- [ ] **R1-3** ACME-161 is partial: reload not handled\n- [ ] **R1-4** [P1] src/cart.ts:42 coupon not persisted → save it in the store\n- [ ] **R1-5** [P0] src/pay.ts:None no line → x\n- [ ] **R1-6** CI check `lint` is failing\n\n### Summary\n\nClose.\nOne more pass.\n\n<!-- orca-review round=1 sha=c0ffee1234567890c0ffee1234567890c0ffee12 verdict=changes-requested data=eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwia2luZCI6ImNoZWNrIiwidGV4dCI6ImBsaW50YCBmYWlsczogMiBlcnJvcnMifSx7ImlkIjoiUjEtMiIsImtpbmQiOiJ0ZXN0IiwidGV4dCI6IlRlc3QgVDEgXCJBcHBseSBhIGNvdXBvbiBhbmQgcmVsb2FkXCIgZmFpbHM6IHRvdGFsIHJlc2V0cyB8IHR3aWNlIn0seyJpZCI6IlIxLTMiLCJraW5kIjoiY292ZXJhZ2UiLCJ0ZXh0IjoiQUNNRS0xNjEgaXMgcGFydGlhbDogcmVsb2FkIG5vdCBoYW5kbGVkIn0seyJpZCI6IlIxLTQiLCJraW5kIjoiZmluZGluZyIsInRleHQiOiJbUDFdIHNyYy9jYXJ0LnRzOjQyIGNvdXBvbiBub3QgcGVyc2lzdGVkIFx1MjE5MiBzYXZlIGl0IGluIHRoZSBzdG9yZSJ9LHsiaWQiOiJSMS01Iiwia2luZCI6ImZpbmRpbmciLCJ0ZXh0IjoiW1AwXSBzcmMvcGF5LnRzOk5vbmUgbm8gbGluZSBcdTIxOTIgeCJ9LHsiaWQiOiJSMS02Iiwia2luZCI6ImNpIiwidGV4dCI6IkNJIGNoZWNrIGBsaW50YCBpcyBmYWlsaW5nIn1dLCJmYWlsZWRfdGVzdHMiOlsiVDEiXX0= -->"
+    },
+    {
+      "round": 2,
+      "ci_failing": [],
+      "ci_pending": [],
+      "conflict": false,
+      "merge_state": "clean",
+      "profile": null,
+      "result": {
+        "sha": "abcdef0123456789abcdef0123456789abcdef01",
+        "checks": []
+      },
+      "items": [],
+      "verdict": "merge-ready",
+      "reason": "All checks, tests and coverage pass with no P0/P1 findings.",
+      "body": "## 🤖 Orca Review — Round 2 · `abcdef0` · ✅ MERGE READY\n\n**Verdict:** All checks, tests and coverage pass with no P0/P1 findings.\n\n**Profile:** `unknown` · **Checks:** _none_ · **CI:** ✅ · **Mergeable:** clean\n\n### Manual tests\n_none_\n\n### Issue coverage\n_none_\n\n### Code review\n_none_\n\n<!-- orca-review round=2 sha=abcdef0123456789abcdef0123456789abcdef01 verdict=merge-ready data=eyJpdGVtcyI6W10sImZhaWxlZF90ZXN0cyI6W119 -->"
+    },
+    {
+      "round": 1,
+      "ci_failing": [],
+      "ci_pending": [
+        "build"
+      ],
+      "conflict": false,
+      "merge_state": "unknown",
+      "profile": {
+        "type": "electron"
+      },
+      "result": {
+        "sha": "1111111222222233333334444444555555566666",
+        "checks": [
+          {
+            "name": "test",
+            "status": "pass"
+          }
+        ],
+        "tests": [
+          {
+            "id": "T1",
+            "scenario": "Print the invoice",
+            "status": "manual",
+            "notes": "needs a printer"
+          }
+        ]
+      },
+      "items": [],
+      "verdict": "needs-human",
+      "reason": "Automated checks pass; some scenarios need a human to test them.",
+      "body": "## 🤖 Orca Review — Round 1 · `1111111` · 🙋 NEEDS HUMAN\n\n**Verdict:** Automated checks pass; some scenarios need a human to test them.\n\n**Profile:** `electron` · **Checks:** test ✅ · **CI:** ⏳ pending · **Mergeable:** unknown\n\n### Manual tests\n| # | Scenario | Result | Notes | Evidence |\n|---|---|---|---|---|\n| T1 | Print the invoice | ⚠️ | needs a printer |  |\n\n### Issue coverage\n_none_\n\n### Code review\n_none_\n\n### Please test manually\n\n- [ ] Print the invoice: needs a printer\n\n<!-- orca-review round=1 sha=1111111222222233333334444444555555566666 verdict=needs-human data=eyJpdGVtcyI6W10sImZhaWxlZF90ZXN0cyI6W119 -->"
+    },
+    {
+      "round": 3,
+      "ci_failing": [],
+      "ci_pending": [],
+      "conflict": true,
+      "merge_state": "conflict",
+      "profile": null,
+      "result": {
+        "sha": "9999999888888877777776666666555555544444",
+        "profile": "electron",
+        "tests": [
+          {
+            "id": "T4",
+            "scenario": "Sale page prices",
+            "status": "fail",
+            "notes": "last month's"
+          }
+        ]
+      },
+      "items": [
+        [
+          "R3-1",
+          "test",
+          "Test T4 \"Sale page prices\" fails: last month's"
+        ],
+        [
+          "R3-2",
+          "conflict",
+          "Branch conflicts with the base branch; merge the base branch and resolve"
+        ]
+      ],
+      "verdict": "needs-human",
+      "reason": "Still failing after 3 review rounds.",
+      "body": "## 🤖 Orca Review — Round 3 · `9999999` · 🙋 NEEDS HUMAN\n\n**Verdict:** Still failing after 3 review rounds.\n\n**Profile:** `electron` · **Checks:** _none_ · **CI:** ✅ · **Mergeable:** conflict\n\n### Manual tests\n| # | Scenario | Result | Notes | Evidence |\n|---|---|---|---|---|\n| T4 | Sale page prices | ❌ | last month's |  |\n\n### Issue coverage\n_none_\n\n### Code review\n_none_\n\n### To fix\n\n- [ ] **R3-1** Test T4 \"Sale page prices\" fails: last month's\n- [ ] **R3-2** Branch conflicts with the base branch; merge the base branch and resolve\n\n<!-- orca-review round=3 sha=9999999888888877777776666666555555544444 verdict=needs-human data=eyJpdGVtcyI6W3siaWQiOiJSMy0xIiwia2luZCI6InRlc3QiLCJ0ZXh0IjoiVGVzdCBUNCBcIlNhbGUgcGFnZSBwcmljZXNcIiBmYWlsczogbGFzdCBtb250aCdzIn0seyJpZCI6IlIzLTIiLCJraW5kIjoiY29uZmxpY3QiLCJ0ZXh0IjoiQnJhbmNoIGNvbmZsaWN0cyB3aXRoIHRoZSBiYXNlIGJyYW5jaDsgbWVyZ2UgdGhlIGJhc2UgYnJhbmNoIGFuZCByZXNvbHZlIn1dLCJmYWlsZWRfdGVzdHMiOlsiVDQiXX0= -->"
+    },
+    {
+      "round": 1,
+      "ci_failing": [],
+      "ci_pending": [],
+      "conflict": false,
+      "merge_state": "clean",
+      "profile": null,
+      "result": {
+        "sha": "5555555555555555555555555555555555555555",
+        "setup": {
+          "status": "fail",
+          "detail": "missing .env value"
+        }
+      },
+      "items": [
+        [
+          "R1-1",
+          "setup",
+          "App setup failed: missing .env value"
+        ]
+      ],
+      "verdict": "needs-human",
+      "reason": "The app could not be set up locally, so nothing could be tested.",
+      "body": "## 🤖 Orca Review — Round 1 · `5555555` · 🙋 NEEDS HUMAN\n\n**Verdict:** The app could not be set up locally, so nothing could be tested.\n\n**Profile:** `unknown` · **Checks:** _none_ · **CI:** ✅ · **Mergeable:** clean\n\n### Manual tests\n_none_\n\n### Issue coverage\n_none_\n\n### Code review\n_none_\n\n### To fix\n\n- [ ] **R1-1** App setup failed: missing .env value\n\n<!-- orca-review round=1 sha=5555555555555555555555555555555555555555 verdict=needs-human data=eyJpdGVtcyI6W3siaWQiOiJSMS0xIiwia2luZCI6InNldHVwIiwidGV4dCI6IkFwcCBzZXR1cCBmYWlsZWQ6IG1pc3NpbmcgLmVudiB2YWx1ZSJ9XSwiZmFpbGVkX3Rlc3RzIjpbXX0= -->"
+    }
+  ]
+}
