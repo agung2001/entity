@@ -7,7 +7,8 @@
  *   items     what the run's report names (`automation-items.cjs`, deterministic)
  *   tracker   YouTrack: one new parent per report, one issue per item, each issue
  *             **relates to** the parent (`connectors/youtrack/write.cjs`)
- *   executor  nobody · one run per item on an entity · orca-board spawn via the hub
+ *   executor  nobody · one run per item on an entity · a spawn on the server's
+ *             orca-board, through Entity's own ssh tunnel (`orca-server.cjs`)
  *
  * **`<ws>/dispatches.json` is the receipt and the idempotence.** One entry per run
  * (`<automation>:<runId>`), one line per item: the parent's key, each item's key, the
@@ -27,8 +28,10 @@
  *
  * The entity executor queues: the runner allows one turn per entity, so items wait
  * as `queued` in the file and start one at a time — the file is the queue, so a
- * restart loses nothing but the wait. orca-board is POSTed once per parent through
- * the local hub and is off unless the automation names it.
+ * restart loses nothing but the wait. The server's orca-board is POSTed once per
+ * parent and is off unless the automation names it; Refresh reads the job back, so
+ * the panel shows each item's cluster and pull request instead of stopping at
+ * `spawned` (ENTITY-111).
  */
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -39,11 +42,9 @@ const artifactsStore = require('./artifact-store.cjs')
 const { itemsOfRun } = require('./automation-items.cjs')
 const { createDetector } = require('./automation-detect.cjs')
 const { trackerOf, createClient } = require('./connectors/youtrack/write.cjs')
+const { createServerClient } = require('./orca-server.cjs')
 
 const FILE = 'dispatches.json'
-/* the local orca-board hub: loopback, no token — the SSH tunnel is the boundary */
-const ORCA_HUB = 'http://127.0.0.1:17767'
-const ORCA_TIMEOUT_MS = 15_000
 /* how many runs one read of the Runs panel asks about */
 const MAX_RUNS = 20
 
@@ -125,8 +126,10 @@ function createDispatcher({
   emit = () => {},
   log = () => {},
   detector = createDetector(),
-  hub = ORCA_HUB,
+  board = null,
 } = {}) {
+  /* the server's orca-board, one ssh tunnel per call */
+  const server = board || createServerClient({ fetch: send })
   /* entry id → the promise of the dispatch in flight: one writer per run */
   const locks = new Map()
   /* runId of an executor run → where its line lives */
@@ -209,31 +212,45 @@ function createDispatcher({
     return detector.detect({ workspace, record, items: found })
   }
 
-  /* ── executors ───────────────────────────────────────────────────── */
-
-  /** orca-board, through the laptop hub: `{parent, repo}`, once per parent. */
-  async function spawnOrca({ server, parent, repo }) {
-    let response
+  /**
+   * `automations.dispatchReadiness { workspace, automation, server? }` — can the
+   * code executor be reached from here? One row per fact, each with its own
+   * sentence: the ssh host answers (the tunnel is opened for the check and closed
+   * after), and what answers on the far end is a server board. `server` is the
+   * dialog's unsaved field; without it the record's own is checked.
+   */
+  async function readiness({ workspace, automation, server: host } = {}) {
+    const record = recordOf(workspace, automation)
+    const alias = String(host ?? record.dispatch?.executor?.server ?? '').trim()
+    const rows = []
+    if (!alias) {
+      rows.push({ id: 'ssh', ok: false, label: 'ssh host', detail: 'name the server first — an ssh host from ~/.ssh/config' })
+      return { rows }
+    }
     try {
-      response = await send(new URL(`${hub}/api/hub/${encodeURIComponent(server)}/spawn`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Orca-Board': '1' },
-        body: JSON.stringify({ parent, repo }),
-        signal: AbortSignal.timeout(ORCA_TIMEOUT_MS),
+      const health = await server.health({ server: alias })
+      rows.push({ id: 'ssh', ok: true, label: `ssh ${alias}`, detail: 'answers · tunnel opened for this check, closed after' })
+      const ok = health.role === 'server'
+      rows.push({
+        id: 'board',
+        ok,
+        label: 'Server board',
+        detail: ok
+          ? `orca-board ${health.version || ''} on ${health.host || alias}`.replace(/s+/g, ' ')
+          : `answers as ${health.role || 'something else'}, not a server board`,
       })
-    } catch {
-      throw new Error('The orca-board hub is not answering on 127.0.0.1:17767 — start the local board, then Retry.')
+    } catch (error) {
+      const said = String(error?.message || error)
+      if (/over ssh|ssh host name/.test(said)) rows.push({ id: 'ssh', ok: false, label: `ssh ${alias}`, detail: said })
+      else {
+        rows.push({ id: 'ssh', ok: true, label: `ssh ${alias}`, detail: 'answers' })
+        rows.push({ id: 'board', ok: false, label: 'Server board', detail: said })
+      }
     }
-    const raw = await response.text().catch(() => '')
-    if (!response.ok) throw new Error(`orca-board answered ${response.status}${raw ? ` — ${raw.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`)
-    let body = {}
-    try {
-      body = raw ? JSON.parse(raw) : {}
-    } catch {
-      body = {}
-    }
-    return String(body?.id ?? body?.job?.id ?? body?.jobId ?? '')
+    return { rows }
   }
+
+  /* ── executors ───────────────────────────────────────────────────── */
 
   /**
    * Start the next queued item of every idle entity in one workspace. Each start
@@ -315,7 +332,7 @@ ${itemSpec(line, entry, record)}`,
       if (entry.executor?.job) return
       entry.executor = { type: 'orca', server: settings.server, repo: settings.repo, job: '', state: 'spawning', error: '' }
       try {
-        const job = await spawnOrca({ server: settings.server, parent: entry.parent.key, repo: settings.repo })
+        const job = await server.spawn({ server: settings.server, parent: entry.parent.key, repo: settings.repo })
         entry.executor = { ...entry.executor, job: job || 'spawned', state: 'spawned' }
       } catch (error) {
         entry.executor = { ...entry.executor, state: 'failed', error: String(error?.message || error).slice(0, 300) }
@@ -655,6 +672,18 @@ ${itemSpec(line, entry, record)}`,
       } catch (problem) {
         error = String(problem?.message || problem)
       }
+      /* the server's job: which cluster took each issue, and the PR it opened */
+      for (const entry of entries) {
+        const exec = entry.executor
+        if (exec?.type !== 'orca' || !/^\d+$/.test(String(exec.job || ''))) continue
+        try {
+          const view = await server.job({ server: exec.server, id: exec.job })
+          entry.executor = { ...exec, jobStatus: view.status, clusters: view.clusters, readError: '', readAt: new Date().toISOString() }
+        } catch (problem) {
+          entry.executor = { ...exec, readError: String(problem?.message || problem).slice(0, 300) }
+        }
+        saveEntry(workspace, entry)
+      }
     }
     /* the file is the queue: a restart left `queued` lines, and reading them starts the next */
     if (entries.some((entry) => Object.values(entry.items || {}).some((line) => line?.executor?.state === 'queued'))) {
@@ -699,7 +728,7 @@ ${itemSpec(line, entry, record)}`,
     timer.unref?.()
   }
 
-  return { items, detect, dispatch, dispatches, autoDispatch, onRunEvent, drain }
+  return { items, detect, readiness, dispatch, dispatches, autoDispatch, onRunEvent, drain }
 }
 
-module.exports = { createDispatcher, fingerprintOf, FILE, ORCA_HUB }
+module.exports = { createDispatcher, fingerprintOf, FILE }

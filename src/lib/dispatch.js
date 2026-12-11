@@ -27,7 +27,9 @@ export function dispatchGaps(dispatch) {
   if (!dispatch?.tracker?.parentProject) gaps.push('name the parent project')
   const executor = dispatch?.executor || {}
   if (executor.type === 'entity' && !executor.entity) gaps.push('pick the entity that runs the items')
+  if (executor.type === 'orca' && !executor.server) gaps.push('name the server (an ssh host)')
   if (executor.type === 'orca' && !executor.repo) gaps.push('name the GitHub repository')
+  if (executor.type === 'orca' && !executor.reviewer) gaps.push('pick the reviewer entity')
   if (!dispatch?.pick?.length) gaps.push('choose the default pick')
   return gaps
 }
@@ -42,7 +44,9 @@ export const kindWord = (dispatch) =>
 export function executorWord(dispatch) {
   const executor = dispatch?.executor || {}
   if (executor.type === 'entity') return `a run per item on ${executor.entity || 'an entity'}`
-  if (executor.type === 'orca') return `orca-board on ${executor.server || 'ubuntu'} · ${executor.repo || 'no repository'}`
+  if (executor.type === 'orca') {
+    return `server agents on ${executor.server || 'no server'} · ${executor.repo || 'no repository'} · reviewed by ${executor.reviewer || 'nobody yet'}`
+  }
   return 'nobody — the issues wait for a person'
 }
 
@@ -70,7 +74,7 @@ export function dispatchSentence(dispatch, count, { parentExists = false } = {})
     executor.type === 'entity'
       ? `, then starts ${plural(count, 'run')} on ${executor.entity}, one at a time`
       : executor.type === 'orca'
-        ? `, then spawns agents on ${executor.server || 'ubuntu'} through orca-board`
+        ? `, then spawns agents on ${executor.server || 'the server'}; ${executor.reviewer || 'the reviewer'} reviews each pull request`
         : ' — nothing runs after that'
   return parentExists ? `Files ${issues}. ${parent}${then}.` : `${parent} + ${issues}${then}.`
 }
@@ -100,6 +104,24 @@ export function runCell(read) {
   else if (filed) cell.note = `${filed} filed`
   cell.retry = auto?.state === 'failed'
   return cell
+}
+
+/**
+ * The Server and PR cells of one dispatched item on the code executor (ENTITY-111):
+ * the cluster the server's job put the item's issue in, and the pull request that
+ * cluster opened — read back by Refresh. Before the job is read it is the spawn's
+ * own state. `{ label, pr, title }`; `pr` is a number or `null`.
+ */
+export function serverCell(entry, line) {
+  const exec = entry?.executor
+  if (!exec || exec.type !== 'orca') return { label: '—', pr: null, title: '' }
+  const title = exec.readError || exec.error || ''
+  if (exec.state === 'failed') return { label: `failed · ${exec.error || 'the spawn failed'}`, pr: null, title }
+  if (exec.state !== 'spawned') return { label: exec.state || '—', pr: null, title }
+  const cluster = (exec.clusters || []).find((row) => (row.issues || []).includes(line?.key))
+  if (cluster) return { label: `${cluster.name} · ${cluster.status || 'queued'}`, pr: cluster.pr || null, title: cluster.error || title }
+  if (exec.jobStatus) return { label: `job #${exec.job} · ${exec.jobStatus}`, pr: null, title }
+  return { label: `spawned · job #${exec.job}`, pr: null, title }
 }
 
 /**
@@ -141,7 +163,7 @@ export function receiptLines(entry) {
   if (entry.executor?.type === 'orca') {
     lines.push({
       id: 'spawn',
-      label: `orca-board spawn on ${entry.executor.server}`,
+      label: `spawn on ${entry.executor.server}`,
       state: entry.executor.state === 'spawned' ? 'ok' : entry.executor.state === 'failed' ? 'failed' : 'waiting',
       detail: entry.executor.state === 'spawned' ? `job #${entry.executor.job}` : entry.executor.error || entry.executor.state,
     })

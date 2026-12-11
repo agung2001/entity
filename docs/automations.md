@@ -257,7 +257,8 @@ stays (the runs it already started).
 | `automations.items` | `{ workspace, automation, runIds }` → `{ runs: { [runId]: { state, items, repo, line, why, artifact, dispatch } } }` — what each run's report carries (`items` · `empty` · `unreadable` · `none`), and the dispatch entry it already has |
 | `automations.detect` | `{ workspace, automation }` → `{ suggest, repo, signals }` — the five Code-or-General signals, read now |
 | `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
-| `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back |
+| `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back, and the server's job for the server executor |
+| `automations.dispatchReadiness` | `{ workspace, automation, server? }` → `{ rows: [{ id, ok, label, detail }] }` — can the server executor be reached: the ssh host, then the server board |
 | `automations.postAccounts` | `{ workspace }` → `{ accounts: [{ account, canPost, why }] }` — the connected Threads accounts, and why one cannot post |
 | `automations.outbox` | `{ workspace, automation, runIds }` → `{ drafts, runs: { [runId]: { state, posts, part, count, line, why, draft } }, cap }` — the Outbox panel and the run rows (`draft` · `over` · `unreadable` · `none`). A read never publishes |
 | `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
@@ -286,7 +287,7 @@ layers, each with one job, none depending on the next:
 | --- | --- | --- |
 | **items** | what the report names — read deterministically, never by a model | `electron/automation-items.cjs` |
 | **tracker** | YouTrack: one new parent per report, one issue per item, each issue **relates to** the parent | `electron/connectors/youtrack/write.cjs` |
-| **executor** | nobody · one run per item on an entity · orca-board spawn through the local hub | `electron/automation-dispatch.cjs` |
+| **executor** | nobody · one run per item on an entity · server agents (the server's orca-board, through Entity's own ssh tunnel) with Entity reviewing | `electron/automation-dispatch.cjs`, `electron/orca-server.cjs` |
 
 ```mermaid
 flowchart LR
@@ -298,7 +299,7 @@ flowchart LR
   Y --> X{"executor"}
   X -->|"none"| N["issues wait for a person"]
   X -->|"entity"| EN["one run per item,<br/>queued per entity"]
-  X -->|"orca"| O["POST hub/&lt;server&gt;/spawn<br/>{parent, repo}"]
+  X -->|"orca"| O["ssh tunnel → server board<br/>POST /api/spawn {parent, repo}"]
 ```
 
 ### When Dispatch appears
@@ -387,7 +388,8 @@ state, a comment or an assignee.
 `{ schema: 1, dispatches: [...] }`, one entry per run, `id: "<automation>:<runId>"`:
 `parent { key, title, error }`, `order`, `items { [itemId]: { key, linked,
 fingerprint, already, error, state, resolved, executor } }`, the orca `executor`
-`{ server, repo, job, state, error }`, and `auto`. Every write is saved the moment it
+`{ server, repo, job, state, error }` — plus `jobStatus`, `clusters`, `readAt` and
+`readError` once Refresh has read the job back — and `auto`. Every write is saved the moment it
 lands, so a refusal or a crash halfway leaves a file that says which lines exist:
 
 - a retry **never duplicates** — a line with a key is skipped, a filed issue whose
@@ -402,9 +404,14 @@ lands, so a refusal or a crash halfway leaves a file that says which lines exist
 | --- | --- | --- |
 | `none` | the issues wait for a person | — |
 | `entity` | one run per filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait | **Run** — `queued · running · ok · failed` |
-| `orca` (code only, **off by default**) | one `POST http://127.0.0.1:17767/api/hub/<server>/spawn` per parent, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`; the server defaults to `ubuntu` per automation. A hub that does not answer is a line: *The orca-board hub is not answering on 127.0.0.1:17767 — start the local board, then Retry.* | **Server** — `spawned · job #12` |
+| `orca` — *Server agents · Entity review* (code only, **off by default**) | one `POST /api/spawn` per parent to the server's orca-board, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`, through an ssh tunnel Entity opens for the call (`ssh -N -L 127.0.0.1:<free port>:127.0.0.1:17768 <server>`) and closes after. `server` is an ssh host from `~/.ssh/config`; `reviewer` is the entity whose runs review the pull requests (ENTITY-111). A server that does not answer is a line with ssh's own sentence: *build-1 could not be reached over ssh — …* | **Server** — the item's cluster and its state (`checkout · pr-opened`), and **PR** — `#214`, both read back by Refresh (`GET /api/spawn/:id`) |
 
-orca-board clusters the issues itself (`autoSpawn`). An executor run is not this
+The server's orca-board clusters the issues itself (`autoSpawn`). Nothing of
+orca-board runs on this machine: no local board, no hub, no Orca app. **Check** in
+Properties → Dispatch (`automations.dispatchReadiness { workspace, automation, server? }`)
+opens the tunnel, asks `GET /api/health`, and answers one row per fact — the ssh host
+answers, and what answers is a *server* board. `ENTITY_ORCA_BOARD_ORIGIN` points
+every call at one origin and skips ssh, for the fake board in tests and the demo. An executor run is not this
 automation's run (it carries no `automation` id), so it never lands in Runs and never
 auto-dispatches.
 
@@ -842,9 +849,10 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | Output *Write a report with work items*, and `Dispatch N` / `0 items` / `unreadable · l.N` on the run row | works — read deterministically from the report the run wrote |
 | Dispatch to YouTrack (parent + issues, relates to), the receipt, retry of failed lines | works — idempotent per run + item in `dispatches.json` |
 | Code or General detection and the Dispatch settings | works — five signals, a person confirms |
-| executor: an entity (one run per item, queued) · orca-board (hub spawn, off by default) | works — orca-board needs the local hub running |
+| executor: an entity (one run per item, queued) · server agents (spawn through Entity's own ssh tunnel, off by default) | works — nothing of orca-board runs on this machine; Check says whether the host and its board answer |
 | auto dispatch after a run | works — opt-in, capped at 10, fingerprint de-duplication, YouTrack only unless opted through |
-| the local review loop (orca-board readiness, `Resume review loop`), PR status read-back, issue links in the panel | **not implemented** — ENTITY-105 phase 3 |
+| the server job read back (each item's cluster and pull request) | works — on Refresh |
+| Entity's own review loop for the server's pull requests | **not implemented yet** — ENTITY-111, next |
 | placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |
 | Output *Post to Threads*: the post rule, the deterministic reader, the Outbox (Publish · Edit · Discard · Retry), run-row outcomes | works — every part checked by `publish.cjs`'s `check()`; a retry resumes a kept container |
 | publish automatically | works — opt-in per record, 7-day duplicate guard, 3 automatic posts per account in 24 h, fallback to the Outbox with the reason |

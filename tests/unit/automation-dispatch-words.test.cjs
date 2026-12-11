@@ -21,6 +21,7 @@ test('the renderer names the same gaps the store refuses on', async () => {
     { kind: 'general', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'entity' } },
     { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'orca', repo: 'acme/storefront' } },
     { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'orca' } },
+    { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } },
   ]
   for (const raw of cases) {
     const normal = store.dispatchOf(raw)
@@ -50,7 +51,7 @@ test('the sentence says what the click writes, and where it stops', async () => 
   const base = { tracker: { project: 'ACME', parentProject: 'DEMO' } }
   assert.equal(dispatchSentence({ ...base, executor: { type: 'none' } }, 9), 'Creates 1 parent in DEMO + 9 issues in ACME — nothing runs after that.')
   assert.match(dispatchSentence({ ...base, executor: { type: 'entity', entity: 'writer' } }, 3), /then starts 3 runs on writer, one at a time\.$/)
-  assert.match(dispatchSentence({ ...base, executor: { type: 'orca', server: 'ubuntu' } }, 1), /1 issue in ACME, then spawns agents on ubuntu/)
+  assert.match(dispatchSentence({ ...base, executor: { type: 'orca', server: 'build-1', reviewer: 'blake' } }, 1), /1 issue in ACME, then spawns agents on build-1; blake reviews each pull request./)
   assert.equal(dispatchSentence(base, 0), 'Pick at least one item.')
   assert.equal(pickWord(['critical', 'high', 'medium']), 'Critical–Medium')
   assert.equal(pickWord(['high', 'medium']), 'High–Medium')
@@ -66,12 +67,24 @@ test('the receipt is one line per write, and a failed line can be retried', asyn
       { id: 'F-2', title: 'b', key: '', error: 'YouTrack answered 500' },
       { id: 'F-3', title: 'c', already: 'ACME-0' },
     ],
-    executor: { type: 'orca', server: 'ubuntu', state: 'spawned', job: '12' },
+    executor: { type: 'orca', server: 'build-1', state: 'spawned', job: '12' },
   })
   assert.deepEqual(lines.map((line) => line.state), ['ok', 'ok', 'failed', 'ok', 'ok'])
   assert.equal(lines[3].detail, 'already ACME-0')
   assert.equal(lines[4].detail, 'job #12')
   assert.equal(retry, true)
+})
+
+test('the server and PR cells follow the job the server board answered', async () => {
+  const { serverCell, executorWord } = await words
+  const entry = (executor) => ({ executor: { type: 'orca', server: 'build-1', ...executor } })
+  assert.deepEqual(serverCell({ executor: null }, {}), { label: '—', pr: null, title: '' })
+  assert.equal(serverCell(entry({ state: 'failed', error: 'build-1 could not be reached over ssh' }), {}).label, 'failed · build-1 could not be reached over ssh')
+  assert.equal(serverCell(entry({ state: 'spawned', job: '12' }), { key: 'ACME-1' }).label, 'spawned · job #12')
+  const read = entry({ state: 'spawned', job: '12', jobStatus: 'running', clusters: [{ name: 'checkout', issues: ['ACME-1'], status: 'pr-opened', pr: 214 }] })
+  assert.deepEqual(serverCell(read, { key: 'ACME-1' }), { label: 'checkout · pr-opened', pr: 214, title: '' })
+  assert.equal(serverCell(read, { key: 'ACME-9' }).label, 'job #12 · running', 'an issue no cluster took yet')
+  assert.equal(executorWord({ executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }), 'server agents on build-1 · acme/storefront · reviewed by blake')
 })
 
 test('Output offers the third option, and the page draws Dispatch only from the main process', () => {
