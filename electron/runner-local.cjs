@@ -290,6 +290,18 @@ function readRunFile(record, file, isActive) {
   }
 }
 
+/** A review worktree, or a refusal: two levels under `<ENTITY_HOME>/review`, existing, not the clone. */
+function reviewDir(value) {
+  const root = path.join(workspaces.ROOT, 'review')
+  const dir = path.resolve(String(value))
+  const rel = path.relative(root, dir)
+  const parts = rel.split(path.sep)
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || parts.length !== 2 || parts[1] === 'repo' || !fs.existsSync(dir)) {
+    throw new Error('A run can start only in its entity’s directory or in one of Entity’s review worktrees.')
+  }
+  return dir
+}
+
 function createRunner({ emit = () => {} } = {}) {
   /** runId → live run */
   const active = new Map()
@@ -379,7 +391,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '', cwd = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -388,7 +400,11 @@ function createRunner({ emit = () => {} } = {}) {
     const key = `${workspace}/${entity.name}`
     if (locks.has(key)) throw new Error(`${entity.name} is already running.`)
 
-    const dir = entities.resolveDir(entity)
+    /* A review round (ENTITY-111) runs in the pull request's worktree, not the
+       entity's own directory — and only there: `cwd` is accepted when it is one of
+       Entity's review worktrees (`~/.entity/review/<owner__name>/<key>`), never a
+       path of the caller's choosing. The call table strips it from `run.start`. */
+    const dir = cwd ? reviewDir(cwd) : entities.resolveDir(entity)
     const record = workspaces.open(workspace)
     /* `/workspace:<skill>`, `/<harness>:<skill>` or a bare `/<skill>` is resolved
        to a path on this machine and the prompt becomes `use this skill <path>`;

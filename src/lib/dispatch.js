@@ -170,3 +170,46 @@ export function receiptLines(entry) {
   }
   return { lines, retry: lines.some((line) => line.state === 'failed') }
 }
+
+/* ── the review loop (ENTITY-111) ─────────────────────────────────────
+   A pull request's stage is its `orca:*` label; these words only name it. */
+
+/** The stage chip: `{ s, label }` for `.state[data-s]`. */
+export function reviewStage(stage) {
+  const words = {
+    'needs-review': ['sleep', 'needs review'],
+    reviewing: ['live', 'reviewing'],
+    'changes-requested': ['testing', 'changes requested'],
+    revising: ['testing', 'revising'],
+    'merge-ready': ['ok', 'merge-ready'],
+    'needs-human': ['fail', 'needs human'],
+    'video-ready': ['sleep', 'video ready'],
+  }
+  const [s, label] = words[stage] || ['sleep', stage || 'no label']
+  return { s, label }
+}
+
+const VERDICT_WORDS = { 'merge-ready': 'merge-ready', 'changes-requested': 'changes', 'needs-human': 'needs human' }
+
+/**
+ * The Wrote cell of a review round's run: the verdict Entity posted, or why it
+ * posted none. `round` is the loop's line for that run.
+ */
+export function reviewRunCell(round) {
+  if (!round?.number) return { kind: '' }
+  const pr = `#${round.number}`
+  if (round.stage === 'posted' && round.verdict) {
+    const items = round.items ? ` · ${round.items} ${round.items === 1 ? 'item' : 'items'}` : ''
+    return { kind: 'review', label: `${pr} · ${VERDICT_WORDS[round.verdict] || round.verdict}${items}`, title: `Round ${round.round}: the verdict Entity posted on ${pr}` }
+  }
+  if (round.stage === 'requeued') return { kind: 'review', label: `${pr} · re-queued`, title: 'Nothing was posted; the pull request went back to needs review' }
+  return { kind: 'review', label: `${pr} · reviewing r${round.round || 1}`, title: `Round ${round.round || 1} is running` }
+}
+
+/** The Dispatches PR cell with the review stage beside the number. */
+export function prStageWord(number, row) {
+  if (!number) return '—'
+  if (!row) return `#${number}`
+  const stage = reviewStage(row.stage).label
+  return `#${number} · ${row.stage === 'reviewing' ? `reviewing r${row.round}` : stage}`
+}

@@ -95,7 +95,7 @@ async function check() {
   if (!props.automation || checking.value) return
   checking.value = true
   try {
-    ready.value = await dispatchReadiness(props.automation.id, form.server.trim(), props.workspace)
+    ready.value = await dispatchReadiness(props.automation.id, { server: form.server.trim(), repo: form.repo.trim() }, props.workspace)
   } catch (problem) {
     ready.value = { rows: [{ id: 'error', ok: false, label: 'Not checked', detail: problem?.message || 'The check could not run.' }] }
   } finally {
@@ -103,7 +103,7 @@ async function check() {
   }
 }
 watch(
-  () => form.server,
+  () => [form.server, form.repo],
   () => {
     ready.value = null
   },
@@ -307,8 +307,8 @@ async function save() {
           <div class="fld">
             <label>Ready</label>
             <ul class="confirm-list" data-readiness="1">
-              <li v-if="checking"><b>Checking…</b><span>opening a tunnel to {{ form.server || 'the server' }}</span></li>
-              <li v-else-if="!ready"><b>Not checked yet</b><span>Check opens a tunnel, asks the board, and closes it</span></li>
+              <li v-if="checking"><b>Checking…</b><span>opening a tunnel to {{ form.server || 'the server' }}, asking GitHub</span></li>
+              <li v-else-if="!ready"><b>Not checked yet</b><span>Check opens a tunnel, asks the board and GitHub, and closes it</span></li>
               <li v-for="row in ready?.rows || []" v-else :key="row.id">
                 <b>{{ row.ok ? '✓' : '–' }} {{ row.label }}</b>
                 <span :title="row.detail">{{ row.detail }}</span>

@@ -116,6 +116,8 @@ tests/
     e2e-server.mjs          reset + seed + start Vite for Playwright
     seed-profile.mjs        account, workspaces, entities, skill, fixtures
     stub-harness.sh         deterministic claude stand-in (no model)
+    fake-github.cjs         GitHub REST in memory, for the review loop's unit tests
+    fake-orca-board-server.cjs  a server orca-board over HTTP, for a manual pass
 playwright.config.js        port, timeouts, one worker, trace on failure
 ```
 

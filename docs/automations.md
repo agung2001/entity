@@ -258,7 +258,10 @@ stays (the runs it already started).
 | `automations.detect` | `{ workspace, automation }` → `{ suggest, repo, signals }` — the five Code-or-General signals, read now |
 | `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
 | `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back, and the server's job for the server executor |
-| `automations.dispatchReadiness` | `{ workspace, automation, server? }` → `{ rows: [{ id, ok, label, detail }] }` — can the server executor be reached: the ssh host, then the server board |
+| `automations.dispatchReadiness` | `{ workspace, automation, server?, repo? }` → `{ rows: [{ id, ok, label, detail }] }` — can the server executor be reached: the ssh host, the server board, GitHub as the signed-in login, and no other review loop on this machine |
+| `automations.reviewLoop` | `{ workspace, automation }` → `{ enabled, maxParallel, blocked, reviewer, repo, rows, rounds, error, readAt }` — the Review loop panel: one row per PR of this automation's parents, and each review run's outcome |
+| `automations.reviewLoopSet` | `{ workspace, automation, enabled?, maxParallel? }` — the workspace's switch (edit right) |
+| `automations.reviewAct` | `{ workspace, automation, repo, number, action }` — `review` · `rereview` · `unlock` · `pause` · `resume` on one PR (edit right) |
 | `automations.postAccounts` | `{ workspace }` → `{ accounts: [{ account, canPost, why }] }` — the connected Threads accounts, and why one cannot post |
 | `automations.outbox` | `{ workspace, automation, runIds }` → `{ drafts, runs: { [runId]: { state, posts, part, count, line, why, draft } }, cap }` — the Outbox panel and the run rows (`draft` · `over` · `unreadable` · `none`). A read never publishes |
 | `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
@@ -441,6 +444,64 @@ Read-only, on the record page under Runs: one row per dispatched item — `Item 
 Title · YouTrack · Run | Server`. It draws `dispatches.json` on open (no network);
 **Refresh** is the one read that asks YouTrack for each issue's State
 (`GET /api/issues?query=issue id: …`).
+
+### The review loop — Entity reviews the server's pull requests
+
+The server's orca-board clusters, implements and revises; every pull request it opens
+waits in `orca:needs-review` for a reviewer. Entity is that reviewer (ENTITY-111): no
+local board, no Orca app, no Python on this machine. The two sides never call each
+other: they meet on GitHub through the `orca:*` labels and the comment markers, and
+`electron/orca-contract.cjs` writes them byte for byte as the Orca scripts do — the
+test compares it with their own output (`tests/fixtures/orca-contract.json`).
+
+```mermaid
+flowchart LR
+  S["server: PR<br/>orca:needs-review"] --> C["Entity: claim<br/>orca:reviewing + claim comment"]
+  C --> W["detached worktree<br/>at the PR head"]
+  W --> R["one run of the reviewer entity<br/>→ .entity-review/result.json"]
+  R --> V{"verdict by rule"}
+  V -->|"changes-requested"| SR["server revises → needs-review"]
+  SR --> C
+  V -->|"merge-ready"| H["a person merges"]
+  V -->|"needs-human"| H
+```
+
+**One loop per workspace, off until a person turns it on** (*Turn on* on the Review
+loop panel). While on, every minute (±10%, never overlapping):
+
+| step | what happens | where |
+| --- | --- | --- |
+| candidates | open PRs labelled `orca:needs-review`, plus `orca:reviewing` whose claim is older than 120 minutes, in every repository a record on the server executor names — oldest change first, at most **1** round at a time (up to 5) | `electron/review-loop.cjs` |
+| claim | `orca:reviewing` (every other `orca:*` label removed first) and the claim comment `🔎 Orca review round R started on …` with its `orca-claim` marker | `review-github.cjs` — `gh api`, never a token |
+| worktree | Entity's own clone (`gh repo clone`, once) under `~/.entity/review/<owner__name>/repo`, and a detached worktree per PR at `pull/<N>/head`, reused across rounds; the previous round's output is archived first | `review-worktree.cjs` |
+| run | one ordinary run of the record's **reviewer** entity, in that worktree, with the review rule on its instructions and the round's context in `.entity-review/context.json`. It is one of the automation's runs, so the transcript, cost and duration are in Runs | `runner.start({ cwd })` — accepted only inside `~/.entity/review/` |
+| verdict | on the run's exit Entity reads `result.json`, CI (check runs + statuses) and mergeability, builds the blocking items and decides: setup failed or round 3 still failing → `needs-human`; a blocking item → `changes-requested`; only manual tests left → `needs-human`; otherwise `merge-ready`. The comment and the label are Entity's | `orca-contract.cjs` |
+
+**A round that cannot be trusted posts nothing** and puts the PR back to
+`orca:needs-review`, with the reason on its row: no `result.json`, a result for
+another commit, a head that moved during the review, a run that failed or was
+stopped. A reviewer that **changed tracked files** gets `needs-human` — the
+worktree is detached, so nothing was ever pushed. A draft, a closed PR and a video
+PR are skipped.
+
+**Two loops would claim the same PR.** When orca-board's own laptop loop answers on
+`127.0.0.1:17767` with its loop on, this one waits and the panel says why; Check in
+Properties → Dispatch says so too.
+
+`<ws>/review-loop.json` is this machine's: the switch, the limit, and one line per PR
+it touched (round, run, note, verdict). The stage of a PR is always its label on
+GitHub. The loop ticks in the desktop app and the dev server, never in the shared
+server build; `ENTITY_REVIEW_LOOP=off` turns it off. For tests and the demo,
+`ENTITY_GITHUB_API_ORIGIN` sends the GitHub calls to `tests/support/fake-github.cjs`
+and `ENTITY_REVIEW_GIT_URL` (with `{repo}`) clones from a local repository.
+
+**The Review loop panel** (on a record whose Dispatch is the server executor): one
+row per PR whose `orca-meta` names a parent this automation filed — `#N key`, the
+last note, the stage chip, the round `R/3`, and one action: *Review now* (needs
+review), *Open run* (reviewing here), *Unlock* (a claim held elsewhere), *Re-review*
+(needs human), *Open PR* (otherwise). A round's run row says what it posted
+(`#213 · changes · 3 items`, `#216 · re-queued`), and the Dispatches PR cell carries
+the stage (`#214 · reviewing r2`).
 
 ## Post to Threads
 
@@ -852,7 +913,7 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | executor: an entity (one run per item, queued) · server agents (spawn through Entity's own ssh tunnel, off by default) | works — nothing of orca-board runs on this machine; Check says whether the host and its board answer |
 | auto dispatch after a run | works — opt-in, capped at 10, fingerprint de-duplication, YouTrack only unless opted through |
 | the server job read back (each item's cluster and pull request) | works — on Refresh |
-| Entity's own review loop for the server's pull requests | **not implemented yet** — ENTITY-111, next |
+| Entity's own review loop for the server's pull requests: claim, worktree, a reviewer run, the verdict and label by rule, round limit, re-queue on an untrusted round, the guard against a second loop | works — off until turned on per workspace |
 | placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |
 | Output *Post to Threads*: the post rule, the deterministic reader, the Outbox (Publish · Edit · Discard · Retry), run-row outcomes | works — every part checked by `publish.cjs`'s `check()`; a retry resumes a kept container |
 | publish automatically | works — opt-in per record, 7-day duplicate guard, 3 automatic posts per account in 24 h, fallback to the Outbox with the reason |

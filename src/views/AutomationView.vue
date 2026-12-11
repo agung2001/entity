@@ -46,7 +46,8 @@ import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { artifactsInRun, noteFor, runsOfAutomation, shelfOf } from '@/lib/runlog'
-import { dispatchGaps, executorWord, kindWord, pickWord, PRIORITY_WORDS, runCell, serverCell } from '@/lib/dispatch'
+import { dispatchGaps, executorWord, kindWord, pickWord, prStageWord, PRIORITY_WORDS, reviewRunCell, runCell, serverCell } from '@/lib/dispatch'
+import AutomationReviewLoop from '@/components/automation/AutomationReviewLoop.vue'
 import { AUTO_POST_CAP, postCell } from '@/lib/outbox'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
 import { cancelRun, loadRuns, runs, startRun } from '@/stores/runs'
@@ -61,6 +62,7 @@ import {
   isShared,
   rightsOf,
   loadDispatches,
+  reviewLoop,
   loadOutbox,
   runItems,
   loadAutomations,
@@ -482,6 +484,35 @@ watch(
   { immediate: true },
 )
 
+/* ── the review loop (ENTITY-111) ─────────────────────────────────────
+   A record whose code goes to the server's agents shows the PRs they opened and
+   the rounds Entity reviewed. One read feeds the panel, the Runs panel's Wrote
+   cell (a round's verdict) and the Dispatches PR cell (its stage). */
+const reviewMode = computed(() => record.value?.dispatch?.kind === 'code' && record.value?.dispatch?.executor?.type === 'orca')
+const reviewRead = ref(null)
+const reviewLoading = ref(false)
+async function loadReview() {
+  if (!reviewMode.value || !record.value) {
+    reviewRead.value = null
+    return
+  }
+  reviewLoading.value = true
+  try {
+    reviewRead.value = await reviewLoop(id.value, workspace.value)
+  } catch (problem) {
+    reviewRead.value = { enabled: false, rows: [], rounds: {}, error: problem?.message || 'The review loop could not be read.' }
+  } finally {
+    reviewLoading.value = false
+  }
+}
+const reviewCellOf = (run) => (reviewRead.value?.rounds?.[run.id] ? reviewRunCell(reviewRead.value.rounds[run.id]) : { kind: '' })
+const reviewRowOf = (number) => reviewRead.value?.rows?.find((row) => row.number === number) || null
+watch(
+  () => [reviewMode.value, id.value, automations.reviewTick, history.value.map((run) => `${run.id}:${run.status}`).join(',')],
+  () => loadReview(),
+  { immediate: true },
+)
+
 /* ── Post to Threads (ENTITY-107) ─────────────────────────────────────
    The run row's outcome and the Outbox panel are one read of `automations.outbox`:
    what each run's page carries (draft · over · unreadable) and the Outbox entries.
@@ -871,7 +902,9 @@ onMounted(() => {
                         </button>
                         <em v-if="wroteByRun.get(run.id).length > 1">+{{ wroteByRun.get(run.id).length - 1 }}</em>
                       </template>
-                      <template v-else-if="!cellOf(run).kind && !postCellOf(run).kind">—</template>
+                      <template v-else-if="!cellOf(run).kind && !postCellOf(run).kind && !reviewCellOf(run).kind">—</template>
+                      <!-- a review round (ENTITY-111): the verdict Entity posted, or why it posted none -->
+                      <em v-if="reviewCellOf(run).kind" :title="reviewCellOf(run).title">{{ reviewCellOf(run).label }}</em>
                       <!-- Post to Threads: the outcome the Outbox recorded for this run —
                            posted with its permalink, waiting, failed with Retry, discarded,
                            refused — or why the page's post never reached the Outbox. -->
@@ -925,6 +958,17 @@ onMounted(() => {
               </div>
             </section>
 
+            <AutomationReviewLoop
+              v-if="reviewMode"
+              :automation="record"
+              :workspace="workspace"
+              :status="reviewRead"
+              :loading="reviewLoading"
+              :editable="!locked"
+              @changed="loadReview"
+              @open-run="(runId) => (openedRun = runId)"
+            />
+
             <AutomationKpis
               v-if="record.output === 'kpi' || record.kpis?.length"
               :automation="record"
@@ -972,7 +1016,7 @@ onMounted(() => {
                   <div class="run-h">
                     <span>Item</span><span>Title</span><span>YouTrack</span>
                     <span>{{ panelExecutor === 'entity' ? 'Run' : panelExecutor === 'orca' ? 'Server' : 'After' }}</span>
-                    <span v-if="panelExecutor === 'orca'">PR</span>
+                    <span v-if="panelExecutor === 'orca'">PR · review</span>
                   </div>
                   <div v-if="!dispatchedRows.length" class="runs-empty">
                     Nothing dispatched yet. A run whose report names its items gets <b>Dispatch</b> in its Wrote cell.
@@ -989,7 +1033,7 @@ onMounted(() => {
                     <span v-else :title="row.line.executor?.error || row.entry.executor?.error || ''">
                       {{ panelExecutor === 'entity' ? runWord(row.line) : '—' }}
                     </span>
-                    <span v-if="panelExecutor === 'orca'">{{ serverCell(row.entry, row.line).pr ? `#${serverCell(row.entry, row.line).pr}` : '—' }}</span>
+                    <span v-if="panelExecutor === 'orca'">{{ prStageWord(serverCell(row.entry, row.line).pr, reviewRowOf(serverCell(row.entry, row.line).pr)) }}</span>
                   </div>
                 </div>
               </div>

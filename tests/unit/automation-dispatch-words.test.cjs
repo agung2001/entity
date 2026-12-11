@@ -87,6 +87,22 @@ test('the server and PR cells follow the job the server board answered', async (
   assert.equal(executorWord({ executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }), 'server agents on build-1 · acme/storefront · reviewed by blake')
 })
 
+test('the review loop names a stage, a round’s verdict, and the PR cell', async () => {
+  const { reviewStage, reviewRunCell, prStageWord } = await words
+  assert.deepEqual(reviewStage('needs-review'), { s: 'sleep', label: 'needs review' })
+  assert.deepEqual(reviewStage('merge-ready'), { s: 'ok', label: 'merge-ready' })
+  assert.deepEqual(reviewStage('needs-human'), { s: 'fail', label: 'needs human' })
+  assert.equal(reviewRunCell(null).kind, '')
+  assert.equal(reviewRunCell({ number: 213, stage: 'posted', verdict: 'changes-requested', items: 3, round: 1 }).label, '#213 · changes · 3 items')
+  assert.equal(reviewRunCell({ number: 211, stage: 'posted', verdict: 'merge-ready', items: 0, round: 2 }).label, '#211 · merge-ready')
+  assert.equal(reviewRunCell({ number: 216, stage: 'requeued', round: 1 }).label, '#216 · re-queued')
+  assert.equal(reviewRunCell({ number: 214, stage: 'reviewing', round: 2 }).label, '#214 · reviewing r2')
+  assert.equal(prStageWord(null, null), '—')
+  assert.equal(prStageWord(214, null), '#214')
+  assert.equal(prStageWord(214, { stage: 'reviewing', round: 2 }), '#214 · reviewing r2')
+  assert.equal(prStageWord(209, { stage: 'needs-human', round: 3 }), '#209 · needs human')
+})
+
 test('Output offers the third option, and the page draws Dispatch only from the main process', () => {
   const dialog = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationDialog.vue'), 'utf8')
   const view = fs.readFileSync(path.join(SRC, 'views', 'AutomationView.vue'), 'utf8')
