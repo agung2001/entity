@@ -218,17 +218,24 @@ function identityOf() {
   }
 }
 
-/** The signed-in account is the workspace's owner (by email, then by username). */
+/**
+ * The signed-in account is the workspace's owner.
+ *
+ * By email, and only by email: a display name is self-editable ("Account →
+ * Profile" writes it), so matching a name would let any account rename itself
+ * into the owner's row. The name fallback survives only for a profile with no
+ * account of its own — the machine's one person.
+ */
 function isWorkspaceOwner(record) {
   const owner = record.owner
   if (!owner || (!owner.email && !owner.name)) return true
   const me = identityOf()
   if (!me) return false
   const mail = String(me.email || '').toLowerCase()
+  if (owner.email) return Boolean(mail) && String(owner.email).toLowerCase() === mail
+  if (mail) return false
   const name = String(me.username || me.name || '').toLowerCase()
-  if (owner.email && mail) return String(owner.email).toLowerCase() === mail
-  if (owner.name && name) return String(owner.name).toLowerCase() === name || String(owner.name).toLowerCase() === mail
-  return false
+  return Boolean(owner.name) && Boolean(name) && String(owner.name).toLowerCase() === name
 }
 
 /* ── the threshold pair ───────────────────────────────────────────── */
@@ -1017,6 +1024,7 @@ module.exports = {
   analyse,
   run,
   tick,
+  isWorkspaceOwner,
   configure,
   start,
   stop,

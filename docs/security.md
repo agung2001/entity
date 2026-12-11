@@ -70,6 +70,12 @@ flowchart LR
 
 - Every call, and the event stream, requires a session. Membership is enforced per
   workspace; host-level actions are owner/admin only.
+- **A roster names a person by email, and only by email.** A display name is not an
+  identity: `auth.update` lets any signed-in account rename itself, so matching a
+  name would let a member type the owner's name into their profile and be read as
+  the owner of a workspace they were never added to. A roster row with no email is
+  a note, never a grant, and the same rule decides a shared automation's owner and
+  the artifacts sweep's owner.
 - Sync paths are scoped to `entities/`, `artifacts/` and `skills/`, plus the one
   scope index `artifacts/.scope.json`. Every other dotfile, `..`, absolute path and
   file over 25 MB is refused or skipped; a nested symlink is not followed. The

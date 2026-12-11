@@ -121,3 +121,22 @@ test('a machine that takes an existing sweep over inherits no age', async () => 
   )
   assert.equal(retention.analyse({ workspace: workspace.id }).forecast.archive.files, 1)
 })
+
+test('the sweep’s owner is read by email, never by the name the account can edit', () => {
+  const record = { owner: { name: 'Avery', email: 'avery@example.test' } }
+  try {
+    retention.configure({ identity: () => ({ email: 'avery@example.test', username: 'avery' }) })
+    assert.equal(retention.isWorkspaceOwner(record), true)
+    /* the same profile renamed to the owner's display name is still a stranger */
+    retention.configure({ identity: () => ({ email: 'casey@example.test', username: 'Avery', name: 'Avery' }) })
+    assert.equal(retention.isWorkspaceOwner(record), false)
+    /* a name-only owner row cannot be claimed by a signed-in account at all */
+    const nameOnly = { owner: { name: 'Avery' } }
+    assert.equal(retention.isWorkspaceOwner(nameOnly), false)
+    /* a profile with no account of its own is the machine’s one person */
+    retention.configure({ identity: () => ({ username: 'Avery', email: '' }) })
+    assert.equal(retention.isWorkspaceOwner(nameOnly), true)
+  } finally {
+    retention.configure({ identity: null })
+  }
+})

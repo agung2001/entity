@@ -328,13 +328,19 @@ export async function unshareArtifact(id) {
  * shared one answers with the owner the store stamped, compared to the account
  * this window is signed in as. Used by the shelf's row and the artifact bar so
  * the two cannot disagree about who owns a file.
+ *
+ * The email decides, never the name: a display name is editable in this very
+ * window, so matching it would draw every owner's controls to anyone who typed
+ * that name into their profile. The name fallback covers an artifact stamped
+ * before the email was, read against a profile that has no email either.
  */
 export function ownsArtifact(item) {
   if (!item || item.scope !== 'shared') return true
   const owner = item.owner || {}
   const email = String(owner.email || '').toLowerCase()
   const mine = String(hub.account?.email || hub.session?.email || '').toLowerCase()
-  if (email && mine) return email === mine
+  if (email) return Boolean(mine) && email === mine
+  if (mine) return false
   const username = String(hub.account?.username || hub.session?.user || '').toLowerCase()
   return Boolean(username) && String(owner.name || '').toLowerCase() === username
 }

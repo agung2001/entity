@@ -25,8 +25,13 @@ docker compose exec -e ENTITY_NEW_PASSWORD='a long password' entity \
 ```
 
 Then sign in, create a workspace, and add the teammate's email under Workspace
-settings → Members. Clients connect with **Connect remote** — see
-[Remote workspaces](remote-sync.md).
+settings → Members. The **email** is the identity — it is what their account signs
+in with and what the roster matches, so a row without one grants nothing. Clients
+connect with **Connect remote** — see [Remote workspaces](remote-sync.md).
+
+A server-wide `admin`/`owner` account may open **every** workspace on the server;
+a `member` sees only the workspaces whose roster names their email. Give admin only
+to someone who should reach all of them:
 
 ## The published image
 

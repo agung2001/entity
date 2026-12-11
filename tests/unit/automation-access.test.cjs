@@ -79,6 +79,34 @@ test('the call table refuses a member’s write before anything is written', () 
   assert.doesNotThrow(() => access.guard('automations.update', { id: PERSONAL.id }, { records, actor: MEMBER }))
 })
 
+test('a display name is not an identity: it is editable, so it grants nothing', () => {
+  const NAME_ONLY = {
+    owner: { name: 'Ada' },
+    members: [
+      { name: 'Ada', role: 'owner' },
+      { name: 'Blake', role: 'admin' },
+      { name: 'Casey', email: 'casey@example.test', role: 'member' },
+    ],
+  }
+  /* the account renames itself into the owner's row — still not a member */
+  assert.equal(access.roleOf(NAME_ONLY, { email: 'stranger@example.test', username: 'Ada', name: 'Ada' }), 'member')
+  assert.equal(access.roleOf(NAME_ONLY, { email: 'stranger@example.test', username: 'Blake', name: 'Blake' }), 'member')
+  /* an email still decides, and a roster that names nobody grants nobody */
+  assert.equal(access.roleOf(NAME_ONLY, { email: 'casey@example.test', username: 'Casey' }), 'member')
+  assert.equal(access.roleOf({ owner: { name: 'Ada' }, members: [{ name: 'Ada', role: 'owner' }] }, { email: 'ada@example.test', username: 'Ada' }), 'member')
+})
+
+test('a shared record keeps its owner by email, never by the name it was stamped with', () => {
+  const LEGACY = { id: 'aut_old01', name: 'Old', scope: 'shared', owner: { name: 'Avery', email: '' }, createdBy: 'Avery' }
+  const renamed = access.actorOf(WORKSPACE, { email: 'casey@example.test', username: 'Avery', name: 'Avery' })
+  assert.equal(access.owns(LEGACY, renamed), false, 'a signed-in account cannot rename itself into an ownerless record')
+  assert.equal(access.rightsOf(LEGACY, renamed).token, false)
+  /* a profile with no email of its own is the machine’s one person, and keeps the fallback */
+  const laptop = { name: 'Avery', email: '', role: 'owner' }
+  assert.equal(access.owns(LEGACY, laptop), true)
+  assert.equal(access.owns(SHARED, laptop), false, 'the record stamped an email, so that is what decides')
+})
+
 test('every row says what this account may do, and where it fires', () => {
   const answer = { automations: [SHARED, PERSONAL], unreadable: [] }
   const laptop = access.decorate(answer, { actor: MEMBER, host: false, connected: true })

@@ -344,6 +344,10 @@ async function save() {
     }))
     .filter((member) => member.name || member.email)
 
+  if (members.some((member) => !member.email)) {
+    error.value = 'Every member needs an email address — the roster matches on that, never on a name.'
+    return
+  }
   if (members.length && !members.some((member) => member.role === 'owner')) {
     error.value = 'Keep at least one owner in the member list.'
     return
@@ -605,7 +609,7 @@ onBeforeUnmount(() => {
               class="acct-input mbr-input"
               type="email"
               placeholder="email@example.com"
-              aria-label="Member email (used for the Gravatar)"
+              aria-label="Member email — the address that signs in to this workspace"
               spellcheck="false"
               :disabled="busy"
               @keydown.enter.prevent="finishEditing"
@@ -655,10 +659,10 @@ onBeforeUnmount(() => {
       <p v-if="error" class="acct-error" role="alert">{{ error }}</p>
 
       <p class="mnote mbr-foot">
-        Avatars come from <b>Gravatar</b>, matched to the email on the row. This build signs in
-        one account per machine; the roster is stored with the workspace
-        (<code class="mono">members.json</code>), so the roles are already in place for a
-        multi-account step.
+        The email on a row is the identity: it is what signs in to this workspace and what the
+        roster matches, so a row cannot be saved without one. Avatars come from
+        <b>Gravatar</b>, keyed by that same address. The roster is stored with the workspace
+        (<code class="mono">members.json</code>).
       </p>
 
       <!-- ── what this page cannot do. A control that cannot act is worse than

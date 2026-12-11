@@ -38,17 +38,20 @@ function roleOf(workspace, user, { host = false } = {}) {
      a workspace's, so it is not read there. */
   if (host && (user.role === 'owner' || user.role === 'admin')) return user.role
   const mail = lower(user.email)
-  const name = lower(user.username || user.name)
   const owner = workspace?.owner
-  if (owner && ((owner.email && lower(owner.email) === mail) || (!owner.email && owner.name && lower(owner.name) === name))) {
-    return 'owner'
-  }
   const members = Array.isArray(workspace?.members) ? workspace.members : []
-  for (const member of members) {
-    const hit = member.email ? Boolean(mail) && lower(member.email) === mail : Boolean(name) && lower(member.name) === name
-    if (hit) return ROLES.includes(member.role) ? member.role : 'member'
-  }
+  /* a workspace with no roster at all is its one person’s */
   if (!owner && !members.length) return 'owner'
+  /* Email is the only identity a roster may match. A display name is
+     self-editable, so matching it let an account rename itself into the owner's
+     row — the hole `server/sync.cjs` (`roleFor`) was fixed for. */
+  if (!mail) return ''
+  if (owner?.email && lower(owner.email) === mail) return 'owner'
+  for (const member of members) {
+    if (member.email && lower(member.email) === mail) {
+      return ROLES.includes(member.role) ? member.role : 'member'
+    }
+  }
   /* signed in on a machine whose roster has not caught up: a member, never an admin */
   return 'member'
 }
@@ -62,10 +65,18 @@ function actorOf(workspace, user, { host = false } = {}) {
   }
 }
 
-/** Is this account the record's owner? An email decides; a name only when no email was kept. */
+/**
+ * Is this account the record's owner?
+ *
+ * An email decides. The name is a fallback for a profile with no account of its
+ * own (the machine's one person) and for a record stamped before the email was;
+ * a signed-in account's name is never enough, because it can rename itself into
+ * someone else's record.
+ */
 function owns(record, actor) {
   const owner = record?.owner
   if (owner?.email) return Boolean(actor?.email) && lower(owner.email) === lower(actor.email)
+  if (actor?.email) return false
   const name = lower(owner?.name || record?.createdBy)
   return Boolean(name) && name === lower(actor?.name)
 }

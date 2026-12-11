@@ -69,33 +69,28 @@ function emailOf(user) {
   return String(user?.email || '').toLowerCase()
 }
 
-function nameOf(user) {
-  return String(user?.username || user?.name || '').toLowerCase()
-}
-
 /**
  * `owner` / `admin` / `member` for this workspace, or ''.
  *
  * A server-wide owner or admin may open every workspace (that is what an
  * administrator is for); a member only the workspaces whose roster names them.
+ *
+ * **The roster names a person by email, and only by email.** A display name is
+ * not an identity: `auth.update` lets any signed-in account rename itself, so a
+ * member who changed their name to the owner's name read as the owner here —
+ * live on a deployed server, for a workspace their roster never mentioned. A
+ * name-only roster row is a note about who someone is, never a grant.
  */
 function roleFor(record, user) {
   if (!record || !user) return ''
   if (user.role === 'owner' || user.role === 'admin') return user.role === 'owner' ? 'owner' : 'admin'
   const mail = emailOf(user)
-  const name = nameOf(user)
+  if (!mail) return ''
   const owner = record.owner
-  if (owner && ((owner.email && String(owner.email).toLowerCase() === mail) ||
-    (owner.name && String(owner.name).toLowerCase() === name))) {
-    return 'owner'
-  }
+  if (owner?.email && String(owner.email).toLowerCase() === mail) return 'owner'
   for (const member of Array.isArray(record.members) ? record.members : []) {
-    if (member.email && String(member.email).toLowerCase() === mail) {
-      return ['owner', 'admin', 'member'].includes(member.role) ? member.role : 'member'
-    }
-    if (!member.email && member.name && String(member.name).toLowerCase() === name) {
-      return ['owner', 'admin', 'member'].includes(member.role) ? member.role : 'member'
-    }
+    if (!member.email || String(member.email).toLowerCase() !== mail) continue
+    return ['owner', 'admin', 'member'].includes(member.role) ? member.role : 'member'
   }
   return ''
 }
