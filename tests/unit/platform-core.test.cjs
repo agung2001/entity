@@ -199,6 +199,44 @@ test('an entity cannot be given an exclusive skill or MCP list', () => {
   assert.doesNotMatch(file, /^(skills|mcp):/m)
 })
 
+/* An agent that wants a workspace skill to open with it could not say so: the
+   MCP surface had no update verb and `set-fields` had no `prefer`. The line is
+   also the one place a typo is silent — it is written, then filtered out of the
+   `/` menu — so the verb checks the workspace and refuses by name. */
+test('the prefer line names real workspace skills, in order, and clears cleanly', () => {
+  const workspace = freshWorkspace('prefer')
+  entities.scaffold({ workspace, name: 'designer', harness: 'pi' })
+  const skills = path.join(PROFILE, 'workspaces', workspace, 'skills')
+  for (const name of ['design-maka', 'design-entity']) {
+    fs.mkdirSync(path.join(skills, name), { recursive: true })
+    fs.writeFileSync(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\n---\n\n# ${name}\n`)
+  }
+  const file = () => fs.readFileSync(path.join(PROFILE, 'workspaces', workspace, 'entities', 'designer.md'), 'utf8')
+
+  const refused = core.call('entity.setFields', { workspace, name: 'designer', patch: { prefer: ['design-makka'] } })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.code, 'invalid')
+  assert.match(refused.error, /design-makka/)
+  assert.match(refused.error, /design-maka/, 'the refusal names what the workspace has')
+  assert.doesNotMatch(file(), /^prefer:/m, 'nothing was written')
+
+  const ok = core.call('entity.setFields', {
+    workspace,
+    name: 'designer',
+    patch: { prefer: ['design-maka', 'Design-Entity', 'design-maka'] },
+  })
+  assert.equal(ok.ok, true, ok.error)
+  assert.deepEqual(ok.data.changed, ['prefer'])
+  /* order kept, casing canonical, the duplicate dropped, one line only */
+  assert.match(file(), /^prefer: design-maka, design-entity$/m)
+  assert.equal((file().match(/^prefer:/gm) || []).length, 1)
+  assert.match(file(), /^name: designer$/m)
+
+  const cleared = core.call('entity.setFields', { workspace, name: 'designer', patch: { prefer: [] } })
+  assert.equal(cleared.ok, true, cleared.error)
+  assert.doesNotMatch(file(), /^prefer:/m, 'an empty list removes the line instead of writing a blank one')
+})
+
 test('a described entity can be duplicated and deleted', () => {
   const workspace = freshWorkspace('lifecycle')
   const created = entities.scaffold({

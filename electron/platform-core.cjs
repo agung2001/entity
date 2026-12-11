@@ -33,7 +33,37 @@ class PlatformError extends Error {
 }
 
 /* the keys `entity set-fields` may write; skills and mcp are the workspace's */
-const FIELDS = new Set(['harness', 'model', 'dir'])
+const FIELDS = new Set(['harness', 'model', 'dir', 'prefer'])
+
+/**
+ * The `prefer:` line is the entity's own starter-skill bookmark, and only skills
+ * this workspace has belong on it. A name that matches nothing is still written
+ * to the file and then filtered out of the entity's `/` menu — a bookmark that
+ * does nothing, which is the failure the entity panel warns about. Refused here
+ * instead, naming what the workspace actually has.
+ */
+function preferList(record, value) {
+  const wanted = (Array.isArray(value) ? value : String(value ?? '').split(','))
+    .map((name) => String(name ?? '').trim())
+    .filter(Boolean)
+  const available = workspaces
+    .skills(record.id)
+    .filter((skill) => !skill.missing)
+    .map((skill) => skill.name)
+  const known = new Map(available.map((name) => [name.toLowerCase(), name]))
+  const names = []
+  for (const name of wanted) {
+    const real = known.get(name.toLowerCase())
+    if (!real) {
+      throw new PlatformError(
+        'invalid',
+        `"${name}" is not a skill in this workspace — ${available.length ? available.join(', ') : 'it has no skills yet'}.`,
+      )
+    }
+    if (!names.includes(real)) names.push(real)
+  }
+  return names
+}
 
 /* ── containment ──────────────────────────────────────────────────── */
 
@@ -430,7 +460,7 @@ const verbs = {
     return { name: entity.name, bytes: Buffer.byteLength(body), previousBytes, stamp: after }
   },
 
-  /** Config only: harness, model, dir. The body has its own verb. */
+  /** Config only: harness, model, dir, prefer. The body has its own verb. */
   'entity.setFields': (record, name, patch) => {
     const file = entityFile(record, name)
     const entity = entities.read(record.id, name)
@@ -473,6 +503,10 @@ const verbs = {
     if (patch.dir !== undefined) {
       next.dir = text(patch.dir, 'dir').trim()
       changed.push('dir')
+    }
+    if (patch.prefer !== undefined) {
+      next.prefer = preferList(record, patch.prefer)
+      changed.push('prefer')
     }
     entities.write(next)
     audit.append(record, { verb: 'entity.setFields', target: entity.name, fields: changed })

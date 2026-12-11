@@ -105,6 +105,7 @@ test('the MCP server authenticates and serves workspace tools', async (t) => {
   assert.ok(names.includes('list_workspaces'))
   assert.ok(names.includes('list_chats'))
   assert.ok(names.includes('create_entity'))
+  assert.ok(names.includes('update_entity'))
 
   const spaces = await call('tools/call', { name: 'list_workspaces', arguments: {} })
   assert.equal(spaces.body.result.isError, false)
@@ -129,6 +130,32 @@ test('the MCP server authenticates and serves workspace tools', async (t) => {
   assert.equal(created.body.result.isError, false)
   assert.equal(JSON.parse(created.body.result.content[0].text).name, 'from-mcp')
   assert.equal(fs.existsSync(path.join(workspace.path, 'entities', 'from-mcp.md')), true)
+
+  /* A workspace skill exists, so `prefer` has something real to name. */
+  const skill = path.join(workspace.path, 'skills', 'design-maka')
+  fs.mkdirSync(skill, { recursive: true })
+  fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: design-maka\n---\n\n# design-maka\n')
+  const entityFile = path.join(workspace.path, 'entities', 'from-mcp.md')
+
+  const updated = await call('tools/call', {
+    name: 'update_entity',
+    arguments: { workspace: workspace.id, name: 'from-mcp', prefer: ['design-maka'] },
+  })
+  assert.equal(updated.body.result.isError, false, updated.body.result.content[0].text)
+  const payload = JSON.parse(updated.body.result.content[0].text)
+  assert.deepEqual(payload.changed, ['prefer'])
+  assert.deepEqual(payload.prefer, ['design-maka'])
+  /* the body was not a casualty of a config write */
+  assert.match(payload.summary, /Reads the repo/)
+  assert.match(fs.readFileSync(entityFile, 'utf8'), /^prefer: design-maka$/m)
+
+  const unknown = await call('tools/call', {
+    name: 'update_entity',
+    arguments: { workspace: workspace.id, name: 'from-mcp', prefer: ['not-a-skill'] },
+  })
+  assert.equal(unknown.body.result.isError, true)
+  assert.match(unknown.body.result.content[0].text, /not-a-skill/)
+  assert.match(fs.readFileSync(entityFile, 'utf8'), /^prefer: design-maka$/m, 'a refused name changed nothing')
 })
 
 /* Paid for once: `npm run dev` and the packaged app share ~/.entity, so they

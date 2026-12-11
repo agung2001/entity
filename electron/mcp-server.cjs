@@ -22,6 +22,7 @@ const crypto = require('node:crypto')
 const workspaces = require('./workspace-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const entities = require('./entity-store.cjs')
+const core = require('./platform-core.cjs')
 const chats = require('./chat-store.cjs')
 const artifacts = require('./artifact-store.cjs')
 const teamStore = require('./team-store.cjs')
@@ -98,6 +99,35 @@ const TOOL_DEFS = [
         model: { type: 'string', description: 'Harness model; blank uses its default.' },
         description: { type: 'string', description: 'Short brief for the new entity.' },
         instructions: { type: 'string', description: 'Full Markdown body; blank writes the brief and a Rules heading.' },
+        dir: { type: 'string', description: 'Working directory, e.g. ~/code/project.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'update_entity',
+    title: 'Update entity',
+    description:
+      'Change an existing entity in place. `prefer` sets its starter skills (the skills it opens with); harness, model and dir set its config. Fields you omit are left alone, the instructions body is never touched, and frontmatter this tool does not know (shape, color, mood, description) survives. Requires writes to be enabled in Account → MCP.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspace: workspaceArg,
+        name: { type: 'string', description: 'Entity file name, e.g. designer.' },
+        prefer: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Workspace skill names, in menu order. Replaces the whole line; [] clears it. A name this workspace does not have is refused, not stored.',
+        },
+        harness: {
+          type: 'string',
+          description: 'Any harness this app can spawn — see Account → Harnesses.',
+          enum: harnesses.META.map((meta) => meta.id),
+        },
+        model: { type: 'string', description: 'Harness model; blank uses its default.' },
         dir: { type: 'string', description: 'Working directory, e.g. ~/code/project.' },
       },
       required: ['name'],
@@ -625,6 +655,35 @@ async function callTool(name, args = {}, ctx = {}) {
         })
       }
       return summaryOf(created)
+    }
+
+    case 'update_entity': {
+      requireWrite()
+      const workspace = resolveWorkspace(args.workspace)
+      const patch = {}
+      for (const key of ['harness', 'model', 'dir']) {
+        if (args[key] !== undefined) patch[key] = String(args[key])
+      }
+      if (args.prefer !== undefined) {
+        if (!Array.isArray(args.prefer)) {
+          throw new Error('prefer must be an array of skill names, e.g. ["design-maka"].')
+        }
+        patch.prefer = args.prefer.map((name) => String(name ?? '').trim()).filter(Boolean)
+      }
+      if (!Object.keys(patch).length) {
+        throw new Error('Nothing to update. Pass prefer, harness, model or dir.')
+      }
+      /* the command layer, not the store: validation, containment and the audit
+         row for an entity write live in one place (`platform-core` docs say so) */
+      const result = core.call('entity.setFields', { workspace, name: args.name, patch })
+      if (!result.ok) throw new Error(result.error)
+      const saved = entities.read(workspace, String(args.name))
+      return {
+        ...summaryOf(saved),
+        changed: result.data.changed,
+        prefer: saved?.prefer || [],
+        stamp: result.data.stamp,
+      }
     }
 
     case 'list_chats':

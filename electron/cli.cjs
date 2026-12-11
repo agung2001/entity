@@ -36,7 +36,7 @@ const USAGE = `entity — read and change the files that define the agents in a 
   entity entity get <name>
   entity entity set-instructions <name> (--body <text> | --body-stdin | --body-file <f>)
                                   [--if-unchanged '<stamp json from get>']
-  entity entity set-fields <name> [--harness h] [--model m] [--dir d]
+  entity entity set-fields <name> [--harness h] [--model m] [--dir d] [--prefer a,b]
   entity entity audit [--limit n]
 
   entity mcp list
@@ -333,8 +333,16 @@ function runEntity(action, rest, flags, target, output) {
       for (const key of ['harness', 'model', 'dir']) {
         if (key in flags) patch[key] = flags[key] === true ? '' : String(flags[key])
       }
+      /* `--prefer a,b` replaces the entity's starter-skill line; `--prefer ""`
+         clears it. The names are checked against this workspace's skills by the
+         command layer, so a typo is an error here rather than a dead bookmark. */
+      if ('prefer' in flags) {
+        patch.prefer = flags.prefer === true
+          ? []
+          : String(flags.prefer).split(',').map((name) => name.trim()).filter(Boolean)
+      }
       if (!Object.keys(patch).length) {
-        fail('Nothing to set. Use --harness, --model or --dir.')
+        fail('Nothing to set. Use --harness, --model, --dir or --prefer.')
       }
       return emitJson(unwrap(core.call('entity.setFields', { workspace, name, patch })))
     }
