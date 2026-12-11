@@ -262,6 +262,8 @@ stays (the runs it already started).
 | `automations.reviewLoop` | `{ workspace, automation }` → `{ enabled, maxParallel, blocked, reviewer, repo, rows, rounds, error, readAt }` — the Review loop panel: one row per PR of this automation's parents, and each review run's outcome |
 | `automations.reviewLoopSet` | `{ workspace, automation, enabled?, maxParallel? }` — the workspace's switch (edit right) |
 | `automations.reviewAct` | `{ workspace, automation, repo, number, action }` — `review` · `rereview` · `unlock` · `pause` · `resume` on one PR (edit right) |
+| `automations.reviewOpen` | `{ workspace, automation, repo, number, key, action? }` — opens the PR's review worktree in VS Code (`folder`: the file manager); only a worktree the loop made or marked (edit right) |
+| `automations.orcaRepos` | `{}` → `{ running, detail, repos: [{ id, name, path, slug }] }` — the Local repository picker: Orca's repositories and the GitHub `owner/name` of each origin |
 | `automations.postAccounts` | `{ workspace }` → `{ accounts: [{ account, canPost, why }] }` — the connected Threads accounts, and why one cannot post |
 | `automations.outbox` | `{ workspace, automation, runIds }` → `{ drafts, runs: { [runId]: { state, posts, part, count, line, why, draft } }, cap }` — the Outbox panel and the run rows (`draft` · `over` · `unreadable` · `none`). A read never publishes |
 | `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
@@ -409,8 +411,9 @@ lands, so a refusal or a crash halfway leaves a file that says which lines exist
 | `entity` | one run per filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait | **Run** — `queued · running · ok · failed` |
 | `orca` — *Server agents · Entity review* (code only, **off by default**) | one `POST /api/spawn` per parent to the server's orca-board, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`, through an ssh tunnel Entity opens for the call (`ssh -N -L 127.0.0.1:<free port>:127.0.0.1:17768 <server>`) and closes after. `server` is an ssh host from `~/.ssh/config`; `reviewer` is the entity whose runs review the pull requests (ENTITY-111). A server that does not answer is a line with ssh's own sentence: *build-1 could not be reached over ssh — …* | **Server** — the item's cluster and its state (`checkout · pr-opened`), and **PR** — `#214`, both read back by Refresh (`GET /api/spawn/:id`) |
 
-The server's orca-board clusters the issues itself (`autoSpawn`). Nothing of
-orca-board runs on this machine: no local board, no hub, no Orca app. **Check** in
+The server's orca-board clusters the issues itself (`autoSpawn`). No orca-board runs
+on this machine — Entity is its local half (below); the Orca app is needed only for
+the review worktrees of a picked **Local repository**. **Check** in
 Properties → Dispatch (`automations.dispatchReadiness { workspace, automation, server? }`)
 opens the tunnel, asks `GET /api/health`, and answers one row per fact — the ssh host
 answers, and what answers is a *server* board. `ENTITY_ORCA_BOARD_ORIGIN` points
@@ -448,8 +451,9 @@ Title · YouTrack · Run | Server`. It draws `dispatches.json` on open (no netwo
 ### The review loop — Entity reviews the server's pull requests
 
 The server's orca-board clusters, implements and revises; every pull request it opens
-waits in `orca:needs-review` for a reviewer. Entity is that reviewer (ENTITY-111): no
-local board, no Orca app, no Python on this machine. The two sides never call each
+waits in `orca:needs-review` for a reviewer. Entity is that reviewer (ENTITY-111) — the
+local orca-board's job, done by Entity, so no board process and no Python run on this
+machine. The two sides never call each
 other: they meet on GitHub through the `orca:*` labels and the comment markers, and
 `electron/orca-contract.cjs` writes them byte for byte as the Orca scripts do — the
 test compares it with their own output (`tests/fixtures/orca-contract.json`).
@@ -473,7 +477,8 @@ loop panel). While on, every minute (±10%, never overlapping):
 | --- | --- | --- |
 | candidates | open PRs labelled `orca:needs-review`, plus `orca:reviewing` whose claim is older than 120 minutes, in every repository a record on the server executor names — oldest change first, at most **1** round at a time (up to 5) | `electron/review-loop.cjs` |
 | claim | `orca:reviewing` (every other `orca:*` label removed first) and the claim comment `🔎 Orca review round R started on …` with its `orca-claim` marker | `review-github.cjs` — `gh api`, never a token |
-| worktree | Entity's own clone (`gh repo clone`, once) under `~/.entity/review/<owner__name>/repo`, and a detached worktree per PR at `pull/<N>/head`, reused across rounds; the previous round's output is archived first | `review-worktree.cjs` |
+| worktree | with a **Local repository** (ENTITY-112): an **Orca worktree** of that checkout, as the Orca scripts make one — found by name (`<key>`, or `<key>-review` when `<key>` is the PR's own implementation worktree on a branch) or created with `orca worktree create --repo path:<checkout> --name <key> --no-parent --setup skip`, forced onto `pull/<N>/head` detached, marked `.entity-review/.role = review`, shown in Orca as `#N key`. Without one: Entity's own clone (`gh repo clone`, once) under `~/.entity/review/<owner__name>/repo` and a detached worktree there. Either way reused across rounds, the previous round's output archived first | `review-worktree.cjs`, `review-orca.cjs` |
+| prepare | the record's **Copy into each review** files (untracked only, `.env*` by default; a tracked file is never overwritten) copied from the checkout, then its **Setup command** (`npm ci`) run in the worktree, the log in `.entity-review/setup.log`; the reviewer is told both, and a failed setup is its `setup.status: fail` | `review-worktree.cjs` `prepare` |
 | run | one ordinary run of the record's **reviewer** entity, in that worktree, with the review rule on its instructions and the round's context in `.entity-review/context.json`. It is one of the automation's runs, so the transcript, cost and duration are in Runs | `runner.start({ cwd })` — accepted only inside `~/.entity/review/` |
 | verdict | on the run's exit Entity reads `result.json`, CI (check runs + statuses) and mergeability, builds the blocking items and decides: setup failed or round 3 still failing → `needs-human`; a blocking item → `changes-requested`; only manual tests left → `needs-human`; otherwise `merge-ready`. The comment and the label are Entity's | `orca-contract.cjs` |
 
@@ -484,9 +489,39 @@ stopped. A reviewer that **changed tracked files** gets `needs-human` — the
 worktree is detached, so nothing was ever pushed. A draft, a closed PR and a video
 PR are skipped.
 
+**Orca must be running** for a record with a Local repository: `orca status` is asked
+each tick, and while it does not answer the loop waits and the panel says *Orca is not
+running* — Entity never starts it. **Local repository** in Properties → Dispatch is a
+picker over `orca repo list` (`automations.orcaRepos`), filtered to the checkouts
+whose `origin` is the GitHub repository, and picks the only one by itself.
+
+**Cleanup**, as on the Orca board: a PR this loop reviewed that is merged or closed has
+its review worktree removed an hour after it closed — never while it has uncommitted
+work, through `orca terminal close --all` and `orca worktree rm` for an Orca worktree
+(waiting while Orca is down, never `rm -rf` behind its back). The PR's line in
+`review-loop.json` records `cleanup { status, detail }` (`pending`, `done`,
+`blocked · uncommitted work`, `waiting`). **Open worktree** on a Review loop row
+opens the PR's worktree in VS Code (`automations.reviewOpen`) to test the same head
+by hand.
+
 **Two loops would claim the same PR.** When orca-board's own laptop loop answers on
 `127.0.0.1:17767` with its loop on, this one waits and the panel says why; Check in
 Properties → Dispatch says so too.
+
+**Which GitHub login does the work.** By default, the machine's active `gh` login.
+**Properties → Dispatch → GitHub account** (server executor) or **Connectors → GitHub
+CLI → Use for Entity** — the same machine-wide choice, shown even in a workspace that
+never installed the connector — names another one (ENTITY-112,
+`~/.entity/gh-account.json`, `{ schema: 1, login }`) without `gh auth switch`: each
+`gh` and `git` spawn Entity makes for its work — the loop's `gh api`, the clone and
+fetches, Check, `@github:`, and a local run's or chat turn's harness — gets that
+login's key from `gh auth token --hostname github.com --user <login>` as `GH_TOKEN`,
+and git gets `gh auth git-credential` for github.com through `GIT_CONFIG_COUNT`. The
+key is held in memory for five minutes and never written anywhere; a terminal on the
+same machine keeps answering as the active login. A named login whose key `gh`
+cannot hand over fails the loop and Check with that sentence rather than doing the
+work as somebody else; a chat turn goes on with the machine's login. The GitHub
+dashboard still reads the active login.
 
 `<ws>/review-loop.json` is this machine's: the switch, the limit, and one line per PR
 it touched (round, run, note, verdict). The stage of a PR is always its label on

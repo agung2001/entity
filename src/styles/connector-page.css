@@ -2562,7 +2562,8 @@ table.dsh-tbl {
 }
 .acc {
   /* One template for the head and every row — the roster's own rule. */
-  --acc-tracks: minmax(0, 1.3fr) 84px minmax(0, 1.4fr) 108px 96px;
+  /* the last track holds two small buttons: Use as active and Use for Entity */
+  --acc-tracks: minmax(0, 1.3fr) 84px minmax(0, 1.2fr) 108px 216px;
   --acc-gap: 12px;
   display: grid;
   grid-template-columns: var(--acc-tracks);
@@ -2629,7 +2630,16 @@ table.dsh-tbl {
   white-space: nowrap;
 }
 .acc-act {
-  text-align: right;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+/* The login Entity works as (ENTITY-112): a word beside the login, not a colour. */
+.acc-who .tag {
+  margin-left: 6px;
+  vertical-align: 1px;
 }
 .acc-act .dim {
   color: var(--muted);
@@ -2857,7 +2867,7 @@ table.dsh-tbl {
   }
   .acc-act {
     grid-column: 1 / -1;
-    text-align: left;
+    justify-content: flex-start;
   }
   .acc-act .btn {
     height: 44px;

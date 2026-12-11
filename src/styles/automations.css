@@ -2067,7 +2067,8 @@
 /* The review loop panel (ENTITY-111): one row per pull request, the last column
    its one action — above the row like the artifact cell, and never lifting. */
 .automations-page .runs[data-review] {
-  --rt: minmax(0, 1fr) 150px 44px 104px;
+  /* the last column holds Open worktree beside the row's one action (ENTITY-112) */
+  --rt: minmax(0, 1fr) 150px 44px 224px;
 }
 .automations-page .runs[data-review] .run-r:hover {
   background: var(--bg);
@@ -2085,6 +2086,8 @@
 }
 .automations-page .runs[data-review] .run-wrote-cell {
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 /* the code executor adds a fifth column: the pull request its cluster opened */
 .automations-page .runs[data-dispatches][data-server] {
@@ -2111,7 +2114,7 @@
     --rt: 72px minmax(0, 1fr) 80px 64px 44px;
   }
   .automations-page .runs[data-review] {
-    --rt: minmax(0, 1fr) 112px 36px 88px;
+    --rt: minmax(0, 1fr) 112px 36px 104px;
   }
 }
 /* the receipt: a failed line names its cause in the danger ink */

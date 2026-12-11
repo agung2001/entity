@@ -13,10 +13,14 @@
  *
  * The page reads `automations.reviewLoop` once and passes it down, so the Runs
  * panel's Wrote cell and this panel cannot disagree about a round.
+ *
+ * **Open worktree** (ENTITY-112) opens the PR's review worktree — the same head,
+ * with the copied `.env` and the setup already run — in VS Code, so a person can
+ * test by hand exactly what the reviewer tested.
  */
 import { computed, ref } from 'vue'
 import { reviewStage } from '@/lib/dispatch'
-import { reviewAct, setReviewLoop } from '@/stores/automations'
+import { reviewAct, reviewOpen, setReviewLoop } from '@/stores/automations'
 import { toast } from '@/stores/hub'
 
 const props = defineProps({
@@ -29,12 +33,13 @@ const props = defineProps({
 const emit = defineEmits(['changed', 'open-run'])
 
 const busy = ref('')
+const orcaBlocked = computed(() => /^Orca is not running/.test(String(props.status?.blocked || '')))
 
 const head = computed(() => {
   const s = props.status
   if (!s) return props.loading ? 'reading…' : ''
   const who = s.reviewer ? ` · reviewer ${s.reviewer}` : ''
-  if (s.enabled && s.blocked) return `on · waiting — another loop is on`
+  if (s.enabled && s.blocked) return /^Orca/.test(s.blocked) ? 'on · waiting for Orca' : `on · waiting — another loop is on`
   if (s.enabled) return `on · every minute · ${s.maxParallel} at a time${who}`
   return `off${who}`
 })
@@ -60,6 +65,19 @@ function actionOf(row) {
   if (row.stage === 'reviewing') return { kind: 'unlock', label: 'Unlock' }
   if (row.stage === 'needs-human') return { kind: 'rereview', label: 'Re-review' }
   return { kind: 'link', label: 'Open PR' }
+}
+
+async function openWorktree(row) {
+  if (busy.value) return
+  busy.value = `wt-${row.number}`
+  try {
+    await reviewOpen(props.automation.id, { repo: row.repo, number: row.number, key: row.key }, props.workspace)
+    toast(`Opened #${row.number}'s worktree in VS Code`)
+  } catch (problem) {
+    toast(problem?.message || 'The worktree could not be opened.')
+  } finally {
+    busy.value = ''
+  }
 }
 
 async function act(row) {
@@ -100,7 +118,13 @@ async function act(row) {
       </span>
     </div>
     <div class="panel-b">
-      <div v-if="status?.enabled && status?.blocked" class="errbar" role="status">
+      <div v-if="status?.enabled && status?.blocked && orcaBlocked" class="errbar" role="status" data-orca-down>
+        <div>
+          <b>Orca is not running</b>
+          <p>Reviews run in Orca worktrees of your local repository, so the loop waits. Start the Orca app; this loop picks up on its next tick.</p>
+        </div>
+      </div>
+      <div v-else-if="status?.enabled && status?.blocked" class="errbar" role="status">
         <div>
           <b>Another review loop answers on this machine</b>
           <p>{{ status.blocked }}. Two loops would claim the same pull request, so this one waits. Pause that loop there; this one starts on its next tick.</p>
@@ -133,6 +157,17 @@ async function act(row) {
           </span>
           <span>{{ row.round ? `${row.round}/${row.maxRounds}` : '—' }}</span>
           <span class="run-wrote-cell">
+            <button
+              v-if="editable && row.worktree"
+              class="btn btn-sm btn-ghost"
+              type="button"
+              :title="row.worktree"
+              :disabled="busy === `wt-${row.number}`"
+              data-open-worktree
+              @click="openWorktree(row)"
+            >
+              Open worktree
+            </button>
             <a
               v-if="actionOf(row).kind === 'link'"
               class="btn btn-sm btn-ghost"

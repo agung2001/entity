@@ -4,7 +4,10 @@
  *
  * **No token is ever read, printed or stored here.** `gh api` owns the
  * credential, exactly as the GitHub connector's dashboard does: this module hands
- * it a method, a path and (on stdin) a JSON body, and reads JSON back. Every path
+ * it a method, a path and (on stdin) a JSON body, and reads JSON back. When a login
+ * is named for Entity's work (Connectors → GitHub CLI, ENTITY-112) the spawn carries
+ * that login's `GH_TOKEN` (`connectors/github/account.cjs`), so the machine's
+ * active login is never switched. Every path
  * is built from an `owner/name` that matched `REPO_RE` and a number that is an
  * integer, so nothing a pull request says reaches argv.
  *
@@ -37,13 +40,26 @@ const numberOf = (value) => {
 }
 
 /** `gh api` — resolves the parsed JSON, or rejects with gh's own last sentence. */
-function ghTransport({ binary = () => require('./connectors/github/path.cjs').githubBinary(), exec = execFile } = {}) {
+function ghTransport({
+  binary = () => require('./connectors/github/path.cjs').githubBinary(),
+  exec = execFile,
+  accountEnv = () => require('./connectors/github/account.cjs').env(),
+} = {}) {
   return (method, route, body) =>
     new Promise((resolve, reject) => {
       const bin = binary() || 'gh'
+      let extra
+      try {
+        extra = accountEnv()
+      } catch (error) {
+        reject(coded(`GitHub: ${error.message}`.slice(0, 400)))
+        return
+      }
       const args = ['api', '--method', method, '-H', 'Accept: application/vnd.github+json', route]
       if (body !== undefined) args.push('--input', '-')
-      const child = exec(bin, args, { timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      const options = { timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }
+      if (Object.keys(extra).length) options.env = { ...process.env, ...extra }
+      const child = exec(bin, args, options, (error, stdout, stderr) => {
         const out = String(stdout || '')
         if (error) {
           const spoken = String(stderr || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)

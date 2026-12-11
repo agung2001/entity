@@ -24,12 +24,15 @@ module.exports = {
   dashboard: { call: 'github.dashboard', mode: 'cli', kind: 'github' },
 
   /* Who `gh` has signed in, what moved in the last 90 days, the one switch that
-     makes another login active, and the binary its page names. Read-only apart from
-     that switch and that path, and no token is ever read by this process. */
+     makes another login active, the login Entity works as, and the binary its page
+     names. Read-only apart from those, and no token is stored: Entity's login is
+     asked of `gh auth token` per spawn (`account.cjs`). */
   calls: {
     'github.logins': () => require('./dashboard.cjs').logins(),
     'github.dashboard': (args) => require('./dashboard.cjs').dashboard(args),
     'github.useActive': (args) => require('./dashboard.cjs').useActive(args),
+    /* the login Entity's own work uses (ENTITY-112) — the machine's active login stays */
+    'github.useForEntity': (args) => require('./dashboard.cjs').useForEntity(args),
     'github.path': () => require('./path.cjs').resolve(),
     'github.setPath': (args) => require('./dashboard.cjs').setPath(args),
   },

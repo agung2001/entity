@@ -290,12 +290,18 @@ function readRunFile(record, file, isActive) {
   }
 }
 
-/** A review worktree, or a refusal: two levels under `<ENTITY_HOME>/review`, existing, not the clone. */
+/**
+ * A review worktree, or a refusal: two levels under `<ENTITY_HOME>/review`, existing,
+ * not the clone — or an Orca worktree the review loop marked as a review checkout
+ * (`.entity-review/.role`, ENTITY-112). `cwd` only ever comes from the main process.
+ */
 function reviewDir(value) {
   const root = path.join(workspaces.ROOT, 'review')
   const dir = path.resolve(String(value))
   const rel = path.relative(root, dir)
   const parts = rel.split(path.sep)
+  const orcaReview = fs.existsSync(path.join(dir, '.git')) && require('./review-worktree.cjs').isReviewWorktree(dir)
+  if (orcaReview) return dir
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || parts.length !== 2 || parts[1] === 'repo' || !fs.existsSync(dir)) {
     throw new Error('A run can start only in its entity’s directory or in one of Entity’s review worktrees.')
   }
