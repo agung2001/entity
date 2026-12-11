@@ -129,6 +129,38 @@ export function accountExists() {
   return Boolean(hub.account)
 }
 
+/**
+ * Whether this build is the shared server and how many accounts it holds.
+ *
+ * `auth.status` answers it too, but the server keeps its workspace list behind
+ * the session, so on a machine with no session the two facts disagree: the
+ * account store can be populated while every workspace read comes back 401.
+ * `server.mode` is the one call the server answers before authentication.
+ * Read once — a build cannot change mode, and the sign-in screen needs the
+ * answer on every navigation.
+ */
+const serverMode = { loaded: false, server: false, accounts: 0 }
+
+export async function loadServerMode() {
+  if (serverMode.loaded) return serverMode
+  try {
+    const mode = await call('server.mode')
+    serverMode.server = Boolean(mode?.server)
+    serverMode.accounts = Number(mode?.accounts || 0)
+  } catch {
+    /* no call table, or a desktop build: the local rules apply */
+    serverMode.server = false
+    serverMode.accounts = 0
+  }
+  serverMode.loaded = true
+  return serverMode
+}
+
+/** A shared server that already has someone in its store: sign in, not /welcome. */
+export function serverNeedsSignIn() {
+  return Boolean(serverMode.server && serverMode.accounts > 0)
+}
+
 /** Public identity only. Never a password hash, cipher or plaintext. */
 export function credentials() {
   return hub.account || {

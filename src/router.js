@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
-import { hub, restoreSession, toast } from '@/stores/hub'
+import { hub, loadServerMode, restoreSession, serverNeedsSignIn, toast } from '@/stores/hub'
 import { loadWorkspaceList, loadWorkspaces, openWorkspace, workspaces } from '@/stores/workspaces'
 
 /* Every screen is its own chunk: the sign-in page does not download the chat,
@@ -511,6 +511,12 @@ router.beforeEach(async (to) => {
       if (!workspaces.loaded) await loadWorkspaces()
       return { name: 'workspaces' }
     }
+    /* A shared server answers its workspace list with 401 until there is a
+       session, so "no workspace on disk" there means "not signed in", not
+       "first run". Send it to /login, never to the wizard that would try to
+       register a second account. */
+    await loadServerMode()
+    if (serverNeedsSignIn()) return to.name === 'login' ? true : { name: 'login' }
     /* No session: the disk decides. A workspace on disk is a sign-in (/login),
        no workspace at all is the first run (/welcome). */
     if (!workspaces.loaded && !workspaces.items.length) {
@@ -521,6 +527,10 @@ router.beforeEach(async (to) => {
   }
 
   if (!hub.session) {
+    /* Same rule on a private route: a configured server has a sign-in door, and
+       the workspace list proves nothing while it is unauthenticated. */
+    await loadServerMode()
+    if (serverNeedsSignIn()) return { name: 'login', query: { redirect: to.fullPath } }
     if (!workspaces.loaded && !workspaces.items.length) {
       await loadWorkspaceList().catch(() => {})
     }

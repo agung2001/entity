@@ -10,6 +10,7 @@ import {
   credentials,
   initials,
   loadAccount,
+  loadServerMode,
   registerAccount,
   setPassword,
   signIn,
@@ -75,19 +76,25 @@ function warmHub() {
 }
 
 onMounted(async () => {
-  /* Both reads are independent; doing them in sequence made a cold sign-in
-     wait for one round trip after another. */
-  const [, status] = await Promise.all([
-    workspaces.loaded ? Promise.resolve() : loadWorkspaceList().catch(() => {}),
-    loadAccount({ force: true }),
-  ])
+  /* The mode and the account file answer without a session; the workspace list
+     does not on a shared server. The guard has already read the mode, so asking
+     here costs nothing. */
+  const [mode, status] = await Promise.all([loadServerMode(), loadAccount({ force: true })])
+  if (!mode.server && !workspaces.loaded) await loadWorkspaceList().catch(() => {})
+
   if (status.exists) {
     /* Deliberately generic: the account email is not a login hint. */
     identPlaceholder.value = 'Email or handle'
-    accountHint.value = `Credentials are stored on this machine in ${status.displayPath || status.path || 'auth.json'}.`
+    /* A shared server's accounts live in its volume, not on this machine, and
+       each teammate signs in as themselves — so the "welcome back" shortcut is
+       never offered there: it would sign the next person at this browser in
+       without a password. */
+    accountHint.value = mode.server
+      ? 'This is a shared server. Sign in with the email and password its administrator gave you.'
+      : `Credentials are stored on this machine in ${status.displayPath || status.path || 'auth.json'}.`
     /* One account, one workspace, no session: this is the second launch of a
        machine that already finished first run. */
-    resume.value = workspaces.items.length > 0
+    resume.value = !mode.server && workspaces.items.length > 0
     return
   }
 
