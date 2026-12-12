@@ -361,7 +361,7 @@
    rail and four controls left, the bar carries `Modified …` at the design
    width (840 px beside an open rail); the date is the first thing to go when
    it really is narrow, and no control ever is. The rail keeps the date. */
-@container abar (max-width: 640px) {
+@container abar (max-width: 780px) {
   .artifact-actions .btn-kbd {
     display: none;
   }
