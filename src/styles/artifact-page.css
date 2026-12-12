@@ -7,10 +7,20 @@
   width: 100%;
   padding: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   /* the same horizontal inset as `.topbar`, so the bar and the page agree with
      the breadcrumb above them */
   --pad: 28px;
+}
+/* The page, as opposed to the rail beside it. The bar is absolute inside this
+   box, so its own container query measures the page and never the page plus a
+   details rail. */
+.artifact-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .artifact-state {
   margin: 34px 28px;
@@ -42,9 +52,6 @@
 .artifact-titles {
   flex: 1;
   min-width: 0;
-}
-.artifact-titles .eyebrow {
-  margin: 0 0 1px;
 }
 .artifact-titles h1 {
   margin: 0;
@@ -300,11 +307,10 @@
   line-height: 1.4;
   color: var(--muted);
 }
-/* The narrow bar's overflow home; task 4's container tier reveals it. */
-.more-wrap {
-  display: none;
-}
-.actions-more {
+/* The narrow bar's overflow home, and the rail's toggle: one 30 px seat, two
+   meanings a person can tell apart by the drawing. */
+.actions-more,
+.artifact-rail-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -318,43 +324,50 @@
   color: var(--ink-2);
   cursor: pointer;
 }
-.actions-more svg {
+.actions-more svg,
+.artifact-rail-toggle svg {
   width: 14px;
   height: 14px;
 }
 
-/* The shipped icon-only recipe (formerly hostage to `@media (max-width: 760px)`,
-   which this window can never satisfy — it floors at 900 px), promoted to the
-   bar's own width. Same treatment, scoped to the three hand-offs so the share
-   button keeps the one label that never goes. */
-@container abar (max-width: 1120px) {
-  .artifact-actions .btn-handoff {
+/* Four controls at their full labels ask for ~380 px of bar, and below this
+   the titles block is what paid for it: the meta line wrapped to two and then
+   three rows and the bar grew past its 56 px. Two verbs go icon-only in the
+   same 30 px seat (`.btn-handoff`'s shipped recipe) — and their `title` and
+   `aria-label` are what carry the name once `font-size: 0` takes the text. The
+   share button keeps `.btn-primary`, so the page keeps its one accent fill. */
+@container abar (max-width: 900px) {
+  .artifact-actions > .btn:not(.btn-primary):not(.btn-ink),
+  .artifact-actions > .share-anchor > .btn-primary {
     width: 30px;
     padding: 0;
     gap: 0;
     justify-content: center;
     font-size: 0;
   }
-  .artifact-actions .btn-handoff svg {
+  .artifact-actions > .btn:not(.btn-primary):not(.btn-ink) svg,
+  .artifact-actions > .share-anchor > .btn-primary svg {
     width: 14px;
     height: 14px;
+  }
+  .artifact-actions > .sep-v {
+    display: none;
   }
   .artifact-actions .btn-kbd {
     display: none;
   }
 }
-/* Below this the actions themselves go: the hand-offs into one menu, and the
-   title keeps its room. `.actions-more` is the home they go to. The child
-   combinator matters — the share popover's own buttons live in this row too. */
+/* The bar, not the window, is what runs out of room. With the hand-offs in the
+   rail and four controls left, the bar carries `Modified …` at the design
+   width (840 px beside an open rail); the date is the first thing to go when
+   it really is narrow, and no control ever is. The rail keeps the date. */
 @container abar (max-width: 780px) {
-  .artifact-actions > .btn:not(.btn-primary),
-  .artifact-actions > .sep-v {
+  .artifact-actions .btn-kbd {
     display: none;
   }
-  .artifact-actions .more-wrap {
-    display: inline-flex;
-  }
-  .artifact-meta span:nth-last-child(-n + 2) {
+  /* the two spans of `· Modified …` */
+  .artifact-meta > span:nth-child(4),
+  .artifact-meta > span:nth-child(5) {
     display: none;
   }
 }
@@ -419,6 +432,11 @@
   align-items: flex-end;
   gap: 8px;
   max-width: min(420px, calc(100vw - 52px));
+}
+/* A fixed element inherits the custom properties of its ancestors, so the page
+   only has to publish the rail's width for the dock to stay out of it. */
+.artifact-detail .annotate-dock {
+  right: calc(26px + var(--rail-w, 0px));
 }
 .annotate-card {
   width: 100%;
@@ -601,6 +619,30 @@
   cursor: crosshair;
 }
 
+/* ── the details rail ─────────────────────────────────────────────────────
+   `thread-metadata.css` is the sheet (the chat's drawer, imported app-wide);
+   only the width is this page's, because 322 px is the chat's answer and the
+   page has a document to keep readable. The rail takes width from the page —
+   the prose box keeps its measure and re-centres. */
+.artifact-detail .tmeta[data-open] {
+  width: var(--rail-w, 0px);
+}
+.artifact-detail .tmeta-inner {
+  width: 268px;
+}
+@media (min-width: 1260px) {
+  .artifact-detail .tmeta-inner {
+    width: 300px;
+  }
+}
+.artifact-railnote {
+  margin: 12px 0 0;
+  padding: 0 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
 /* ── The artifact page as a dialog over the conversation ─────────────── */
 .artifact-dialog {
   position: fixed;
@@ -672,11 +714,6 @@
   border: 0;
   border-radius: 0;
 }
-.artifact-scroll--document .md-bar {
-  flex: none;
-  padding-left: 14px;
-  padding-right: 14px;
-}
 .artifact-scroll--document .md-input {
   flex: 1;
   min-height: 0;
@@ -697,9 +734,19 @@
   padding: 16px 18px;
   overflow: auto;
 }
+/* The measure. Prose reads at ~68 characters; at the 14.5 px reading size
+   (`--fs-body`, inherited from `.md-input`) that is 34em = 493 px. `width:
+   100%` matters: the host is a column flex container, and `margin-inline: auto`
+   alone switches the item off cross-axis stretch, so the box shrinks to its
+   longest line instead of the measure. The scroller keeps the surface around
+   it so a short document leaves no strip. `Source` and a rendered page are not
+   prose and keep the full width they need. */
 .artifact-scroll--document .md-richtext .ProseMirror {
   flex: 1;
   min-height: 0;
+  width: 100%;
+  max-width: 34em;
+  margin-inline: auto;
 }
 .artifact-scroll--document .md-source {
   flex: 1;

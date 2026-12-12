@@ -346,6 +346,14 @@ export default defineConfig({
   base: './',
   plugins: [vue(), localDataPlugin()],
   resolve: {
+    /* One copy of the CodeMirror core. `codemirror` imports `@codemirror/state`
+       statically while `CodeEditor.vue` imports it dynamically, and the bundler
+       emitted a chunk for each — so `EditorState.readOnly` came from a class the
+       extension set had never seen and the editor refused to start
+       ("Unrecognized extension value in extension set … multiple instances of
+       @codemirror/state"). Deduping resolves both specifiers to one module, in
+       the dev pre-bundle and in `dist/`. */
+    dedupe: ['@codemirror/state'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },

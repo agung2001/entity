@@ -27,15 +27,27 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   rows: { type: Number, default: 18 },
   placeholder: { type: String, default: 'Write Markdown…' },
+  /* A host that has a toolbar of its own puts the switch there and asks for no
+     second row: the artifact page draws Editor / Source in its glass bar. */
+  bar: { type: Boolean, default: true },
+  /* Empty means the component keeps its own mode, which is what the two hosts
+     that render this editor inside a page of their own expect. */
+  mode: { type: String, default: '' },
 })
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'update:mode'])
 
 const RichText = defineAsyncComponent(() => import('@/components/MarkdownRichText.vue'))
 const SourceText = defineAsyncComponent(() => import('@/components/CodeEditor.vue'))
 
 /* One mode per document: an artifact is opened to be read, so `Editor` is the one
    that opens. `Source` is a deliberate second click. */
-const mode = ref('editor')
+const innerMode = ref('editor')
+const mode = computed(() => props.mode || innerMode.value)
+
+function setMode(next) {
+  innerMode.value = next
+  emit('update:mode', next)
+}
 
 const words = computed(() => {
   const text = String(props.modelValue || '').trim()
@@ -59,13 +71,13 @@ function update(value) {
     :data-mode="mode"
     :style="{ '--md-floor': floor }"
   >
-    <div class="md-bar">
+    <div v-if="bar" class="md-bar">
       <div class="md-tabs" role="tablist" aria-label="How to open this document">
         <button
           type="button"
           role="tab"
           :aria-selected="mode === 'editor' ? 'true' : 'false'"
-          @click="mode = 'editor'"
+          @click="setMode('editor')"
         >
           Editor
         </button>
@@ -73,7 +85,7 @@ function update(value) {
           type="button"
           role="tab"
           :aria-selected="mode === 'source' ? 'true' : 'false'"
-          @click="mode = 'source'"
+          @click="setMode('source')"
         >
           Source
         </button>

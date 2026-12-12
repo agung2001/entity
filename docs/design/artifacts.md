@@ -89,13 +89,57 @@ the chat header recipe rather than a floating rounded card.
   three text lines and is taller than 56px, so the view measures its **border
   box** into `--abar-h`; the scroll and the media stage reserve that, never a
   hard-coded number.
-- A **Markdown** artifact opens in `MarkdownEditor` (Editor / Source, word count)
-  as the surface itself: `.artifact-scroll--editor` removes the side gutters, the
-  frame and the bottom padding, and the editor flexes to the full width and
-  height under the bar. A short document must not leave a white strip below the
-  editor. Save writes back to the same id through `artifact.writeText` —
-  `saveText` allocates a new name and is only for derived exports. `save` is in
-  the shortcut catalog.
+- A **Markdown** artifact opens in `MarkdownEditor` as the document itself:
+  `.artifact-scroll--document` removes the frame and the bottom padding, and the
+  editor fills the column under the bar. A short document must not leave a white
+  strip below the editor. Save writes back to the same id through
+  `artifact.writeText` — `saveText` allocates a new name and is only for derived
+  exports. `save` is in the shortcut catalog, and the Save button **appears**
+  (`.btn-ink`, with its keycap) only while the draft is dirty: a button that is
+  born `:disabled` and becomes true after one keystroke is furniture, and
+  `.artifact-unsaved` in the meta line already says the state in words.
+- **A document has a measure, and it is the text's, not the surface's.** Markdown
+  prose is set at **34em** — `max-width: 34em; margin-inline: auto` on the
+  editor's `.ProseMirror` host, 34 × 14.5 px = **493 px**, about **68
+  characters** — because the full 1 120 px column set a note across ~150
+  characters, and a paragraph is read by turning the head rather than the eye.
+  The scroller around the column keeps its own padding and the whole width, so a
+  short document still leaves no strip below it. `Source` keeps the full width
+  and its own horizontal scroll: code has long lines and a 493 px column would be
+  a lie. The rail takes width from the page, never from the text — the column
+  re-centres and keeps every pixel.
+- **One toolbar row per page.** The document's `Editor` / `Source` switch is the
+  same `.artifact-mode` control in `.artifact-bar` that a rendered page has
+  always used for `Preview` / `Source`, and this page mounts the editor with
+  `:bar="false"`. The `.md-bar` row it used to draw 44 px under the glass bar was
+  a second toolbar for one decision — and the word count it carried is a
+  `Reading` fact in the rail. The component keeps its own bar for the two hosts
+  that are a field inside a page (`AutomationView`'s prompt, an entity's
+  Instructions), so those pages are untouched.
+- **The details rail is the chat's metadata drawer, reused.** The same
+  `thread-metadata.css` sheet and the same `.tmeta` rows, beside the page instead
+  of beside a transcript — every value is a field `artifact.list` or the read
+  already carries, so there is no second store. It is open by default for a
+  document or a page and **closed for media** (a screenshot is opened to be
+  looked at), closed below 1 040 px, and `Esc` closes it through
+  `useDialogDismiss` — the one stack peels a popover, then a menu, then the rail.
+  Only the width is this page's (300 px, 268 below 1 260 px; the chat keeps its
+  322), and the page publishes it as `--rail-w` so the HTML preview's fixed
+  annotate dock sits inside the page area and never over the rail.
+- **Hand-offs belong in the rail, and a capability the file lacks is absent, not
+  disabled.** `Reveal in Finder` / `Show in folder`, `Open in VS Code`, `Open in
+  browser` and `Copy link` are `Open with` rows gated by `item.capabilities`; the
+  bar's action row is four controls (the mode, Download, `⋯`, Share), and Delete
+  is reachable only through `⋯` with `rchat-menu-danger`, because a red
+  two-click destructive was one control away from the only filled button on the
+  page.
+- **A media artifact's zoom label reports the drawn scale, not the transform.**
+  `zoom` is the factor; the picture is drawn at `max-width/height: 100%`, so a
+  1 200 px poster on a 632 px stage sits at `zoom === 1` and the label used to
+  claim `100%` for a 53% drawing. It prints
+  `getBoundingClientRect().width / img.naturalWidth` (the rect includes the
+  transform) and is re-measured by a `ResizeObserver` on the image, so a window
+  or a rail resize moves the number with the picture.
 - **A document has two surfaces, and both formats name them the same way**: prose
   in an editor, and the file's own text. An HTML artifact shows
   `Preview` (the rendered page) / `Source`; a Markdown document shows
