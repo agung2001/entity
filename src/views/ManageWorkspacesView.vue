@@ -15,6 +15,7 @@ import {
   openRemotePanel,
   remote,
   remoteFor,
+  remotePreviousFor,
 } from '@/stores/remote'
 import {
   exportWorkspace,
@@ -34,6 +35,9 @@ const busy = ref('')
 const confirming = ref('')
 const importing = ref(false)
 const remoteOpen = ref(false)
+/* The local workspace the connect dialog should attach, when it was opened from
+   a card's menu instead of the page's Connect remote button. */
+const connectTarget = ref(null)
 const fileInput = ref(null)
 const query = ref('')
 const view = ref('grid')
@@ -97,8 +101,27 @@ const remoteTitle = (state) => {
   return state.lastSyncAt ? `Synced ${new Date(state.lastSyncAt).toLocaleString()}` : 'Connected'
 }
 
-function openConnect() {
+/* A workspace that was disconnected keeps the server it came from, so the same
+   card and the same local files are what reconnects — not a second clone. */
+const previousTitle = (state) => {
+  if (!state) return ''
+  const when = state.disconnectedAt ? new Date(state.disconnectedAt).toLocaleString() : ''
+  return when
+    ? `Disconnected ${when} — reconnect from this workspace's menu`
+    : `Disconnected — reconnect from this workspace's menu`
+}
+
+function openConnect(record = null) {
+  /* The hero button passes no record (clone a new workspace); a card's menu
+     passes the workspace to attach. A DOM event is not a record. */
+  const id = String(record?.id || '')
+  connectTarget.value = id ? { id, label: String(record.label || id) } : null
   remoteOpen.value = true
+}
+
+function closeConnect() {
+  remoteOpen.value = false
+  connectTarget.value = null
 }
 
 function onConnected(result) {
@@ -368,7 +391,7 @@ async function deleteOne(record) {
         </p>
       </div>
       <div class="wsl-hero-actions">
-        <button v-if="!remote.server" class="btn" type="button" @click="openConnect">
+        <button v-if="!remote.server" class="btn" type="button" @click="openConnect()">
           <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <circle cx="8" cy="8" r="5.4" />
             <path d="M2.6 8h10.8M8 2.6c1.6 1.5 2.4 3.3 2.4 5.4s-.8 3.9-2.4 5.4C6.4 11.9 5.6 10.1 5.6 8S6.4 4.1 8 2.6z" />
@@ -443,6 +466,12 @@ async function deleteOne(record) {
                   :data-tone="remoteTone(remoteFor(record.id))"
                   :title="remoteTitle(remoteFor(record.id))"
                 >remote</span>
+                <span
+                  v-else-if="remotePreviousFor(record.id)"
+                  class="wsl-remote"
+                  data-tone="off"
+                  :title="previousTitle(remotePreviousFor(record.id))"
+                >disconnected</span>
               </h3>
               <p>{{ record.displayPath }}</p>
             </div>
@@ -468,6 +497,14 @@ async function deleteOne(record) {
               <span v-if="remoteFor(record.id)" class="wsl-remote-chip" :data-tone="remoteTone(remoteFor(record.id))">
                 <i></i>{{ remoteTitle(remoteFor(record.id)) }}
               </span>
+              <span
+                v-else-if="remotePreviousFor(record.id)"
+                class="wsl-remote-chip"
+                data-tone="off"
+                :title="previousTitle(remotePreviousFor(record.id))"
+              >
+                <i></i>Disconnected
+              </span>
               <span v-else class="wsl-kt">{{ record.kind }}</span>
               <span>{{ createdLabel(record) }}</span>
             </span>
@@ -483,7 +520,7 @@ async function deleteOne(record) {
         </div>
         <div v-for="record in filtered" :key="record.id" class="wsl-row" :data-active="record.id === workspaces.active ? '1' : '0'">
           <button class="wsl-row-name" type="button" data-sfx="workspace" @click="openOne(record)">
-            <b>{{ record.label }} <span v-if="remoteFor(record.id)" class="wsl-remote" :data-tone="remoteTone(remoteFor(record.id))">remote</span></b><span>{{ record.displayPath }}</span>
+            <b>{{ record.label }} <span v-if="remoteFor(record.id)" class="wsl-remote" :data-tone="remoteTone(remoteFor(record.id))">remote</span><span v-else-if="remotePreviousFor(record.id)" class="wsl-remote" data-tone="off" :title="previousTitle(remotePreviousFor(record.id))">disconnected</span></b><span>{{ record.displayPath }}</span>
           </button>
           <span class="num">{{ record.counts.entities }}</span>
           <span class="num">{{ record.counts.skills }}</span>
@@ -516,7 +553,12 @@ async function deleteOne(record) {
       <span class="r">Copyright by Agung Sundoro</span>
     </p>
 
-    <RemoteConnectDialog :open="remoteOpen" @close="remoteOpen = false" @connected="onConnected" />
+    <RemoteConnectDialog
+      :open="remoteOpen"
+      :attach="connectTarget"
+      @close="closeConnect"
+      @connected="onConnected"
+    />
     <RemoteSyncPanel :workspace="remote.panel" />
 
     <!-- One menu for the whole page, in the body, so no card and no hover lift
@@ -535,7 +577,8 @@ async function deleteOne(record) {
         <button type="button" role="menuitem" data-sfx="workspace" :disabled="Boolean(busy)" @click="run((record) => openOne(record))">{{ menuRecord.id === workspaces.active ? 'Open overview' : 'Open & make active' }}</button>
         <button type="button" role="menuitem" data-sfx="workspace" :disabled="Boolean(busy)" @click="run((record) => settingsOne(record))">Workspace settings</button>
         <button v-if="remoteFor(menuRecord.id)" type="button" role="menuitem" data-sfx="tap" @click="run((record) => openRemotePanel(record.id))">Remote sync…</button>
-        <button v-else-if="!remote.server" type="button" role="menuitem" data-sfx="tap" @click="run(() => openConnect())">Connect to remote…</button>
+        <button v-else-if="remotePreviousFor(menuRecord.id)" type="button" role="menuitem" data-sfx="tap" @click="run((record) => openRemotePanel(record.id))">Reconnect to remote…</button>
+        <button v-else-if="!remote.server" type="button" role="menuitem" data-sfx="tap" @click="run((record) => openConnect(record))">Connect to remote…</button>
         <button type="button" role="menuitem" data-sfx="download" :disabled="Boolean(busy)" @click="run((record) => exportOne(record))">{{ busy === `export:${menuRecord.id}` ? 'Exporting…' : 'Export as one file' }}</button>
         <button class="danger" type="button" role="menuitem" data-sfx="remove" :disabled="Boolean(busy)" @click="deleteFromMenu(menuRecord)">{{ confirming === menuRecord.id ? 'Click again to delete' : 'Delete workspace' }}</button>
       </div>

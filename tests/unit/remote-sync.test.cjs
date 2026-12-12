@@ -898,3 +898,234 @@ test('turning the evaluator off while a pass runs is not undone by that pass', a
     shutdown(server)
   }
 })
+
+/* ── disconnect is revisitable ────────────────────────────────────── */
+
+test('a disconnect keeps the identity, so the same workspace reconnects instead of cloning', async () => {
+  const remote = writeRemoteWorkspace()
+  writeRemoteEntity(remote, 'reviewer', '# reviewer\n\nReview the diff.\n')
+  const { server, url } = await startServer(remote)
+
+  try {
+    const { record } = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+    })
+    const before = workspaces.list().length
+
+    const off = await remoteSync.disconnect({ id: record.id })
+    assert.equal(off.disconnected, true)
+    /* The files stay; the token goes; the identity to reconnect stays. */
+    assert.equal(fs.existsSync(localEntity(record, 'reviewer')), true)
+    assert.equal(fs.existsSync(path.join(record.path, remoteSync.TOKEN_FILE)), false)
+    assert.equal(workspaces.open(record.id).kind, 'local')
+
+    const remembered = remoteSync.status({ id: record.id })
+    assert.equal(remembered.connected, false)
+    assert.equal(remembered.previous, true)
+    assert.equal(remembered.remoteWorkspace, 'team')
+    assert.equal(remembered.auto, false)
+    assert.equal(remembered.counts.approved, 0)
+    assert.ok(remembered.disconnectedAt)
+
+    /* A second disconnect is a no-op rather than a second state write. */
+    assert.equal((await remoteSync.disconnect({ id: record.id })).disconnected, false)
+
+    /* Connecting the same remote workspace again reattaches this record. */
+    const again = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+      remoteWorkspace: 'team',
+    })
+    assert.equal(again.existing, true)
+    assert.equal(again.record.id, record.id)
+    assert.equal(workspaces.list().length, before)
+    assert.equal(workspaces.open(record.id).kind, 'remote')
+
+    const live = remoteSync.status({ id: record.id })
+    assert.equal(live.connected, true)
+    assert.equal(live.previous, false)
+    assert.equal(live.auto, true)
+    assert.equal(live.disconnectedAt, '')
+    assert.equal(fs.existsSync(path.join(record.path, remoteSync.TOKEN_FILE)), true)
+  } finally {
+    server.close()
+  }
+})
+
+test('edits made while disconnected push on reconnect, and remote additions pull', async () => {
+  const remote = writeRemoteWorkspace()
+  writeRemoteEntity(remote, 'plan', '# plan\n\nFirst draft.\n')
+  const { server, url } = await startServer(remote)
+
+  try {
+    const { record } = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+    })
+    await remoteSync.disconnect({ id: record.id })
+
+    /* A disconnected workspace is an ordinary local one: both sides move. */
+    fs.writeFileSync(localEntity(record, 'plan'), '# plan\n\nEdited offline.\n')
+    writeRemoteEntity(remote, 'extra', '# extra\n\nFrom the server.\n')
+
+    const back = await remoteSync.reconnect({ id: record.id, password: 'secret-password' })
+    assert.equal(back.ok, true)
+    assert.match(
+      fs.readFileSync(path.join(remote.path, 'entities', 'plan.md'), 'utf8'),
+      /Edited offline/,
+    )
+    assert.match(fs.readFileSync(localEntity(record, 'extra'), 'utf8'), /From the server/)
+    assert.equal(remoteSync.status({ id: record.id }).connected, true)
+  } finally {
+    server.close()
+  }
+})
+
+test('forget drops the remembered connection and leaves an ordinary local workspace', async () => {
+  const remote = writeRemoteWorkspace()
+  writeRemoteEntity(remote, 'reviewer', '# reviewer\n\nReview the diff.\n')
+  const { server, url } = await startServer(remote)
+
+  try {
+    const { record } = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+    })
+    await remoteSync.disconnect({ id: record.id })
+
+    const gone = remoteSync.forget({ id: record.id })
+    assert.equal(gone.forgotten, true)
+    assert.equal(fs.existsSync(path.join(record.path, remoteSync.STATE_FILE)), false)
+    assert.equal(fs.existsSync(path.join(record.path, remoteSync.TOKEN_FILE)), false)
+    assert.equal(fs.existsSync(localEntity(record, 'reviewer')), true)
+    assert.equal(remoteSync.status({ id: record.id }).connected, false)
+    assert.equal(remoteSync.status({ id: record.id }).previous, undefined)
+    assert.equal(workspaces.open(record.id).kind, 'local')
+    await assert.rejects(remoteSync.sync({ id: record.id }), /not connected/)
+
+    assert.equal(remoteSync.forget({ id: record.id }).forgotten, false)
+  } finally {
+    server.close()
+  }
+})
+
+/* ── attaching an existing local workspace ────────────────────────── */
+
+function seedLocal(record, files) {
+  fs.mkdirSync(path.join(record.path, 'entities'), { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    manifest.writeAtomic(path.join(record.path, 'entities', `${name}.md`), Buffer.from(text))
+  }
+}
+
+test('a local workspace attaches to a remote one in place, without a clone', async () => {
+  const remote = writeRemoteWorkspace()
+  writeRemoteEntity(remote, 'shared', '# shared\n\nSame on both sides.\n')
+  writeRemoteEntity(remote, 'remote-only', '# remote only\n')
+  writeRemoteEntity(remote, 'both', '# both\n\nRemote version.\n')
+  const { server, url } = await startServer(remote)
+
+  try {
+    const local = workspaces.create({ label: 'local-room' })
+    seedLocal(local, {
+      shared: '# shared\n\nSame on both sides.\n',
+      'local-only': '# local only\n',
+      both: '# both\n\nLocal version.\n',
+    })
+    const before = workspaces.list().length
+
+    const result = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+      remoteWorkspace: 'team',
+      attach: local.id,
+    })
+
+    /* Same directory, same id, no second workspace. */
+    assert.equal(result.attached, true)
+    assert.equal(result.record.id, local.id)
+    assert.equal(workspaces.list().length, before)
+    assert.equal(workspaces.open(local.id).kind, 'remote')
+    assert.equal(remoteSync.status({ id: local.id }).connected, true)
+
+    /* One-sided files travel both ways; an identical file stays put. */
+    assert.match(
+      fs.readFileSync(path.join(remote.path, 'entities', 'local-only.md'), 'utf8'),
+      /local only/,
+    )
+    assert.match(
+      fs.readFileSync(path.join(local.path, 'entities', 'remote-only.md'), 'utf8'),
+      /remote only/,
+    )
+    assert.match(
+      fs.readFileSync(path.join(local.path, 'entities', 'shared.md'), 'utf8'),
+      /Same on both sides/,
+    )
+
+    /* A file edited on both sides keeps both copies: the remote one takes the
+       path, the local one is parked under artifacts/conflicts/. */
+    assert.match(
+      fs.readFileSync(path.join(local.path, 'entities', 'both.md'), 'utf8'),
+      /Remote version/,
+    )
+    const parked = path.join(local.path, 'artifacts', 'conflicts')
+    const copies = fs.existsSync(parked)
+      ? fs
+          .readdirSync(parked, { recursive: true })
+          .map(String)
+          .filter((name) => /both\..*\.local\.md$/.test(name))
+      : []
+    assert.ok(copies.length > 0, 'the local copy of the diverged file was not kept')
+    assert.match(fs.readFileSync(path.join(parked, copies[0]), 'utf8'), /Local version/)
+  } finally {
+    server.close()
+  }
+})
+
+test('a remote workspace cannot be attached to two local copies, and a live one is refused', async () => {
+  const remote = writeRemoteWorkspace()
+  const { server, url } = await startServer(remote)
+
+  try {
+    const first = await remoteSync.connect({
+      serverUrl: url,
+      email: 'owner@example.com',
+      password: 'secret-password',
+      remoteWorkspace: 'team',
+    })
+
+    /* The same workspace cannot attach over itself while it is live. */
+    await assert.rejects(
+      remoteSync.connect({
+        serverUrl: url,
+        email: 'owner@example.com',
+        password: 'secret-password',
+        remoteWorkspace: 'team',
+        attach: first.record.id,
+      }),
+      /already connected to a remote server/,
+    )
+
+    /* And no second directory may claim the same remote workspace. */
+    const second = workspaces.create({ label: 'second-room' })
+    await assert.rejects(
+      remoteSync.connect({
+        serverUrl: url,
+        email: 'owner@example.com',
+        password: 'secret-password',
+        remoteWorkspace: 'team',
+        attach: second.id,
+      }),
+      /already connected on this machine/,
+    )
+    assert.equal(fs.existsSync(path.join(second.path, '.remote.json')), false)
+  } finally {
+    server.close()
+  }
+})

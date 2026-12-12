@@ -141,8 +141,13 @@ function readState(record) {
 
 function publicState(record, state) {
   if (!state) return { connected: false, workspace: record.id }
+  /* A disconnected workspace keeps the identity of the server it came from, so
+     the person can reconnect the same local copy instead of cloning a second
+     one. It is not syncing, so `connected` is false and `previous` says why. */
+  const previous = state.status === 'disconnected'
   return {
-    connected: true,
+    connected: !previous,
+    previous,
     workspace: record.id,
     serverUrl: state.serverUrl,
     remoteWorkspace: state.remoteWorkspace,
@@ -154,6 +159,7 @@ function publicState(record, state) {
     status: state.status || 'idle',
     lastError: state.lastError || '',
     lastReason: state.lastReason || '',
+    disconnectedAt: state.disconnectedAt || '',
     summary: state.lastSummary || null,
     blocked: state.blocked || null,
     quarantined: state.quarantined || [],
@@ -1242,6 +1248,23 @@ function findRecord(id) {
   return workspaces.open(id)
 }
 
+/** Write the workspace's own kind without touching the rest of workspace.json. */
+function setWorkspaceKind(record, kind) {
+  const file = path.join(record.path, 'workspace.json')
+  const raw = readJson(file, {}) || {}
+  if (raw.kind === kind) return
+  writeJson(file, { ...raw, schema: 1, id: record.id, kind })
+}
+
+/** State that can sync; a disconnected record must be reconnected first. */
+function liveState(record) {
+  const state = readState(record)
+  if (!state || state.status === 'disconnected') {
+    throw new Error('This workspace is not connected to a remote server.')
+  }
+  return state
+}
+
 function normaliseGuard(value, { validate = false } = {}) {
   if (!value || typeof value !== 'object') return { ...DEFAULT_GUARD }
   const enabled = Boolean(value.enabled)
@@ -1281,7 +1304,16 @@ function normaliseGuard(value, { validate = false } = {}) {
 }
 
 async function connect(
-  { serverUrl, email, password, remoteWorkspace = '', label = '', auto = true, guard: guardConfig } = {},
+  {
+    serverUrl,
+    email,
+    password,
+    remoteWorkspace = '',
+    label = '',
+    auto = true,
+    guard: guardConfig,
+    attach = '',
+  } = {},
   { emit = () => {} } = {},
 ) {
   const baseUrl = normaliseServerUrl(serverUrl)
@@ -1305,6 +1337,73 @@ async function connect(
     throw new Error(`Choose a workspace to connect: ${ids}.`)
   }
 
+  /* Attaching is the card's own "Connect to remote…": this local workspace
+     becomes the synced copy instead of a second directory being cloned beside
+     it. The union is safe because an empty base makes the diff one-sided: an
+     identical file matches, a file only here is pushed, a file only there is
+     pulled, and a file edited on both sides keeps both copies. */
+  if (attach) {
+    const record = findRecord(attach)
+    const existing = readState(record)
+    if (existing && existing.status !== 'disconnected') {
+      throw new Error('This workspace is already connected to a remote server.')
+    }
+    const claimed = list().find(
+      (entry) =>
+        entry.workspace !== record.id &&
+        entry.serverUrl === baseUrl &&
+        entry.remoteWorkspace === String(target.id),
+    )
+    if (claimed) {
+      throw new Error(
+        `That remote workspace is already connected on this machine as "${claimed.label}". Reconnect that copy instead.`,
+      )
+    }
+    const sameRemote =
+      Boolean(existing) &&
+      existing.serverUrl === baseUrl &&
+      existing.remoteWorkspace === String(target.id)
+    const state = {
+      schema: 1,
+      serverUrl: baseUrl,
+      remoteWorkspace: String(target.id),
+      accountEmail: account,
+      label: String(target.label || target.id),
+      connectedAt: nowIso(),
+      lastSyncAt: '',
+      lastRev: '',
+      status: 'idle',
+      lastError: '',
+      lastReason: 'attach',
+      /* A re-attach of the same remote keeps its manifest base, so it stays
+         incremental; a different remote starts from nothing. */
+      base: sameRemote ? existing.base || {} : {},
+      approved: {},
+      lastSummary: null,
+      blocked: null,
+      quarantined: [],
+      pendingConflicts: [],
+      auto,
+      guard: guardConfig
+        ? normaliseGuard(guardConfig, { validate: true })
+        : normaliseGuard(existing?.guard, { validate: false }),
+      intervalMs: intervalMs(),
+    }
+    disconnected.delete(record.id)
+    setWorkspaceKind(record, 'remote')
+    writeToken(record, session.token)
+    writeState(record, state)
+    const result = await sync({ id: record.id, reason: 'attach' }, { emit })
+    const fresh = workspaces.open(record.id)
+    return {
+      record: fresh,
+      state: publicState(fresh, readState(fresh)),
+      result,
+      attached: true,
+      existing: sameRemote,
+    }
+  }
+
   /* Connecting the same remote workspace twice is a reconnect, not a second
      clone: the base manifest is what makes the sync incremental, and losing it
      because the user clicked the button again would be a regression. */
@@ -1316,6 +1415,7 @@ async function connect(
     const record = findRecord(already.workspace)
     const state = readState(record)
     disconnected.delete(record.id)
+    setWorkspaceKind(record, 'remote')
     writeToken(record, session.token)
     writeState(record, {
       ...state,
@@ -1325,6 +1425,8 @@ async function connect(
       label: String(target.label || target.id),
       ...(guardConfig ? { guard: normaliseGuard(guardConfig, { validate: true }) } : {}),
       status: 'idle',
+      auto: true,
+      disconnectedAt: '',
       lastError: '',
     })
     const result = await sync({ id: record.id, reason: 'connect' }, { emit })
@@ -1423,8 +1525,7 @@ async function connect(
 
 async function sync({ id, reason = 'manual' } = {}, { emit = () => {} } = {}) {
   const record = findRecord(id)
-  const state = readState(record)
-  if (!state) throw new Error('This workspace is not connected to a remote server.')
+  const state = liveState(record)
 
   if (running.has(record.id)) return running.get(record.id)
 
@@ -1489,8 +1590,7 @@ async function sync({ id, reason = 'manual' } = {}, { emit = () => {} } = {}) {
 /** Change the second-opinion evaluator without reconnecting. */
 function setGuard({ id, guard: value } = {}) {
   const record = findRecord(id)
-  const state = readState(record)
-  if (!state) throw new Error('This workspace is not connected to a remote server.')
+  const state = liveState(record)
   const next = normaliseGuard(value, { validate: true })
   writeState(record, {
     ...state,
@@ -1509,10 +1609,15 @@ async function reconnect({ id, password } = {}, { emit = () => {} } = {}) {
   if (!password) throw new Error('Enter the password for the remote server.')
   const session = await login(state.serverUrl, state.accountEmail, password)
   disconnected.delete(record.id)
+  setWorkspaceKind(record, 'remote')
   writeToken(record, session.token)
   writeState(record, {
     ...state,
     status: 'idle',
+    /* A reconnect after a disconnect must resume both directions: the poll and
+       `noteLocalChange` both skip a workspace whose auto flag is off. */
+    auto: true,
+    disconnectedAt: '',
     lastError: '',
     lastReason: 'reconnect',
   })
@@ -1538,33 +1643,54 @@ function list() {
     .filter(Boolean)
 }
 
-async function disconnect({ id, forget = true } = {}) {
+async function disconnect({ id } = {}) {
   const record = findRecord(id)
   const state = readState(record)
-  if (!state) return { disconnected: false }
+  if (!state || state.status === 'disconnected') return { disconnected: false }
   disconnected.add(record.id)
   clearToken(record)
-  if (forget) {
-    /* Leave the local files in place: a person disconnecting a shared workspace
-       usually wants to keep what is already checked out. It becomes an ordinary
-       local workspace again, which is also what the card should say. */
-    try {
-      fs.rmSync(statePath(record), { force: true })
-    } catch {
-      /* already gone */
-    }
-    const file = path.join(record.path, 'workspace.json')
-    const raw = readJson(file, {}) || {}
-    writeJson(file, {
-      ...raw,
-      schema: 1,
-      id: record.id,
-      kind: 'local',
-    })
-  } else {
-    writeState(record, { ...state, auto: false, status: 'paused', lastError: '' })
+  /* Keep the identity of the server and the remote workspace, and the manifest
+     base, so reconnecting this same local copy is possible and incremental.
+     The token is gone; approvals are not carried across a disconnect. The local
+     files stay, and the workspace is an ordinary local workspace until it is
+     reconnected: that is what the card should say. */
+  writeState(record, {
+    ...state,
+    auto: false,
+    status: 'disconnected',
+    disconnectedAt: nowIso(),
+    lastError: '',
+    blocked: null,
+    approved: {},
+    quarantined: [],
+    missingSkills: [],
+    mcpDiverged: [],
+    lastSummary: null,
+    guardModelChoices: [],
+    pendingConflicts: [],
+  })
+  setWorkspaceKind(record, 'local')
+  return {
+    disconnected: true,
+    workspace: record.id,
+    state: publicState(record, readState(record)),
   }
-  return { disconnected: true, workspace: record.id }
+}
+
+/** Drop the remembered connection for good; the local files stay. */
+function forget({ id } = {}) {
+  const record = findRecord(id)
+  const state = readState(record)
+  if (!state) return { forgotten: false }
+  disconnected.delete(record.id)
+  clearToken(record)
+  try {
+    fs.rmSync(statePath(record), { force: true })
+  } catch {
+    /* already gone */
+  }
+  setWorkspaceKind(record, 'local')
+  return { forgotten: true, workspace: record.id }
 }
 
 /** Explicit user approval for exact content hashes the guard flagged. */
@@ -1573,8 +1699,7 @@ async function approve({ id, items = [] } = {}) {
   /* An approval applied while a blocked pass is still fetching would be read by
      that pass as "no approval" and block again. Let it settle first. */
   if (running.has(record.id)) await running.get(record.id).catch(() => {})
-  const state = readState(record)
-  if (!state) throw new Error('This workspace is not connected to a remote server.')
+  const state = liveState(record)
   const approved = { ...state.approved }
   for (const item of Array.isArray(items) ? items : []) {
     const rel = manifest.safeRel(item?.path)
@@ -1618,7 +1743,12 @@ function start({ emit = () => {} } = {}) {
   if (interval) return
   const tick = () => {
     for (const entry of list()) {
-      if (entry.auto === false || entry.status === 'blocked' || entry.status === 'unauthorized') {
+      if (
+        entry.auto === false ||
+        entry.status === 'blocked' ||
+        entry.status === 'unauthorized' ||
+        entry.status === 'disconnected'
+      ) {
         continue
       }
       sync({ id: entry.workspace, reason: 'poll' }, { emit }).catch(() => {})
@@ -1650,6 +1780,7 @@ module.exports = {
   status,
   list,
   disconnect,
+  forget,
   approve,
   noteLocalChange,
   start,

@@ -6,9 +6,11 @@ import {
   approveRemote,
   closeRemotePanel,
   disconnectRemote,
+  forgetRemote,
   reconnectRemote,
   remote,
   remoteFor,
+  remotePreviousFor,
   setRemoteGuard,
   syncRemote,
 } from '@/stores/remote'
@@ -25,6 +27,7 @@ const props = defineProps({
 })
 
 const confirming = ref(false)
+const forgetting = ref(false)
 const busy = ref(false)
 const password = ref('')
 const showPassword = ref(false)
@@ -37,7 +40,14 @@ const evalChoices = ref([])
 const installedHarnesses = computed(() => harnesses.items.filter((item) => item.installed))
 const evalModelState = computed(() => harnesses.models[evalHarness.value] || null)
 const evalModels = computed(() => evalModelState.value?.models || [])
-const state = computed(() => remoteFor(props.workspace))
+/** The live connection, if there is one. */
+const live = computed(() => remoteFor(props.workspace))
+/** The connection this workspace had before it was disconnected, if any. */
+const previous = computed(() => remotePreviousFor(props.workspace))
+const state = computed(() => live.value || previous.value)
+/* A disconnected workspace keeps its server, remote id and account so the same
+   local copy reconnects instead of being cloned a second time. */
+const disconnected = computed(() => !live.value && Boolean(previous.value))
 /** Providers pi named when the evaluator stopped a pass (`error.choices`). */
 const syncChoices = computed(() => state.value?.guardModelChoices || [])
 /** True while a pass is running, whoever started it (this panel, or the poll). */
@@ -263,7 +273,27 @@ async function disconnect() {
   }
   busy.value = true
   try {
-    await disconnectRemote(props.workspace, { forget: true })
+    await disconnectRemote(props.workspace)
+    closeRemotePanel()
+  } catch (error) {
+    toast(error?.message || 'The remote connection could not be removed.')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function forget() {
+  if (busy.value) return
+  if (!forgetting.value) {
+    forgetting.value = true
+    setTimeout(() => {
+      forgetting.value = false
+    }, 3000)
+    return
+  }
+  busy.value = true
+  try {
+    await forgetRemote(props.workspace)
     closeRemotePanel()
   } catch (error) {
     toast(error?.message || 'The remote connection could not be removed.')
@@ -295,7 +325,49 @@ async function disconnect() {
     </header>
 
     <div class="mo-body">
-      <template v-if="state">
+      <template v-if="disconnected">
+        <div class="rmt-status" data-tone="off">
+          <span class="rmt-dot"></span>
+          <div>
+            <b>Not syncing</b>
+            <span>
+              Disconnected {{ when(state.disconnectedAt) }} · last sync
+              {{ when(state.lastSyncAt) }} · local files kept
+            </span>
+          </div>
+        </div>
+
+        <p class="rmt-note">
+          Sign in again to resume two-way sync with
+          <span class="mono">{{ state.remoteWorkspace }}</span>. Changes made here while
+          disconnected upload, changes on the server download, and anything edited on
+          both sides is kept in both places rather than overwritten.
+        </p>
+
+        <form class="rmt-reconnect" @submit.prevent="reconnect">
+          <label class="fld">
+            <span class="lbl">Server password</span>
+            <span class="rmt-secret">
+              <input
+                v-model="password"
+                class="acct-input"
+                :type="showPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                placeholder="••••••••"
+                :disabled="busy"
+              />
+              <button class="btn btn-sm" type="button" @click="showPassword = !showPassword">
+                {{ showPassword ? 'Hide' : 'Show' }}
+              </button>
+            </span>
+          </label>
+          <button class="btn btn-ink" type="submit" :disabled="busy || !password">
+            {{ busy ? 'Reconnecting…' : 'Reconnect' }}
+          </button>
+        </form>
+      </template>
+
+      <template v-else-if="state">
         <div class="rmt-status" :data-tone="blocked ? 'danger' : state.status === 'error' || state.status === 'unauthorized' ? 'danger' : 'ok'">
           <span class="rmt-dot"></span>
           <div>
@@ -492,12 +564,26 @@ async function disconnect() {
           </p>
         </section>
       </template>
+
+      <p v-else class="rmt-note">
+        This workspace is not connected to a server. Use its menu on the workspaces page
+        to connect one.
+      </p>
     </div>
 
     <footer class="mo-foot">
       <button class="btn" type="button" :disabled="busy" @click="closeRemotePanel()">Close</button>
       <button
-        v-if="state"
+        v-if="disconnected"
+        class="btn rmt-danger"
+        type="button"
+        :disabled="busy"
+        @click="forget"
+      >
+        {{ forgetting ? 'Click again to forget' : 'Forget connection' }}
+      </button>
+      <button
+        v-if="live"
         class="btn rmt-danger"
         type="button"
         :disabled="busy"
@@ -515,7 +601,7 @@ async function disconnect() {
         {{ busy ? 'Working…' : 'I reviewed it — approve & sync' }}
       </button>
       <button
-        v-if="state"
+        v-if="live"
         class="btn btn-ink"
         type="button"
         :disabled="busy || syncing"

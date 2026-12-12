@@ -27,6 +27,11 @@
   border-color: color-mix(in oklab, var(--danger) 38%, var(--border));
   background: var(--danger-soft);
 }
+.wsl-remote[data-tone='off'] {
+  border-style: dashed;
+  color: var(--muted);
+  background: transparent;
+}
 .wsl-remote[data-tone='busy'] {
   color: var(--accent-ink);
   border-color: color-mix(in oklab, var(--accent) 52%, var(--border));
@@ -54,6 +59,9 @@
 .wsl-remote-chip[data-tone='blocked'] i,
 .wsl-remote-chip[data-tone='error'] i {
   background: var(--danger);
+}
+.wsl-remote-chip[data-tone='off'] i {
+  background: var(--muted);
 }
 .wsl-remote-chip span {
   overflow: hidden;
@@ -278,6 +286,12 @@
 }
 .rmt-status[data-tone='danger'] .rmt-dot {
   background: var(--danger);
+}
+.rmt-status[data-tone='off'] {
+  border-style: dashed;
+}
+.rmt-status[data-tone='off'] .rmt-dot {
+  background: var(--muted);
 }
 .rmt-summary {
   display: flex;

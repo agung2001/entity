@@ -1416,7 +1416,8 @@ function createRpc({
     },
 
     /* remote workspace sync: one connection per workspace, kept in
-       <ws>/.remote.json and <ws>/.remote.token (0600) */
+       <ws>/.remote.json and <ws>/.remote.token (0600). A disconnect keeps the
+       record so the same workspace reconnects; forget removes it. */
     'remote.discover': (args) => remoteSync.discover(args),
     'remote.connect': (args) => remoteSync.connect(args, { emit }),
     'remote.reconnect': (args) => remoteSync.reconnect(args, { emit }),
@@ -1424,6 +1425,7 @@ function createRpc({
     'remote.status': (args) => remoteSync.status(args),
     'remote.list': () => remoteSync.list(),
     'remote.disconnect': (args) => remoteSync.disconnect(args),
+    'remote.forget': (args) => remoteSync.forget(args),
     'remote.approve': (args) => remoteSync.approve(args),
     'remote.setGuard': (args) => remoteSync.setGuard(args),
     'remote.noteLocalChange': ({ id } = {}) => {

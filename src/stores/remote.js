@@ -17,6 +17,8 @@ export const remote = reactive({
   error: '',
   /** workspace id → the public connection state */
   items: {},
+  /** workspace id → a connection this workspace had before disconnecting */
+  previous: {},
   /** workspace id → the findings that stopped the last sync */
   findings: {},
   /** workspace id → what the running pass is doing (phase, done, total, startedAt) */
@@ -39,17 +41,32 @@ function refreshOne(id) {
     refreshTimers.delete(id)
     try {
       const state = await call('remote.status', { id })
-      if (state?.connected) remote.items = { ...remote.items, [id]: state }
-      else {
-        const next = { ...remote.items }
-        delete next[id]
-        remote.items = next
-      }
+      applyState(id, state)
     } catch {
       /* the next manual reload is the fallback */
     }
   }, 120)
   refreshTimers.set(id, timer)
+}
+
+/** Put one workspace's state in the right bucket: live, remembered, or neither. */
+function applyState(id, state) {
+  const key = String(id || '')
+  if (!key) return
+  const items = { ...remote.items }
+  const previous = { ...remote.previous }
+  if (state?.connected) {
+    items[key] = state
+    delete previous[key]
+  } else if (state?.previous) {
+    delete items[key]
+    previous[key] = state
+  } else {
+    delete items[key]
+    delete previous[key]
+  }
+  remote.items = items
+  remote.previous = previous
 }
 
 function summaryLine(result) {
@@ -139,6 +156,11 @@ export function remoteFor(id) {
   return remote.items[String(id || '')] || null
 }
 
+/** What a disconnected workspace used to be connected to, for its reconnect row. */
+export function remotePreviousFor(id) {
+  return remote.previous[String(id || '')] || null
+}
+
 export function isRemote(id) {
   return Boolean(remoteFor(id))
 }
@@ -151,18 +173,24 @@ export async function loadRemote() {
     remote.server = Boolean(mode?.server)
     if (remote.server) {
       remote.items = {}
+      remote.previous = {}
       remote.loaded = true
       return {}
     }
     const list = await call('remote.list')
+    const entries = (Array.isArray(list) ? list : []).filter(Boolean)
     remote.items = Object.fromEntries(
-      (Array.isArray(list) ? list : []).map((entry) => [entry.workspace, entry]),
+      entries.filter((entry) => entry.connected).map((entry) => [entry.workspace, entry]),
+    )
+    remote.previous = Object.fromEntries(
+      entries.filter((entry) => entry.previous).map((entry) => [entry.workspace, entry]),
     )
     remote.loaded = true
     return remote.items
   } catch (error) {
     remote.error = error?.message || 'Remote connections could not be read.'
     remote.items = {}
+    remote.previous = {}
     remote.loaded = true
     return {}
   } finally {
@@ -185,7 +213,7 @@ export async function discoverRemote({ serverUrl, email, password }) {
  * *not* opened automatically: the person is still on the workspace picker and
  * the card appearing there is the confirmation that the pull succeeded.
  */
-export async function connectRemote({ serverUrl, email, password, remoteWorkspace, label, guard }) {
+export async function connectRemote({ serverUrl, email, password, remoteWorkspace, label, guard, workspace }) {
   if (remote.busy) throw new Error('A remote action is already running.')
   remote.busy = 'connect'
   try {
@@ -196,6 +224,9 @@ export async function connectRemote({ serverUrl, email, password, remoteWorkspac
       remoteWorkspace,
       label,
       ...(guard ? { guard } : {}),
+      /* The card's own connect attaches this local workspace instead of cloning
+         a second one beside it. */
+      ...(workspace ? { attach: workspace } : {}),
     })
     await loadWorkspaceList().catch(() => {})
     await loadRemote()
@@ -218,7 +249,7 @@ export async function syncRemote(id) {
   try {
     const result = await call('remote.sync', { id, reason: 'manual' })
     const state = await call('remote.status', { id }).catch(() => null)
-    if (state?.connected) remote.items = { ...remote.items, [id]: state }
+    applyState(id, state)
     if (result?.blocked) remote.findings = { ...remote.findings, [id]: result.findings || [] }
     else if (result?.ok) {
       remote.findings = { ...remote.findings, [id]: [] }
@@ -247,7 +278,7 @@ export async function setRemoteGuard(id, guard) {
   remote.busy = key
   try {
     const state = await call('remote.setGuard', { id, guard })
-    if (state?.connected) remote.items = { ...remote.items, [id]: state }
+    applyState(id, state)
     toast(
       state?.guard?.enabled
         ? `Sync evaluator: ${state.guard.harness}${state.guard.model ? ` · ${state.guard.model}` : ''}`
@@ -259,21 +290,23 @@ export async function setRemoteGuard(id, guard) {
   }
 }
 
-/** Refresh the session token after the server rejected the old one. */
+/** Refresh the session token after the server rejected the old one, or sign in
+ *  again to a workspace that was disconnected. */
 export async function reconnectRemote(id, password) {
   if (remote.busy) throw new Error('A remote action is already running.')
+  const wasDisconnected = Boolean(remote.previous[String(id || '')])
   remote.busy = `reconnect:${id}`
   try {
     const result = await call('remote.reconnect', { id, password })
     const state = await call('remote.status', { id }).catch(() => null)
-    if (state?.connected) remote.items = { ...remote.items, [id]: state }
+    applyState(id, state)
     if (result?.ok) {
       remote.findings = { ...remote.findings, [id]: [] }
-      toast('Remote session refreshed')
+      toast(wasDisconnected ? 'Remote reconnected · sync resumed' : 'Remote session refreshed')
     }
     return result
   } finally {
-    remote.busy = ''
+    if (remote.busy === `reconnect:${id}`) remote.busy = ''
   }
 }
 
@@ -287,7 +320,7 @@ export async function approveRemote(id, findings) {
   try {
     const result = await call('remote.approve', { id, items })
     const state = await call('remote.status', { id }).catch(() => null)
-    if (state?.connected) remote.items = { ...remote.items, [id]: state }
+    applyState(id, state)
     if (result?.ok) {
       remote.findings = { ...remote.findings, [id]: [] }
       toast('Approved content synced')
@@ -298,19 +331,41 @@ export async function approveRemote(id, findings) {
   }
 }
 
-export async function disconnectRemote(id, { forget = true } = {}) {
+/**
+ * Stop syncing but remember which remote this copy belongs to. The local files
+ * stay, so the same card reconnects in place instead of a second clone.
+ */
+export async function disconnectRemote(id) {
   if (remote.busy) throw new Error('A remote action is already running.')
   remote.busy = `disconnect:${id}`
   try {
-    const result = await call('remote.disconnect', { id, forget })
+    const result = await call('remote.disconnect', { id })
     await loadWorkspaceList().catch(() => {})
-    const next = { ...remote.items }
-    delete next[id]
-    remote.items = next
+    if (result?.state) applyState(id, result.state)
+    else await loadRemote().catch(() => {})
     const findings = { ...remote.findings }
     delete findings[id]
     remote.findings = findings
-    toast(forget ? 'Remote disconnected · local files kept' : 'Remote sync paused')
+    toast('Remote disconnected · local files kept')
+    return result
+  } finally {
+    remote.busy = ''
+  }
+}
+
+/** Remove the remembered connection entirely; the local files stay. */
+export async function forgetRemote(id) {
+  if (remote.busy) throw new Error('A remote action is already running.')
+  remote.busy = `forget:${id}`
+  try {
+    const result = await call('remote.forget', { id })
+    await loadWorkspaceList().catch(() => {})
+    if (result?.forgotten) applyState(id, null)
+    else await loadRemote().catch(() => {})
+    const findings = { ...remote.findings }
+    delete findings[id]
+    remote.findings = findings
+    toast('Remote connection removed · local files kept')
     return result
   } finally {
     remote.busy = ''

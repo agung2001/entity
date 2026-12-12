@@ -13,9 +13,15 @@ import { harnesses, loadHarnesses, loadModels } from '@/stores/harnesses'
  * person chooses which one to clone. A single "connect" button would have to
  * guess when an account belongs to more than one workspace, and guessing which
  * team's data to copy is not a decision a form should make silently.
+ *
+ * `attach` turns the same dialog into "connect this workspace": the chosen
+ * remote workspace syncs into the local one instead of a second folder being
+ * cloned beside it.
  */
 const props = defineProps({
   open: { type: Boolean, default: false },
+  /** The local workspace to connect in place — `{ id, label }` — or null. */
+  attach: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'connected'])
 
@@ -44,6 +50,8 @@ useDialogDismiss({
 })
 
 const installedHarnesses = computed(() => harnesses.items.filter((item) => item.installed))
+const attaching = computed(() => Boolean(props.attach?.id))
+const localLabel = computed(() => String(props.attach?.label || props.attach?.id || ''))
 const reviewModelState = computed(() => harnesses.models[reviewHarness.value] || null)
 const reviewModels = computed(() => reviewModelState.value?.models || [])
 
@@ -161,6 +169,7 @@ async function connect() {
       password: password.value,
       remoteWorkspace: target.value.id,
       label: label.value.trim() || target.value.label,
+      ...(attaching.value ? { workspace: props.attach.id } : {}),
       guard: {
         enabled: reviewEnabled.value,
         harness: reviewEnabled.value ? reviewHarness.value : '',
@@ -168,11 +177,9 @@ async function connect() {
       },
     })
     const found = result?.result?.blocked
-    toast(
-      found
-        ? `${result.record.label} connected · sync stopped for review`
-        : `${result.record.label} connected`,
-    )
+    const name = attaching.value ? localLabel.value : result?.record?.label
+    const verb = result?.attached ? (result?.existing ? 'reconnected' : 'attached') : result?.existing ? 'reconnected' : 'connected'
+    toast(found ? `${name} ${verb} · sync stopped for review` : `${name} ${verb}`)
     emit('connected', result)
     emit('close')
   } catch (problem) {
@@ -195,10 +202,15 @@ async function connect() {
   >
     <header class="mo-head">
       <p class="kicker">remote workspace</p>
-      <h2>{{ step === 'credentials' ? 'Connect to a server' : 'Choose a workspace' }}</h2>
+      <h2>{{ step === 'credentials' ? 'Connect to a server' : attaching ? 'Choose the workspace to connect' : 'Choose a workspace' }}</h2>
       <p v-if="step === 'credentials'">
         Sign in with your account on the Entity server. Your password is used once to
         obtain a session token and is never stored.
+      </p>
+      <p v-else-if="attaching">
+        <template v-if="account">{{ account.name || account.email }} · </template>
+        Pick the remote workspace <b>{{ localLabel }}</b> syncs with. No second
+        workspace is created on this machine.
       </p>
       <p v-else>
         <template v-if="account">{{ account.name || account.email }} · </template>
@@ -288,7 +300,7 @@ async function connect() {
           </span>
         </button>
 
-        <label class="fld rmt-label">
+        <label v-if="!attaching" class="fld rmt-label">
           <span class="lbl">Local name</span>
           <input
             v-model="label"
@@ -300,6 +312,17 @@ async function connect() {
           />
           <span class="mnote">The folder name on this machine. The server workspace keeps its own id.</span>
         </label>
+        <p v-else class="mnote rmt-label">
+          This workspace: <b>{{ localLabel }}</b> · its folder and entities stay where they
+          are.
+        </p>
+
+        <p v-if="attaching" class="rmt-note">
+          <b>What the first sync does.</b> Files only here are pushed, files only there
+          are pulled, and a file edited on both sides keeps both copies — the remote one
+          takes the original path, yours is parked under
+          <code class="mono">artifacts/conflicts/</code>.
+        </p>
       </div>
 
       <section class="rmt-eval" aria-label="Sync evaluator">
@@ -371,7 +394,7 @@ async function connect() {
         :disabled="!canConnect"
         @click="connect"
       >
-        {{ remote.busy === 'connect' ? 'Pulling…' : 'Connect & sync' }}
+        {{ remote.busy === 'connect' ? 'Syncing…' : 'Connect & sync' }}
       </button>
     </footer>
   </div>
