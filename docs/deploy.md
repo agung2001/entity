@@ -70,15 +70,12 @@ self-hosted install at the root is unchanged. `scripts/deploy.sh up` starts both
 | path | upstream | |
 | --- | --- | --- |
 | `/` | 1021 | the static site |
-| `/app` | 1020 | strip the prefix: `^/app/?$ → /`, `^/app/(.*)$ → /$1` |
+| `/app` | 1020 | leave the prefix on — the server accepts `/app/…` |
 | `/__entity` | 1020 | SSE — buffering off, HTTP/1.1 |
 | `/api` | 1020 | the desktop client's remote sync |
 
 ```nginx
-location = /app { return 301 /app/; }
-
 location /app/ {
-  rewrite ^/app/(.*)$ /$1 break;
   proxy_pass http://127.0.0.1:1020;
   proxy_set_header Host $host;
   proxy_set_header X-Forwarded-Proto https;
@@ -102,9 +99,9 @@ location / {
 ```
 
 In nginx proxy manager these are custom locations on the one proxy host, forwarded to
-the host's LAN address (the proxy container cannot see `127.0.0.1:1021`):
-`/app` → 1020 with an `^/app/(.*)$ → /$1` rewrite, `/__entity` → 1020 with
-`proxy_buffering off`, `/api` → 1020, and `/` → 1021.
+the host's LAN address (the proxy container cannot see `127.0.0.1:1021`): `/app` →
+1020, `/__entity` → 1020 with `proxy_buffering off`, `/api` → 1020, and `/` → 1021.
+No rewrite: the server strips `/app` itself.
 
 ## Reverse proxy
 

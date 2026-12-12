@@ -332,6 +332,14 @@ async function handle(req, res) {
   setSecurityHeaders(res)
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
 
+  /* The official deploy mounts the renderer and the call table behind `/app`, so
+     the marketing site can own `/`. A proxy may or may not strip that prefix
+     (nginx proxy manager does not), so tolerate both here rather than in the
+     proxy — one config that cannot be got subtly wrong. */
+  if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+    url.pathname = url.pathname.slice(4) || '/'
+  }
+
   try {
     if (url.pathname === '/healthz') {
       sendJson(res, 200, {
