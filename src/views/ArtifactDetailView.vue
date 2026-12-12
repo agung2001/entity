@@ -121,14 +121,6 @@ const scopeHint = computed(() => {
   if (canUnshare.value) return 'It leaves the shelf for everyone and lands on yours. Nothing is deleted.'
   return "Only the file's owner or a workspace owner/admin can move that file back."
 })
-/* At 1 member it is "the other member"; with no roster to read, the sentence
-   names the workspace instead of inventing a number. */
-const shareAudience = computed(() => {
-  const count = members.value.length
-  if (count === 1) return 'the other member'
-  if (count > 1) return `all ${count} members`
-  return `everyone in ${workspaceLabel.value}`
-})
 const stack = computed(() => {
   const mine = myEmail()
   const rows = [...members.value]
@@ -622,7 +614,6 @@ watch(id, boot)
    page. Every value is a field the shelf row or the read already carries, so
    there is no second store to disagree with the file. */
 const escShortcut = shortcutLabel('escape')
-const isMac = isMacPlatform
 const windowWidth = ref(typeof window === 'undefined' ? 1280 : window.innerWidth)
 /* 300 px on a wide page, 268 below it, and nothing when it is closed. The page
    publishes it so a fixed control (the annotate dock) can stay out of its way. */
@@ -916,8 +907,8 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="!shareError">
                   <code>{{ item.name }}</code> moves from your shelf to the workspace shelf, where
-                  {{ shareAudience }} can preview and download it. It is not copied — one file, one
-                  place.
+                  everyone in {{ workspaceLabel }} can preview and download it. It is not copied —
+                  one file, one place.
                 </p>
                 <div v-else class="share-err" role="alert">
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -1237,7 +1228,7 @@ onBeforeUnmount(() => {
                       <path d="M12.6 3.4L7.2 8.8" />
                     </svg>
                   </span>
-                  <span class="tmeta-t"><b>{{ isMac ? 'Reveal in Finder' : 'Show in folder' }}</b></span>
+                  <span class="tmeta-t"><b>{{ isMacPlatform ? 'Reveal in Finder' : 'Show in folder' }}</b></span>
                 </button>
               </div>
               <div v-if="can('editor')" class="tmeta-row">
