@@ -88,6 +88,7 @@ const desktopApp = isDesktopApp()
 /* A media artifact gets a stage, not a thumbnail in a box: the bytes are often
    a screenshot or a screen recording, and reading them is the whole point. */
 const stage = ref(null)
+const mainRef = ref(null)
 const imageRef = ref(null)
 /* The drawn scale, in whole percent. Never the transform factor: see
    `measureScale`. */
@@ -506,10 +507,10 @@ async function loadPreview() {
     if (ask === token) {
       previewData.value = data
       syncDraft(data)
-      /* A document is opened to be read, so its details come with it; a
-         picture is opened to be looked at, and a narrow page has no room for
-         a rail beside a stage. */
-      railOpen.value = data?.kind === 'text' && windowWidth.value >= 1040
+      /* Whether there is room for the rail beside this file is the page's
+         answer, not the window's — `settleRail` reads the measured page. */
+      railDefaults = data?.kind === 'text'
+      settleRail()
     }
   } catch (error) {
     if (ask === token) toast(error?.message || 'The artifact could not be opened.')
@@ -521,6 +522,7 @@ async function loadPreview() {
          while the spinner is still the visible branch. */
       await nextTick()
       watchBar()
+      watchMain()
       /* A data URL can be decoded before `load` is bound: measure once the
          media stage exists, and let `load` and the observer keep it true. */
       measureScale()
@@ -656,6 +658,49 @@ function onResize() {
   windowWidth.value = window.innerWidth
 }
 
+/* The page's own width — the column plus whatever the rail is taking, which is
+   the area the app handed this route. The column alone shrinks exactly when the
+   rail opens, so a rule stated on the column would close the rail on the first
+   paint at a wide window. */
+let pageWidth = 0
+let mainObserver = null
+let railFits = null
+let railDefaults = false
+let railSettled = ''
+
+/* A document comes with its details beside it, a picture does not. The default
+   is applied once per file and from the page's width, so the state the page
+   arrives in and the state a resize leaves it in cannot disagree. */
+function settleRail() {
+  if (!pageWidth || !id.value || railSettled === id.value) return
+  railSettled = id.value
+  railOpen.value = railDefaults && pageWidth >= 1040
+}
+
+function onPageWidth(column) {
+  if (!column) return
+  pageWidth = Math.round(column) + railWidth.value
+  settleRail()
+  const fits = pageWidth >= 1040
+  /* Only a resize that takes the page under 1040 px closes the rail. One a
+     person opened on a narrower page stays open — the toggle is theirs — and
+     nothing here reopens it for them. */
+  if (railFits === true && !fits) railOpen.value = false
+  railFits = fits
+}
+
+function watchMain() {
+  const main = mainRef.value
+  if (!main) return
+  if (typeof ResizeObserver !== 'function') {
+    onPageWidth(main.clientWidth)
+    return
+  }
+  mainObserver?.disconnect()
+  mainObserver = new ResizeObserver((entries) => onPageWidth(entries[0]?.contentRect?.width || 0))
+  mainObserver.observe(main)
+}
+
 /* The words the rail counts: the draft while the page can edit, the read bytes
    otherwise. The same string the editor writes, never a second copy. */
 const railText = computed(() => {
@@ -741,6 +786,8 @@ onBeforeUnmount(() => {
   token += 1
   barObserver?.disconnect()
   barObserver = null
+  mainObserver?.disconnect()
+  mainObserver = null
   imageObserver?.disconnect()
   imageObserver = null
   window.removeEventListener('keydown', onKey)
@@ -766,7 +813,7 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="item">
-      <div class="artifact-main">
+      <div ref="mainRef" class="artifact-main">
         <header ref="barRef" class="artifact-bar">
           <button class="media-back" type="button" aria-label="Back to overview" title="Back" @click="back">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
