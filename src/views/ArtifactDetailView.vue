@@ -88,6 +88,11 @@ const desktopApp = isDesktopApp()
 /* A media artifact gets a stage, not a thumbnail in a box: the bytes are often
    a screenshot or a screen recording, and reading them is the whole point. */
 const stage = ref(null)
+const imageRef = ref(null)
+/* The drawn scale, in whole percent. Never the transform factor: see
+   `measureScale`. */
+const drawnScale = ref(100)
+let imageObserver = null
 const zoom = ref(1)
 const pan = ref({ x: 0, y: 0 })
 const dragging = ref(false)
@@ -358,6 +363,31 @@ function resetView() {
   dragging.value = false
 }
 
+/* `zoom` is the transform factor, and the factor is not the picture: a 1200 px
+   poster is drawn at 932 px with `zoom` at 1, so a label that prints the
+   transform claims 100% for a 78% drawing. Measure what is on screen — the
+   client rect includes the transform — and measure it again when the stage,
+   the window or the rail changes the fit. */
+function measureScale() {
+  const image = imageRef.value
+  const natural = image?.naturalWidth || 0
+  if (!image || !natural) return
+  const width = image.getBoundingClientRect().width
+  if (width > 0) drawnScale.value = Math.round((width / natural) * 100)
+}
+/* The label is right on the first frame the picture exists: `@load` on the
+   image is the moment `naturalWidth` answers, and the observer covers every
+   later resize. A transform change is not a layout change, so `zoom` is
+   watched separately. */
+watch(zoom, () => nextTick(measureScale))
+watch(imageRef, (image) => {
+  imageObserver?.disconnect()
+  imageObserver = null
+  if (!image || typeof ResizeObserver !== 'function') return
+  imageObserver = new ResizeObserver(() => measureScale())
+  imageObserver.observe(image)
+})
+
 function zoomBy(factor, clientX = null, clientY = null) {
   if (mediaKind.value !== 'image') return
   const next = clampZoom(zoom.value * factor)
@@ -491,6 +521,9 @@ async function loadPreview() {
          while the spinner is still the visible branch. */
       await nextTick()
       watchBar()
+      /* A data URL can be decoded before `load` is bound: measure once the
+         media stage exists, and let `load` and the observer keep it true. */
+      measureScale()
     }
   }
 }
@@ -706,6 +739,8 @@ onBeforeUnmount(() => {
   token += 1
   barObserver?.disconnect()
   barObserver = null
+  imageObserver?.disconnect()
+  imageObserver = null
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('resize', onResize)
   document.removeEventListener('click', onDocumentClick)

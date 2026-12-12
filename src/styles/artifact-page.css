@@ -331,9 +331,10 @@
 }
 
 /* The bar, not the window, is what runs out of room. With the hand-offs in the
-   rail there is nothing left to give up but the date, so a tier shortens the
-   meta line and never a control. */
-@container abar (max-width: 1120px) {
+   rail and four controls left, the bar carries `Modified …` at the design
+   width (840 px beside an open rail); the date is the first thing to go when
+   it really is narrow, and no control ever is. */
+@container abar (max-width: 640px) {
   .artifact-actions .btn-kbd {
     display: none;
   }
@@ -706,13 +707,17 @@
   padding: 16px 18px;
   overflow: auto;
 }
-/* The measure. Prose reads at ~68 characters; at the 14.5 px reading size that
-   is 34em = 493 px, and the scroller keeps the surface around it so a short
-   document leaves no strip. `Source` and a rendered page are not prose and
-   keep the full width they need. */
+/* The measure. Prose reads at ~68 characters; at the 14.5 px reading size
+   (`--fs-body`, inherited from `.md-input`) that is 34em = 493 px. `width:
+   100%` matters: the host is a column flex container, and `margin-inline: auto`
+   alone switches the item off cross-axis stretch, so the box shrinks to its
+   longest line instead of the measure. The scroller keeps the surface around
+   it so a short document leaves no strip. `Source` and a rendered page are not
+   prose and keep the full width they need. */
 .artifact-scroll--document .md-richtext .ProseMirror {
   flex: 1;
   min-height: 0;
+  width: 100%;
   max-width: 34em;
   margin-inline: auto;
 }
