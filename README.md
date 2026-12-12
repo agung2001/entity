@@ -284,13 +284,15 @@ lives beside it, of which a page only ever learns the last four characters. **Ev
 connector's page reads before you install it**: the pitch, the mention it answers and
 where its credential would live.
 
-Entity ships twenty: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
-`youtube`, `youtube-studio`, `x`, `habitify`, `threads`, `fitbit`, `lynk`), four MCP
-servers (`youtrack`, `maka`, `open-design`, `chrome-devtools`), three CLI rows (`orca`,
+Entity ships twenty-two: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
+`youtube`, `youtube-studio`, `x`, `habitify`, `threads`, `fitbit`, `lynk`), six MCP
+servers (`youtrack`, `maka`, `open-design`, `thesvg`, `inspo`, `chrome-devtools`), three CLI rows (`orca`,
 `github`, `tailscale`), two services with one pasted key (`clockify`, `pexels`) and
 `arxiv`. Two rows answer no `@` form on purpose — Tailscale authenticates nothing and
 reads this machine's daemon, and Chrome DevTools drives the Chrome this machine already
-has open. Feeds are not connectors either: a URL has no credential, so a source lives in
+has open. Two more ship a server Entity does not host at all: `thesvg` and `inspo` are
+public MCP servers with no credential, so installing one writes an `npx` line and asks
+for nothing. Feeds are not connectors either: a URL has no credential, so a source lives in
 [News](docs/news.md).
 
 <p>
@@ -307,15 +309,18 @@ has open. Feeds are not connectors either: a URL has no credential, so a source 
   <a href="https://www.pexels.com"><kbd><img src="docs/assets/connectors/pexels.svg" alt="" width="16" valign="middle" /> Pexels · <code>@pexels:</code></kbd></a> &nbsp;
   <a href="https://habitify.me"><kbd><img src="docs/assets/connectors/habitify.svg" alt="" width="16" valign="middle" /> Habitify · <code>@habitify:</code></kbd></a> &nbsp;
   <a href="https://open-design.ai/"><kbd><img src="docs/assets/connectors/open-design.svg" alt="" width="16" valign="middle" /> Open Design · <code>@opendesign:</code></kbd></a> &nbsp;
+  <a href="https://thesvg.org"><kbd><img src="docs/assets/connectors/thesvg.svg" alt="" width="16" valign="middle" /> theSVG · <code>@thesvg:</code></kbd></a> &nbsp;
+  <a href="https://inspomcp.dev"><kbd><img src="docs/assets/connectors/inspo.svg" alt="" width="16" valign="middle" /> Inspo · <code>@inspo:</code></kbd></a> &nbsp;
   <a href="https://tailscale.com"><kbd><img src="docs/assets/connectors/tailscale.svg" alt="" width="16" valign="middle" /> Tailscale · no <code>@</code> form</kbd></a> &nbsp;
   <a href="https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session"><kbd><img src="docs/assets/connectors/chrome-devtools.svg" alt="" width="16" valign="middle" /> Chrome DevTools · no <code>@</code> form</kbd></a>
 </p>
 
 Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `threads`,
-`lynk` and `arxiv`. Sixteen of the twenty have a page of their own —
+`lynk` and `arxiv`. Eighteen of the twenty-two have a page of their own —
 [Orca](docs/connectors/orca.md), [GitHub](docs/connectors/github.md),
 [YouTrack](docs/connectors/youtrack.md), [Maka](docs/connectors/maka.md),
-[Open Design](docs/connectors/open-design.md), [Gmail](docs/connectors/gmail.md),
+[Open Design](docs/connectors/open-design.md), [theSVG](docs/connectors/thesvg.md),
+[Inspo](docs/connectors/inspo.md), [Gmail](docs/connectors/gmail.md),
 [Drive](docs/connectors/google-drive.md), [YouTube](docs/connectors/youtube.md),
 [YouTube Studio](docs/connectors/youtube-studio.md),
 [Habitify](docs/connectors/habitify.md), [Clockify](docs/connectors/clockify.md),
@@ -333,7 +338,7 @@ reaches and the mention it answers.
 | **Run a small content studio** | one workspace, an entity per role (brand writer, editor, researcher), shared Notion and Slack servers, skills for voice and structure — a launch campaign produced end to end |
 | **Follow a beat without an account** | a few feeds in News, shared by the whole room: General for headlines, Trends for what is being searched, one trend page for the stories behind a figure |
 | **Review numbers every week** | an entity with `dir:` pointing at the finance folder and a budget skill; answers land as artifacts on the shelf with the chart inline |
-| **Keep research you can cite** | `@maka:` pulls notes from your vault, `@opendesign:` reads the workspace's design files, `@arxiv:` resolves a paper, and the links drawer collects every reference the thread touched |
+| **Keep research you can cite** | `@maka:` pulls notes from your vault, `@opendesign:` reads the workspace's design files, `@thesvg:` hands the turn a mark's own `.svg`, `@inspo:` brings back real pages with their palettes, `@arxiv:` resolves a paper, and the links drawer collects every reference the thread touched |
 | **Give a coding agent a home** | one entity per repo with `dir:` and its own skill set, `@file:` mention for files, a terminal in the same folder, spend per repo in the charts |
 | **Share assistants with a team** | connect a workspace to a server, members sign in as themselves, MCP servers and skills travel with the workspace, and the guard scans everything before it is written |
 | **Keep a shelf without hoarding** | saves land personal, one click shares a file with the room, and two clocks archive then delete by last opened — while a live thread keeps the files it still names |
