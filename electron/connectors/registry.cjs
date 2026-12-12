@@ -52,6 +52,10 @@ const FOLDERS = [
   'habitify',
   'fitbit',
   'open-design',
+  /* Two credentialless MCP servers a design turn reads from: a mark and a
+     reference. No account, no key, one `npx` line each. */
+  'thesvg',
+  'inspo',
   'pexels',
   /* The fourth kind: it reads a local daemon instead of a remote service, so it
      authenticates nothing, offers no mention and answers no dashboard tab — but it
