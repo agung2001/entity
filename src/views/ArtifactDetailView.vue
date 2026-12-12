@@ -75,6 +75,9 @@ const shareAct = ref(null)
 const scopeOpen = ref(false)
 const confirmingBack = ref(false)
 const moreOpen = ref(false)
+/* The details rail: a surface of its own, toggled from the bar and closed by
+   Escape. It opens by default for a document — see `loadPreview`. */
+const railOpen = ref(false)
 /* The roster is read from the workspace record when a popover needs it — the
    confirm says how many people will see the file, and the menu needs the
    caller's role. The server decides both for real; this only labels them. */
@@ -674,7 +677,6 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <div class="artifact-titles">
-          <p class="eyebrow">Artifact · {{ hub.workspaceLabel || hub.workspace }} · {{ shared ? 'Shared' : 'Personal' }}</p>
           <h1 :title="item.id">{{ item.name }}</h1>
           <p class="artifact-meta">
             <span>{{ item.mime || item.ext || 'file' }}</span>
@@ -682,12 +684,92 @@ onBeforeUnmount(() => {
             <span>{{ sizeLabel(item.size) }}</span>
             <span aria-hidden="true">·</span>
             <span>Modified {{ when(item.modifiedAt) }}</span>
+            <!-- The scope as a word, not a colour: the eyebrow that said it a
+                 third time is gone. -->
+            <span class="tmeta-badge">{{ shared ? 'shared' : 'personal' }}</span>
             <span v-if="canEditText && dirty" class="artifact-unsaved">Unsaved changes</span>
           </p>
         </div>
         <div class="artifact-actions">
-          <!-- The page's only accent fill, and the state that replaces it in the
-               same slot. Everything below the hairline is the shipped row. -->
+          <div v-if="isHtml" class="artifact-mode" role="group" aria-label="How to show this file">
+            <button
+              type="button"
+              :aria-pressed="mode === 'preview'"
+              :class="{ on: mode === 'preview' }"
+              @click="mode = 'preview'"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              :aria-pressed="mode === 'source'"
+              :class="{ on: mode === 'source' }"
+              @click="mode = 'source'"
+            >
+              Source
+            </button>
+          </div>
+          <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
+            </svg>
+            {{ busy === 'download' ? 'Preparing…' : 'Download' }}
+          </button>
+          <!-- Only the two verbs that are not file verbs live here: every
+               hand-off has one home, the rail. -->
+          <div class="more-wrap">
+            <button
+              class="actions-more"
+              type="button"
+              title="More actions"
+              aria-label="More actions"
+              aria-haspopup="menu"
+              :aria-expanded="moreOpen ? 'true' : 'false'"
+              @click="toggleMore"
+            >
+              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="3.4" cy="8" r="1.2" />
+                <circle cx="8" cy="8" r="1.2" />
+                <circle cx="12.6" cy="8" r="1.2" />
+              </svg>
+            </button>
+            <div v-if="moreOpen" class="scope-menu scope-menu--more" role="menu" aria-label="Artifact actions">
+              <button class="rchat-menu-item" type="button" role="menuitem" @click="moreOpen = false; copyLink()">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                  <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
+                  <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
+                </svg>
+                Copy link
+              </button>
+              <button
+                v-if="isMine"
+                class="rchat-menu-item rchat-menu-danger"
+                type="button"
+                role="menuitem"
+                :class="{ confirming: confirming === item.id }"
+                :disabled="Boolean(busy)"
+                @click="remove"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <path d="M3 4.6h10M6.4 4.6V3h3.2v1.6M4.4 4.6l.6 8.4h6l.6-8.4M6.8 7v4M9.2 7v4" />
+                </svg>
+                {{ confirming === item.id ? 'Confirm delete' : 'Delete' }}
+              </button>
+            </div>
+          </div>
+          <!-- A save appears when there is something to save: a button that is
+               born disabled is furniture. -->
+          <button
+            v-if="dirty || saving"
+            class="btn btn-sm btn-ink"
+            type="button"
+            title="Save the document"
+            @click="save"
+          >
+            {{ saving ? 'Saving…' : 'Save' }}
+            <kbd v-if="!saving" class="btn-kbd">{{ saveShortcut }}</kbd>
+          </button>
+          <span class="sep-v" aria-hidden="true"></span>
           <div ref="shareControl" class="share-anchor">
             <button
               v-if="!shared"
@@ -792,102 +874,6 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-          <span class="sep-v" aria-hidden="true"></span>
-
-          <div v-if="isHtml" class="artifact-mode" role="group" aria-label="How to show this file">
-            <button
-              type="button"
-              :aria-pressed="mode === 'preview'"
-              :class="{ on: mode === 'preview' }"
-              @click="mode = 'preview'"
-            >
-              Preview
-            </button>
-            <button
-              type="button"
-              :aria-pressed="mode === 'source'"
-              :class="{ on: mode === 'source' }"
-              @click="mode = 'source'"
-            >
-              Source
-            </button>
-          </div>
-          <button
-            v-if="canEditText"
-            class="btn btn-sm"
-            :class="dirty || saving ? 'btn-ink' : 'btn-ghost'"
-            type="button"
-            :disabled="!dirty || saving"
-            :title="dirty ? `Save the document (${saveShortcut})` : 'No unsaved changes'"
-            @click="save"
-          >
-            {{ saving ? 'Saving…' : dirty ? 'Save' : 'Saved' }}
-            <kbd v-if="dirty && !saving" class="btn-kbd">{{ saveShortcut }}</kbd>
-          </button>
-          <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
-            </svg>
-            {{ busy === 'download' ? 'Preparing…' : 'Download' }}
-          </button>
-          <button
-            class="btn btn-sm btn-handoff"
-            type="button"
-            :disabled="Boolean(busy)"
-            title="Reveal"
-            aria-label="Reveal"
-            @click="reveal"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M1.8 4.2h4l1.4 1.6h7v6.6H1.8z" />
-              <path d="M1.8 5.8v-2h4" />
-            </svg>
-            {{ busy === 'reveal' ? 'Revealing…' : 'Reveal' }}
-          </button>
-          <button
-            v-if="can('editor')"
-            class="btn btn-sm btn-handoff"
-            type="button"
-            :disabled="Boolean(busy)"
-            title="Open in VS Code"
-            aria-label="Open in VS Code"
-            @click="openWith('editor')"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M5.6 4.4L2.6 8l3 3.6M10.4 4.4l3 3.6-3 3.6" />
-            </svg>
-            {{ busy === 'editor' ? 'Opening…' : 'VS Code' }}
-          </button>
-          <button
-            v-if="can('browser')"
-            class="btn btn-sm btn-handoff"
-            type="button"
-            :disabled="Boolean(busy)"
-            title="Open in the browser"
-            aria-label="Open in the browser"
-            @click="openWith('browser')"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <circle cx="8" cy="8" r="6" />
-              <path d="M2 8h12M8 2c1.8 1.7 2.8 3.7 2.8 6S9.8 12.3 8 14c-1.8-1.7-2.8-3.7-2.8-6S6.2 3.7 8 2z" />
-            </svg>
-            {{ busy === 'browser' ? 'Opening…' : 'Browser' }}
-          </button>
-          <!-- Delete is absent, not disabled, on a file you did not put there:
-               a control you can never use is noise. -->
-          <button
-            v-if="isMine"
-            class="btn btn-sm ws-danger"
-            type="button"
-            :class="{ confirming: confirming === item.id }"
-            :disabled="Boolean(busy)"
-            @click="remove"
-          >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M3 4.6h10M6.4 4.6V3h3.2v1.6M4.4 4.6l.6 8.4h6l.6-8.4M6.8 7v4M9.2 7v4" />
-            </svg>
-            {{ confirming === item.id ? 'Confirm delete' : 'Delete' }}
-          </button>
           <!-- In a dialog the page needs its own way out, and it belongs in the
                row like every other control: same 28 px seat, same hover, no
                floating chip with a shadow over the page. -->
@@ -903,96 +889,23 @@ onBeforeUnmount(() => {
               <path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2" />
             </svg>
           </button>
-          <!-- The narrow bar's home for the actions it gives up. Same menu
-               grammar as the shared state, so nothing here is a new pattern. -->
-          <div class="more-wrap">
-            <button
-              class="actions-more"
-              type="button"
-              title="More actions"
-              aria-label="More actions"
-              aria-haspopup="menu"
-              :aria-expanded="moreOpen ? 'true' : 'false'"
-              @click="toggleMore"
-            >
-              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <circle cx="3.4" cy="8" r="1.2" />
-                <circle cx="8" cy="8" r="1.2" />
-                <circle cx="12.6" cy="8" r="1.2" />
-              </svg>
-            </button>
-            <div v-if="moreOpen" class="scope-menu scope-menu--more" role="menu" aria-label="Artifact actions">
-              <button
-                v-if="canEditText && dirty"
-                class="rchat-menu-item"
-                type="button"
-                role="menuitem"
-                :disabled="saving || Boolean(busy)"
-                @click="moreOpen = false; save()"
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M3 3h8.2L13 4.8V13H3z" />
-                  <path d="M5.4 3v3.2h5V3M5.4 13v-3.6h5.2V13" />
-                </svg>
-                {{ saving ? 'Saving…' : 'Save' }}
-              </button>
-              <button class="rchat-menu-item" type="button" role="menuitem" :disabled="Boolean(busy)" @click="moreOpen = false; reveal()">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M1.8 4.2h4l1.4 1.6h7v6.6H1.8z" />
-                  <path d="M1.8 5.8v-2h4" />
-                </svg>
-                Reveal
-              </button>
-              <button
-                v-if="can('editor')"
-                class="rchat-menu-item"
-                type="button"
-                role="menuitem"
-                :disabled="Boolean(busy)"
-                @click="moreOpen = false; openWith('editor')"
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M5.6 4.4L2.6 8l3 3.6M10.4 4.4l3 3.6-3 3.6" />
-                </svg>
-                VS Code
-              </button>
-              <button
-                v-if="can('browser')"
-                class="rchat-menu-item"
-                type="button"
-                role="menuitem"
-                :disabled="Boolean(busy)"
-                @click="moreOpen = false; openWith('browser')"
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6" />
-                  <path d="M2 8h12M8 2c1.8 1.7 2.8 3.7 2.8 6S9.8 12.3 8 14c-1.8-1.7-2.8-3.7-2.8-6S6.2 3.7 8 2z" />
-                </svg>
-                Browser
-              </button>
-              <button class="rchat-menu-item" type="button" role="menuitem" :disabled="Boolean(busy)" @click="moreOpen = false; download()">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
-                </svg>
-                Download
-              </button>
-              <button
-                v-if="isMine"
-                class="rchat-menu-item rchat-menu-danger"
-                type="button"
-                role="menuitem"
-                :class="{ confirming: confirming === item.id }"
-                :disabled="Boolean(busy)"
-                @click="remove"
-              >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M3 4.6h10M6.4 4.6V3h3.2v1.6M4.4 4.6l.6 8.4h6l.6-8.4M6.8 7v4M9.2 7v4" />
-                </svg>
-                {{ confirming === item.id ? 'Confirm delete' : 'Delete' }}
-              </button>
-            </div>
-          </div>
         </div>
+        <!-- Its own row-mate, outside `.artifact-actions` so that row holds the
+             four verbs of the file and nothing else. -->
+        <button
+          class="actions-more artifact-rail-toggle"
+          type="button"
+          title="File details"
+          aria-label="File details"
+          :aria-expanded="railOpen"
+          aria-controls="artifact-rail"
+          @click="railOpen = !railOpen"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
+            <path d="M9.8 3.2v9.6" />
+          </svg>
+        </button>
       </header>
 
       <div

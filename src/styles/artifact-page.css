@@ -43,9 +43,6 @@
   flex: 1;
   min-width: 0;
 }
-.artifact-titles .eyebrow {
-  margin: 0 0 1px;
-}
 .artifact-titles h1 {
   margin: 0;
   font-family: var(--font);
@@ -300,11 +297,10 @@
   line-height: 1.4;
   color: var(--muted);
 }
-/* The narrow bar's overflow home; task 4's container tier reveals it. */
-.more-wrap {
-  display: none;
-}
-.actions-more {
+/* The narrow bar's overflow home, and the rail's toggle: one 30 px seat, two
+   meanings a person can tell apart by the drawing. */
+.actions-more,
+.artifact-rail-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -318,43 +314,22 @@
   color: var(--ink-2);
   cursor: pointer;
 }
-.actions-more svg {
+.actions-more svg,
+.artifact-rail-toggle svg {
   width: 14px;
   height: 14px;
 }
 
-/* The shipped icon-only recipe (formerly hostage to `@media (max-width: 760px)`,
-   which this window can never satisfy — it floors at 900 px), promoted to the
-   bar's own width. Same treatment, scoped to the three hand-offs so the share
-   button keeps the one label that never goes. */
+/* The bar, not the window, is what runs out of room. With the hand-offs in the
+   rail there is nothing left to give up but the date, so a tier shortens the
+   meta line and never a control. */
 @container abar (max-width: 1120px) {
-  .artifact-actions .btn-handoff {
-    width: 30px;
-    padding: 0;
-    gap: 0;
-    justify-content: center;
-    font-size: 0;
-  }
-  .artifact-actions .btn-handoff svg {
-    width: 14px;
-    height: 14px;
-  }
   .artifact-actions .btn-kbd {
     display: none;
   }
-}
-/* Below this the actions themselves go: the hand-offs into one menu, and the
-   title keeps its room. `.actions-more` is the home they go to. The child
-   combinator matters — the share popover's own buttons live in this row too. */
-@container abar (max-width: 780px) {
-  .artifact-actions > .btn:not(.btn-primary),
-  .artifact-actions > .sep-v {
-    display: none;
-  }
-  .artifact-actions .more-wrap {
-    display: inline-flex;
-  }
-  .artifact-meta span:nth-last-child(-n + 2) {
+  /* the two spans of `· Modified …` */
+  .artifact-meta > span:nth-child(4),
+  .artifact-meta > span:nth-child(5) {
     display: none;
   }
 }
