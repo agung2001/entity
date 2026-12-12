@@ -279,8 +279,10 @@ test('a review loop already on this machine keeps this one off, and says why', a
   const panel = await loop.status({ workspace, automation: 'aut_store1' })
   assert.match(panel.blocked, /orca-board at local-board\.test has its review loop on/)
   const ready = await loop.readiness({ workspace, automation: 'aut_store1' })
-  assert.deepEqual(ready.rows.map((row) => [row.id, row.ok]), [['github', true], ['loop', false]])
-  assert.match(ready.rows[0].detail, /^as avery-bot · can label and comment on acme\/storefront$/)
+  /* no Local repository picked: said first, since reviews then run without Orca or the .env (ENTITY-112) */
+  assert.deepEqual(ready.rows.map((row) => [row.id, row.ok]), [['checkout', false], ['github', true], ['loop', false]])
+  assert.match(ready.rows[0].detail, /pick the Orca repository of this project/)
+  assert.match(ready.rows[1].detail, /^as avery-bot · can label and comment on acme\/storefront$/)
 })
 
 test('the panel lists this automation’s PRs with their stage and round; actions act on one PR', async (t) => {

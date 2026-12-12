@@ -43,11 +43,17 @@ function run(args) {
       '@github: is switched off. Turn the GitHub CLI connector on in Connectors, then try again.',
     )
   }
+  /* the login Entity works as, when one is named (ENTITY-112) — a refusal names it */
+  const extra = require('./account.cjs').env()
   return new Promise((resolve, reject) => {
     execFile(
       githubBinary(),
       args,
-      { timeout: GH_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 },
+      {
+        timeout: GH_TIMEOUT_MS,
+        maxBuffer: 8 * 1024 * 1024,
+        ...(Object.keys(extra).length ? { env: { ...process.env, ...extra } } : {}),
+      },
       (error, stdout) => {
         if (error) {
           const message = String(error?.message || error).slice(0, 200)

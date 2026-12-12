@@ -721,8 +721,24 @@ function createRpc({
       return { rows: [...server.rows, ...review.rows] }
     },
     'automations.reviewLoop': (args) => reviewLoop.status(args),
+    /* Local repository choices: the repositories registered in Orca, and whether it
+       runs — review worktrees are Orca worktrees of the one picked (ENTITY-112). */
+    'automations.orcaRepos': () => require('./review-orca.cjs').createOrcaCli().projects(),
     'automations.reviewLoopSet': automationCall('automations.reviewLoopSet', (args) => reviewLoop.set(args)),
     'automations.reviewAct': automationCall('automations.reviewAct', (args) => reviewLoop.act(args)),
+    /* Open a PR's review worktree in VS Code, to test the same head by hand
+       (ENTITY-112). Only a worktree Entity made; the path never comes from the page. */
+    'automations.reviewOpen': automationCall('automations.reviewOpen', async (args = {}) => {
+      const dir = reviewLoop.openable(args)
+      if (args.action === 'folder') {
+        if (!openPath) throw new Error('This build cannot open a folder.')
+        await openPath(dir)
+        return { path: dir, opened: 'folder' }
+      }
+      if (!openInEditor) throw new Error('This build cannot open an editor.')
+      await openInEditor(dir)
+      return { path: dir, opened: 'editor' }
+    }),
     'automations.dispatch': automationCall('automations.dispatch', (args) => dispatcher.dispatch(args)),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
     /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which

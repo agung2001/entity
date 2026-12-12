@@ -1197,8 +1197,11 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             @changed="onAccountsChanged"
           />
           <!-- A `cli` row's accounts are the CLI's own sign-ins: read from `gh auth
-               status`, never written here, and never a token field. -->
-          <ConnectorGithubAccounts v-else-if="isGithubCli && !notInstalled" />
+               status`, never written here, and never a token field. Shown installed
+               or not, like the binary card: the logins are a machine fact, and the
+               login Entity works as (ENTITY-112) is picked here even in a workspace
+               that never installed the connector. -->
+          <ConnectorGithubAccounts v-else-if="isGithubCli" />
 
           <!-- Lynk.id has no mention, by design: it is a report, not a lookup. The
                card says so rather than drawing an empty syntax row, which is how a

@@ -27,8 +27,9 @@ import { computed, reactive, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { defaultPick, dispatchGaps, PRIORITIES, PRIORITY_WORDS } from '@/lib/dispatch'
-import { detectDispatch, dispatchReadiness, entityChoices, updateAutomation } from '@/stores/automations'
+import { detectDispatch, dispatchReadiness, entityChoices, orcaRepos, updateAutomation } from '@/stores/automations'
 import { hub } from '@/stores/hub'
+import { github, readLogins, useForEntity } from '@/connectors/github/useGithub'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -40,6 +41,41 @@ const emit = defineEmits(['close', 'saved'])
 const busy = ref(false)
 const failure = ref('')
 const detection = ref(null)
+/*
+ * Local repository (ENTITY-112): a repository registered in Orca whose origin is the
+ * GitHub repository above. Review worktrees are Orca worktrees of it, made and removed
+ * through the Orca app, so the list is Orca's own and a stopped Orca is said here.
+ */
+const orca = ref(null)
+const orcaReading = ref(false)
+async function readOrca() {
+  if (orcaReading.value) return
+  orcaReading.value = true
+  try {
+    orca.value = await orcaRepos()
+  } catch (problem) {
+    orca.value = { running: false, detail: problem?.message || 'Orca could not be asked.', repos: [] }
+  } finally {
+    orcaReading.value = false
+  }
+  pickOrcaRepo()
+}
+const sameRepo = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
+const orcaMatches = computed(() => (orca.value?.repos || []).filter((row) => sameRepo(row.slug, form.repo.trim())))
+const orcaOptions = computed(() => [
+  { id: '', label: 'None — Entity clones it, no Orca' },
+  ...orcaMatches.value.map((row) => ({ id: row.path, label: row.name, meta: row.path })),
+  /* a stored path Orca no longer lists stays visible, so it can be seen and changed */
+  ...(form.checkout && !orcaMatches.value.some((row) => row.path === form.checkout) ? [{ id: form.checkout, label: form.checkout, meta: 'not in Orca' }] : []),
+])
+/** The one Orca repository of this GitHub repository, picked when nothing is yet. */
+function pickOrcaRepo() {
+  if (!form.checkout && form.executor === 'orca' && orcaMatches.value.length === 1) form.checkout = orcaMatches.value[0].path
+}
+/* the signals that answered, then the ones that did not, folded into one line —
+   five rows of dashes read as five failures when one ✓ is the whole answer */
+const signalsHit = computed(() => (detection.value?.signals || []).filter((signal) => signal.ok))
+const signalsMissed = computed(() => (detection.value?.signals || []).filter((signal) => !signal.ok))
 const detecting = ref(false)
 
 const form = reactive({
@@ -51,6 +87,10 @@ const form = reactive({
   server: '',
   repo: '',
   reviewer: '',
+  /* the person's checkout, and how a review worktree is made runnable (ENTITY-112) */
+  checkout: '',
+  copy: '.env*',
+  setup: '',
   pick: [],
   auto: false,
   through: false,
@@ -69,6 +109,9 @@ function seed() {
   form.server = stored?.executor?.server || ''
   form.repo = stored?.executor?.repo || ''
   form.reviewer = stored?.executor?.reviewer || ''
+  form.checkout = stored?.executor?.checkout || ''
+  form.copy = stored?.executor?.copy ?? '.env*'
+  form.setup = stored?.executor?.setup || ''
   form.pick = [...(stored?.pick || [])]
   form.auto = stored?.auto?.enabled === true
   form.through = stored?.auto?.through === true
@@ -81,10 +124,40 @@ async function detect() {
   try {
     detection.value = await detectDispatch(props.automation.id, props.workspace)
     if (!form.repo && detection.value?.repo) form.repo = detection.value.repo
+    pickOrcaRepo()
   } catch (problem) {
     detection.value = { signals: [], suggest: '', error: problem?.message || 'The signals could not be read.' }
   } finally {
     detecting.value = false
+  }
+}
+
+/*
+ * The GitHub login Entity's work runs as (ENTITY-112). Not this record's field: it
+ * is the machine's one choice, shared with Connectors → GitHub CLI, and it applies
+ * the moment it is picked — the review loop reads it on its next call. The
+ * machine's own `gh` default never moves.
+ */
+const ghBusy = ref(false)
+const ghFailure = ref('')
+const ghMachine = computed(() => github.logins.find((entry) => entry.active)?.login || '')
+const ghOptions = computed(() => [
+  { id: '', label: ghMachine.value ? `This machine's login (@${ghMachine.value})` : "This machine's login" },
+  ...github.logins
+    .filter((entry) => entry.login && !entry.refused && !entry.active)
+    .map((entry) => ({ id: entry.login, label: `@${entry.login}` })),
+])
+async function pickGithub(login) {
+  if (ghBusy.value || login === github.entity) return
+  ghBusy.value = true
+  ghFailure.value = ''
+  try {
+    await useForEntity(login)
+    if (form.server.trim()) check()
+  } catch (problem) {
+    ghFailure.value = problem?.message || 'That login could not be used.'
+  } finally {
+    ghBusy.value = false
   }
 }
 
@@ -95,15 +168,24 @@ async function check() {
   if (!props.automation || checking.value) return
   checking.value = true
   try {
-    ready.value = await dispatchReadiness(props.automation.id, { server: form.server.trim(), repo: form.repo.trim() }, props.workspace)
+    ready.value = await dispatchReadiness(
+      props.automation.id,
+      { server: form.server.trim(), repo: form.repo.trim(), checkout: form.checkout.trim() },
+      props.workspace,
+    )
   } catch (problem) {
     ready.value = { rows: [{ id: 'error', ok: false, label: 'Not checked', detail: problem?.message || 'The check could not run.' }] }
   } finally {
     checking.value = false
   }
 }
+/* a repository typed or changed picks its one Orca checkout, as opening the dialog does */
 watch(
-  () => [form.server, form.repo],
+  () => form.repo,
+  () => pickOrcaRepo(),
+)
+watch(
+  () => [form.server, form.repo, form.checkout],
   () => {
     ready.value = null
   },
@@ -118,6 +200,8 @@ watch(
     ready.value = null
     seed()
     detect()
+    readLogins().catch(() => {})
+    readOrca()
     if (form.executor === 'orca' && form.server) check()
   },
   { immediate: true },
@@ -145,7 +229,16 @@ const togglePick = (priority) => {
 const draft = computed(() => ({
   kind: form.kind,
   tracker: { project: form.project.trim().toUpperCase(), parentProject: form.parentProject.trim().toUpperCase() },
-  executor: { type: form.executor, entity: form.entity, server: form.server.trim(), repo: form.repo.trim(), reviewer: form.reviewer },
+  executor: {
+      type: form.executor,
+      entity: form.entity,
+      server: form.server.trim(),
+      repo: form.repo.trim(),
+      reviewer: form.reviewer,
+      checkout: form.checkout.trim(),
+      copy: form.copy.trim(),
+      setup: form.setup.trim(),
+    },
   pick: PRIORITIES.filter((p) => form.pick.includes(p)),
   auto: { enabled: form.auto, cap: Number(form.cap) || 10, through: form.through },
 }))
@@ -218,10 +311,19 @@ async function save() {
           <ul class="confirm-list">
             <li v-if="detecting"><b>Reading the signals…</b><span>git, Orca, the last report</span></li>
             <li v-else-if="detection?.error"><b>The signals could not be read</b><span>{{ detection.error }}</span></li>
-            <li v-for="signal in detection?.signals || []" v-else :key="`${signal.n}-${signal.label}`">
-              <b>{{ signal.ok ? '✓' : '–' }} {{ signal.label }}</b>
-              <span :title="signal.detail">{{ signal.detail }}</span>
-            </li>
+            <template v-else-if="detection">
+              <li v-for="signal in signalsHit" :key="`${signal.n}-${signal.label}`">
+                <b>✓ {{ signal.label }}</b>
+                <span :title="signal.detail">{{ signal.detail }}</span>
+              </li>
+              <li v-if="!signalsHit.length"><b>– No signal points to a repository</b><span>nothing below named one</span></li>
+              <li v-if="signalsMissed.length" data-signals-missed>
+                <b>{{ signalsHit.length ? 'Not needed' : 'Looked at' }}</b>
+                <span :title="signalsMissed.map((signal) => `${signal.label}: ${signal.detail}`).join('\n')">
+                  {{ signalsMissed.map((signal) => `${signal.label} — ${signal.detail}`).join(' · ') }}
+                </span>
+              </li>
+            </template>
           </ul>
           <span v-if="detection?.suggest" class="hint">
             The signals suggest <b>{{ detection.suggest === 'code' ? 'Code' : 'General' }}</b>{{
@@ -298,6 +400,59 @@ async function save() {
           <div class="fld">
             <label for="dispatch-repo">GitHub repository</label>
             <input id="dispatch-repo" v-model="form.repo" class="acct-input" type="text" autocomplete="off" placeholder="owner/name" />
+          </div>
+          <div class="fld">
+            <label>Local repository</label>
+            <PickMenu
+              v-model="form.checkout"
+              class="field-select"
+              head="Local repository"
+              :options="orcaOptions"
+              :disabled="orcaReading"
+              data-local-repo
+            />
+            <span v-if="orca && !orca.running" class="hint" role="alert" data-orca-down>
+              Orca is not running — start the Orca app, then
+              <button class="btn btn-sm btn-ghost" type="button" :disabled="orcaReading" @click="readOrca">{{ orcaReading ? 'Asking…' : 'Ask again' }}</button>.
+              The review loop waits for it.
+            </span>
+            <span v-else-if="orca && !orcaMatches.length" class="hint" role="alert">
+              No repository in Orca has {{ form.repo.trim() || 'this repository' }} as its origin. Add your checkout in Orca, then
+              <button class="btn btn-sm btn-ghost" type="button" :disabled="orcaReading" @click="readOrca">{{ orcaReading ? 'Asking…' : 'Ask again' }}</button>.
+            </span>
+            <span class="hint">
+              A repository registered in Orca. Each pull request is reviewed in an Orca worktree of it (#N key in the app), with the files
+              below copied in, so you can open it and test by hand; Orca removes it an hour after the pull request is merged or closed.
+              Your branch and uncommitted work are never touched.
+            </span>
+          </div>
+          <div class="fld">
+            <label for="dispatch-copy">Copy into each review</label>
+            <input id="dispatch-copy" v-model="form.copy" class="acct-input" type="text" autocomplete="off" maxlength="400" placeholder=".env*, app/.env" />
+            <span class="hint">Untracked files from the local repository, comma-separated; * only in the file name. A tracked file is never overwritten.</span>
+          </div>
+          <div class="fld">
+            <label for="dispatch-setup">Setup command</label>
+            <input id="dispatch-setup" v-model="form.setup" class="acct-input" type="text" autocomplete="off" maxlength="400" placeholder="npm ci" />
+            <span class="hint">Run in the worktree before each review round, as on your machine; the output goes to .entity-review/setup.log. A failure is reported, not hidden.</span>
+          </div>
+          <div class="fld">
+            <label>GitHub account</label>
+            <PickMenu
+              :model-value="github.entity"
+              class="field-select"
+              head="GitHub account"
+              :options="ghOptions"
+              :disabled="ghBusy"
+              data-github-account
+              @update:model-value="pickGithub"
+            />
+            <span class="hint">
+              The gh login Entity's review and runs use, on this machine — for every automation, saved as soon as it is picked.
+              {{ ghMachine ? `gh in your terminal stays @${ghMachine}.` : '' }}
+              Logins come from gh auth status; add one with gh auth login in a terminal.
+            </span>
+            <span v-if="ghFailure" class="hint" role="alert">{{ ghFailure }}</span>
           </div>
           <div class="fld">
             <label>Reviewer</label>

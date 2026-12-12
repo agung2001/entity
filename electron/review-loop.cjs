@@ -44,12 +44,17 @@ const FILE = 'review-loop.json'
 const TICK_MS = 60_000
 const LOCAL_BOARD = 'http://127.0.0.1:17767'
 const MAX_PARALLEL = 5
+/* A merged or closed PR's review worktree is removed this long after it closed, as
+   the Orca board does — time to open it once more — and the PR is asked at most this
+   often while it waits (ENTITY-112). */
+const CLEANUP_AFTER_MS = 60 * 60_000
+const CLEANUP_CHECK_MS = 5 * 60_000
 const PANEL_ROWS = 15
 const { STATES, MAX_ROUNDS, STALE_MINUTES } = contract
 
 /* ── the review rule: what the reviewer run is told, on its instructions ── */
 
-function reviewRule({ repo, number, round, sha, base }) {
+function reviewRule({ repo, number, round, sha, base, prepared = null }) {
   return [
     `You are the reviewer of pull request #${number} in ${repo}, round ${round} of ${MAX_ROUNDS}, in a detached checkout of its head ${sha}.`,
     `The round's context is ${SCRATCH}/context.json: the title, the Test Plan, the issue ids, the changed files, and on round 2+ the previous review (its items and failed tests) and the last revision's answer to each item.`,
@@ -59,6 +64,7 @@ function reviewRule({ repo, number, round, sha, base }) {
     '- Verify before reporting: every failed test and every finding must be reproduced or confirmed against the real code. Drop what you cannot confirm.',
     '- Never print secrets; redact tokens, keys and passwords from notes and evidence.',
     '',
+    ...preparedLines(prepared),
     'Do this:',
     '1. Set up the app. `.orca/profile.json` in the repository wins; otherwise read package.json / Cargo.toml / pyproject.toml and run the install and build. If setup fails and cannot be fixed without touching tracked files, record setup.status "fail" with the error and go to step 5.',
     '2. Run every lint / typecheck / test command the project has. Record each as pass or fail with the first relevant error lines.',
@@ -68,6 +74,16 @@ function reviewRule({ repo, number, round, sha, base }) {
     `{"sha":"${sha}","profile":"web","setup":{"status":"pass","detail":""},"checks":[{"name":"lint","status":"pass","detail":""}],"tests":[{"id":"T1","scenario":"…","status":"pass","notes":"","evidence":"t1.png"}],"coverage":[{"issue":"ACME-1","status":"done","notes":""}],"findings":[{"severity":"P1","file":"src/a.ts","line":42,"title":"…","fix":"…"}],"summary":"One paragraph for the human."}`,
     `"sha" must be ${sha}. Entity reads this file after the run, decides the verdict by rule, posts the comment and moves the label — you do not.`,
   ].join('\n')
+}
+
+/** What Entity already did to the worktree before the run: the files it copied and the setup it ran. */
+function preparedLines(prepared) {
+  if (!prepared) return []
+  const lines = []
+  if (prepared.copied?.length) lines.push(`Entity copied these untracked files from the local checkout: ${prepared.copied.join(', ')}. Use them; never print their values.`)
+  if (prepared.setup?.status === 'pass') lines.push(`Entity already ran the setup command (${prepared.setup.detail}); its log is ${SCRATCH}/setup.log. Do not reinstall unless a check needs it.`)
+  if (prepared.setup?.status === 'fail') lines.push(`Entity ran the setup command and it failed (${prepared.setup.detail}); the log is ${SCRATCH}/setup.log. Try to fix it without touching tracked files; if you cannot, record setup.status "fail" with that error.`)
+  return lines.length ? [...lines, ''] : []
 }
 
 const promptOf = ({ repo, number, round, title }) =>
@@ -145,7 +161,17 @@ function createReviewLoop({
     for (const record of automations.read({ workspace }).automations) {
       const exec = record.dispatch?.executor
       if (record.dispatch?.kind !== 'code' || exec?.type !== 'orca' || !exec.repo || !exec.reviewer) continue
-      if (!out.has(exec.repo)) out.set(exec.repo, { reviewer: exec.reviewer, automation: record.id, automations: [] })
+      if (!out.has(exec.repo)) {
+        out.set(exec.repo, {
+          reviewer: exec.reviewer,
+          automation: record.id,
+          automations: [],
+          /* the person's checkout and how a worktree is made runnable (ENTITY-112) */
+          checkout: exec.checkout || '',
+          copy: exec.copy || '',
+          setup: exec.setup || '',
+        })
+      }
       out.get(exec.repo).automations.push(record.id)
     }
     return out
@@ -234,13 +260,24 @@ function createReviewLoop({
     }
 
     let tree
+    let prepared = { copied: [], setup: { status: 'none', detail: '' } }
     try {
-      tree = await worktrees.sync({ repo, number, key, expectSha: sha })
+      tree = await worktrees.sync({ repo, number, key, expectSha: sha, checkout: watch.checkout, base: pr.base?.ref || '' })
+      await note(workspace, id, { ...base, worktree: tree.path, orca: tree.orca === true, cleanup: null })
       const files = await github.files(repo, number)
       const context = contract.prContext({ repo, pr, comments, files })
       fs.writeFileSync(path.join(tree.path, SCRATCH, 'context.json'), `${JSON.stringify(context, null, 2)}\n`)
     } catch (error) {
       return release(`the worktree could not be prepared — ${String(error?.message || error)}`)
+    }
+    /* the untracked files and the setup the person's checkout has (ENTITY-112) */
+    if (worktrees.prepare && (watch.copy || watch.setup)) {
+      await note(workspace, id, { ...base, stage: 'reviewing', note: watch.setup ? `setting up — ${watch.setup}` : 'copying files' })
+      try {
+        prepared = await worktrees.prepare({ path: tree.path, source: tree.local ? tree.source : watch.checkout, copy: watch.copy, command: watch.setup })
+      } catch (error) {
+        prepared = { copied: [], setup: { status: 'fail', detail: String(error?.message || error).slice(0, 300) } }
+      }
     }
 
     let answer
@@ -249,7 +286,7 @@ function createReviewLoop({
         workspace,
         name: watch.reviewer,
         prompt: promptOf({ repo, number, round, title: pr.title }),
-        note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main' }),
+        note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main', prepared }),
         automation: watch.automation,
         cwd: tree.path,
       })
@@ -294,7 +331,7 @@ function createReviewLoop({
       log(`review ${id}: ${why}`)
     }
     if (!ok) return requeue(cause || 'the reviewer run failed')
-    const dir = worktrees.pathOf(repo, number, key)
+    const dir = line.worktree || worktrees.pathOf(repo, number, key)
     const { result, why } = readResult(dir)
     if (!result) return requeue(why)
     let head = ''
@@ -358,7 +395,7 @@ function createReviewLoop({
     try {
       const state = readState(workspace)
       if (!state.enabled) return
-      const blocked = await otherLoop()
+      const blocked = (await otherLoop()) || (await orcaDown(workspace))
       if (blocked !== state.blocked) {
         await withLock(workspace, () => {
           const fresh = readState(workspace)
@@ -368,6 +405,9 @@ function createReviewLoop({
         changed(workspace)
       }
       if (blocked) return
+
+      /* a merged or closed PR's review worktree goes, as on the Orca board */
+      await cleanup(workspace)
 
       /* a round whose exit this process never heard (a restart) is read from its log */
       for (const [id, line] of Object.entries(state.prs)) {
@@ -428,6 +468,55 @@ function createReviewLoop({
       log(`review loop ${workspace}: ${error?.message || error}`)
     } finally {
       ticking.delete(workspace)
+    }
+  }
+
+  /** Why the loop must wait for Orca, or '' — only a repository reviewed in Orca needs it. */
+  async function orcaDown(workspace) {
+    const inOrca = [...watched(workspace).values()].some((watch) => watch.checkout)
+    if (!inOrca || !worktrees.orcaReady) return ''
+    const up = await (worktrees.orcaStatus ? worktrees.orcaStatus() : Promise.resolve({ running: true }))
+    return up.running ? '' : 'Orca is not running — start the Orca app; Entity never starts it'
+  }
+
+  /**
+   * Remove the review worktree of every PR this loop touched that is now merged or
+   * closed, an hour after it closed: never with uncommitted work, through Orca for an
+   * Orca worktree, and recorded on the PR's line so the panel can say what happened.
+   */
+  async function cleanup(workspace) {
+    const state = readState(workspace)
+    for (const [id, line] of Object.entries(state.prs)) {
+      if (!line.worktree || line.paused || line.cleanup?.status === 'done' || line.cleanup?.status === 'gone') continue
+      if (line.stage === 'reviewing') continue
+      const checked = Date.parse(line.cleanup?.checkedAt || '') || 0
+      if (now() - checked < CLEANUP_CHECK_MS) continue
+      let pr
+      try {
+        pr = await github.pull(line.repo, line.number)
+      } catch {
+        continue
+      }
+      const stamp = { checkedAt: new Date(now()).toISOString() }
+      if (pr.state !== 'closed') {
+        await note(workspace, id, { cleanup: { ...(line.cleanup || {}), ...stamp, status: '' } })
+        continue
+      }
+      const closedAt = Date.parse(pr.merged_at || pr.closed_at || '') || now()
+      const how = pr.merged_at ? 'merged' : 'closed'
+      if (now() - closedAt < CLEANUP_AFTER_MS) {
+        await note(workspace, id, { cleanup: { ...stamp, status: 'pending', detail: `${how} — the worktree goes ${Math.ceil((closedAt + CLEANUP_AFTER_MS - now()) / 60_000)} min from now` } })
+        continue
+      }
+      let answer
+      try {
+        answer = await worktrees.removeAt({ path: line.worktree, orca: line.orca === true })
+      } catch (error) {
+        answer = { status: 'error', detail: String(error?.message || error).slice(0, 300) }
+      }
+      const word = answer.status === 'done' || answer.status === 'gone' ? `${how} — worktree removed` : answer.detail || answer.status
+      await note(workspace, id, { cleanup: { ...stamp, status: answer.status, detail: word }, note: answer.status === 'done' ? word : line.note })
+      log(`review ${id}: cleanup ${answer.status}${answer.detail ? ` — ${answer.detail}` : ''}`)
     }
   }
 
@@ -530,6 +619,9 @@ function createReviewLoop({
           running: [...inflight.values()].some((row) => row.id === id),
           paused: line.paused === true,
           updated: String(pr.updated_at || ''),
+          /* the worktree a person can open to test the same head by hand */
+          worktree: line.worktree && fs.existsSync(line.worktree) ? line.worktree : worktreeOf(out.repo, pr.number, contract.prKey(pr)),
+          orca: line.orca === true,
         })
       }
       out.readAt = new Date(now()).toISOString()
@@ -592,10 +684,43 @@ function createReviewLoop({
    * The review half of Properties → Dispatch's Check: GitHub can be written as the
    * signed-in login, and no other review loop answers on this machine.
    */
-  async function readiness({ workspace, automation, repo: given } = {}) {
+  /** A PR's review worktree, when one exists on this machine; '' otherwise. */
+  function worktreeOf(repo, number, key) {
+    try {
+      const dir = worktrees.pathOf(repo, number, key)
+      return fs.existsSync(path.join(dir, '.git')) ? dir : ''
+    } catch {
+      return ''
+    }
+  }
+
+  /** The worktree of one PR the panel lists, for Open worktree — refused unless it is one of Entity's. */
+  function openable({ workspace, repo, number, key } = {}) {
+    if (!watched(workspace).has(String(repo || ''))) throw refusal(`${repo} is not reviewed by any automation in this workspace.`, 'invalid')
+    const line = readState(workspace).prs[prId(String(repo), Number(number))] || {}
+    const dir = line.worktree && fs.existsSync(line.worktree) ? line.worktree : worktreeOf(String(repo), Number(number), String(key || ''))
+    const ours = dir && (worktrees.reviewable ? worktrees.reviewable(dir) : worktrees.owns(dir))
+    if (!ours) throw refusal('This pull request has no review worktree on this machine yet — it is made on its first round.', 'not_found')
+    return dir
+  }
+
+  async function readiness({ workspace, automation, repo: given, checkout: givenCheckout } = {}) {
     const record = automations.read({ workspace }).automations.find((row) => row.id === String(automation || ''))
     const repo = String(given ?? record?.dispatch?.executor?.repo ?? '')
+    const checkout = String(givenCheckout ?? record?.dispatch?.executor?.checkout ?? '').trim()
     const rows = []
+    /* the person's checkout: review worktrees are made from it (ENTITY-112) */
+    if (checkout && repo && worktrees.localClone) {
+      try {
+        const top = await worktrees.localClone(repo, checkout)
+        if (worktrees.orcaReady) await worktrees.orcaReady(top)
+        rows.push({ id: 'checkout', ok: true, label: 'Local repository', detail: `${top} · in Orca · origin ${repo} — review worktrees are Orca worktrees of it` })
+      } catch (error) {
+        rows.push({ id: 'checkout', ok: false, label: 'Local repository', detail: String(error?.message || error).slice(0, 200) })
+      }
+    } else if (repo) {
+      rows.push({ id: 'checkout', ok: false, label: 'Local repository', detail: 'none picked — pick the Orca repository of this project, so reviews run in Orca worktrees with your .env' })
+    }
     if (!repo) rows.push({ id: 'github', ok: false, label: 'GitHub', detail: 'name the repository first' })
     else {
       try {
@@ -608,7 +733,17 @@ function createReviewLoop({
           detail: can ? `as ${user?.login || 'the signed-in login'} · can label and comment on ${repo}` : `${user?.login || 'this login'} cannot label ${repo} — it needs triage or write access`,
         })
       } catch (error) {
-        rows.push({ id: 'github', ok: false, label: 'GitHub', detail: String(error?.message || error).slice(0, 200) })
+        /* A private repository answers 404 to a login that cannot see it: name the
+           login and the one place to pick another (ENTITY-112). */
+        const login = error?.status === 404 ? (await github.user().catch(() => null))?.login : ''
+        rows.push({
+          id: 'github',
+          ok: false,
+          label: 'GitHub',
+          detail: login
+            ? `${login} cannot see ${repo} — pick a login that can in Connectors → GitHub CLI → Use for Entity`
+            : String(error?.message || error).slice(0, 200),
+        })
       }
     }
     const other = await otherLoop()
@@ -621,7 +756,7 @@ function createReviewLoop({
     return { rows }
   }
 
-  return { start, stop, tick, status, set, act, readiness, onRunEvent, settled, startRound, finishRound }
+  return { start, stop, tick, status, set, act, readiness, openable, cleanup, onRunEvent, settled, startRound, finishRound }
 }
 
 module.exports = { createReviewLoop, reviewRule, FILE, TICK_MS }

@@ -25,6 +25,8 @@ export const github = reactive({
   binary: { found: false, path: '' },
   host: 'github.com',
   logins: [],
+  /* the login Entity's own work runs as, or '' for the machine's active one (ENTITY-112) */
+  entity: '',
   problem: '',
   checkedAt: '',
   /* The dashboard's own answer. `readAt` is empty until something was read, which
@@ -55,6 +57,7 @@ function adopt(answer) {
   github.binary = answer?.binary || { found: false, path: '' }
   github.host = answer?.host || 'github.com'
   github.logins = Array.isArray(answer?.logins) ? answer.logins : []
+  if (answer && 'entity' in answer) github.entity = String(answer.entity || '')
   github.problem = String(answer?.problem || '')
   github.checkedAt = String(answer?.checkedAt || '')
 }
@@ -118,6 +121,15 @@ export async function makeActive(login) {
   const answer = await call('github.useActive', { login })
   if (Array.isArray(answer?.logins)) github.logins = answer.logins
   await readDashboard({ force: true })
+  return answer
+}
+
+/** Name the login Entity's own work runs as, or `''` for the machine's active one.
+    The machine's active login does not move, so the dashboard is not re-read. */
+export async function useForEntity(login) {
+  const answer = await call('github.useForEntity', { login })
+  github.entity = String(answer?.entity || '')
+  if (Array.isArray(answer?.logins)) github.logins = answer.logins
   return answer
 }
 

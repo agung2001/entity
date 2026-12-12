@@ -1,8 +1,8 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ago } from '@/stores/hub'
 import { copyText } from '@/lib/clipboard'
-import { github, makeActive, readLogins } from '@/connectors/github/useGithub'
+import { github, makeActive, readLogins, useForEntity } from '@/connectors/github/useGithub'
 
 /**
  * Who `gh` holds on this machine, one row each.
@@ -16,6 +16,11 @@ import { github, makeActive, readLogins } from '@/connectors/github/useGithub'
  * The card never invents a login to fill the table. Nothing signed in is its own
  * sentence with the command that fixes it; a refused token keeps its row, because
  * a table missing the broken account is a table that hid the problem.
+ *
+ * **Use for Entity** (ENTITY-112) names the login Entity's own work runs as — the
+ * review loop, the clone a review tests, a run's `gh` and `git` — without moving
+ * the machine's active login. Entity asks `gh auth token` for that login per spawn
+ * and stores nothing; the card only ever sees the login's name.
  */
 const copied = ref('')
 const busy = ref('')
@@ -29,6 +34,14 @@ const count = computed(() =>
 const stamp = computed(() => (github.checkedAt ? `checked ${ago(github.checkedAt)}` : 'not checked yet'))
 const loginCommand = computed(() => `gh auth login --hostname ${host.value} --git-protocol https`)
 const scopesOf = (entry) => (entry.scopes?.length ? entry.scopes.join(' · ') : 'none')
+const machine = computed(() => github.logins.find((entry) => entry.active)?.login || '')
+/* the line above the table: who Entity's GitHub work runs as, in one sentence */
+const entityLine = computed(() => {
+  if (!github.entity) return machine.value ? `Entity's GitHub work uses the machine's active login, @${machine.value}.` : ''
+  return machine.value && machine.value !== github.entity
+    ? `Entity's GitHub work runs as @${github.entity}. The machine's active login stays @${machine.value}.`
+    : `Entity's GitHub work runs as @${github.entity}.`
+})
 
 async function copy(text, what) {
   const route = await copyText(text)
@@ -48,6 +61,24 @@ async function recheck() {
     busy.value = ''
   }
 }
+
+async function pickForEntity(login) {
+  if (busy.value) return
+  busy.value = `entity:${login}`
+  error.value = ''
+  try {
+    await useForEntity(login)
+  } catch (problem) {
+    error.value = String(problem?.message || problem)
+  } finally {
+    busy.value = ''
+  }
+}
+
+/* a workspace that never installed the connector never read the roster */
+onMounted(() => {
+  if (!github.loaded) readLogins().catch(() => {})
+})
 
 async function useActive(login) {
   if (busy.value) return
@@ -100,7 +131,18 @@ async function useActive(login) {
       </p>
     </div>
 
-    <div v-else class="acc-box" role="table" aria-label="GitHub accounts found on this machine">
+    <p v-if="github.logins.length && entityLine" class="cxn-note" data-entity-login>
+      {{ entityLine }}
+      <button
+        v-if="github.entity"
+        class="btn btn-sm btn-ghost"
+        type="button"
+        :disabled="Boolean(busy)"
+        @click="pickForEntity('')"
+      >{{ busy === 'entity:' ? 'Saving…' : "Use the machine's login" }}</button>
+    </p>
+
+    <div v-if="github.logins.length" class="acc-box" role="table" aria-label="GitHub accounts found on this machine">
       <div class="acc acc-head" role="row">
         <span role="columnheader">Account</span>
         <span role="columnheader">Host</span>
@@ -118,6 +160,7 @@ async function useActive(login) {
         <div class="acc-who" role="cell">
           <b>@{{ entry.login }}</b>
           <span v-if="entry.tokenSource">via {{ entry.tokenSource }}</span>
+          <span v-if="github.entity === entry.login" class="tag" title="Entity's own GitHub work runs as this login">Entity</span>
         </div>
         <div class="acc-host" role="cell">{{ entry.host }}</div>
         <div class="acc-scopes" role="cell" :title="scopesOf(entry)">{{ scopesOf(entry) }}</div>
@@ -135,7 +178,15 @@ async function useActive(login) {
           </span>
         </div>
         <div class="acc-act" role="cell">
-          <span v-if="entry.active && !entry.refused" class="dim">—</span>
+          <button
+            v-if="!entry.refused && github.entity !== entry.login"
+            class="btn btn-sm"
+            type="button"
+            :disabled="Boolean(busy)"
+            data-use-for-entity
+            @click="pickForEntity(entry.login)"
+          >{{ busy === `entity:${entry.login}` ? 'Saving…' : 'Use for Entity' }}</button>
+          <span v-if="entry.active && !entry.refused" class="dim">active</span>
           <button
             v-else-if="!entry.refused"
             class="btn btn-sm"
@@ -167,9 +218,12 @@ async function useActive(login) {
     <div v-if="error" class="acc-err" role="alert"><code class="mono">{{ error }}</code></div>
 
     <p class="cxn-note">
-      Detected with <code class="mono">gh auth status</code> — no token is read, copied or
-      stored. Add a second login in a terminal and press Re-check; Entity does not sign you
-      in. An expired token keeps its row so you know which login broke.
+      Detected with <code class="mono">gh auth status</code> — no token is copied or stored.
+      <b>Use for Entity</b> keeps Entity's own GitHub work (the review loop, its runs'
+      <code class="mono">gh</code> and <code class="mono">git</code>) on one login: Entity asks
+      <code class="mono">gh auth token</code> for it each time and never switches this machine.
+      Add a second login in a terminal and press Re-check; Entity does not sign you in. An
+      expired token keeps its row so you know which login broke.
     </p>
   </section>
 </template>

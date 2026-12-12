@@ -282,7 +282,11 @@ const catchUpWindowOf = (value) => (CATCH_UP_WINDOWS.includes(Number(value)) ? N
  *   (code only, off by default) the server's orca-board, which clusters,
  *   implements and revises, with Entity reviewing each pull request (ENTITY-111).
  *   `server` is an ssh host — the tunnel's far end — and `reviewer` the entity
- *   whose runs review the pull requests.
+ *   whose runs review the pull requests. `checkout` is the person's own clone of
+ *   the repository on this machine: review worktrees are made from it, `copy`
+ *   names the untracked files each one gets from it (`.env*`) and `setup` the
+ *   command run in it before the reviewer (ENTITY-112). Empty `checkout` means
+ *   Entity's own clone.
  * - `pick` is the default selection, as the priorities ticked.
  * - `auto` is the opt-in that dispatches without the click, capped.
  */
@@ -290,6 +294,8 @@ const DISPATCH_KINDS = ['code', 'general']
 const EXECUTORS = ['none', 'entity', 'orca']
 const PRIORITIES = ['critical', 'high', 'medium', 'low', 'info']
 const AUTO_CAP = 10
+/* the untracked files a review worktree needs to run like the person's checkout */
+const COPY_DEFAULT = '.env*'
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,19}$/
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 
@@ -329,6 +335,10 @@ function dispatchOf(raw) {
       server: text(executor.server, 80).replace(/[^A-Za-z0-9_.-]/g, '').replace(/^[^A-Za-z0-9]+/, ''),
       repo: REPO.test(repo) ? repo : '',
       reviewer: type === 'orca' ? text(executor.reviewer, 200) : '',
+      /* a path on this machine; checked against the repository when it is used */
+      checkout: type === 'orca' ? text(executor.checkout, 400) : '',
+      copy: type === 'orca' ? (executor.copy === undefined ? COPY_DEFAULT : text(executor.copy, 400)) : '',
+      setup: type === 'orca' ? text(executor.setup, 400) : '',
     },
     pick: pick.length ? PRIORITIES.filter((p) => pick.includes(p)) : kind ? defaultPick(kind) : [],
     auto: {

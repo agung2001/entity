@@ -261,12 +261,15 @@ export const runItems = (id, runIds, workspace = hub.workspace) =>
 export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
 
 /** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` and `repo` are the unsaved fields. */
-export const dispatchReadiness = (id, { server, repo }, workspace = hub.workspace) =>
-  call('automations.dispatchReadiness', { workspace, automation: id, server, repo })
+export const dispatchReadiness = (id, { server, repo, checkout }, workspace = hub.workspace) =>
+  call('automations.dispatchReadiness', { workspace, automation: id, server, repo, checkout })
 
 /* ── the review loop (ENTITY-111) ─────────────────────────────────────
    GitHub, git and the reviewer's runs are the main process's; the page asks for
    the panel and sends a switch or one PR's action. */
+
+/** Local repository choices: `{ running, detail, repos: [{ path, name, slug }] }` from Orca. */
+export const orcaRepos = () => call('automations.orcaRepos')
 
 /** The panel: `{ enabled, maxParallel, blocked, reviewer, rows, rounds, error }`. */
 export const reviewLoop = (id, workspace = hub.workspace) => call('automations.reviewLoop', { workspace, automation: id })
@@ -278,6 +281,10 @@ export const setReviewLoop = (id, patch, workspace = hub.workspace) =>
 /** One PR: `review` · `rereview` · `unlock` · `pause` · `resume`. */
 export const reviewAct = (id, { repo, number, action }, workspace = hub.workspace) =>
   call('automations.reviewAct', { workspace, automation: id, repo, number, action })
+
+/** Open a PR's review worktree in VS Code (or the file manager, `action: 'folder'`). */
+export const reviewOpen = (id, { repo, number, key, action = 'editor' }, workspace = hub.workspace) =>
+  call('automations.reviewOpen', { workspace, automation: id, repo, number, key, action })
 
 /** File the picked items; answers the run's dispatch entry — the receipt. */
 export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
