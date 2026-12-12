@@ -7,9 +7,10 @@ import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { call } from '@/composables/localBridge'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { signatureOf } from '@/lib/artifact-read-cache'
+import { groupWorks } from '@/lib/artifact-works'
 import { copyText } from '@/lib/clipboard'
 import { shareHref } from '@/lib/share-url'
-import { shortcutLabel, matchesShortcut, isDesktopApp } from '@/lib/shortcuts'
+import { shortcutLabel, matchesShortcut, isDesktopApp, isMacPlatform } from '@/lib/shortcuts'
 import { hub, toast } from '@/stores/hub'
 import {
   artifacts,
@@ -280,6 +281,14 @@ function onDocumentClick(event) {
   if (moreOpen.value && !target.closest('.more-wrap')) moreOpen.value = false
 }
 
+/* The rail is the bottom of the stack: a popover or a menu opened over it goes
+   on top, so Escape peels one layer at a time and the page stays where it is. */
+useDialogDismiss({
+  active: () => railOpen.value,
+  close: () => {
+    railOpen.value = false
+  },
+})
 useDialogDismiss({
   active: () => shareOpen.value,
   close: () => closeShare(),
@@ -475,6 +484,10 @@ async function loadPreview() {
     if (ask === token) {
       previewData.value = data
       syncDraft(data)
+      /* A document is opened to be read, so its details come with it; a
+         picture is opened to be looked at, and a narrow page has no room for
+         a rail beside a stage. */
+      railOpen.value = data?.kind === 'text' && windowWidth.value >= 1040
     }
   } catch (error) {
     if (ask === token) toast(error?.message || 'The artifact could not be opened.')
@@ -604,6 +617,56 @@ async function remove() {
 
 watch(id, boot)
 
+/* ── the details rail ──────────────────────────────────────────────────────
+   The chat's metadata drawer, reused: the same sheet and rows, one different
+   page. Every value is a field the shelf row or the read already carries, so
+   there is no second store to disagree with the file. */
+const escShortcut = shortcutLabel('escape')
+const isMac = isMacPlatform
+const windowWidth = ref(typeof window === 'undefined' ? 1280 : window.innerWidth)
+/* 300 px on a wide page, 268 below it, and nothing when it is closed. The page
+   publishes it so a fixed control (the annotate dock) can stay out of its way. */
+const railWidth = computed(() => (railOpen.value ? (windowWidth.value >= 1260 ? 300 : 268) : 0))
+
+function onResize() {
+  windowWidth.value = window.innerWidth
+}
+
+/* The words the rail counts: the draft while the page can edit, the read bytes
+   otherwise. The same string the editor writes, never a second copy. */
+const railText = computed(() => {
+  if (previewData.value?.kind !== 'text') return ''
+  return String(canEditText.value ? draftText.value : previewData.value.text || '')
+})
+const wordCount = computed(() => {
+  const text = railText.value.trim()
+  return text ? text.split(/\s+/).length : 0
+})
+const sectionCount = computed(() => (railText.value.match(/^#{1,6}\s+\S/gm) || []).length)
+const readMinutes = computed(() => Math.max(1, Math.round(wordCount.value / 200)))
+
+/* The shelf row says which work a file belongs to, derived from the rows the
+   store already returned — the same `groupWorks` the shelf page draws. */
+const shelfFact = computed(() => {
+  const row = item.value
+  if (!row) return ''
+  const work = groupWorks(artifacts.items).works.find((entry) =>
+    entry.files.some((file) => file.id === row.id),
+  )
+  if (work) return `${work.path} · Work folder · ${work.fileCount} ${work.fileCount === 1 ? 'file' : 'files'}`
+  const cut = String(row.id).lastIndexOf('/')
+  if (cut < 0) return 'Not in a work · Sits at the shelf root'
+  return `${row.id.slice(0, cut)} · Loose file`
+})
+const ownerFact = computed(() => (isMine.value ? 'You' : ownerName.value))
+const kindBadge = computed(() => String(item.value?.ext || '').replace(/^\./, '') || 'file')
+/* A path is bounded at its tail — the file's own folder is what a person is
+   looking for, and the part that ellipses is the home directory. */
+const pathFact = computed(() => {
+  const value = String(item.value?.path || '')
+  return value.length > 40 ? `…${value.slice(-40)}` : value
+})
+
 /**
  * A file can be rewritten while its page is open — a turn in another window, a
  * retry, the sync engine, the person's own editor. The store says so twice: the
@@ -645,6 +708,7 @@ function watchBar() {
 onMounted(() => {
   boot()
   window.addEventListener('keydown', onKey)
+  window.addEventListener('resize', onResize)
   document.addEventListener('click', onDocumentClick)
 })
 onBeforeUnmount(() => {
@@ -652,6 +716,7 @@ onBeforeUnmount(() => {
   barObserver?.disconnect()
   barObserver = null
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('resize', onResize)
   document.removeEventListener('click', onDocumentClick)
 })
 </script>
@@ -660,7 +725,7 @@ onBeforeUnmount(() => {
   <div
     class="view artifact-detail"
     :class="{ 'artifact-detail--media': Boolean(mediaKind) }"
-    :style="{ '--abar-h': `${barHeight}px` }"
+    :style="{ '--abar-h': `${barHeight}px`, '--rail-w': `${railWidth}px` }"
   >
     <div v-if="loading" class="empty-note artifact-state">
       <b>Opening {{ item?.name || 'artifact' }}…</b>
@@ -673,381 +738,545 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="item">
-      <header ref="barRef" class="artifact-bar">
-        <button class="media-back" type="button" aria-label="Back to overview" title="Back" @click="back">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <path d="M13 8H3.4M7.4 3.4L3 8l4.4 4.6" />
-          </svg>
-        </button>
-        <div class="artifact-titles">
-          <h1 :title="item.id">{{ item.name }}</h1>
-          <p class="artifact-meta">
-            <span>{{ item.mime || item.ext || 'file' }}</span>
-            <span aria-hidden="true">·</span>
-            <span>{{ sizeLabel(item.size) }}</span>
-            <span aria-hidden="true">·</span>
-            <span>Modified {{ when(item.modifiedAt) }}</span>
-            <!-- The scope as a word, not a colour: the eyebrow that said it a
-                 third time is gone. -->
-            <span class="tmeta-badge">{{ shared ? 'shared' : 'personal' }}</span>
-            <span v-if="canEditText && dirty" class="artifact-unsaved">Unsaved changes</span>
-          </p>
-        </div>
-        <div class="artifact-actions">
-          <div v-if="isHtml" class="artifact-mode" role="group" aria-label="How to show this file">
-            <button
-              type="button"
-              :aria-pressed="mode === 'preview'"
-              :class="{ on: mode === 'preview' }"
-              @click="mode = 'preview'"
-            >
-              Preview
-            </button>
-            <button
-              type="button"
-              :aria-pressed="mode === 'source'"
-              :class="{ on: mode === 'source' }"
-              @click="mode = 'source'"
-            >
-              Source
-            </button>
-          </div>
-          <!-- A document is two surfaces too, and it names them the same way in
-               the same place: one toolbar row for the page. -->
-          <div
-            v-else-if="canEditText && isMarkdown"
-            class="artifact-mode"
-            role="group"
-            aria-label="How to open this document"
-          >
-            <button
-              type="button"
-              :aria-pressed="mdMode === 'editor'"
-              :class="{ on: mdMode === 'editor' }"
-              @click="mdMode = 'editor'"
-            >
-              Editor
-            </button>
-            <button
-              type="button"
-              :aria-pressed="mdMode === 'source'"
-              :class="{ on: mdMode === 'source' }"
-              @click="mdMode = 'source'"
-            >
-              Source
-            </button>
-          </div>
-          <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
+      <div class="artifact-main">
+        <header ref="barRef" class="artifact-bar">
+          <button class="media-back" type="button" aria-label="Back to overview" title="Back" @click="back">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
+              <path d="M13 8H3.4M7.4 3.4L3 8l4.4 4.6" />
             </svg>
-            {{ busy === 'download' ? 'Preparing…' : 'Download' }}
           </button>
-          <!-- Only the two verbs that are not file verbs live here: every
-               hand-off has one home, the rail. -->
-          <div class="more-wrap">
-            <button
-              class="actions-more"
-              type="button"
-              title="More actions"
-              aria-label="More actions"
-              aria-haspopup="menu"
-              :aria-expanded="moreOpen ? 'true' : 'false'"
-              @click="toggleMore"
-            >
-              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <circle cx="3.4" cy="8" r="1.2" />
-                <circle cx="8" cy="8" r="1.2" />
-                <circle cx="12.6" cy="8" r="1.2" />
-              </svg>
-            </button>
-            <div v-if="moreOpen" class="scope-menu scope-menu--more" role="menu" aria-label="Artifact actions">
-              <button class="rchat-menu-item" type="button" role="menuitem" @click="moreOpen = false; copyLink()">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                  <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
-                  <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
-                </svg>
-                Copy link
+          <div class="artifact-titles">
+            <h1 :title="item.id">{{ item.name }}</h1>
+            <p class="artifact-meta">
+              <span>{{ item.mime || item.ext || 'file' }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ sizeLabel(item.size) }}</span>
+              <span aria-hidden="true">·</span>
+              <span>Modified {{ when(item.modifiedAt) }}</span>
+              <!-- The scope as a word, not a colour: the eyebrow that said it a
+                   third time is gone. -->
+              <span class="tmeta-badge">{{ shared ? 'shared' : 'personal' }}</span>
+              <span v-if="canEditText && dirty" class="artifact-unsaved">Unsaved changes</span>
+            </p>
+          </div>
+          <div class="artifact-actions">
+            <div v-if="isHtml" class="artifact-mode" role="group" aria-label="How to show this file">
+              <button
+                type="button"
+                :aria-pressed="mode === 'preview'"
+                :class="{ on: mode === 'preview' }"
+                @click="mode = 'preview'"
+              >
+                Preview
               </button>
               <button
-                v-if="isMine"
-                class="rchat-menu-item rchat-menu-danger"
                 type="button"
-                role="menuitem"
-                :class="{ confirming: confirming === item.id }"
-                :disabled="Boolean(busy)"
-                @click="remove"
+                :aria-pressed="mode === 'source'"
+                :class="{ on: mode === 'source' }"
+                @click="mode = 'source'"
               >
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M3 4.6h10M6.4 4.6V3h3.2v1.6M4.4 4.6l.6 8.4h6l.6-8.4M6.8 7v4M9.2 7v4" />
-                </svg>
-                {{ confirming === item.id ? 'Confirm delete' : 'Delete' }}
+                Source
               </button>
             </div>
-          </div>
-          <!-- A save appears when there is something to save: a button that is
-               born disabled is furniture. -->
-          <button
-            v-if="dirty || saving"
-            class="btn btn-sm btn-ink"
-            type="button"
-            title="Save the document"
-            @click="save"
-          >
-            {{ saving ? 'Saving…' : 'Save' }}
-            <kbd v-if="!saving" class="btn-kbd">{{ saveShortcut }}</kbd>
-          </button>
-          <span class="sep-v" aria-hidden="true"></span>
-          <div ref="shareControl" class="share-anchor">
-            <button
-              v-if="!shared"
-              class="btn btn-sm btn-primary"
-              type="button"
-              aria-haspopup="dialog"
-              :aria-expanded="shareOpen ? 'true' : 'false'"
-              @click="openShare"
+            <!-- A document is two surfaces too, and it names them the same way in
+                 the same place: one toolbar row for the page. -->
+            <div
+              v-else-if="canEditText && isMarkdown"
+              class="artifact-mode"
+              role="group"
+              aria-label="How to open this document"
             >
+              <button
+                type="button"
+                :aria-pressed="mdMode === 'editor'"
+                :class="{ on: mdMode === 'editor' }"
+                @click="mdMode = 'editor'"
+              >
+                Editor
+              </button>
+              <button
+                type="button"
+                :aria-pressed="mdMode === 'source'"
+                :class="{ on: mdMode === 'source' }"
+                @click="mdMode = 'source'"
+              >
+                Source
+              </button>
+            </div>
+            <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <circle cx="6" cy="5.6" r="2.6" />
-                <path d="M2.2 13.4a3.8 3.8 0 017.6 0" />
-                <path d="M10.4 3.4a2.4 2.4 0 010 4.5M11.6 13.4a3.6 3.6 0 00-1.2-2.6 3.4 3.4 0 013.4 2.6" />
+                <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
               </svg>
-              Share with workspace
+              {{ busy === 'download' ? 'Preparing…' : 'Download' }}
             </button>
-            <button
-              v-else
-              class="scope-state"
-              type="button"
-              :data-mine="isMine ? '1' : '0'"
-              aria-haspopup="menu"
-              :aria-expanded="scopeOpen ? 'true' : 'false'"
-              @click="toggleScope"
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <circle cx="6" cy="5.6" r="2.6" />
-                <path d="M2.2 13.4a3.8 3.8 0 017.6 0" />
-                <path d="M10.4 3.4a2.4 2.4 0 010 4.5M11.6 13.4a3.6 3.6 0 00-1.2-2.6 3.4 3.4 0 013.4 2.6" />
-              </svg>
-              <b>Shared · {{ ownerName }}</b>
-              <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path d="M4 6.4L8 10.4l4-4" />
-              </svg>
-            </button>
-
-            <!-- Attached to its trigger, not a modal: the shelf beside it is
-                 where the counts move, so the page behind stays live. -->
-            <div v-if="shareOpen" class="share-pop" role="dialog" aria-labelledby="share-h" @click.stop>
-              <h3 id="share-h">Share with workspace?</h3>
-              <div class="share-people">
-                <span v-if="stack.length" class="stack" aria-hidden="true">
-                  <span
-                    v-for="person in stack"
-                    :key="person.email || person.name"
-                    :data-you="String(person.email || '').toLowerCase() === myEmail() ? '1' : undefined"
-                  >{{ initials(person) }}</span>
-                </span>
-                <span>everyone in {{ workspaceLabel }} sees it</span>
-              </div>
-              <p v-if="!shareError">
-                <code>{{ item.name }}</code> moves from your shelf to the workspace shelf, where
-                {{ shareAudience }} can preview and download it. It is not copied — one file, one
-                place.
-              </p>
-              <div v-else class="share-err" role="alert">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6" />
-                  <path d="M8 5v3.6M8 11h.01" />
+            <!-- Only the two verbs that are not file verbs live here: every
+                 hand-off has one home, the rail. -->
+            <div class="more-wrap">
+              <button
+                class="actions-more"
+                type="button"
+                title="More actions"
+                aria-label="More actions"
+                aria-haspopup="menu"
+                :aria-expanded="moreOpen ? 'true' : 'false'"
+                @click="toggleMore"
+              >
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <circle cx="3.4" cy="8" r="1.2" />
+                  <circle cx="8" cy="8" r="1.2" />
+                  <circle cx="12.6" cy="8" r="1.2" />
                 </svg>
-                <span>Could not share <code>{{ item.name }}</code>. Nothing was moved.<em v-if="shareError" class="share-why">{{ shareError }}</em></span>
-              </div>
-              <p v-if="!shareError" class="share-pop-note">
-                You can move it back to Personal at any time.
-              </p>
-              <div class="share-pop-foot">
-                <button class="btn btn-sm btn-ghost" type="button" :disabled="sharing" @click="closeShare">
-                  Cancel
+              </button>
+              <div v-if="moreOpen" class="scope-menu scope-menu--more" role="menu" aria-label="Artifact actions">
+                <button class="rchat-menu-item" type="button" role="menuitem" @click="moreOpen = false; copyLink()">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
+                    <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
+                  </svg>
+                  Copy link
                 </button>
                 <button
-                  ref="shareAct"
-                  class="btn btn-sm btn-primary"
+                  v-if="isMine"
+                  class="rchat-menu-item rchat-menu-danger"
                   type="button"
-                  :disabled="sharing"
-                  @click="confirmShare"
+                  role="menuitem"
+                  :class="{ confirming: confirming === item.id }"
+                  :disabled="Boolean(busy)"
+                  @click="remove"
                 >
-                  {{ sharing ? 'Sharing…' : shareError ? 'Try again' : 'Share with workspace' }}
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3 4.6h10M6.4 4.6V3h3.2v1.6M4.4 4.6l.6 8.4h6l.6-8.4M6.8 7v4M9.2 7v4" />
+                  </svg>
+                  {{ confirming === item.id ? 'Confirm delete' : 'Delete' }}
                 </button>
               </div>
             </div>
-
-            <div v-if="scopeOpen" class="scope-menu" role="menu" aria-label="Shared file">
-              <button class="rchat-menu-item" type="button" role="menuitem" @click="copyLink">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-                  <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
-                  <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
-                </svg>
-                Copy link
-              </button>
-              <span class="scope-menu-sep" aria-hidden="true"></span>
+            <!-- A save appears when there is something to save: a button that is
+                 born disabled is furniture. -->
+            <button
+              v-if="dirty || saving"
+              class="btn btn-sm btn-ink"
+              type="button"
+              title="Save the document"
+              @click="save"
+            >
+              {{ saving ? 'Saving…' : 'Save' }}
+              <kbd v-if="!saving" class="btn-kbd">{{ saveShortcut }}</kbd>
+            </button>
+            <span class="sep-v" aria-hidden="true"></span>
+            <div ref="shareControl" class="share-anchor">
               <button
-                class="rchat-menu-item rchat-menu-danger rchat-menu-note"
+                v-if="!shared"
+                class="btn btn-sm btn-primary"
                 type="button"
-                role="menuitem"
-                :class="{ confirming: confirmingBack }"
-                :disabled="!canUnshare || Boolean(busy)"
-                :title="scopeHint"
-                @click="unshare"
+                aria-haspopup="dialog"
+                :aria-expanded="shareOpen ? 'true' : 'false'"
+                @click="openShare"
               >
-                <span>{{ confirmingBack ? 'Click again to confirm' : scopeAction }}</span>
-                <span class="scope-menu-hint">{{ scopeHint }}</span>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="6" cy="5.6" r="2.6" />
+                  <path d="M2.2 13.4a3.8 3.8 0 017.6 0" />
+                  <path d="M10.4 3.4a2.4 2.4 0 010 4.5M11.6 13.4a3.6 3.6 0 00-1.2-2.6 3.4 3.4 0 013.4 2.6" />
+                </svg>
+                Share with workspace
               </button>
+              <button
+                v-else
+                class="scope-state"
+                type="button"
+                :data-mine="isMine ? '1' : '0'"
+                aria-haspopup="menu"
+                :aria-expanded="scopeOpen ? 'true' : 'false'"
+                @click="toggleScope"
+              >
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <circle cx="6" cy="5.6" r="2.6" />
+                  <path d="M2.2 13.4a3.8 3.8 0 017.6 0" />
+                  <path d="M10.4 3.4a2.4 2.4 0 010 4.5M11.6 13.4a3.6 3.6 0 00-1.2-2.6 3.4 3.4 0 013.4 2.6" />
+                </svg>
+                <b>Shared · {{ ownerName }}</b>
+                <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M4 6.4L8 10.4l4-4" />
+                </svg>
+              </button>
+
+              <!-- Attached to its trigger, not a modal: the shelf beside it is
+                   where the counts move, so the page behind stays live. -->
+              <div v-if="shareOpen" class="share-pop" role="dialog" aria-labelledby="share-h" @click.stop>
+                <h3 id="share-h">Share with workspace?</h3>
+                <div class="share-people">
+                  <span v-if="stack.length" class="stack" aria-hidden="true">
+                    <span
+                      v-for="person in stack"
+                      :key="person.email || person.name"
+                      :data-you="String(person.email || '').toLowerCase() === myEmail() ? '1' : undefined"
+                    >{{ initials(person) }}</span>
+                  </span>
+                  <span>everyone in {{ workspaceLabel }} sees it</span>
+                </div>
+                <p v-if="!shareError">
+                  <code>{{ item.name }}</code> moves from your shelf to the workspace shelf, where
+                  {{ shareAudience }} can preview and download it. It is not copied — one file, one
+                  place.
+                </p>
+                <div v-else class="share-err" role="alert">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" />
+                    <path d="M8 5v3.6M8 11h.01" />
+                  </svg>
+                  <span>Could not share <code>{{ item.name }}</code>. Nothing was moved.<em v-if="shareError" class="share-why">{{ shareError }}</em></span>
+                </div>
+                <p v-if="!shareError" class="share-pop-note">
+                  You can move it back to Personal at any time.
+                </p>
+                <div class="share-pop-foot">
+                  <button class="btn btn-sm btn-ghost" type="button" :disabled="sharing" @click="closeShare">
+                    Cancel
+                  </button>
+                  <button
+                    ref="shareAct"
+                    class="btn btn-sm btn-primary"
+                    type="button"
+                    :disabled="sharing"
+                    @click="confirmShare"
+                  >
+                    {{ sharing ? 'Sharing…' : shareError ? 'Try again' : 'Share with workspace' }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="scopeOpen" class="scope-menu" role="menu" aria-label="Shared file">
+                <button class="rchat-menu-item" type="button" role="menuitem" @click="copyLink">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
+                    <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
+                  </svg>
+                  Copy link
+                </button>
+                <span class="scope-menu-sep" aria-hidden="true"></span>
+                <button
+                  class="rchat-menu-item rchat-menu-danger rchat-menu-note"
+                  type="button"
+                  role="menuitem"
+                  :class="{ confirming: confirmingBack }"
+                  :disabled="!canUnshare || Boolean(busy)"
+                  :title="scopeHint"
+                  @click="unshare"
+                >
+                  <span>{{ confirmingBack ? 'Click again to confirm' : scopeAction }}</span>
+                  <span class="scope-menu-hint">{{ scopeHint }}</span>
+                </button>
+              </div>
             </div>
+            <!-- In a dialog the page needs its own way out, and it belongs in the
+                 row like every other control: same 28 px seat, same hover, no
+                 floating chip with a shadow over the page. -->
+            <button
+              v-if="modal"
+              class="x artifact-close"
+              type="button"
+              aria-label="Close"
+              title="Close (Esc)"
+              @click="emit('close')"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2" />
+              </svg>
+            </button>
           </div>
-          <!-- In a dialog the page needs its own way out, and it belongs in the
-               row like every other control: same 28 px seat, same hover, no
-               floating chip with a shadow over the page. -->
+          <!-- Its own row-mate, outside `.artifact-actions` so that row holds the
+               four verbs of the file and nothing else. -->
           <button
-            v-if="modal"
-            class="x artifact-close"
+            class="actions-more artifact-rail-toggle"
             type="button"
-            aria-label="Close"
-            title="Close (Esc)"
-            @click="emit('close')"
+            title="File details"
+            aria-label="File details"
+            :aria-expanded="railOpen"
+            aria-controls="artifact-rail"
+            @click="railOpen = !railOpen"
           >
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-              <path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2" />
+              <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
+              <path d="M9.8 3.2v9.6" />
             </svg>
           </button>
-        </div>
-        <!-- Its own row-mate, outside `.artifact-actions` so that row holds the
-             four verbs of the file and nothing else. -->
-        <button
-          class="actions-more artifact-rail-toggle"
-          type="button"
-          title="File details"
-          aria-label="File details"
-          :aria-expanded="railOpen"
-          aria-controls="artifact-rail"
-          @click="railOpen = !railOpen"
+        </header>
+
+        <div
+          class="artifact-scroll"
+          :class="{ 'artifact-scroll--document': previewData?.kind === 'text' }"
         >
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
-            <path d="M9.8 3.2v9.6" />
-          </svg>
-        </button>
-      </header>
+          <div v-if="mediaKind" class="media-view">
+            <section
+              ref="stage"
+              class="media-canvas"
+              :data-kind="mediaKind"
+              :data-drag="dragging ? '1' : '0'"
+              @wheel="onWheel"
+              @pointerdown="startDrag"
+              @pointermove="drag"
+              @pointerup="endDrag"
+              @pointercancel="endDrag"
+              @dblclick="mediaKind === 'image' && (zoom > 1 ? resetView() : zoomBy(2, $event.clientX, $event.clientY))"
+            >
+              <aside v-if="mediaKind === 'image'" class="media-rail" @pointerdown.stop @dblclick.stop>
+                <button type="button" aria-label="Zoom in" title="Zoom in (+)" @click="zoomBy(1.15)">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3.5 8h9M8 3.5v9" />
+                  </svg>
+                </button>
+                <button type="button" class="media-zoom" title="Fit to the window" @click="resetView">
+                  {{ Math.round(zoom * 100) }}%
+                </button>
+                <button type="button" aria-label="Zoom out" title="Zoom out (−)" @click="zoomBy(0.85)">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M3.5 8h9" />
+                  </svg>
+                </button>
+                <span class="media-sep" aria-hidden="true"></span>
+                <button type="button" aria-label="Fit to the window" title="Fit" @click="resetView">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M6 2.8H2.8V6M10 2.8h3.2V6M6 13.2H2.8V10M10 13.2h3.2V10" />
+                  </svg>
+                </button>
+              </aside>
 
-      <div
-        class="artifact-scroll"
-        :class="{ 'artifact-scroll--document': previewData?.kind === 'text' }"
-      >
-        <div v-if="mediaKind" class="media-view">
-          <section
-            ref="stage"
-            class="media-canvas"
-            :data-kind="mediaKind"
-            :data-drag="dragging ? '1' : '0'"
-            @wheel="onWheel"
-            @pointerdown="startDrag"
-            @pointermove="drag"
-            @pointerup="endDrag"
-            @pointercancel="endDrag"
-            @dblclick="mediaKind === 'image' && (zoom > 1 ? resetView() : zoomBy(2, $event.clientX, $event.clientY))"
-          >
-            <aside v-if="mediaKind === 'image'" class="media-rail" @pointerdown.stop @dblclick.stop>
-              <button type="button" aria-label="Zoom in" title="Zoom in (+)" @click="zoomBy(1.15)">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M3.5 8h9M8 3.5v9" />
+              <img
+                v-if="mediaKind === 'image' && previewData?.dataUrl"
+                class="media-img"
+                :src="previewData.dataUrl"
+                :alt="previewData.name"
+                draggable="false"
+                :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
+              />
+
+              <video
+                v-else-if="mediaKind === 'video' && previewData?.dataUrl"
+                :src="previewData.dataUrl"
+                controls
+                playsinline
+                preload="metadata"
+              ></video>
+
+              <div v-else-if="mediaKind === 'audio' && previewData?.dataUrl" class="media-sound">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
                 </svg>
-              </button>
-              <button type="button" class="media-zoom" title="Fit to the window" @click="resetView">
-                {{ Math.round(zoom * 100) }}%
-              </button>
-              <button type="button" aria-label="Zoom out" title="Zoom out (−)" @click="zoomBy(0.85)">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M3.5 8h9" />
-                </svg>
-              </button>
-              <span class="media-sep" aria-hidden="true"></span>
-              <button type="button" aria-label="Fit to the window" title="Fit" @click="resetView">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                  <path d="M6 2.8H2.8V6M10 2.8h3.2V6M6 13.2H2.8V10M10 13.2h3.2V10" />
-                </svg>
-              </button>
-            </aside>
-
-            <img
-              v-if="mediaKind === 'image' && previewData?.dataUrl"
-              class="media-img"
-              :src="previewData.dataUrl"
-              :alt="previewData.name"
-              draggable="false"
-              :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
-            />
-
-            <video
-              v-else-if="mediaKind === 'video' && previewData?.dataUrl"
-              :src="previewData.dataUrl"
-              controls
-              playsinline
-              preload="metadata"
-            ></video>
-
-            <div v-else-if="mediaKind === 'audio' && previewData?.dataUrl" class="media-sound">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
-              </svg>
-              <div>
-                <b>{{ previewData.name }}</b>
-                <audio :src="previewData.dataUrl" controls preload="metadata"></audio>
+                <div>
+                  <b>{{ previewData.name }}</b>
+                  <audio :src="previewData.dataUrl" controls preload="metadata"></audio>
+                </div>
               </div>
+            </section>
+          </div>
+
+          <section v-else class="artifact-doc">
+            <ArtifactHtmlPreview
+              v-if="htmlPreview"
+              :key="`preview:${item.id}:${previewData.text?.length || 0}`"
+              :html="previewData.text || ''"
+              :id="item.id"
+              :name="item.name"
+              @send="sendAnnotations"
+              @escape="modal && emit('close')"
+            />
+            <MarkdownEditor
+              v-else-if="canEditText && isMarkdown"
+              :key="item.id"
+              v-model="draftText"
+              v-model:mode="mdMode"
+              :bar="false"
+              :rows="26"
+              placeholder="Write Markdown…"
+            />
+            <CodeEditor
+              v-else-if="canEditText"
+              :key="item.id"
+              v-model="draftText"
+              :language="codeLanguage"
+            />
+            <template v-else-if="previewData?.kind === 'text'">
+              <pre class="artifact-text">{{ previewData.text }}</pre>
+              <p v-if="previewData.truncated" class="mnote">
+                Preview is truncated. Download for the full file.
+              </p>
+            </template>
+            <iframe
+              v-else-if="previewData?.kind === 'pdf' && previewData?.dataUrl"
+              class="artifact-pdf"
+              :src="previewData.dataUrl"
+              :title="previewData.name"
+            ></iframe>
+            <div v-else class="empty-note">
+              <b>No inline preview for this file.</b>
+              <span>Download it to open with the application this machine already uses.</span>
+              <button class="btn btn-sm" type="button" @click="download">Download</button>
             </div>
           </section>
         </div>
-
-        <section v-else class="artifact-doc">
-          <ArtifactHtmlPreview
-            v-if="htmlPreview"
-            :key="`preview:${item.id}:${previewData.text?.length || 0}`"
-            :html="previewData.text || ''"
-            :id="item.id"
-            :name="item.name"
-            @send="sendAnnotations"
-            @escape="modal && emit('close')"
-          />
-          <MarkdownEditor
-            v-else-if="canEditText && isMarkdown"
-            :key="item.id"
-            v-model="draftText"
-            v-model:mode="mdMode"
-            :bar="false"
-            :rows="26"
-            placeholder="Write Markdown…"
-          />
-          <CodeEditor
-            v-else-if="canEditText"
-            :key="item.id"
-            v-model="draftText"
-            :language="codeLanguage"
-          />
-          <template v-else-if="previewData?.kind === 'text'">
-            <pre class="artifact-text">{{ previewData.text }}</pre>
-            <p v-if="previewData.truncated" class="mnote">
-              Preview is truncated. Download for the full file.
-            </p>
-          </template>
-          <iframe
-            v-else-if="previewData?.kind === 'pdf' && previewData?.dataUrl"
-            class="artifact-pdf"
-            :src="previewData.dataUrl"
-            :title="previewData.name"
-          ></iframe>
-          <div v-else class="empty-note">
-            <b>No inline preview for this file.</b>
-            <span>Download it to open with the application this machine already uses.</span>
-            <button class="btn btn-sm" type="button" @click="download">Download</button>
-          </div>
-        </section>
       </div>
+      <aside id="artifact-rail" class="tmeta" :data-open="railOpen ? '1' : '0'" aria-label="File details">
+        <div class="tmeta-inner">
+          <header class="tmeta-head">
+            <svg class="tmeta-head-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
+              <path d="M9.8 3.2v9.6" />
+            </svg>
+            <h2>File</h2>
+            <span class="tmeta-badge">{{ kindBadge }}</span>
+            <button class="tmeta-x" type="button" aria-label="Close file details" title="Close (Esc)" @click="railOpen = false">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </header>
+          <div class="tmeta-body">
+            <section class="tmeta-group">
+              <div class="tmeta-group-head"><h3>Reading</h3></div>
+              <template v-if="previewData?.kind === 'text'">
+                <div class="tmeta-row">
+                  <div class="tmeta-row-main">
+                    <span class="tmeta-ic">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <path d="M3 4.2h10M3 8h10M3 11.8h6" />
+                      </svg>
+                    </span>
+                    <span class="tmeta-t">
+                      <b>Words</b>
+                      <span class="tmeta-m">{{ wordCount }} {{ wordCount === 1 ? 'word' : 'words' }}</span>
+                    </span>
+                  </div>
+                </div>
+                <!-- Below forty words a reading time and a section count are
+                     two numbers about nothing. -->
+                <div v-if="wordCount >= 40" class="tmeta-row">
+                  <div class="tmeta-row-main">
+                    <span class="tmeta-ic">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <circle cx="8" cy="8" r="5.6" />
+                        <path d="M8 5v3.2l2.2 1.4" />
+                      </svg>
+                    </span>
+                    <span class="tmeta-t">
+                      <b>Read</b>
+                      <span class="tmeta-m">{{ readMinutes }} min read · {{ sectionCount }} {{ sectionCount === 1 ? 'section' : 'sections' }}</span>
+                    </span>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="tmeta-row">
+                <div class="tmeta-row-main">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M4 2.4h4.8L12 5.6v8H4z" />
+                      <path d="M8.6 2.6v3.2h3.2" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t">
+                    <b>Kind</b>
+                    <span class="tmeta-m">{{ item.kind || 'file' }}</span>
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section class="tmeta-group">
+              <div class="tmeta-group-head"><h3>Shelf</h3></div>
+              <div class="tmeta-row">
+                <div class="tmeta-row-main">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M2 4.4h4.4l1.2 1.6h6.4v6H2z" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t">
+                    <b>Shelf</b>
+                    <span class="tmeta-m">{{ shelfFact }}</span>
+                  </span>
+                </div>
+              </div>
+              <div class="tmeta-row">
+                <div class="tmeta-row-main">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <circle cx="8" cy="5.8" r="2.4" />
+                      <path d="M3.4 13.4a4.6 4.6 0 019.2 0" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t">
+                    <b>Owner</b>
+                    <span class="tmeta-m">{{ ownerFact }}</span>
+                  </span>
+                </div>
+              </div>
+              <div class="tmeta-row">
+                <div class="tmeta-row-main">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <rect x="2.2" y="3.4" width="11.6" height="9.2" rx="1.6" />
+                      <path d="M2.2 9.6h11.6M5.6 11.8h1.6" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t">
+                    <b>Path</b>
+                    <span class="tmeta-m">{{ pathFact }}</span>
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section class="tmeta-group">
+              <div class="tmeta-group-head"><h3>Open with</h3></div>
+              <div v-if="can('reveal')" class="tmeta-row">
+                <button class="tmeta-row-main" type="button" :disabled="Boolean(busy)" @click="reveal">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M6.4 3.4H3.2v9.4h9.4V9.6" />
+                      <path d="M9.4 3.4h3.2v3.2" />
+                      <path d="M12.6 3.4L7.2 8.8" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t"><b>{{ isMac ? 'Reveal in Finder' : 'Show in folder' }}</b></span>
+                </button>
+              </div>
+              <div v-if="can('editor')" class="tmeta-row">
+                <button class="tmeta-row-main" type="button" :disabled="Boolean(busy)" @click="openWith('editor')">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <path d="M5.6 4.4L2.6 8l3 3.6M10.4 4.4l3 3.6-3 3.6" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t"><b>Open in VS Code</b></span>
+                </button>
+              </div>
+              <div v-if="can('browser')" class="tmeta-row">
+                <button class="tmeta-row-main" type="button" :disabled="Boolean(busy)" @click="openWith('browser')">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <circle cx="8" cy="8" r="5.6" />
+                      <path d="M2.4 8h11.2M8 2.4c1.7 1.6 2.6 3.5 2.6 5.6S9.7 12.4 8 14c-1.7-1.6-2.6-3.5-2.6-5.6S6.3 4 8 2.4z" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t"><b>Open in browser</b></span>
+                </button>
+              </div>
+              <div class="tmeta-row">
+                <button class="tmeta-row-main" type="button" @click="copyLink">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                      <path d="M6.4 9.6l3.2-3.2M5.2 10.8l-1 .9a2.2 2.2 0 01-3.1-3.1l2-2a2.2 2.2 0 013.1 0" />
+                      <path d="M10.8 5.2l1-.9a2.2 2.2 0 013.1 3.1l-2 2a2.2 2.2 0 01-3.1 0" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t"><b>Copy link</b></span>
+                </button>
+              </div>
+            </section>
+
+            <p class="artifact-railnote">{{ escShortcut }} closes the rail</p>
+          </div>
+        </div>
+      </aside>
     </template>
   </div>
 </template>

@@ -7,10 +7,20 @@
   width: 100%;
   padding: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   /* the same horizontal inset as `.topbar`, so the bar and the page agree with
      the breadcrumb above them */
   --pad: 28px;
+}
+/* The page, as opposed to the rail beside it. The bar is absolute inside this
+   box, so its own container query measures the page and never the page plus a
+   details rail. */
+.artifact-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .artifact-state {
   margin: 34px 28px;
@@ -574,6 +584,30 @@
 }
 .artifact-preview[data-annotating='1'] {
   cursor: crosshair;
+}
+
+/* ── the details rail ─────────────────────────────────────────────────────
+   `thread-metadata.css` is the sheet (the chat's drawer, imported app-wide);
+   only the width is this page's, because 322 px is the chat's answer and the
+   page has a document to keep readable. The rail takes width from the page —
+   the prose box keeps its measure and re-centres. */
+.artifact-detail .tmeta[data-open] {
+  width: var(--rail-w, 0px);
+}
+.artifact-detail .tmeta-inner {
+  width: 268px;
+}
+@media (min-width: 1260px) {
+  .artifact-detail .tmeta-inner {
+    width: 300px;
+  }
+}
+.artifact-railnote {
+  margin: 12px 0 0;
+  padding: 0 14px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
 }
 
 /* ── The artifact page as a dialog over the conversation ─────────────── */
