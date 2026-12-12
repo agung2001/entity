@@ -1,0 +1,289 @@
+# entity — website design
+
+The marketing site for Entity, designed in the app's own language. This document is the
+spec: what each section decides, the tokens and scale it draws from, how it behaves on a
+narrow screen, and what is still an open question.
+
+Open `index.html` in a browser. Everything is one static page — no build, no framework,
+no network calls except the docs/GitHub links, which are placeholders.
+
+```
+website/
+  index.html            the page
+  site.css              tokens (copied from the app) + the site's own scale
+  site.js               theme, sticky bar, section spy, copy button, reveal
+  assets/
+    geist.woff2         the app's typeface (inlined into site.css as base64 — see below)
+    mark.svg            the app's mark
+    harness/*.svg       the eight CLIs the app runs
+    shots/*.webp        1440×1000 screenshots taken from the app (docs/assets)
+```
+
+**Serving.** `npm run website` serves this folder at http://localhost:5185/ (`-- --port`,
+`-- --lan`), but the page still works when opened straight from disk: the font is inlined
+as a base64 `data:` URL because a browser refuses to fetch a font over `file://` (the page
+would silently fall back to `system-ui` and lose its typography).
+
+---
+
+## 1. What the site has to do
+
+Entity is a local-first workspace for agent CLIs. A visitor arrives with one of three
+questions, and every screen answers one of them:
+
+1. **What is this?** An app that keeps the assistants, files and receipts I already have.
+2. **Do I believe it?** It runs real processes, keeps real files, reports real prices.
+3. **What does it look like, and how do I start?** One download, no account.
+
+The page answers them in that order: hero → eight harnesses → the instruction file →
+conversations → the receipt → workspaces → six screens → files → cost → where it fits →
+download. Nothing is asked for before it is earned; the only form-shaped thing on the page
+is a download card.
+
+**The one design decision.** The page is a *document*, not a deck: a sticky index rail on
+the left, hairline rules between sections, numbered sections in mono, and facts set in
+mono. That structure is the app's own — panels, rules, mono facts — lifted to page scale.
+It is why the page looks like the product without a single decorative gradient card.
+
+---
+
+## 2. Voice
+
+Straight from `README.md` and `DESIGN.md`: short, plain, a fact rather than an
+instruction. No exclamation marks, no "supercharge", no "imagine if". A sentence earns its
+place by stating something the app actually does.
+
+- Headings are claims: *The instruction is a file.* *Nothing is simulated.* *Rooms, not
+  projects.* *Files, not a server.*
+- Captions name the decision, not the pixels: "A real turn: the answer, the steps that
+  produced it, and the dock that sent it."
+- Numbers are always mono and always labelled with what reported them: "Figures are what
+  each harness reported."
+- The awkward row is shown, not hidden: a run that failed because the CLI was not signed
+  in gets its own row in the cost ledger.
+
+---
+
+## 3. Tokens
+
+Every colour, radius, font and semantic value is copied from `src/styles/tokens.css`.
+Nothing on the page introduces a new colour. If the app's token changes, this file changes
+with it.
+
+| token | light | dark |
+| --- | --- | --- |
+| `--bg` | `#ffffff` | `#151411` |
+| `--surface` | `#f9f8f5` | `#1d1b17` |
+| `--surface-2` | `#f3f1ec` | `#27241e` |
+| `--ink` / `--ink-2` | `#0a0a0a` / `#3d3f42` | `#f2eee4` / `#c7c2b6` |
+| `--muted` | `#6b6e73` | `#948d80` |
+| `--border` / `--border-strong` | `#e3e2dd` / `#d3d1c9` | `#33302a` / `#4c463c` |
+| `--accent` / `--accent-soft` / `--accent-ink` | `#f8b956` / `#ffeed1` / `#7a5005` | `#f8b956` / `#3a2e17` / `#ffd88a` |
+| `--on-accent` | `#2a2208` | `#171407` |
+| `--late` / `--late-soft` | `#9c5606` / `#fbf0de` | `#edab63` / `#2c2116` |
+| `--ok-ink` | `#277544` | `#58b575` |
+| radii | `2 · 4 · 8 · 10 · 12 · 16 · 20 · pill` | same |
+
+The one addition is the **night band** for the download section: `#151411` /
+`#1d1b17` / `#33302a` — the app's own dark values, used inside a light page. It gives the
+last screen a different ground without inventing a colour.
+
+Themes follow the app: `data-theme` on `<html>`, the system preference on first load, the
+choice remembered in `localStorage['entity-site-theme']`. The toggle is in the top bar and
+announces its state with `aria-pressed`.
+
+### The site's own scale
+
+The app's type ladder tops out at 30px, which is right for a window and wrong for a page.
+The site adds a display ladder and nothing else:
+
+| token | value | used for |
+| --- | --- | --- |
+| `--t-display` | `clamp(38px, 4.9vw, 64px)` | the h1 |
+| `--t-h2` | `clamp(26px, 2.7vw, 37px)` | section headings |
+| `--t-h3` | `clamp(17px, 1.5vw, 20px)` | (available, unused at page level) |
+| `--t-lede` | `clamp(17px, 1.3vw, 19.5px)` | the hero paragraph, section sub-lines |
+| `--t-body` | `15px` | body |
+| `--t-small` | `13.5px` | dense prose, bullets, card copy is `13px` |
+| `--t-micro` | `10.5px` | mono labels, eyebrows, facts |
+
+Weights: 600 for headings and lead-ins, 400 for everything else. Letter-spacing tightens
+as size grows (`-.028em` on the h1, `-.022em` on h2), and every mono label is uppercase
+with `.11–.16em` of tracking.
+
+---
+
+## 4. Grid
+
+- Page: `max-width: 1240px`, `28px` inline gutters → `20px` under 720px.
+- Top bar: `62px`, full-width, blurred `--bg` at 86%, hairline appears after 8px of scroll.
+- Body: `208px | 904px` with a `72px` gap. The left column is a sticky index — the page's
+  spine, and the only navigation besides the top bar.
+- Sections: `78px` of vertical padding, a hairline above each one, `scroll-margin-top`
+  matching the sticky chrome so an anchored heading is never hidden.
+- Splits: two equal columns (`52px` gap) for a shot beside prose; one wide shot followed
+  by a two-column detail row for the conversation section.
+
+Ink measure: headings `max-width: 660px`; prose columns are the grid column itself, with a
+`12px` right rag so a line that fills the measure does not read as clipped by the page
+edge.
+
+---
+
+## 5. Section by section
+
+### Hero
+Two columns: the claim on the left, the app on the right. The h1 is the README's own line.
+The four facts (`Harnesses 8 agent CLIs`, `Platforms macOS · Windows · Linux`,
+`Licence AGPL-3.0`, `Account None needed`) are the objection-handling, set as a spec sheet
+with hairlines rather than as icons.
+
+The primary button carries two lines — the platform and the build size — because the
+question behind a download click is "is this the right file for me?" The secondary is
+*See it work*, which scrolls to the first section instead of opening a video.
+
+The product shot is a window: a 30px title strip with three dots, a mono path
+(`northwind-studio`) and a right-hand note (`six assistants · one folder`). It is not a
+tilted mockup or a floating card — it is framed the way the app frames a panel.
+
+### Harness strip
+"It does not ship a model" — the eight CLIs, each as a pill with the mark, the product
+name and the binary (`claude`, `codex`, `opencode`, `gemini`, `pi`, `ollama`, `hermes`,
+`agy`). This is the strip that makes the product legible in five seconds: it is a
+workspace for the tools you already run.
+
+### 01 · The instruction is a file
+A code panel (`northwind-studio / entities / brand-writer.md`) with the real frontmatter
+and body of an entity, beside three facts: any editor, any version, any person. The panel
+uses the app's `--surface` and `--mono`; keys are `--accent-ink`, comments `--muted`.
+Nothing is syntax-highlighted beyond keys, headings and prose — the app has no rainbow
+code theme, so neither does the page.
+
+### 02 · Conversations you can re-read
+The widest shot on the page (904px) because this is the claim that needs proof. Under it,
+a two-column row: a *folded turn* panel (the app's own step list: thought, read, write,
+durations) and three bullets — a mention leaves a session, `spawn 4` fans one instruction
+out to four runs, an answer can be kept as a file.
+
+### 03 · Nothing is simulated
+The timeline shot beside a receipt: process, exit code, transcript, config. The last line
+is the honest failure: "When a machine has no binary or no signed-in session, the row says
+so before you spend a turn on it."
+
+### 04 · Rooms, not projects
+Prose and a folder tree (`entities/`, `skills/`, `mcp.json`, `chats/`, `artifacts/`,
+`runs/`) beside the workspace picker. The tree is the argument: a workspace is a directory,
+so it can be copied, exported, or shared.
+
+### 05 · One screen per job
+Six cards, two by two: Skills, Machines, Artifacts, Connectors, Learning, Activity. Each is
+a real screenshot (16:10 crop of the app) and one sentence. Under the grid, one mono line
+carries the keyboard facts: `⌘K` opens everything, `⌘/` searches the list in front of you.
+The screenshots repeat the app's own left rail — deliberate: it says *same app, six jobs*.
+
+### 06 · Files, not a server
+A panel on `--surface-2` with a `--r-xl` corner — the page's version of an app panel —
+holding three cards: no database, no lock-in, no upload. This is the section a
+self-hoster forwards to their team.
+
+### 07 · What a run costs
+Usage shot beside a four-row ledger. Two columns only (run + reported cost) with the
+harness, duration and tokens in a mono sub-line, because five columns at 406px is a table
+that clips. The failed row is tinted `--late-soft` and reads `not signed in` — a failure is
+data, not a gap.
+
+### 08 · Where it fits
+Five rows: campaigns & budgets, research memos, support inboxes, travel, code. Each row is
+a use case, a sentence, and the harnesses it usually runs on, in mono at the right. This
+replaces the testimonial block the page deliberately does not have — no invented quotes.
+
+### Download
+The night band. Four platform cards, the macOS arm64 build in `--accent` as the default.
+Release facts (`4.2.1 · 118 MB`) sit in mono under the platform name. A mono requirement
+line anchors the left column; a full-width footnote carries the "wire this to the latest
+release" note and the link to all builds.
+
+### Footer
+Wordmark, one-line description, licence, and four link columns (Product, Docs, Community,
+Legal). The bottom line is mono: `© 2026 entity` / `no account · no dashboard to maintain`.
+
+---
+
+## 6. Motion
+
+Four behaviours, all of them small enough to be invisible when they fail:
+
+| where | what |
+| --- | --- |
+| Top bar | hairline + shadow fade in after 8px of scroll |
+| Sections | `.reveal` rises 10px and fades in once, 500ms, `cubic-bezier(.22,.61,.36,1)` |
+| Rail | the current section's link turns `--ink` with a 2px `--accent` left rule |
+| Copy | the code panel's Copy button reads `Copied` for 1.6s |
+
+`prefers-reduced-motion: reduce` removes the transform and the transition and reveals
+everything immediately. No parallax, no scroll-jacking, no cursor effects.
+
+---
+
+## 7. Narrow screens
+
+| breakpoint | what changes |
+| --- | --- |
+| 1180px | hero becomes one column; splits stack; the rail turns into a sticky horizontal chip strip under the top bar, with a mask fade that says "there is more to scroll" |
+| 940px | top nav hides (the sticky chip strip carries in-page navigation); download and footer go single-column; use-case rows lose their right-hand mono column's width |
+| 720px | gutters 20px; the six cards become one column at 16:10; download cards stack; footer columns 2×2 |
+| 520px | hero buttons go full width; the primary's label and sub-label centre |
+| 366px | the fact sheet drops to one column |
+
+The top bar keeps three things at every width: the mark, the theme toggle and Download.
+No hamburger, because everything it would hold is already in the chip strip or the footer.
+
+---
+
+## 8. Accessibility
+
+- Heading order is `h1` → `h2` per section → `h3` per card/fact. No skipped levels.
+- The rail and footer are `<nav>` with labels; the ledger uses `role="table"` with
+  column headers; images carry descriptive `alt` text.
+- Focus is always visible: a 2px `--field-edge` ring with a 2px offset, never removed.
+- Body text contrast (measured): `--ink-2` on `--bg` 10.6:1, `--muted` on `--bg` 5.1:1,
+  `--muted` on `--surface-2` 4.5:1, `--accent-ink` on `--accent-soft` 6.2:1, `--on-accent`
+  on `--accent` 9.1:1, the failed row's `--late` on `--late-soft` 5.0:1. Mono labels are
+  `--muted`, never lighter.
+- The night band flips its own `--ink`/`--muted` pair so the same components keep working.
+- `⌘K` / `⌘/` are shown as `<kbd>`; nothing on the page requires a keyboard chord.
+- The theme toggle has `aria-pressed` and a label that follows the current theme.
+
+---
+
+## 9. Imagery rules
+
+All product imagery is a real 1440×1000 screenshot from `docs/assets` — no redrawn UI, no
+fake data. That has three consequences worth keeping:
+
+1. A shot is never stretched: `width: 100%`, `height: auto`, inside a framed window.
+2. A card crops (16:10, `object-fit: cover`, `object-position: 50% 0`) and never zooms.
+3. The screenshots show a light app even in dark theme. That is honest — the app ships
+   light screenshots — and the frame's own border absorbs the jump in brightness.
+
+Demo data is the app's demo profile: `northwind-studio`, invented assistants
+(`campaign-writer`, `line-editor`, `research-assistant`), invented files. No real name,
+host, token or path appears in the page's own markup.
+
+---
+
+## 10. Still open
+
+- **Real links.** Docs, GitHub, changelog, licence and the four download URLs are `#`.
+  The release facts (`4.2.1`, sizes) are illustrative and marked as such on the page.
+- **Screenshots for later features.** `Automations`, `News`, `Goals`, `MCP` and the command
+  palette have no current 1440×1000 shot; the palette card was replaced by Activity for
+  this reason. Five more shots would fill the sixth card honestly.
+- **A dedicated download page.** The band is designed to be the whole story, but a
+  `/download` page (checksums, older versions, system requirements) will be wanted, and can
+  reuse the night band's card, the mono facts and the requirement line.
+- **No page for docs.** The docs live outside this design; the top bar links out.
+- **No dark-app screenshots.** If the app ever ships dark screenshots, the dark theme can
+  show them; today it shows the light ones.
+- **No copy for pricing or a hosted plan.** Entity is AGPL-3.0 and local; if a paid tier
+  appears, the nav needs a fifth item and the hero a second fact.
