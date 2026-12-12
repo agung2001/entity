@@ -405,6 +405,11 @@
   gap: 8px;
   max-width: min(420px, calc(100vw - 52px));
 }
+/* A fixed element inherits the custom properties of its ancestors, so the page
+   only has to publish the rail's width for the dock to stay out of it. */
+.artifact-detail .annotate-dock {
+  right: calc(26px + var(--rail-w, 0px));
+}
 .annotate-card {
   width: 100%;
   padding: 10px 12px;
@@ -701,9 +706,15 @@
   padding: 16px 18px;
   overflow: auto;
 }
+/* The measure. Prose reads at ~68 characters; at the 14.5 px reading size that
+   is 34em = 493 px, and the scroller keeps the surface around it so a short
+   document leaves no strip. `Source` and a rendered page are not prose and
+   keep the full width they need. */
 .artifact-scroll--document .md-richtext .ProseMirror {
   flex: 1;
   min-height: 0;
+  max-width: 34em;
+  margin-inline: auto;
 }
 .artifact-scroll--document .md-source {
   flex: 1;

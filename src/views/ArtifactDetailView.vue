@@ -1026,7 +1026,7 @@ onBeforeUnmount(() => {
                   </svg>
                 </button>
                 <button type="button" class="media-zoom" title="Fit to the window" @click="resetView">
-                  {{ Math.round(zoom * 100) }}%
+                  {{ drawnScale }}%
                 </button>
                 <button type="button" aria-label="Zoom out" title="Zoom out (−)" @click="zoomBy(0.85)">
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -1043,6 +1043,7 @@ onBeforeUnmount(() => {
 
               <img
                 v-if="mediaKind === 'image' && previewData?.dataUrl"
+                ref="imageRef"
                 class="media-img"
                 :src="previewData.dataUrl"
                 :alt="previewData.name"
