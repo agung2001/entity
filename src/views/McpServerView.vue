@@ -61,6 +61,10 @@ const catalogRow = computed(() => connectors.available.find((entry) => entry.id 
 const row = computed(() => installedRow.value || catalogRow.value)
 /* Not installed, and the catalog ships it: the one fact that swaps the verbs. */
 const notInstalled = computed(() => !installedRow.value && Boolean(catalogRow.value))
+/* A row with neither a consent nor a pasted key — the two ways the catalog can hold
+   a secret. Installing one writes a definition and asks for nothing afterwards, so
+   the Manage blurb must not promise a credential that will never exist. */
+const noCredential = computed(() => Boolean(row.value) && row.value.oauth !== true && !row.value.credential)
 
 const brand = computed(() => String(row.value?.builtIn || ''))
 
@@ -1340,7 +1344,19 @@ watch(name, async () => {
                   <dd><code class="mono">{{ work.page }}</code> — this server's definition and token</dd>
                 </template>
               </dl>
-              <ul v-if="work.examples?.length" class="cxn-work-eg">
+              <ul v-if="work.how?.length" class="cxn-how">
+                <li v-for="line in work.how" :key="line">{{ line }}</li>
+              </ul>
+
+              <!-- Worked examples, each with what it turns into. A syntax alone is a
+                   riddle; a syntax plus its result is a thing you can copy. -->
+              <ul v-if="work.samples?.length" class="cxn-samples">
+                <li v-for="sample in work.samples" :key="sample.code">
+                  <code class="mono">{{ sample.code }}</code>
+                  <span class="cxn-sample-then">{{ sample.then }}</span>
+                </li>
+              </ul>
+              <ul v-else class="cxn-work-eg">
                 <li v-for="example in work.examples" :key="example">
                   <code class="mono">{{ example }}</code>
                 </li>
@@ -1483,7 +1499,8 @@ watch(name, async () => {
               </svg>
               <span class="row2">
                 <span class="nm">Install</span>
-                <i>the definition travels with the workspace; the credential stays on this machine</i>
+                <i v-if="noCredential">no credential — nothing to paste; the definition is the whole row</i>
+                <i v-else>the definition travels with the workspace; the credential stays on this machine</i>
               </span>
               <span class="hint">built in</span>
             </button>
