@@ -4,7 +4,7 @@
 #   ./scripts/deploy.sh pull    fetch origin/main, reset the checkout, keep .env
 #   ./scripts/deploy.sh build   docker compose build
 #   ./scripts/deploy.sh test    run the test suite in the build stage
-#   ./scripts/deploy.sh up      start the built image
+#   ./scripts/deploy.sh up      start the built image and the marketing site
 #
 # TeamCity calls these four actions over SSH from the same checkout. The script
 # lives in the repository so the pipeline does not depend on a host-local copy.
@@ -42,7 +42,10 @@ case "${1:-}" in
     docker run --rm --init entity-test:latest node --test electron/*.test.cjs
     ;;
   up)
-    docker compose up -d --remove-orphans
+    # The site ships from the same checkout and is a compose profile, so a plain
+    # `docker compose up` still starts the app alone; the official deploy is the
+    # one place that wants both.
+    docker compose --profile website up -d --remove-orphans
     ;;
   *)
     echo "usage: $0 pull|build|test|up" >&2

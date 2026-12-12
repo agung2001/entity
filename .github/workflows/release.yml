@@ -94,6 +94,44 @@ jobs:
             release/latest.yml
           if-no-files-found: error
 
+  linux:
+    name: Linux (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Align package version with the tag
+        shell: bash
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Package Linux AppImage
+        run: npx electron-builder --linux AppImage --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same reason as the macOS feed: the AppImage updater reads
+      # `latest-linux.yml` and the `.blockmap` beside it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: entity-linux
+          path: |
+            release/*.AppImage
+            release/*.blockmap
+            release/latest-linux.yml
+          if-no-files-found: error
+
   container:
     name: Container image (amd64)
     runs-on: ubuntu-latest
@@ -143,6 +181,7 @@ jobs:
     needs:
       - macos
       - windows
+      - linux
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -164,9 +203,11 @@ jobs:
             release-assets/*.dmg
             release-assets/*.zip
             release-assets/*.exe
+            release-assets/*.AppImage
             release-assets/*.blockmap
             release-assets/latest.yml
             release-assets/latest-mac.yml
+            release-assets/latest-linux.yml
 
       # The release is already public at this point, so a Discord outage must
       # never turn a good build red: `continue-on-error` plus the script's own

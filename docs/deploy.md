@@ -48,9 +48,65 @@ mount `/data` for workspaces and keep the same `ENTITY_ADMIN_*` and
 either authenticate with `docker login ghcr.io` or make the package public in its
 GitHub package settings.
 
+## The marketing site (optional)
+
+`website/` is the static marketing page, served by a profile-gated nginx container
+(`website` in `docker-compose.yml`). Add `COMPOSE_PROFILES=website` to `.env`, then:
+
+```bash
+docker compose up -d website
+```
+
+It listens on **1021** (`WEBSITE_PORT`). The app container and image are unchanged:
+the site is a read-only bind mount of the checkout, never built into an image, and a
+plain `docker compose up` still starts the app alone.
+
+## Same domain as the app
+
+The site can share the app's hostname: the site owns `/`, the app moves to `/app`. The
+renderer reads that prefix off the URL at startup, so `npm run dev` stays at `/` and a
+self-hosted install at the root is unchanged. `scripts/deploy.sh up` starts both.
+
+| path | upstream | |
+| --- | --- | --- |
+| `/` | 1021 | the static site |
+| `/app` | 1020 | leave the prefix on — the server accepts `/app/…` |
+| `/__entity` | 1020 | SSE — buffering off, HTTP/1.1 |
+| `/api` | 1020 | the desktop client's remote sync |
+
+```nginx
+location /app/ {
+  proxy_pass http://127.0.0.1:1020;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto https;
+}
+
+location /__entity/ {
+  proxy_pass http://127.0.0.1:1020;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_buffering off;   # /__entity/events
+}
+
+location /api/ {
+  proxy_pass http://127.0.0.1:1020;
+  proxy_set_header Host $host;
+}
+
+location / {
+  proxy_pass http://127.0.0.1:1021;
+}
+```
+
+In nginx proxy manager these are custom locations on the one proxy host, forwarded to
+the host's LAN address (the proxy container cannot see `127.0.0.1:1021`): `/app` →
+1020, `/__entity` → 1020 with `proxy_buffering off`, `/api` → 1020, and `/` → 1021.
+No rewrite: the server strips `/app` itself.
+
 ## Reverse proxy
 
-`docker-compose.yml` publishes **port 1020** and nothing else. Point nginx at it:
+`docker-compose.yml` publishes **port 1020** (and 1021 for the optional site). Point nginx
+at the app:
 
 ```nginx
 proxy_pass http://127.0.0.1:1020;
