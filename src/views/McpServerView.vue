@@ -61,6 +61,24 @@ const catalogRow = computed(() => connectors.available.find((entry) => entry.id 
 const row = computed(() => installedRow.value || catalogRow.value)
 /* Not installed, and the catalog ships it: the one fact that swaps the verbs. */
 const notInstalled = computed(() => !installedRow.value && Boolean(catalogRow.value))
+/* A server that asks for nothing to supply: no consent (`oauth`), no pasted key
+   (`credential`), and its own `needs` sentence says so — "nothing to paste — the
+   library answers any caller". The test is a sentence rather than another flag
+   because `needs` is the page's own answer to what a person has to supply, and a
+   row like YouTrack (no `credential` field, but "a token in this workspace's
+   mcp.json") must keep the old sentence. Read off the shipped catalog entry rather
+   than the row: a pool row carries neither field, because the definition is the
+   whole row. */
+const shippedRow = computed(
+  () => connectors.catalog.find((entry) => entry.id === name.value) || null,
+)
+const noCredential = computed(
+  () =>
+    Boolean(shippedRow.value) &&
+    shippedRow.value.oauth !== true &&
+    !shippedRow.value.credential &&
+    /^nothing to paste/i.test(String(work.value?.needs || '')),
+)
 
 const brand = computed(() => String(row.value?.builtIn || ''))
 
@@ -1315,7 +1333,7 @@ watch(name, async () => {
                in the column that has the width for the syntax and its
                examples. A server nothing resolves gets the card's empty note, so
                the row cannot silently disappear. -->
-          <section class="cxn-card cxn-work mcpp-chat">
+          <section class="cxn-card mcpp-chat">
             <h2>In the chat</h2>
             <!-- The card is the mention card only when there is a mention to show.
                  A shipped `mcp` row may carry `work` prose with no `work.mention`
@@ -1337,10 +1355,26 @@ watch(name, async () => {
                 </template>
                 <template v-if="work.page">
                   <dt>binding</dt>
-                  <dd><code class="mono">{{ work.page }}</code> — this server's definition and token</dd>
+                  <dd>
+                    <code class="mono">{{ work.page }}</code> —
+                    <template v-if="noCredential">this server's definition and nothing else to paste</template>
+                    <template v-else>this server's definition and token</template>
+                  </dd>
                 </template>
               </dl>
-              <ul v-if="work.examples?.length" class="cxn-work-eg">
+              <ul v-if="work.how?.length" class="cxn-how">
+                <li v-for="line in work.how" :key="line">{{ line }}</li>
+              </ul>
+
+              <!-- Worked examples, each with what it turns into. A syntax alone is a
+                   riddle; a syntax plus its result is a thing you can copy. -->
+              <ul v-if="work.samples?.length" class="cxn-samples">
+                <li v-for="sample in work.samples" :key="sample.code">
+                  <code class="mono">{{ sample.code }}</code>
+                  <span class="cxn-sample-then">{{ sample.then }}</span>
+                </li>
+              </ul>
+              <ul v-else class="cxn-work-eg">
                 <li v-for="example in work.examples" :key="example">
                   <code class="mono">{{ example }}</code>
                 </li>
@@ -1407,13 +1441,15 @@ watch(name, async () => {
               class="mcpp-fact"
               role="button"
               tabindex="0"
-              :title="`${transport === 'http' ? definition.url : definition.command} — connect or change`"
+              :title="`${command} — connect or change`"
               @click="startEdit"
               @keydown.enter="startEdit"
               @keydown.space.prevent="startEdit"
             >
               <dt>{{ definition.url ? 'URL' : 'Command' }}</dt>
-              <dd class="mono">{{ definition.url || definition.command }}</dd>
+              <!-- The same line the hero prints: `npx` alone named nothing, and a
+                   rail that says less than the page above it is a wrong fact. -->
+              <dd class="mono">{{ command }}</dd>
             </div>
             <div v-if="website">
               <dt>Website</dt>
@@ -1483,7 +1519,8 @@ watch(name, async () => {
               </svg>
               <span class="row2">
                 <span class="nm">Install</span>
-                <i>the definition travels with the workspace; the credential stays on this machine</i>
+                <i v-if="noCredential">no credential — nothing to paste; the definition is the whole row</i>
+                <i v-else>the definition travels with the workspace; the credential stays on this machine</i>
               </span>
               <span class="hint">built in</span>
             </button>
@@ -2545,6 +2582,33 @@ watch(name, async () => {
 }
 :root:not([data-theme='dark']) .entp-hero .mcpp-chip-note {
   color: var(--muted);
+}
+/* The chip rule above was drawn for a dark hero, and this hero's paper is light: its
+   ink measured 1.57:1 and the site link's 1.12:1, so the whole chip row was barely
+   there on every MCP page. These are the light paper's own pairs — body ink for the
+   chips, and the `new` pill's `--accent-ink` on `--accent-soft` (6.18:1) for the two
+   links, which is a pair the app already ships rather than a new colour. */
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip {
+  color: var(--ink-2);
+}
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+/* The rail sits outside `.entp-hero`, so its Website link is not the hero's chip and
+   the light rule above never reached it: `--accent` on this page's paper is 1.74:1.
+   Scoped to the page, and only in light mode — the dark hero keeps its own ink. */
+:root:not([data-theme='dark']) .mcpp-fact-link {
+  color: var(--accent-ink);
+}
+/* The site's underline was a light stroke on the dark hero's plate; on this one it
+   vanishes, and so did the hover's white ink. */
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site {
+  text-decoration-color: color-mix(in srgb, var(--accent-ink) 40%, transparent);
+}
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site:hover,
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site:focus-visible {
+  color: var(--accent-ink);
 }
 :root:not([data-theme='dark']) .entp-hero .mcpp-note {
   color: var(--ink-2);

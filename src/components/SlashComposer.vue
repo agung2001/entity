@@ -993,7 +993,7 @@ defineExpose({ focus, addFiles, addDrop, restore })
         data-open="1"
         :style="menuStyle"
         :role="open ? 'listbox' : null"
-        :aria-label="menuMode === 'mention' ? 'Mentions' : 'Skills'"
+        :aria-label="menuMode.startsWith('mention') ? 'Mentions' : 'Skills'"
       >
       <div v-if="scanning || searching" class="ask-cmd-loading" role="status">
         <span class="model-spin" aria-hidden="true"></span>

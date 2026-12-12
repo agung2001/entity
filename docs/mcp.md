@@ -42,6 +42,14 @@ entry carries its own `timeoutMs` (a first start has to warm up, and 12 s reads 
 broken server) and `readOnlyTools` (the reads a mention may call — `delete_file` and
 `delete_project` are never among them).
 
+`thesvg` and `inspo` are the other half of that idea, for servers nobody hosts: a public
+MCP server that answers any caller needs no launcher, no consent round-trip and no key, so
+the catalog entry carries the service's own published command as `server`
+(`npx -y @thesvg/mcp-server@latest`) and installing writes exactly that. There is nothing
+to collect afterwards, which is why their pages say so and stop — and why the row's
+`readOnlyTools` is the only thing separating their mention from the rest of the server's
+surface.
+
 **A remote chat turn gets the workspace MCP set too.** It stages entities, skills
 and artifacts, then hands the harness the same definitions a local turn would use:
 an HTTP server directly, and a loopback server through an ssh reverse tunnel opened

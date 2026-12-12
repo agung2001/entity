@@ -211,6 +211,14 @@
 .cxn-work-wrap {
   white-space: normal;
 }
+/* `.cxn-facts dd` sets `nowrap` at (0,1,1) and this class only reaches (0,1,0), so
+   the `returns` sentence on every connector page was cut with an ellipsis and could
+   not be read at any width. The `dd` is in the selector because specificity, not the
+   class, is what was wrong. */
+.cxn-facts dd.cxn-work-wrap {
+  white-space: normal;
+  overflow: visible;
+}
 /* The stored-key sentence is prose, and `.cxn-facts dd` clips one line: a fact you
    have to hover to read is not a fact. The card's own gap does not apply here, so
    the line keeps its own before the fields. */

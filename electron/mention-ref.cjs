@@ -571,6 +571,23 @@ function parseMention(raw) {
     }
   }
 
+  /* `@thesvg:[ui[:<look>:]|url:]<query>` — two readers, and a first word that is not
+     one of them is part of the query. The resolver splits the optional look word off
+     the query, because only it knows the six looks. */
+  if (head === 'thesvg') {
+    const readers = new Set(['ui', 'url'])
+    const reader = structured && readers.has(word.toLowerCase()) ? word.toLowerCase() : ''
+    return { kind: 'thesvg', target: reader, query: (structured ? tail : whole).split('\n')[0].trim(), local }
+  }
+  /* `@inspo:[search:]<brief>` · `@inspo:color:<hex>` — a brief may hold spaces, so
+     only a reader word immediately before a colon scopes it; anything else is the
+     brief itself. */
+  if (head === 'inspo') {
+    const readers = new Set(['search', 'color'])
+    const reader = structured && readers.has(word.toLowerCase()) ? word.toLowerCase() : ''
+    return { kind: 'inspo', target: reader, query: (structured ? tail : whole).split('\n')[0].trim(), local }
+  }
+
   /* github: everything after the colon is the query — `owner/repo` names one
      repository, anything else is a search. The slash is inside the word, so a
      `:` does not scope it. */
@@ -790,6 +807,12 @@ function tokenOf(segment) {
   }
   if (segment.kind === 'pexels') {
     return `${at}pexels:${segment.target ? `${segment.target}:` : ''}${segment.query}`
+  }
+  if (segment.kind === 'thesvg') {
+    return `${at}thesvg:${segment.target ? `${segment.target}:` : ''}${segment.query}`
+  }
+  if (segment.kind === 'inspo') {
+    return `${at}inspo:${segment.target ? `${segment.target}:` : ''}${segment.query}`
   }
   if (segment.kind === 'maka') {
     return segment.vault
@@ -1556,6 +1579,36 @@ async function fetchPage(ctx, kind, fields, limit, offset) {
     /* Two reader words and no request: the composer asks on nearly every keystroke,
        and 200 requests an hour is the key's whole budget. */
     const preview = connectorRegistry.previewFor('pexels')
+    if (!preview) return { items: [], more: false }
+    const rows = await preview(fields, { limit: offset + limit + 1 })
+    return {
+      items: rows.slice(offset, offset + limit).map((row) => ({
+        insert: row.mention,
+        label: row.label,
+        detail: row.detail,
+      })),
+      more: rows.length > offset + limit,
+    }
+  }
+
+  if (kind === 'thesvg') {
+    /* Two reader words and no request: a menu that searches per keystroke would
+       start the server to answer every letter. */
+    const preview = connectorRegistry.previewFor('thesvg')
+    if (!preview) return { items: [], more: false }
+    const rows = await preview(fields, { limit: offset + limit + 1 })
+    return {
+      items: rows.slice(offset, offset + limit).map((row) => ({
+        insert: row.mention,
+        label: row.label,
+        detail: row.detail,
+      })),
+      more: rows.length > offset + limit,
+    }
+  }
+
+  if (kind === 'inspo') {
+    const preview = connectorRegistry.previewFor('inspo')
     if (!preview) return { items: [], more: false }
     const rows = await preview(fields, { limit: offset + limit + 1 })
     return {
@@ -2480,6 +2533,39 @@ async function resolveOne(ctx, segment) {
       })
       segment.mention = { kind: 'pexels', raw: segment.raw, token: tokenOf(segment), items, note: '' }
       if (!items.length) ctx.notes.push(`${tokenOf(segment)} found no photo`)
+      return
+    }
+
+    if (segment.kind === 'thesvg') {
+      /* No account, no token, no state: one read through the pool, dispatched like
+         every other connector. A missing query is refused by the resolver before the
+         request, so a bare `@thesvg:` costs nothing. */
+      const resolve = connectorRegistry.resolverFor('thesvg')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('thesvg', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'thesvg', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      /* Zero rows is the library's own answer, not a failure — and the note is what
+         stops the turn inventing a mark it was never handed. */
+      if (!items.length) {
+        const said = `${tokenOf(segment)} found no mark`
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
+      return
+    }
+
+    if (segment.kind === 'inspo') {
+      const resolve = connectorRegistry.resolverFor('inspo')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('inspo', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'inspo', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      if (!items.length) {
+        const said = `${tokenOf(segment)} found no page`
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
       return
     }
 

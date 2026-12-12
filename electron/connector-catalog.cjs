@@ -126,6 +126,14 @@ const CATALOG = {
      broken server and is not). */
   'open-design': CONNECTORS['open-design'],
 
+  /* ── two shipped servers with nothing to paste ───────────────────────────
+     theSVG and Inspo publish public MCP servers that answer any caller, so
+     neither carries `oauth` nor `credential`: the entry's own `server` line is
+     the whole definition, and Install writes it into `mcp.json` and stops. The
+     mention is the feature — a mark for the frame, a reference for the brief. */
+  thesvg: CONNECTORS.thesvg,
+  inspo: CONNECTORS.inspo,
+
   /* ── account-bearing connectors ────────────────────────────────────────
      A `rest` row whose credential is one refresh token *per account*, on this
      machine — not one token for the connector. So the catalog entry says
@@ -291,7 +299,7 @@ const CATALOG = {
 const RESOLVERS = new Set([
   'orca', 'github', 'youtrack', 'maka',
   'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x', 'threads',
-  'clockify', 'habitify', 'fitbit', 'opendesign', 'pexels',
+  'clockify', 'habitify', 'fitbit', 'opendesign', 'thesvg', 'inspo', 'pexels',
   /* arXiv is `rest` with no credential at all, and it still resolves a mention:
      `RESOLVERS` is about the parser, not about where a secret lives. */
   'arxiv',

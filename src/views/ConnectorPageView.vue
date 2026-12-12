@@ -1203,7 +1203,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
           <!-- Lynk.id has no mention, by design: it is a report, not a lookup. The
                card says so rather than drawing an empty syntax row, which is how a
                person comes to type `@lynk:` into a composer that never answers. -->
-          <section v-if="isLynk && work && !notInstalled" class="cxn-card cxn-work">
+          <section v-if="isLynk && work && !notInstalled" class="cxn-card">
             <h2>In the chat</h2>
             <p class="cxn-work-lead">
               No mention: {{ row.label }} is a report, not a lookup. Its answer is one table
@@ -1225,7 +1225,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </dl>
           </section>
 
-          <section v-if="work?.mention && !isTailscale" class="cxn-card cxn-work">
+          <section v-if="work?.mention && !isTailscale" class="cxn-card">
             <h2>In the chat</h2>
             <!-- The account-bearing four put the account first, and their `mention`
                  is only the head (`@gmail:`), so the lead names the shape rather
@@ -1290,7 +1290,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                `routing` block (`connector-catalog.workOf`), so this card cannot describe a
                vocabulary the matcher no longer has — and the connectors that ship no mention
                at all (Trends, Tailscale, YouTrack, Lynk) are documented only here. -->
-          <section v-if="work?.routing" class="cxn-card cxn-work">
+          <section v-if="work?.routing" class="cxn-card">
             <h2>Ask without syntax</h2>
             <p class="cxn-work-lead">
               Say it in words. Entity matches this connector from its own vocabulary before the
