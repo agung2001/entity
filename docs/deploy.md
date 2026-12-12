@@ -48,6 +48,19 @@ mount `/data` for workspaces and keep the same `ENTITY_ADMIN_*` and
 either authenticate with `docker login ghcr.io` or make the package public in its
 GitHub package settings.
 
+## The marketing site (optional)
+
+`website/` is the static marketing page, served by a profile-gated nginx container
+(`website` in `docker-compose.yml`). Add `COMPOSE_PROFILES=website` to `.env`, then:
+
+```bash
+docker compose up -d website
+```
+
+It listens on **1021** (`WEBSITE_PORT`). The app container and image are unchanged:
+the site is a read-only bind mount of the checkout, never built into an image, and a
+plain `docker compose up` still starts the app alone.
+
 ## Reverse proxy
 
 `docker-compose.yml` publishes **port 1020** and nothing else. Point nginx at it:
