@@ -193,7 +193,10 @@ export const SHORTCUT_GROUPS = [
       {
         id: 'thread-search',
         label: 'Search this thread',
-        desc: 'Put the caret in the thread search field and find a phrase in the transcript.',
+        /* `⌘F` is not this: it reads the DOM, and the transcript only mounts the
+           rows near the pin, so it cannot find a line further up. The field
+           here reads the thread's own messages, which is the whole point. */
+        desc: 'Put the caret in the thread search field and find a phrase anywhere in the transcript.',
         desktop: ['alt', 'shift', 'F'],
         browser: ['alt', 'shift', 'F'],
       },
@@ -240,13 +243,6 @@ export const SHORTCUT_GROUPS = [
         desc: 'In the New thread dialog: flip between one entity and a team with a leader.',
         desktop: ['alt', 'shift', 'S'],
         browser: ['alt', 'shift', 'S'],
-      },
-      {
-        id: 'pick-purpose',
-        label: 'What the team does',
-        desc: 'In the New thread dialog, on the Team tab: put the caret in the composer where / and @ work.',
-        desktop: ['alt', 'shift', '5'],
-        browser: ['alt', 'shift', '5'],
       },
       {
         id: 'add-member',

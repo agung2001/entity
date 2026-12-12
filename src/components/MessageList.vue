@@ -29,7 +29,9 @@ const props = defineProps({
   followups: { type: Array, default: () => [] },
   followupsBusy: { type: Boolean, default: false },
   /* The thread search lives in the chat header; the list only paints the hits
-     and scrolls to the one that is active. */
+     and scrolls to the one that is active. It reads the thread's own messages,
+     not the DOM, which is why it finds a line the virtualised list has not
+     mounted — and why the browser's own find cannot replace it. */
   searchHits: { type: Array, default: () => [] },
   searchActive: { type: Number, default: -1 },
 })

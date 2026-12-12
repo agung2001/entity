@@ -833,12 +833,17 @@ test('the chat header floats over the thread with three zones of glass', () => {
     'the transcript does not reserve the floating header',
   )
 
-  /* identity, search, actions: the middle is not another button clump */
+  /* identity, search, actions: the middle is not another button clump. The
+     search stays because `⌘F` is not the same question — it reads the DOM, and
+     the transcript only mounts the rows near the pin (`MessageList.jumpTo`). */
   const header = view.match(/<header[^>]*class="cp-head"[^>]*>[\s\S]*?<\/header>/)
   assert.ok(header, 'no chat header in the view')
   assert.match(header[0], /class="cp-left"/, 'the identity is not a zone of its own')
   assert.match(header[0], /class="cp-mid"/, 'the search is not a zone')
   assert.match(header[0], /type="search"/, 'the thread needs a visible search field')
+  assert.match(header[0], /role="status"/, 'the match count is not announced')
+  assert.doesNotMatch(header[0], /cp-search-count/, 'the printed 1/3 counter came back')
+  assert.match(header[0], /class="cp-right"/, 'the actions are not a zone of their own')
   assert.doesNotMatch(header[0], /cp-stats|cp-floatstats/, 'the totals do not belong in the bar')
 
   /* the composer's head carries the controls for what this turn runs against
@@ -1283,12 +1288,15 @@ test('a task starts a session with the goal in its first message', () => {
   assert.match(dialog, /message: \{ type: String, default: '' \}/, 'the dialog accepts a first message')
   assert.match(dialog, /v-model="form\.message"/, 'and shows it')
   /* The first message travels with the create call and the store starts the
-     turn: the dialog no longer hands a sentence to a window, because a window
-     that never arrived used to leave a team thread with a purpose nobody was
-     asked — and no plan, until someone clicked Plan this turn. */
-  const store = fs.readFileSync(path.join(ROOT, 'electron', 'chat-store.cjs'), 'utf8')
-  assert.match(dialog, /message: form\.message\.trim\(\)/, 'Start sends the message with the create')
+     turn, so a session opened from a goal is never handed a sentence a window
+     could drop. Only the Single tab carries one: a team thread is created empty
+     and its purpose is typed in the thread's own composer, which is the box the
+     leader's plan arrives under — one door for the first message, never two. */
+  assert.match(dialog, /message: tab\.value === 'single' \? form\.message\.trim\(\) : ''/, 'Start sends the message with the create, from the Single tab')
   assert.match(dialog, /\.\.\.\(roster \? \{ team: roster \} : \{\}\)/, 'and the roster with it')
+  assert.doesNotMatch(dialog, /What this team does/, 'the team tab no longer asks what the team is for: the thread does')
+  assert.doesNotMatch(dialog, /pick-purpose/, 'and the key that focused that field is gone with it')
+  const store = fs.readFileSync(path.join(ROOT, 'electron', 'chat-store.cjs'), 'utf8')
   assert.match(store, /function create\(\{[^}]*message/, 'the create accepts a first message')
   assert.match(store, /if \(intro\) \{/, 'a create with a question starts a turn')
   /* The turn is promised to `list()` before it is started, so the page that

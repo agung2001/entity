@@ -563,13 +563,6 @@
 .cp-search input::-webkit-search-cancel-button {
   display: none;
 }
-.cp-search-count {
-  flex: none;
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.02em;
-  color: var(--muted);
-}
 .cp-search-steps {
   display: inline-flex;
   flex: none;
@@ -853,7 +846,8 @@
   line-height: 1.6;
   padding: 9px 11px;
 }
-/* Header search paints the matching rows instead of rewriting their Markdown. */
+/* Header search paints the matching rows instead of rewriting their Markdown.
+   The count is announced, not drawn — see `docs/design/threads.md`. */
 .c-thread .msg[data-search-hit='1'],
 .c-thread .ask-sys[data-search-hit='1'] {
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 42%, transparent);

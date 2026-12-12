@@ -348,7 +348,9 @@ function teamWordOf(thread) {
   if (!live) return stateOf(thread)
   if (live.verdict) return live.verdict.pass ? 'verdict passed' : 'verdict failed'
   if (live.state?.closed) return 'stopped'
-  if (!live.plan) return 'no plan yet'
+  /* "no plan yet" read as a dead thread next to a live one; the row is 236px
+     wide, so it invites instead of explaining — the transcript does that. */
+  if (!live.plan) return 'ask for a plan'
   if (!live.plan.approvedAt) return 'plan waiting'
   const members = live.members || []
   const working = members.filter((member) => member.state === 'working').length

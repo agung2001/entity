@@ -275,19 +275,37 @@ const teamWorking = computed(
   () => teamMembers.value.filter((member) => member.state === 'working').length,
 )
 const teamDone = computed(() => teamTasks.value.filter((task) => task.state === 'done').length)
+/* A team thread with no plan has one of two stories, and they read differently:
+   nobody has asked it anything yet (the empty thread the dialog creates), or a
+   turn was stopped before the leader could write the plan. The empty surfaces
+   say which, so a fresh team never looks like a stalled one. */
+const asked = computed(() =>
+  Boolean((thread.value?.messages || []).some((entry) => entry.who === 'me')),
+)
 const teamStateWord = computed(() => {
   const info = teamInfo.value
   if (!info) return ''
   if (info.verdict) return info.verdict.pass ? 'verdict · passed' : 'verdict · failed'
   if (info.state?.closed) return 'stopped'
   /* A planning turn is the leader at work; "no plan yet" read as a dead thread. */
-  if (!info.plan) return sending.value ? 'planning' : 'no plan yet'
+  if (!info.plan) {
+    if (sending.value) return 'planning'
+    return asked.value ? 'no plan yet' : 'waiting for your ask'
+  }
   if (!info.plan.approvedAt) return 'plan · not approved'
   const bits = []
   if (teamWorking.value) bits.push(`${teamWorking.value} working`)
   bits.push(`${teamDone.value}/${teamTasks.value.length} tasks`)
   if (!info.verdict) bits.push('no verdict')
   return bits.join(' · ')
+})
+/* The one place the plan-first contract can be said at the moment of typing:
+   the thread a team opens on is empty, and the leader plans before anyone runs. */
+const composerPlaceholder = computed(() => {
+  if (teamInfo.value && !teamInfo.value.plan && !asked.value) {
+    return 'What should this team do? The leader writes a plan first — / skills · @ mentions'
+  }
+  return `Message ${agent.value?.name || 'the entity'} — / skills · @ mentions`
 })
 const memberState = (name) =>
   teamMembers.value.find((member) => member.name === name)?.state || 'idle'
@@ -470,7 +488,9 @@ const spawnParentTitle = computed(() => {
 
 /* The header's middle zone is the thread's own search and its two totals. A
    long conversation is navigated by finding the line that said the thing, not
-   by scrolling until it appears. */
+   by scrolling until it appears — and the browser's own find cannot do it: the
+   list is virtualised and the rows it has not mounted are not on the page, so
+   the field here reads the thread's own messages instead of the DOM. */
 const threadQuery = ref('')
 const threadSearchEl = ref(null)
 const searchKey = shortcutLabel('thread-search')
@@ -1751,8 +1771,17 @@ watch(
                   @keydown.enter.prevent="stepHit($event.shiftKey ? -1 : 1)"
                 />
                 <kbd v-if="!threadQuery" class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
-                <span v-if="threadQuery" class="cp-search-count" role="status">
-                  {{ hitIndices.length ? Math.min(hitAt + 1, hitIndices.length) : 0 }}/{{ hitIndices.length }}
+                <!-- The match counter is announced, not printed: the arrows and the
+                     highlighted row already say where you are, and a `1/3` chip was
+                     one number too many in a bar that carries a title, a date and a
+                     tag button. The live region keeps the search from being silent
+                     for a screen reader. -->
+                <span v-if="threadQuery" class="sr-only" role="status">
+                  {{
+                    hitIndices.length
+                      ? `Match ${Math.min(hitAt + 1, hitIndices.length)} of ${hitIndices.length}`
+                      : 'No matches'
+                  }}
                 </span>
                 <span v-if="threadQuery && hitIndices.length" class="cp-search-steps">
                   <button type="button" aria-label="Previous match" title="Previous match (Shift+Enter)" @click="stepHit(-1)">
@@ -1846,7 +1875,7 @@ watch(
                 Review plan
               </button>
               <button
-                v-else-if="!teamInfo.plan && !sending"
+                v-else-if="!teamInfo.plan && !sending && asked"
                 class="cp-team-review"
                 type="button"
                 @click="askForPlan"
@@ -1893,6 +1922,7 @@ watch(
                 v-if="teamInfo"
                 :info="teamInfo"
                 :sending="sending"
+                :asked="asked"
                 :started-at="live?.execution?.startedAt || ''"
                 @open-session="openChild"
                 @tell="focusTarget"
@@ -2059,7 +2089,7 @@ watch(
                   ref="composer"
                   :agent="agent"
                   :machine="ctx.machine || 'local'"
-                  :placeholder="`Message ${agent.name} — / skills · @ mentions`"
+                  :placeholder="composerPlaceholder"
                   :focus-shortcut="focusShortcut"
                   :terminal-shortcut="terminalShortcut"
                   :base-dir="ctx.dir || ''"

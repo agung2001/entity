@@ -441,10 +441,12 @@ composer is still the skill menu, a `/` in a path still types.
 `metadata` moved to `⌘⇧/` because one combo may not answer two questions.
 
 The other two keys that name a *place* rather than a list: `thread-search`
-(Option+Shift+F) puts the caret in **this thread's** search, `entity-chat`
-(Option+Shift+N) opens a chat with the entity whose page you are on. A digit
-combo is matched by its **physical key** (`event.code`), because Option+Shift+1
-produces `!` on a Mac — the character never survives the modifier.
+(Option+Shift+F) puts the caret in **this thread's** search — which reads the
+thread's own messages, not the DOM, so `⌘F` cannot replace it — and
+`entity-chat` (Option+Shift+N) opens a chat with the entity whose page you are
+on. A digit combo is matched by its **physical key** (`event.code`), because
+Option+Shift+1 produces `!` on a Mac — the character never survives the
+modifier.
 ## The guide in the top bar
 
 The small keyboard button sits next to **Search** in the app top bar and opens

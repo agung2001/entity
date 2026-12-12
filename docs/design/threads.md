@@ -327,9 +327,20 @@ text passes under it.
   hover, and an icon beside its chip still fits one row. Container queries, not
   media queries: the rail takes 300px, so the column and not the window is what
   runs out of room.
+- **Search reads the thread, not the page.** It was removed once for the
+  plausible-looking reason that the browser's own `⌘F` would do — and it would
+  not: `⌘F` searches the DOM, and `MessageList` only mounts the rows near the
+  pin, so a line further up is not on the page to be found. The header field
+  walks `thread.messages`, which is the whole conversation whatever is mounted,
+  and `jumpTo` mounts down to the hit before it scrolls. Keep the two apart in
+  your head: the rail finds *which* conversation, this finds *where* in it.
 - **Search is a jump, not a filter.** `cp-search` counts the messages that
   contain the text, highlights each row, and Enter / Shift+Enter move through
-  them. It never rewrites the Markdown or hides context.
+  them. It never rewrites the Markdown or hides context. The count is announced,
+  not printed: the arrows and the highlighted row say where you are, and a `1/3`
+  chip was one number too many in a bar that already carries a title, a date and
+  a tag button — so the match counter is `.sr-only` (`role="status"`), never
+  drawn.
 - The tint is roughly two-thirds of `--bg` over `blur(16px) saturate(1.8)`. Keep
   it light enough that a line of text under the bar stays readable as a smudge.
 

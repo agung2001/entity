@@ -259,6 +259,26 @@ teammate is asked anything.
   validates the edited plan against the team and writes it back with
   `approvedAt`. The next turn's brief reads that stamp, so it becomes the
   executing turn — the run is the same decision after a reload as before one.
+- **A thread is created empty; the dialog asks *who*, the thread asks *what*.**
+  The New thread dialog pins the leader, the machine, the harness, the model and
+  the roster — the facts that cannot change afterwards — and the team thread it
+  files has no first message. What the team is for is typed in the thread's own
+  composer, which is the box the leader's plan arrives under: wider than the
+  dialog's copy, able to carry an attachment, and one door instead of two. This
+  is not a second way to start the planning turn — the same first message is the
+  planning turn either way, because what decides that is `plan` on disk, not
+  which surface typed it. Paid for once: the dialog's copy of the first message
+  was the *only* copy, so a team created and then closed sat with a purpose
+  nobody could see again, and a person who wanted to change one word retyped the
+  whole sentence in a narrower box.
+- **An empty team says which emptiness it is.** A team thread with no plan has
+  two stories: nobody has asked it anything yet, or a turn was stopped before
+  the leader could write the plan. So the transcript's gate reads
+  *Nothing asked yet* and points at the composer (and offers no **Plan this
+  turn** button: there is nothing to plan), the bar says *waiting for your ask*,
+  and the composer's placeholder states the contract — *The leader writes a plan
+  first*. A stopped turn keeps *No plan yet* and the button that asks again.
+  The moment a plan exists every one of those surfaces is replaced by the plan.
 - **One turn, one shape.** An unapproved plan is a planning turn (at most
   `rounds × 2` steps, then stop); an approved plan with no verdict is the run,
   told the steps on disk are what the person approved, and `team_plan` refuses to
@@ -271,8 +291,9 @@ teammate is asked anything.
 - **A turn the app started is still a turn on screen.** *Start thread* writes the
   question and starts its turn itself, so the history reports that row as
   `working` from the moment the create returns — before a harness exists. Paid
-  for once: without the promise the page painted an idle thread ("no plan yet",
-  a button willing to ask the same question again) for as long as the mention
+  for once: without the promise the page painted an idle thread (the question,
+  a bar with no answer yet, a button willing to ask the same question again) for
+  as long as the mention
   resolution took, and a person could not tell whether anything was running. A
   Stop inside that gap is a Stop, not "not running".
 - **The dialog closes on the approval, not on the answer.** The execute turn

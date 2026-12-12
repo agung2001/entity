@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ModelInput from '@/components/ModelInput.vue'
 import PickMenu from '@/components/PickMenu.vue'
-import SlashComposer from '@/components/SlashComposer.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { markFor, moodGlyph } from '@/composables/entityMark'
@@ -40,14 +39,13 @@ const pickKeys = {
   harness: shortcutLabel('pick-harness'),
   model: shortcutLabel('pick-model'),
 }
-/* The team tab's own two verbs, and the key that flips the strip. */
+/* The team tab's own verb, and the key that flips the strip. */
 const tabKey = shortcutLabel('new-thread-tab')
-const teamKeys = { purpose: shortcutLabel('pick-purpose'), add: shortcutLabel('add-member') }
+const teamKeys = { add: shortcutLabel('add-member') }
 const entityPick = ref(null)
 const machinePick = ref(null)
 const harnessPick = ref(null)
 const modelField = ref(null)
-const purposeField = ref(null)
 /* The dialog is now fully keyboard-driven: it opens on the first picker, each
    picker takes arrows and Enter, and the combo below files the thread without
    reaching for the mouse. */
@@ -64,9 +62,14 @@ const dirOpen = ref(false)
 const scans = reactive({})
 
 /* Single is today's dialog. Team is a thread whose leader may dispatch: it asks
-   the same four pins, so only the roster below them is extra. What the team is
-   doing is the first message, written in the app's composer so it can carry a
-   `/` skill and `@` mentions like any other turn. */
+   the same four pins, so only the roster below them is extra.
+
+   The dialog asks **who**, never **what**: a team thread is created empty and the
+   person says what it is for in the thread's own composer, which is the box the
+   leader's answers appear under — with attachments, the whole width, and no
+   second copy of the first message to fall out of sync with it. The first
+   message written there is the planning turn either way: what decides that is
+   `plan` on disk, not which surface typed it. */
 const tab = ref('single')
 const team = reactive({ members: [] })
 
@@ -365,11 +368,6 @@ function onKey(event) {
     return
   }
   if (tab.value === 'team') {
-    if (matchesShortcut('pick-purpose', event)) {
-      event.preventDefault()
-      purposeField.value?.focus?.()
-      return
-    }
     if (matchesShortcut('add-member', event)) {
       event.preventDefault()
       addMember()
@@ -464,8 +462,11 @@ async function submit() {
       dir: form.dir.trim(),
       /* The first message travels with the create: the store writes it to the
          thread and starts the turn, so the question is never lost between a
-         dialog and a page, and a team plans without anyone clicking again. */
-      message: form.message.trim(),
+         dialog and a page. Only the Single tab ever carries one — a team thread
+         opens empty so its first turn is written in the box its answer lands
+         under (and a message prefilled from a goal can never ride into a team
+         the person flipped to). */
+      message: tab.value === 'single' ? form.message.trim() : '',
       ...(roster ? { team: roster } : {}),
     })
     emit('created', thread)
@@ -777,30 +778,10 @@ async function submit() {
           <p class="mnote">
             A teammate gets one job per dispatch, headless: it cannot ask a question back.
           </p>
-        </div>
-
-        <div class="fld">
-          <span class="lbl">
-            What this team does
-            <kbd v-if="!busy" class="fld-key">{{ teamKeys.purpose }}</kbd>
-            <em class="opt">sent as the first message</em>
-          </span>
-          <div class="cm cm-composer">
-            <SlashComposer
-              ref="purposeField"
-              :agent="agent || {}"
-              :show-send="false"
-              :show-enhance="false"
-              :show-attach="false"
-              :machine="form.machine"
-              :base-dir="form.dir"
-              :draft="form.message"
-              placeholder="What this team is doing — / skills · @ mentions"
-              label="What this team does — / for a skill, @ to mention"
-              @update:draft="form.message = $event"
-              @send="submit"
-            />
-          </div>
+          <p class="mnote">
+            The thread opens empty. Say what the team should do in its composer and the leader
+            writes a plan — nothing runs until you approve it.
+          </p>
         </div>
       </template>
 

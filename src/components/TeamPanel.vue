@@ -41,7 +41,7 @@ const stateWord = computed(() => {
   const info = props.info || {}
   if (info.verdict) return info.verdict.pass ? 'passed' : 'failed'
   if (info.state?.closed) return 'stopped'
-  if (!info.plan) return 'no plan'
+  if (!info.plan) return 'no plan yet'
   if (!info.plan.approvedAt) return 'planning'
   if (working.value.length) return `${working.value.length} working`
   return 'idle'
@@ -72,7 +72,7 @@ const plain = (value) =>
 const whatOf = (member) => {
   if (member.role === 'lead') {
     if (verdict.value) return 'Wrote the verdict.'
-    if (!plan.value) return 'Nowhere yet: no plan on disk.'
+    if (!plan.value) return 'Waiting for you: no plan yet.'
     if (!plan.value.approvedAt) return 'Plan written, waiting for your approval.'
     return 'Waiting on the board.'
   }

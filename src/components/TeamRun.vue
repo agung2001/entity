@@ -16,6 +16,11 @@ const props = defineProps({
   /* when the running turn started: the card's clock is the only thing on screen
      that says "this is moving" while the plan is still being written */
   startedAt: { type: String, default: '' },
+  /* `asked` separates a thread nobody has spoken to yet — the empty one the New
+     thread dialog creates — from a turn that was stopped before the leader could
+     plan. The first has no verb to offer its button: there is nothing to plan
+     until the person says what the team is for, and that box is the composer. */
+  asked: { type: Boolean, default: true },
 })
 const emit = defineEmits(['open-session', 'tell', 'plan'])
 
@@ -136,12 +141,24 @@ const provenBy = computed(() => {
     <div class="tr-gate-body">
       <p class="tr-gate-title">
         <span v-if="planning" class="tr-gate-live"><i aria-hidden="true"></i>planning</span>
-        {{ plan ? 'The plan is waiting for you' : planning ? `${info.team?.leader || 'the leader'} is writing the plan` : 'No plan yet' }}
+        {{
+          plan
+            ? 'The plan is waiting for you'
+            : planning
+              ? `${info.team?.leader || 'the leader'} is writing the plan`
+              : asked
+                ? 'No plan yet'
+                : 'Nothing asked yet'
+        }}
         <span v-if="planning && elapsed" class="tr-gate-clock">{{ elapsed }}</span>
       </p>
       <p class="tr-gate-text" v-if="planning">
         Nothing runs until you approve it. The plan arrives when this turn finishes — the steps are
         in the transcript above.
+      </p>
+      <p class="tr-gate-text" v-else-if="!asked">
+        Say what this team should do in the box below. {{ info.team?.leader || 'the leader' }}
+        writes a plan, you read and approve it, and only then does a teammate run.
       </p>
       <p class="tr-gate-text" v-else-if="!plan">
         Nothing has been dispatched: {{ info.team?.leader || 'the leader' }} has not written a plan
@@ -154,7 +171,13 @@ const provenBy = computed(() => {
         }} and stopped. Nothing runs until you approve them.
       </p>
     </div>
-    <button v-if="!planning" class="btn" type="button" :disabled="sending" @click="emit('plan')">
+    <button
+      v-if="!planning && (plan || asked)"
+      class="btn"
+      type="button"
+      :disabled="sending"
+      @click="emit('plan')"
+    >
       {{ plan ? 'Review plan' : 'Plan this turn' }}
     </button>
   </div>

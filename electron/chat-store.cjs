@@ -113,10 +113,15 @@ const sending = new Map()
 /* A thread created with its first message already has a turn that is *promised*
    before it exists: `create` returns the record and starts the turn on the next
    tick, so between the two the page that pressed Start saw an idle thread — the
-   question, a team bar saying "no plan yet", a composer willing to ask it
-   again — for as long as the mention resolution and the intent call take. The
-   promise is reported as `working`, and `askExisting` redeems it. In memory on
-   purpose, like `holds`: a restart starts nothing and promises nothing. */
+   question, a bar with no answer yet, a composer willing to ask it again — for
+   as long as the mention resolution and the intent call take. The promise is
+   reported as `working`, and `askExisting` redeems it. In memory on purpose,
+   like `holds`: a restart starts nothing and promises nothing.
+
+   Only a single thread is ever created with a question now; a team thread opens
+   empty on purpose (see `docs/design/delegation.md`, *The dialog asks who*), so
+   for a team this gap is the legitimate resting state and the empty surfaces
+   say so instead of pointing at the composer twice. */
 const starting = new Set()
 /** threadId → live harness process, so a quit mid-answer takes it down too */
 const inFlight = new Map()
