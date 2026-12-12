@@ -1039,6 +1039,7 @@ onBeforeUnmount(() => {
                 :src="previewData.dataUrl"
                 :alt="previewData.name"
                 draggable="false"
+                @load="measureScale"
                 :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
               />
 
@@ -1107,7 +1108,16 @@ onBeforeUnmount(() => {
           </section>
         </div>
       </div>
-      <aside id="artifact-rail" class="tmeta" :data-open="railOpen ? '1' : '0'" aria-label="File details">
+      <!-- Closed, the rail is not in the tab order: a 0 px drawer that still
+           holds the focus is a keyboard trap with nothing on screen. -->
+      <aside
+        id="artifact-rail"
+        class="tmeta"
+        :data-open="railOpen ? '1' : '0'"
+        :aria-hidden="railOpen ? 'false' : 'true'"
+        :inert="railOpen ? undefined : true"
+        aria-label="File details"
+      >
         <div class="tmeta-inner">
           <header class="tmeta-head">
             <svg class="tmeta-head-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
