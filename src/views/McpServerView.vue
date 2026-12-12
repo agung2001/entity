@@ -62,9 +62,16 @@ const row = computed(() => installedRow.value || catalogRow.value)
 /* Not installed, and the catalog ships it: the one fact that swaps the verbs. */
 const notInstalled = computed(() => !installedRow.value && Boolean(catalogRow.value))
 /* A row with neither a consent nor a pasted key — the two ways the catalog can hold
-   a secret. Installing one writes a definition and asks for nothing afterwards, so
-   the Manage blurb must not promise a credential that will never exist. */
-const noCredential = computed(() => Boolean(row.value) && row.value.oauth !== true && !row.value.credential)
+   a secret. Read off the shipped entry rather than the row: `available` holds only
+   the rows nobody installed, and a pool row drops both fields. Installing one of
+   these writes a definition and asks for nothing afterwards, so no sentence on the
+   page may promise a credential. */
+const shippedRow = computed(
+  () => connectors.catalog.find((entry) => entry.id === name.value) || null,
+)
+const noCredential = computed(
+  () => Boolean(shippedRow.value) && shippedRow.value.oauth !== true && !shippedRow.value.credential,
+)
 
 const brand = computed(() => String(row.value?.builtIn || ''))
 
@@ -1341,7 +1348,11 @@ watch(name, async () => {
                 </template>
                 <template v-if="work.page">
                   <dt>binding</dt>
-                  <dd><code class="mono">{{ work.page }}</code> — this server's definition and token</dd>
+                  <dd>
+                    <code class="mono">{{ work.page }}</code> —
+                    <template v-if="noCredential">this server's definition and nothing else to paste</template>
+                    <template v-else>this server's definition and token</template>
+                  </dd>
                 </template>
               </dl>
               <ul v-if="work.how?.length" class="cxn-how">
@@ -1423,13 +1434,15 @@ watch(name, async () => {
               class="mcpp-fact"
               role="button"
               tabindex="0"
-              :title="`${transport === 'http' ? definition.url : definition.command} — connect or change`"
+              :title="`${command} — connect or change`"
               @click="startEdit"
               @keydown.enter="startEdit"
               @keydown.space.prevent="startEdit"
             >
               <dt>{{ definition.url ? 'URL' : 'Command' }}</dt>
-              <dd class="mono">{{ definition.url || definition.command }}</dd>
+              <!-- The same line the hero prints: `npx` alone named nothing, and a
+                   rail that says less than the page above it is a wrong fact. -->
+              <dd class="mono">{{ command }}</dd>
             </div>
             <div v-if="website">
               <dt>Website</dt>
@@ -2571,10 +2584,15 @@ watch(name, async () => {
 :root:not([data-theme='dark']) .entp-hero .mcpp-chip {
   color: var(--ink-2);
 }
-:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site,
-:root:not([data-theme='dark']) .entp-hero .mcpp-fact-link {
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site {
   color: var(--accent-ink);
   background: var(--accent-soft);
+}
+/* The rail sits outside `.entp-hero`, so its Website link is not the hero's chip and
+   the light rule above never reached it: `--accent` on this page's paper is 1.74:1.
+   Scoped to the page, and only in light mode — the dark hero keeps its own ink. */
+:root:not([data-theme='dark']) .mcpp-fact-link {
+  color: var(--accent-ink);
 }
 /* The site's underline was a light stroke on the dark hero's plate; on this one it
    vanishes, and so did the hover's white ink. */
