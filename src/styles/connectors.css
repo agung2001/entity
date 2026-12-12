@@ -267,8 +267,8 @@ a.ct-who:hover .ct-name {
    the first fix only recoloured the glyph and left the tile blank.
 
    So a mono mark's tile IS the brand: `--mk-ground` is the colour, `--mk-ink` the
-   glyph knocked out of it. A mark that brings its own palette (`int-mark-brand`)
-   has neither, keeps the accent wash, and paints itself.
+   glyph knocked out of it. A mark that brings its own palette has neither, keeps the
+   accent wash, and paints itself.
 
    The map is complete by contract: `tests/unit/ui-contract.test.cjs` reads every
    `int-mark-mono` block out of `IntegrationMark.vue` and fails a mark with no

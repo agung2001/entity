@@ -1319,7 +1319,7 @@ watch(name, async () => {
                in the column that has the width for the syntax and its
                examples. A server nothing resolves gets the card's empty note, so
                the row cannot silently disappear. -->
-          <section class="cxn-card cxn-work mcpp-chat">
+          <section class="cxn-card mcpp-chat">
             <h2>In the chat</h2>
             <!-- The card is the mention card only when there is a mention to show.
                  A shipped `mcp` row may carry `work` prose with no `work.mention`
@@ -2562,6 +2562,28 @@ watch(name, async () => {
 }
 :root:not([data-theme='dark']) .entp-hero .mcpp-chip-note {
   color: var(--muted);
+}
+/* The chip rule above was drawn for a dark hero, and this hero's paper is light: its
+   ink measured 1.57:1 and the site link's 1.12:1, so the whole chip row was barely
+   there on every MCP page. These are the light paper's own pairs — body ink for the
+   chips, and the `new` pill's `--accent-ink` on `--accent-soft` (6.18:1) for the two
+   links, which is a pair the app already ships rather than a new colour. */
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip {
+  color: var(--ink-2);
+}
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site,
+:root:not([data-theme='dark']) .entp-hero .mcpp-fact-link {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+/* The site's underline was a light stroke on the dark hero's plate; on this one it
+   vanishes, and so did the hover's white ink. */
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site {
+  text-decoration-color: color-mix(in srgb, var(--accent-ink) 40%, transparent);
+}
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site:hover,
+:root:not([data-theme='dark']) .entp-hero .mcpp-chip.mcpp-site:focus-visible {
+  color: var(--accent-ink);
 }
 :root:not([data-theme='dark']) .entp-hero .mcpp-note {
   color: var(--ink-2);

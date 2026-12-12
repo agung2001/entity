@@ -94,7 +94,7 @@ const showOrcaIcon = computed(() => !failed.value)
        hero's `#0d1512` plate, where the lettering is the point. -->
   <svg
     v-else-if="name === 'lynk'"
-    class="int-mark-svg int-mark-brand int-mark-lynk"
+    class="int-mark-svg int-mark-lynk"
     :width="size"
     :height="(size * 17) / 12.65"
     viewBox="50.6 7 12.65 17"
@@ -111,7 +111,7 @@ const showOrcaIcon = computed(() => !failed.value)
 
   <svg
     v-else-if="name === 'youtrack'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 256 256"
@@ -144,7 +144,7 @@ const showOrcaIcon = computed(() => !failed.value)
 
   <svg
     v-else-if="name === 'fitbit'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
@@ -188,7 +188,7 @@ const showOrcaIcon = computed(() => !failed.value)
        above. `x` is the mono mark, so a row can mute it like GitHub's. -->
   <svg
     v-else-if="name === 'gmail'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 49.4 512 399.42"
@@ -208,7 +208,7 @@ const showOrcaIcon = computed(() => !failed.value)
 
   <svg
     v-else-if="name === 'google-drive'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 87.3 78"
@@ -228,7 +228,7 @@ const showOrcaIcon = computed(() => !failed.value)
        rather than in `tokens.css`, because they are not this app's palette. -->
   <svg
     v-else-if="name === 'google-calendar'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 200 200"
@@ -246,7 +246,7 @@ const showOrcaIcon = computed(() => !failed.value)
 
   <svg
     v-else-if="name === 'youtube'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 256 180"
@@ -264,7 +264,7 @@ const showOrcaIcon = computed(() => !failed.value)
        person reads the provider, and the chip's label carries "Studio". -->
   <svg
     v-else-if="name === 'youtube-studio'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 256 180"
@@ -283,7 +283,7 @@ const showOrcaIcon = computed(() => !failed.value)
        it already draws, and the label carries "Trends". -->
   <svg
     v-else-if="name === 'google-trends'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 48 48"
@@ -334,7 +334,7 @@ const showOrcaIcon = computed(() => !failed.value)
        GitHub's. -->
   <svg
     v-else-if="name === 'clockify'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
@@ -353,7 +353,7 @@ const showOrcaIcon = computed(() => !failed.value)
        paste-once keys must not read as the same tile. -->
   <svg
     v-else-if="name === 'pexels'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
@@ -483,7 +483,7 @@ const showOrcaIcon = computed(() => !failed.value)
        YouTrack's and Lynk.id's brand colours already are. -->
   <svg
     v-else-if="name === 'thesvg'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
@@ -504,7 +504,7 @@ const showOrcaIcon = computed(() => !failed.value)
        ink instead of letting the neutral tile sit behind a rectangle of brand colour. -->
   <svg
     v-else-if="name === 'inspo'"
-    class="int-mark-svg int-mark-brand"
+    class="int-mark-svg"
     :width="size"
     :height="size"
     viewBox="0 0 100 100"
