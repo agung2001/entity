@@ -61,16 +61,23 @@ const catalogRow = computed(() => connectors.available.find((entry) => entry.id 
 const row = computed(() => installedRow.value || catalogRow.value)
 /* Not installed, and the catalog ships it: the one fact that swaps the verbs. */
 const notInstalled = computed(() => !installedRow.value && Boolean(catalogRow.value))
-/* A row with neither a consent nor a pasted key — the two ways the catalog can hold
-   a secret. Read off the shipped entry rather than the row: `available` holds only
-   the rows nobody installed, and a pool row drops both fields. Installing one of
-   these writes a definition and asks for nothing afterwards, so no sentence on the
-   page may promise a credential. */
+/* A server that asks for nothing to supply: no consent (`oauth`), no pasted key
+   (`credential`), and its own `needs` sentence says so — "nothing to paste — the
+   library answers any caller". The test is a sentence rather than another flag
+   because `needs` is the page's own answer to what a person has to supply, and a
+   row like YouTrack (no `credential` field, but "a token in this workspace's
+   mcp.json") must keep the old sentence. Read off the shipped catalog entry rather
+   than the row: a pool row carries neither field, because the definition is the
+   whole row. */
 const shippedRow = computed(
   () => connectors.catalog.find((entry) => entry.id === name.value) || null,
 )
 const noCredential = computed(
-  () => Boolean(shippedRow.value) && shippedRow.value.oauth !== true && !shippedRow.value.credential,
+  () =>
+    Boolean(shippedRow.value) &&
+    shippedRow.value.oauth !== true &&
+    !shippedRow.value.credential &&
+    /^nothing to paste/i.test(String(work.value?.needs || '')),
 )
 
 const brand = computed(() => String(row.value?.builtIn || ''))
