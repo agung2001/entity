@@ -330,10 +330,37 @@
   height: 14px;
 }
 
+/* Four controls at their full labels ask for ~380 px of bar, and below this
+   the titles block is what paid for it: the meta line wrapped to two and then
+   three rows and the bar grew past its 56 px. Two verbs go icon-only in the
+   same 30 px seat (`.btn-handoff`'s shipped recipe) — and their `title` and
+   `aria-label` are what carry the name once `font-size: 0` takes the text. The
+   share button keeps `.btn-primary`, so the page keeps its one accent fill. */
+@container abar (max-width: 900px) {
+  .artifact-actions > .btn:not(.btn-primary):not(.btn-ink),
+  .artifact-actions > .share-anchor > .btn-primary {
+    width: 30px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  .artifact-actions > .btn:not(.btn-primary):not(.btn-ink) svg,
+  .artifact-actions > .share-anchor > .btn-primary svg {
+    width: 14px;
+    height: 14px;
+  }
+  .artifact-actions > .sep-v {
+    display: none;
+  }
+  .artifact-actions .btn-kbd {
+    display: none;
+  }
+}
 /* The bar, not the window, is what runs out of room. With the hand-offs in the
    rail and four controls left, the bar carries `Modified …` at the design
    width (840 px beside an open rail); the date is the first thing to go when
-   it really is narrow, and no control ever is. */
+   it really is narrow, and no control ever is. The rail keeps the date. */
 @container abar (max-width: 640px) {
   .artifact-actions .btn-kbd {
     display: none;

@@ -685,10 +685,12 @@ const shelfFact = computed(() => {
 const ownerFact = computed(() => (isMine.value ? 'You' : ownerName.value))
 const kindBadge = computed(() => String(item.value?.ext || '').replace(/^\./, '') || 'file')
 /* A path is bounded at its tail — the file's own folder is what a person is
-   looking for, and the part that ellipses is the home directory. */
+   looking for, and the part that ellipses is the home directory. 30 characters
+   is what a 268 px rail holds in mono 9 px, so the value is never truncated a
+   second time by `text-overflow`. */
 const pathFact = computed(() => {
   const value = String(item.value?.path || '')
-  return value.length > 40 ? `…${value.slice(-40)}` : value
+  return value.length > 30 ? `…${value.slice(-29)}` : value
 })
 
 /**
@@ -829,7 +831,14 @@ onBeforeUnmount(() => {
                 Source
               </button>
             </div>
-            <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
+            <button
+              class="btn btn-sm"
+              type="button"
+              :disabled="Boolean(busy)"
+              :title="busy === 'download' ? 'Preparing…' : 'Download'"
+              :aria-label="busy === 'download' ? 'Preparing…' : 'Download'"
+              @click="download"
+            >
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
               </svg>
@@ -895,6 +904,8 @@ onBeforeUnmount(() => {
                 v-if="!shared"
                 class="btn btn-sm btn-primary"
                 type="button"
+                title="Share with workspace"
+                aria-label="Share with workspace"
                 aria-haspopup="dialog"
                 :aria-expanded="shareOpen ? 'true' : 'false'"
                 @click="openShare"
@@ -1257,6 +1268,22 @@ onBeforeUnmount(() => {
                   <span class="tmeta-t">
                     <b>Path</b>
                     <span class="tmeta-m">{{ pathFact }}</span>
+                  </span>
+                </div>
+              </div>
+              <!-- The bar gives up its date before it gives up a control, so
+                   the rail — the page's own fact list — is where it stays. -->
+              <div class="tmeta-row">
+                <div class="tmeta-row-main">
+                  <span class="tmeta-ic">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <circle cx="8" cy="8" r="5.6" />
+                      <path d="M8 5v3.2l2.2 1.4" />
+                    </svg>
+                  </span>
+                  <span class="tmeta-t">
+                    <b>Modified</b>
+                    <span class="tmeta-m">{{ when(item.modifiedAt) }}</span>
                   </span>
                 </div>
               </div>
