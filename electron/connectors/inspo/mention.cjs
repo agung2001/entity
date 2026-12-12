@@ -5,14 +5,24 @@
  * **Read-only and credentialless.** The archive answers any caller, so there is no
  * account to scope and no token to hold; this file reads through the workspace pool
  * and returns rows. Every call is checked against the catalog entry's
- * `readOnlyTools` before it leaves, so a branch added here cannot reach the tools
- * that fetch a component or a screenshot.
+ * `readOnlyTools` before it leaves, so a branch added here cannot reach the tools that
+ * fetch a component or a screenshot.
  *
- * A bare brief is the orchestrator and the two readers are the shortcuts:
- * `recommend` answers the macrostructure *and* the exemplars behind it, `search:`
- * skips the pick, and `color:` answers whichever pages sit nearest a hex in OKLAB.
- * A first word that is not a reader is part of the brief, so a typo searches rather
- * than refusing.
+ * **The server answers JSON text, and not under our names.** The pool hands back the
+ * parsed object; one `search_screens` result is exactly:
+ *
+ *     { slug: 'brex-com--pricing', title: 'Brex · Pricing', macro: 'feature-stack',
+ *       mode: 'light', axes: 'light / grotesk-sans / warm / inter',
+ *       palette: ['#fc5c04', …], fonts: ['inter'], … }
+ *
+ * — there is no `site`, no `url` and no palette object. `find_by_color` adds
+ * `whyThisMatches: 'Δ 0.011 from #f8b956'`, and `recommend` answers a **pick** and a
+ * shortlist, not pages: so a bare brief asks for the pick and then for the pages.
+ *
+ * A bare brief is the orchestrator and the two readers are the shortcuts: `search:`
+ * skips the pick, and `color:` answers whichever pages sit nearest a hex in OKLAB. A
+ * first word that is not a reader is part of the brief, so a typo searches rather than
+ * refusing.
  *
  * Zero rows is `[]`, not a refusal. Only a missing brief throws.
  */
@@ -36,7 +46,7 @@ const READERS = [
 
 const text = (value, max = 200) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 
-/* A list of names, however this release wrapped them: hexes join tight, the rest
+/* A list of values, however this release wrapped them: hexes join tight, the rest
    with a comma. */
 const listOf = (value, sep = ', ', max = 80) => {
   const items = Array.isArray(value) ? value : value == null ? [] : [value]
@@ -45,6 +55,21 @@ const listOf = (value, sep = ', ', max = 80) => {
     .filter(Boolean)
     .join(sep)
     .slice(0, max)
+}
+
+/** `feature-stack` → `Feature Stack`: the archive's slugs are its public labels. */
+const prettify = (slug) =>
+  String(slug || '')
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+
+/** The first sentence of a paragraph — a rationale is evidence, not a block. */
+function firstSentence(value) {
+  const said = text(value, 400)
+  const cut = said.search(/[.!?](\s|$)/)
+  return cut < 0 ? said : said.slice(0, cut + 1)
 }
 
 /** The tools this resolver is allowed to call — the catalog's list, or the fallback. */
@@ -72,13 +97,7 @@ async function callTool(ctx, tool, args) {
   return result?.data ?? null
 }
 
-/**
- * The pages a server answer becomes, whatever envelope it wrapped them in.
- *
- * The live server was not probed from this machine, so this reads the shapes the
- * archive publishes (`results`, `screens`, `pages`, `exemplars`) and treats one bare
- * object as one row.
- */
+/** The pages an answer carries: `results` under the envelope this server sends. */
 function rowsOf(data) {
   if (!data) return []
   if (Array.isArray(data)) return data.filter((row) => row && typeof row === 'object')
@@ -90,28 +109,33 @@ function rowsOf(data) {
 }
 
 /**
- * One page. The label is the site and the macrostructure it demonstrates, because
- * those are the two things a person compares between references; the detail is the
- * measurements the archive took, in the order it reports them.
+ * One page. The label is the page's own title and the macrostructure it demonstrates,
+ * because those are the two things a person compares between references; the detail is
+ * what the archive measured, in the order it reports it.
  */
 function screenRow(row, band = '') {
-  const site = text(row.site || row.name || row.domain || row.title, 80)
-  const macro = text(row.macrostructure || row.structure || row.archetype, 80)
-  const mode = text(row.mode || row.colorMode, 20)
-  const axes = listOf(row.axes, ', ')
-  const palette = listOf(row.palette, ' ')
-  const label = [site, macro].filter(Boolean).join(' · ')
-  const detail = [band, mode, axes, palette].filter(Boolean).join(' · ')
+  /* `macro` is a slug here and an object in a pick: both are read, and neither
+     invents a label the archive did not send. */
+  const macro =
+    row.macro && typeof row.macro === 'object'
+      ? text(row.macro.label || prettify(row.macro.slug), 80)
+      : row.macro
+        ? prettify(row.macro)
+        : ''
+  const title = text(row.title || row.name || row.slug, 120)
+  const label = [title, macro].filter(Boolean).join(' · ')
+  const detail = [band, text(row.mode, 20), text(row.axes, 80), listOf(row.palette, ' ')]
+    .filter(Boolean)
+    .join(' · ')
   return {
-    id: text(row.slug || row.id || site, 80) || macro || label,
-    label: label || macro || site || 'a page',
+    id: text(row.slug || title, 80),
+    label: label || macro || title || 'a page',
     detail,
-    url: text(row.sourceUrl || row.url || row.source || row.link, 400),
   }
 }
 
 /**
- * One answer: the brief's pick and its exemplars, a plain search, or a colour's
+ * One answer: the brief's pick and the pages behind it, a plain search, or a colour's
  * nearest neighbours.
  */
 async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
@@ -127,7 +151,7 @@ async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
     const data = await callTool(ctx, 'find_by_color', { hex: said })
     return rowsOf(data)
       .slice(0, limit)
-      .map((row) => screenRow(row, text(row.band || row.distance || row.delta, 40)))
+      .map((row) => screenRow(row, text(row.whyThisMatches, 60)))
   }
 
   if (reader === 'search') {
@@ -137,16 +161,24 @@ async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
       .map((row) => screenRow(row))
   }
 
-  const data = await callTool(ctx, 'recommend', { brief: said })
-  /* The pick is a row in its own right: it is what the brief resolves to, and the
-     exemplars underneath are the evidence for it. A pick that is only a name still
-     names itself, because the macrostructure is the answer. */
-  const pick = data?.pick || data?.recommended || data?.macrostructure || null
-  const rows = rowsOf(data)
-  const picked = pick
-    ? screenRow(typeof pick === 'string' ? { macrostructure: pick } : pick)
-    : null
-  return [...(picked ? [picked] : []), ...rows.map((row) => screenRow(row))].slice(0, limit)
+  /* `recommend` answers a macrostructure and why, and names the runners-up — no pages.
+     The pages are the other half of the mention, so they are asked for by the same
+     brief: one extra read, and the pick leads the list. */
+  const answer = await callTool(ctx, 'recommend', { brief: said })
+  const pages = await callTool(ctx, 'search_screens', { query: said })
+  const pick = answer?.pick || {}
+  const macro = pick.macrostructure || null
+  const macroLabel = macro ? text(macro.label || prettify(macro.slug), 80) : ''
+  const picked = macroLabel
+    ? [
+        {
+          id: text(macro.slug || prettify(macroLabel), 80),
+          label: `${macroLabel} · the pick`,
+          detail: firstSentence(pick.rationale),
+        },
+      ]
+    : []
+  return [...picked, ...rowsOf(pages).map((row) => screenRow(row))].slice(0, limit)
 }
 
 /**
