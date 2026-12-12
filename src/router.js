@@ -43,10 +43,18 @@ const ManageWorkspacesView = () => import('@/views/ManageWorkspacesView.vue')
 
 /* Clean URLs wherever an HTTP server can resolve a path. The packaged app
    loads `dist/index.html` over `file://`, where there is no server to answer a
-   reload on `/skills/x`, so that mode keeps the hash. */
+   reload on `/skills/x`, so that mode keeps the hash.
+
+   The official deploy mounts this app at `/app` and lets the proxy strip the
+   prefix, so the router has to prefix what it pushes — otherwise the first
+   catch-all redirect leaves the mount. A self-hosted install at the root and
+   `npm run dev` both stay at `/`; nothing here is baked at build time.
+   ponytail: one known prefix. A second mount point means a shared constant. */
+const mount =
+  typeof window !== 'undefined' && /^\/app(\/|$)/.test(window.location.pathname) ? '/app/' : '/'
 const history =
   typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
-    ? createWebHistory()
+    ? createWebHistory(mount)
     : createWebHashHistory()
 
 function rememberedWorkspace() {
