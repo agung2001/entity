@@ -305,6 +305,8 @@ const isHtml = computed(() => {
 })
 /* One mode per artifact: reopening a page should show the page. */
 const mode = ref('preview')
+/* The document's own switch, in this page's bar rather than in a second row. */
+const mdMode = ref('editor')
 /* Whether the rendered surface is the one on screen right now. */
 const htmlPreview = computed(
   () => isHtml.value && mode.value === 'preview' && previewData.value?.kind === 'text',
@@ -313,6 +315,7 @@ watch(
   () => item.value?.id,
   () => {
     mode.value = 'preview'
+    mdMode.value = 'editor'
   },
 )
 
@@ -709,6 +712,31 @@ onBeforeUnmount(() => {
               Source
             </button>
           </div>
+          <!-- A document is two surfaces too, and it names them the same way in
+               the same place: one toolbar row for the page. -->
+          <div
+            v-else-if="canEditText && isMarkdown"
+            class="artifact-mode"
+            role="group"
+            aria-label="How to open this document"
+          >
+            <button
+              type="button"
+              :aria-pressed="mdMode === 'editor'"
+              :class="{ on: mdMode === 'editor' }"
+              @click="mdMode = 'editor'"
+            >
+              Editor
+            </button>
+            <button
+              type="button"
+              :aria-pressed="mdMode === 'source'"
+              :class="{ on: mdMode === 'source' }"
+              @click="mdMode = 'source'"
+            >
+              Source
+            </button>
+          </div>
           <button class="btn btn-sm" type="button" :disabled="Boolean(busy)" @click="download">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
               <path d="M8 2.4v8M4.6 7.2L8 10.6l3.4-3.4M3 13.2h10" />
@@ -990,6 +1018,8 @@ onBeforeUnmount(() => {
             v-else-if="canEditText && isMarkdown"
             :key="item.id"
             v-model="draftText"
+            v-model:mode="mdMode"
+            :bar="false"
             :rows="26"
             placeholder="Write Markdown…"
           />

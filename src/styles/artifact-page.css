@@ -647,11 +647,6 @@
   border: 0;
   border-radius: 0;
 }
-.artifact-scroll--document .md-bar {
-  flex: none;
-  padding-left: 14px;
-  padding-right: 14px;
-}
 .artifact-scroll--document .md-input {
   flex: 1;
   min-height: 0;
