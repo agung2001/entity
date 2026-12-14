@@ -7,7 +7,9 @@ import vue from '@vitejs/plugin-vue'
 const SITE = fileURLToPath(new URL('.', import.meta.url))
 
 /* Every `.html` under `website/` is an entry: `/` today, `/docs/` or `/blog/…`
-   tomorrow, without touching this file. `dist/` is the output and is skipped. */
+   tomorrow, without touching this file. `dist/` is the output and is skipped.
+   `src/blog.js` is the second entry: it is the behaviour script for the
+   prerendered blog pages, which have no `main.js` of their own. */
 function htmlEntries(dir, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
@@ -32,12 +34,15 @@ export default defineConfig({
     emptyOutDir: true,
     manifest: true,
     rollupOptions: {
-      input: Object.fromEntries(
-        htmlEntries(SITE).map((file) => [
-          path.relative(SITE, file).replace(/\.html$/, '').split(path.sep).join('-'),
-          file,
-        ]),
-      ),
+      input: {
+        ...Object.fromEntries(
+          htmlEntries(SITE).map((file) => [
+            path.relative(SITE, file).replace(/\.html$/, '').split(path.sep).join('-'),
+            file,
+          ]),
+        ),
+        blog: path.join(SITE, 'src', 'blog.js'),
+      },
     },
   },
   server: {

@@ -6,6 +6,9 @@ release
 .DS_Store
 .vite
 
+# The site's prerender bundle: rebuilt by `npm run website:build`.
+website/.ssr
+
 # Local server secrets; keep .env.example tracked
 .env
 .env*

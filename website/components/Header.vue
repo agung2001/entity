@@ -11,6 +11,7 @@
       <a href="#file">Product</a>
       <a href="#rooms">Workspaces</a>
       <a href="#download">Download</a>
+      <a href="/blog/">Blog</a>
       <a href="#" class="is-doc">Docs</a>
       <a href="#" class="is-doc">Changelog</a>
     </nav>

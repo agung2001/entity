@@ -20,7 +20,7 @@
     "dev:desktop": "node scripts/dev-desktop.mjs",
     "design": "node scripts/serve-design.mjs",
     "website": "node scripts/serve-website.mjs",
-    "website:build": "vite build --config website/vite.config.js",
+    "website:build": "node scripts/build-blog.mjs",
     "website:dev": "vite --config website/vite.config.js",
     "build": "vite build",
     "preview": "vite preview",

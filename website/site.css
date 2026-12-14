@@ -1050,6 +1050,107 @@ h1 {
 .foot-base p { margin: 0; font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
 .foot-mono { letter-spacing: .02em; }
 
+/* ── blog ──────────────────────────────────────────────────────────────
+   Two prerendered pages: an index of rows and one article. Every value here is
+   a token or a measure in `ch` — the only numbers this section invents are the
+   measures, because a post is the one place on the site that is read, not
+   skimmed. */
+/* `padding-block`, not the shorthand: these two are also `.wrap`, whose own rule
+   sets the page gutter in `padding-inline`. */
+.blog, .post { padding-block: 64px 96px; }
+
+.date {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.post-back {
+  display: inline-block;
+  margin-bottom: 24px;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.post-back:hover { color: var(--ink); }
+
+.posts {
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-strong);
+}
+.posts li { border-bottom: 1px solid var(--border); }
+.posts a {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 3px 22px;
+  padding: 22px 0;
+  text-decoration: none;
+}
+.posts .date { padding-top: 4px; }
+.posts b { font-size: var(--t-h3); font-weight: 600; letter-spacing: -.012em; }
+.posts a:hover b { color: var(--accent-ink); }
+.posts span {
+  grid-column: 2;
+  max-width: 66ch;
+  font-size: var(--t-small);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.empty { margin-top: 36px; font-size: var(--t-small); color: var(--muted); }
+
+.post h1 { max-width: 22ch; }
+.post .date { margin-bottom: 14px; }
+
+/* the rendered Markdown */
+.post-body {
+  max-width: 68ch;
+  margin-top: 40px;
+  font-size: var(--t-body);
+  line-height: 1.68;
+}
+.post-body > * + * { margin-top: 18px; }
+.post-body h2 { margin: 44px 0 0; font-size: var(--t-h3); font-weight: 600; letter-spacing: -.012em; }
+.post-body h3 { margin: 30px 0 0; font-size: var(--t-body); font-weight: 600; }
+.post-body ul, .post-body ol { padding-left: 22px; }
+.post-body li + li { margin-top: 6px; }
+.post-body a { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.post-body a:hover { text-decoration-color: var(--accent); }
+.post-body code {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  font-size: .88em;
+}
+.post-body pre {
+  margin: 22px 0 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--t-small);
+  line-height: 1.55;
+}
+.post-body pre code { padding: 0; border: 0; background: none; font-size: inherit; }
+.post-body blockquote {
+  margin: 24px 0 0;
+  padding: 2px 0 2px 18px;
+  border-left: 2px solid var(--accent);
+  color: var(--ink-2);
+}
+.post-body table { display: block; overflow-x: auto; margin: 24px 0 0; border-collapse: collapse; font-size: var(--t-small); }
+.post-body th, .post-body td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.post-body th { font-family: var(--mono); font-size: var(--t-micro); font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.post-body hr { margin: 40px 0 0; border: 0; border-top: 1px solid var(--border-strong); }
+
 /* ── reveal ──────────────────────────────────────────────────────────── */
 .reveal {
   opacity: 0;
@@ -1128,6 +1229,8 @@ h1 {
 
 @media (max-width: 720px) {
   :root { --gut: 20px; --t-body: 14.5px; }
+  .posts a { grid-template-columns: minmax(0, 1fr); }
+  .posts span { grid-column: 1; }
   .hero { padding: 52px 0 44px; }
   .facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .split { grid-template-columns: minmax(0, 1fr); gap: 32px; }

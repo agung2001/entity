@@ -17,6 +17,7 @@
         <a href="#rooms">Workspaces</a>
         <a href="#screens">Connectors</a>
         <a href="#download">Download</a>
+        <a href="/blog/">Blog</a>
       </div>
       <div>
         <p class="foot-h">Docs</p>
