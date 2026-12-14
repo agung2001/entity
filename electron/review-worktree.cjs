@@ -221,11 +221,25 @@ function createWorktrees({
     if (!have.split(/\r?\n/).includes(`${SCRATCH}/`)) fs.appendFileSync(file, `${have && !have.endsWith('\n') ? '\n' : ''}${SCRATCH}/\n`)
   }
 
-  /** Move a previous round's output aside; keep the archive itself. */
+  /**
+   * Move a previous round's output aside; keep the archive itself.
+   *
+   * **Never throws.** Housekeeping is not the round: on Windows a rename of a
+   * directory another process holds open — a VS Code window on the worktree, an
+   * indexer, a terminal in `baseline/` — is `EPERM`, and that used to end the round
+   * *before* the reviewer started, which read as "Review now does nothing". A small
+   * file is moved or copied; a directory that cannot be moved is emptied and left,
+   * and the next round's files are written over it.
+   */
   function archive(wt, before) {
     const scratch = path.join(wt, SCRATCH)
     if (!fs.existsSync(scratch)) return ''
-    const entries = fs.readdirSync(scratch).filter((name) => name !== 'archive')
+    let entries = []
+    try {
+      entries = fs.readdirSync(scratch, { withFileTypes: true }).filter((entry) => entry.name !== 'archive')
+    } catch {
+      return ''
+    }
     if (!entries.length) return ''
     let sha = before
     try {
@@ -234,8 +248,33 @@ function createWorktrees({
       /* no readable result: name the archive by the head the worktree was on */
     }
     const dest = path.join(scratch, 'archive', `${String(sha || 'unknown').slice(0, 7)}-${Date.now()}`)
-    fs.mkdirSync(dest, { recursive: true })
-    for (const name of entries) fs.renameSync(path.join(scratch, name), path.join(dest, name))
+    try {
+      fs.mkdirSync(dest, { recursive: true })
+    } catch {
+      return ''
+    }
+    for (const entry of entries) {
+      const from = path.join(scratch, entry.name)
+      const to = path.join(dest, entry.name)
+      try {
+        fs.renameSync(from, to)
+        continue
+      } catch {
+        /* held open: try smaller steps below */
+      }
+      if (entry.isFile()) {
+        try {
+          fs.copyFileSync(from, to)
+        } catch {
+          /* unreadable: nothing to keep */
+        }
+      }
+      try {
+        fs.rmSync(from, { recursive: true, force: true })
+      } catch {
+        /* still open — the round writes its own files over it */
+      }
+    }
     return dest
   }
 

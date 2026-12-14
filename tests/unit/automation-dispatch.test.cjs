@@ -379,32 +379,59 @@ test('the entity executor queues one run per item, one at a time per entity', as
   assert.equal(runner.started.length, 2)
 })
 
-test('a manual dispatch can stop at YouTrack and start the executor with a second click', async (t) => {
-  const posts = []
+test('a manual dispatch files the issues, and starting the executor turns the revise loop on', async (t) => {
+  const calls = []
+  /* the board's revise loop starts paused: without resuming it, a changes-requested PR
+     waits for hours, which is the bug this covers */
   const boardFetch = async (url, init) => {
-    if (init.method === 'POST') {
-      posts.push(JSON.parse(init.body))
-      return new Response(JSON.stringify({ id: 7, status: 'fetching' }), { status: 201 })
-    }
+    const path = new URL(String(url)).pathname
+    calls.push({ method: init.method, path })
+    if (path === '/api/state') return new Response(JSON.stringify({ loop: { enabled: false } }), { status: 200 })
+    if (path === '/api/loop/resume') return new Response(JSON.stringify({ enabled: true }), { status: 200 })
+    if (init.method === 'POST') return new Response(JSON.stringify({ id: 7, status: 'fetching' }), { status: 201 })
     return new Response(JSON.stringify({ id: 7, status: 'running', clusters: [] }), { status: 200 })
   }
+  const spawns = () => calls.filter((call) => call.method === 'POST' && call.path === '/api/spawn')
   const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
   const { workspace, youtrack, dispatcher } = setup(t, { dispatch: settings, boardFetch })
   writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
 
-  /* step one: the issues, and nothing else */
+  /* step one: the issues, and nothing else — not even the board */
   const filed = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
   assert.ok(filed.items.every((line) => line.key && line.linked), 'the issues and their links are written')
   assert.equal(filed.executor, null, 'nothing was spawned')
-  assert.equal(posts.length, 0)
+  assert.equal(calls.length, 0, 'filing issues does not touch the server')
   const writes = youtrack.requests.filter((request) => request.method === 'POST').length
 
   /* step two: the same items, the same write, and now the executor */
   const started = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: true })
   assert.equal(started.executor.state, 'spawned')
-  assert.deepEqual(posts, [{ parent: 'ACME-1', repo: 'acme/storefront' }], 'one spawn for the parent')
+  assert.equal(spawns().length, 1, 'one spawn for the parent')
+  assert.equal(calls.filter((call) => call.path === '/api/loop/resume').length, 1, 'the paused loop is resumed once')
+  assert.deepEqual(started.executor.loop, {
+    enabled: true,
+    resumed: true,
+    detail: 'the revise loop was paused — resumed for this dispatch',
+  })
   assert.equal(youtrack.requests.filter((request) => request.method === 'POST').length, writes, 'the second click files nothing again')
   assert.deepEqual(started.items.map((line) => line.key), filed.items.map((line) => line.key))
+})
+
+test('a board whose revise loop is already on is not told to resume again', async (t) => {
+  const calls = []
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    calls.push({ method: init.method, path })
+    if (path === '/api/state') return new Response(JSON.stringify({ loop: { enabled: true } }), { status: 200 })
+    if (path === '/api/loop/resume') return new Response(JSON.stringify({ enabled: true }), { status: 200 })
+    return new Response(JSON.stringify({ id: 9, status: 'fetching' }), { status: 201 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const started = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: true })
+  assert.equal(calls.filter((call) => call.path === '/api/loop/resume').length, 0, 'the board is not written to when nothing is off')
+  assert.deepEqual(started.executor.loop, { enabled: true, resumed: false, detail: 'the revise loop is already on' })
 })
 test('the server executor is one POST per parent to the server board, and an unreachable server says so', async (t) => {
   const posts = []
@@ -458,6 +485,131 @@ test('the server executor is one POST per parent to the server board, and an unr
   assert.equal(exec.readError, '')
 })
 
+test('Refresh reads the permission prompt a cluster is stopped on, and the answer clears it', async (t) => {
+  const waiting = {
+    terminal: 'term_29286b7a-1',
+    kind: 'permission',
+    title: 'Permission required',
+    detail: 'Access external directory /tmp',
+    patterns: [],
+    options: ['Allow once', 'Allow always', 'Reject'],
+  }
+  const posted = []
+  let stopped = waiting
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (init.method === 'POST' && path === '/api/spawn') return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    if (path === '/api/spawn/12') {
+      return new Response(JSON.stringify({ id: 12, status: 'running', clusters: [{ name: 'cart', issues: '["ACME-2"]', status: 'running', pr: null }] }), { status: 200 })
+    }
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({
+        loop: { enabled: true },
+        inProgress: [
+          { job: 12, parent: 'ACME-1', name: 'cart', status: 'running', idle: true, worktree: { path: '/srv/w' }, waitingInput: stopped },
+          { job: 11, parent: 'ACME-0', name: 'other', status: 'running', waitingInput: null },
+        ],
+      }), { status: 200 })
+    }
+    const answer = /^\/api\/terminals\/([^/]+)\/answer$/.exec(path)
+    if (init.method === 'POST' && answer) {
+      posted.push({ terminal: answer[1], body: JSON.parse(init.body), headers: init.headers })
+      stopped = null
+      return new Response('{"ok":true,"option":"Allow once","index":0}', { status: 200 })
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  const entry = panel.dispatches[0]
+  assert.deepEqual(entry.executor.waiting, waiting, 'the panel gets the board’s own strings')
+  assert.equal(entry.executor.jobStatus, 'running', 'a job still says running while it waits')
+
+  /* a page may not pick a terminal or an option of its own */
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: 'term_other', option: 'Allow once' }),
+    /no longer the one on screen/,
+  )
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'rm -rf' }),
+    /is not one of the options/,
+  )
+  assert.equal(posted.length, 0, 'a refused answer never reaches the board')
+
+  const answered = await dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'Allow once' })
+  assert.equal(answered.executor.waiting, null, 'the prompt is gone from the panel')
+  assert.equal(answered.executor.answered, 'Allow once')
+  assert.deepEqual(posted, [{ terminal: waiting.terminal, body: { option: 'Allow once' }, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Orca-Board': '1' } }])
+
+  /* answering a prompt that is gone is refused, not sent again */
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'Allow once' }),
+    /not waiting for input/,
+  )
+  assert.equal(posted.length, 1)
+})
+
+test('a permission confined to /tmp is answered automatically, any other waits for a person', async (t) => {
+  const answers = []
+  const prompt = (over) => ({
+    terminal: 'term_29286b7a-1',
+    kind: 'permission',
+    title: 'Permission required',
+    detail: 'Access external directory /tmp',
+    patterns: ['/tmp/*'],
+    options: ['Allow once', 'Allow always', 'Reject'],
+    ...over,
+  })
+  let waiting = prompt({})
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (init.method === 'POST' && path === '/api/spawn') return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    if (path === '/api/spawn/12') {
+      return new Response(JSON.stringify({ id: 12, status: 'running', clusters: [{ name: 'cart', issues: '["ACME-2"]', status: 'running', pr: null }] }), { status: 200 })
+    }
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({ loop: { enabled: true }, inProgress: [{ job: 12, parent: 'ACME-1', name: 'cart', status: 'running', waitingInput: waiting }] }), { status: 200 })
+    }
+    const hit = /^\/api\/terminals\/([^/]+)\/answer$/.exec(path)
+    if (init.method === 'POST' && hit) {
+      const body = JSON.parse(init.body)
+      answers.push(body.option)
+      if (waiting && waiting.patterns?.[0] === '/tmp/*') return new Response('{"ok":true}', { status: 200 })
+      return new Response('{"error":"boom"}', { status: 500 })
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+
+  /* the clock's own pass answers it, with "always", before anyone opens the page */
+  const swept = await dispatcher.sweepBoard({ workspace })
+  assert.equal(swept.answered, 1)
+  assert.deepEqual(answers, ['Allow always'], 'a temp directory is answered once and for ever')
+  const afterSweep = JSON.parse(fs.readFileSync(path.join(workspaces.workspaceDir(workspace), FILE), 'utf8')).dispatches[0]
+  assert.equal(afterSweep.executor.waiting, null)
+  assert.equal(afterSweep.executor.autoAnswered.option, 'Allow always')
+  assert.deepEqual(afterSweep.executor.autoAnswered.paths, ['/tmp/*'])
+
+  /* a prompt that is not about /tmp stays a person's: the panel draws its buttons */
+  waiting = prompt({ detail: 'Access external directory /srv/secrets', patterns: ['/srv/secrets/*'] })
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  assert.equal(panel.dispatches[0].executor.waiting.terminal, 'term_29286b7a-1', 'the dialog is still on screen')
+  assert.equal(panel.dispatches[0].executor.autoAnswered, undefined, 'nothing was answered for it')
+  assert.deepEqual(answers, ['Allow always'], 'a secret path is never answered unclicked')
+
+  /* a permission with no paths named is a person's too */
+  waiting = prompt({ detail: 'Run a command', patterns: [] })
+  await dispatcher.sweepBoard({ workspace })
+  assert.deepEqual(answers, ['Allow always'])
+})
+
 test('readiness says which half answers: the ssh host, then the server board', async (t) => {
   const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
   const health = async (url) =>
@@ -484,6 +636,15 @@ test('readiness says which half answers: the ssh host, then the server board', a
   assert.deepEqual(wrong.rows.map((row) => [row.id, row.ok]), [['ssh', true], ['board', false]])
 })
 
+test('the Dispatches panel carries the tracker origin a key becomes a link from', async (t) => {
+  const { workspace, dispatcher } = setup(t)
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1' })
+  assert.equal(panel.tracker.base, 'https://tracker.example.test', 'the origin the write used, never a host the window guessed')
+  assert.equal(panel.dispatches[0].parent.key, 'ACME-1')
+  assert.equal(panel.dispatches[0].items[0].key, 'ACME-2')
+})
 test('the server executor needs a server, a repository and a reviewer before it can act', () => {
   const base = { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, pick: ['high'] }
   assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ ...base, executor: { type: 'orca' } })), [

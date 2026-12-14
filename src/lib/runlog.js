@@ -51,10 +51,13 @@ export {
  * from the entity name would hand one automation another's history. Those runs
  * stay where they are, in `<ws>/runs/`, unclaimed.
  *
- * A review round (ENTITY-111) runs as the record's **reviewer**, not its own
- * entity, and carries the record's id: it is this record's run too. Any other
- * entity's run stays out even with the id — a record whose entity was changed keeps
- * the history of the entity it runs as now.
+ * A run with a **role** is not this record's turn: a review round (ENTITY-111) runs
+ * as the record's reviewer in a pull request's worktree, and the Review loop panel
+ * draws it. The history here is one row per *firing* — an automation that ran five
+ * mornings has five rows, whatever its review loop did in between.
+ *
+ * Any other entity's run stays out even with the id — a record whose entity was
+ * changed keeps the history of the entity it runs as now.
  */
 export function runsOfAutomation(history, record) {
   const id = String(record?.id || '')
@@ -63,9 +66,10 @@ export function runsOfAutomation(history, record) {
   const prompt = String(record?.prompt || '')
   /* the one run this record can prove regardless of its prompt */
   const stamped = String(record?.lastRun?.runId || '')
-  const reviewer = record?.dispatch?.executor?.type === 'orca' ? String(record.dispatch.executor.reviewer || '') : ''
   return (history || []).filter((run) => {
-    if (reviewer && run?.entity === reviewer && run?.automation === id) return true
+    /* a review round is a run of the reviewer entity, not this record's turn: the
+       Review loop panel draws it, and the history stays one row per firing */
+    if (run?.role) return false
     if (run?.entity !== entity) return false
     if (run?.automation) return run.automation === id
     if (stamped && run?.id === stamped) return true

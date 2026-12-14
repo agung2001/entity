@@ -107,6 +107,32 @@ function viewOf(entry) {
   }
 }
 
+/* A permission Entity answers on its own: a temp directory is not a secret, and a
+   suite that makes one per spec would stop the agent at every mkdtemp. Anything
+   else — a path outside /tmp — stays a prompt with buttons, because that is the
+   one moment a person must look before a keystroke lands in a live terminal. */
+const SAFE_PATHS = ['/tmp/']
+
+/**
+ * The option this prompt may be answered with without a person, or '' when it must
+ * be asked: a permission is safe to auto-answer only when every path it names is
+ * under `/tmp` (a temp file, not a secret), and only with an "always" option, so
+ * the same prompt does not come back on the next mkdtemp.
+ */
+function safeOption(waiting) {
+  if (!waiting || waiting.kind !== 'permission') return ''
+  const patterns = Array.isArray(waiting.patterns) ? waiting.patterns.map((row) => String(row)) : []
+  if (!patterns.length) return ''
+  const safe = patterns.every((row) => {
+    const bare = row.replace(/\*+$/, '')
+    return SAFE_PATHS.some((prefix) => bare === prefix.slice(0, -1) || bare.startsWith(prefix))
+  })
+  if (!safe) return ''
+  const options = Array.isArray(waiting.options) ? waiting.options : []
+  if (options.includes('Allow always')) return 'Allow always'
+  return options.includes('Allow once') ? 'Allow once' : ''
+}
+
 function itemSpec(item, entry, record) {
   const lines = [
     String(item.description || ''),
@@ -129,6 +155,7 @@ function createDispatcher({
   board = null,
 } = {}) {
   /* the server's orca-board, one ssh tunnel per call */
+
   const server = board || createServerClient({ fetch: send })
   /* entry id → the promise of the dispatch in flight: one writer per run */
   const locks = new Map()
@@ -330,7 +357,11 @@ ${itemSpec(line, entry, record)}`,
     }
     if (settings.type === 'orca') {
       if (entry.executor?.job) return
-      entry.executor = { type: 'orca', server: settings.server, repo: settings.repo, job: '', state: 'spawning', error: '' }
+      /* the revise half is a switch on the board, and this is the moment it has to be
+         on: these pull requests come back as `orca:changes-requested`, and a paused
+         loop sits on them for hours. Read first, resume only when it is off. */
+      const loop = await server.ensureLoop({ server: settings.server })
+      entry.executor = { type: 'orca', server: settings.server, repo: settings.repo, job: '', state: 'spawning', error: '', loop }
       try {
         const job = await server.spawn({ server: settings.server, parent: entry.parent.key, repo: settings.repo })
         entry.executor = { ...entry.executor, job: job || 'spawned', state: 'spawned' }
@@ -670,25 +701,138 @@ ${itemSpec(line, entry, record)}`,
       } catch (problem) {
         error = String(problem?.message || problem)
       }
-      /* the server's job: which cluster took each issue, and the PR it opened */
-      for (const entry of entries) {
-        const exec = entry.executor
-        if (exec?.type !== 'orca' || !/^\d+$/.test(String(exec.job || ''))) continue
-        try {
-          const view = await server.job({ server: exec.server, id: exec.job })
-          entry.executor = { ...exec, jobStatus: view.status, clusters: view.clusters, readError: '', readAt: new Date().toISOString() }
-        } catch (problem) {
-          entry.executor = { ...exec, readError: String(problem?.message || problem).slice(0, 300) }
-        }
-        saveEntry(workspace, entry)
-      }
+      await readBoard(workspace, entries)
     }
     /* the file is the queue: a restart left `queued` lines, and reading them starts the next */
     if (entries.some((entry) => Object.values(entry.items || {}).some((line) => line?.executor?.state === 'queued'))) {
       void drain(workspace)
     }
     entries.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    return { dispatches: entries.map(viewOf), error, readAt: refresh && !error ? new Date().toISOString() : '' }
+    /* the tracker's origin rides along: a YouTrack key in the panel is a link the
+       main process builds from the same definition the write used, never a host the
+       window guessed */
+    let base = ''
+    try {
+      base = String(tracker(workspace).base || '')
+    } catch {
+      base = ''
+    }
+    return {
+      dispatches: entries.map(viewOf),
+      error,
+      readAt: refresh && !error ? new Date().toISOString() : '',
+      tracker: { base },
+    }
+  }
+
+  /**
+   * The board's own view of each dispatch: the job (clusters, PRs) and the dialog
+   * a cluster is stopped on. A job says "running" whether its agent is working or
+   * waiting on a permission, and only `GET /api/state` tells the two apart.
+   *
+   * A permission confined to `/tmp` is answered here, automatically — "Allow always",
+   * so a suite that makes a temp directory per spec does not stop the agent every
+   * time. Every other prompt is left as a person's: the panel draws its options and
+   * nothing is sent until someone clicks.
+   */
+  async function readBoard(workspace, entries, { answer = true } = {}) {
+    /* the server's job: which cluster took each issue, and the PR it opened */
+    for (const entry of entries) {
+      const exec = entry.executor
+      if (exec?.type !== 'orca' || !/^\d+$/.test(String(exec.job || ''))) continue
+      try {
+        const view = await server.job({ server: exec.server, id: exec.job })
+        entry.executor = { ...exec, jobStatus: view.status, clusters: view.clusters, readError: '', readAt: new Date().toISOString() }
+      } catch (problem) {
+        entry.executor = { ...exec, readError: String(problem?.message || problem).slice(0, 300) }
+      }
+      saveEntry(workspace, entry)
+    }
+    const aliases = new Set(entries.map((entry) => (entry.executor?.type === 'orca' ? entry.executor.server : '')).filter(Boolean))
+    for (const alias of aliases) {
+      let read = null
+      try {
+        read = await server.state({ server: alias })
+      } catch (problem) {
+        for (const row of entries) {
+          if (row.executor?.server !== alias) continue
+          row.executor = { ...row.executor, waitingError: String(problem?.message || problem).slice(0, 300) }
+          saveEntry(workspace, row)
+        }
+        continue
+      }
+      for (const entry of entries) {
+        const exec = entry.executor
+        if (exec?.type !== 'orca' || exec.server !== alias) continue
+        const row = exec.job ? read.running.find((job) => job.job === String(exec.job)) : null
+        const waiting = row?.waiting || null
+        /* a note from an earlier auto answer would read as if it were this prompt's */
+        entry.executor = { ...exec, waiting, waitingError: '', autoAnswered: waiting ? undefined : exec.autoAnswered, readAt: new Date().toISOString() }
+        saveEntry(workspace, entry)
+        if (!answer || !waiting) continue
+        const option = safeOption(waiting)
+        if (!option) continue
+        try {
+          await server.answer({ server: alias, terminal: waiting.terminal, option, options: waiting.options })
+          entry.executor = {
+            ...entry.executor,
+            waiting: null,
+            autoAnswered: { at: new Date().toISOString(), option, detail: waiting.detail || waiting.title, paths: waiting.patterns },
+          }
+          saveEntry(workspace, entry)
+          log(`dispatch ${entry.id}: answered "${option}" automatically for ${waiting.detail || waiting.title}`)
+        } catch (problem) {
+          entry.executor = { ...entry.executor, waitingError: String(problem?.message || problem).slice(0, 300) }
+          saveEntry(workspace, entry)
+        }
+      }
+    }
+  }
+
+  /**
+   * The clock's pass over this workspace's dispatches: the board read, and the
+   * `/tmp` permissions answered, without waiting for a person to press Refresh.
+   * Never throws — a workspace with no server dispatch costs one file read.
+   */
+  async function sweepBoard({ workspace } = {}) {
+    if (!workspace) return { read: 0, answered: 0 }
+    const entries = readFile(workspace).dispatches.filter((row) => row.executor?.type === 'orca' && /^\d+$/.test(String(row.executor.job || '')))
+    if (!entries.length) return { read: 0, answered: 0 }
+    await readBoard(workspace, entries)
+    const fresh = readFile(workspace).dispatches
+    const answered = entries.filter((row) => fresh.find((other) => other.id === row.id)?.executor?.autoAnswered).length
+    if (answered) changed(workspace, { outcome: 'board', answered })
+    return { read: entries.length, answered }
+  }
+
+
+  /**
+   * `automations.boardAnswer { workspace, automation, dispatch, terminal, option }` —
+   * the one way to unstick an Orca agent that stopped on a permission prompt.
+   *
+   * The prompt is the one this dispatch's last read stored, so the terminal and the
+   * options are the board's own strings: a page cannot send a keystroke of its own
+   * choosing into a live terminal, and a prompt that is gone is refused rather than
+   * answered late.
+   */
+  async function boardAnswer({ workspace, automation, dispatch: id, terminal, option } = {}) {
+    const record = recordOf(workspace, automation)
+    const entry = readFile(workspace).dispatches.find((row) => row.id === String(id || '') && row.automation === record.id)
+    if (!entry) throw refusal('That dispatch is not in this automation.', 'invalid')
+    const exec = entry.executor
+    if (exec?.type !== 'orca' || !exec.server) throw refusal('That dispatch did not spawn a server agent.', 'invalid')
+    const waiting = exec.waiting
+    if (!waiting) throw refusal('That agent is not waiting for input — Refresh the panel.', 'invalid')
+    if (String(terminal || '') !== waiting.terminal) throw refusal('That prompt is no longer the one on screen — Refresh the panel.', 'invalid')
+    const choice = String(option || '')
+    if (!waiting.options.includes(choice)) {
+      throw refusal(`“${choice}” is not one of the options this prompt offers${waiting.options.length ? ` (${waiting.options.join(' · ')})` : ''}.`, 'invalid')
+    }
+    const answer = await server.answer({ server: exec.server, terminal: waiting.terminal, option: choice })
+    entry.executor = { ...exec, waiting: null, answeredAt: new Date().toISOString(), answered: answer.option, readError: '' }
+    saveEntry(workspace, entry)
+    log(`dispatch ${entry.id}: answered "${answer.option}" for ${waiting.title}${waiting.detail ? ` (${waiting.detail})` : ''}`)
+    return viewOf(entry)
   }
 
   /**
@@ -736,7 +880,7 @@ ${itemSpec(line, entry, record)}`,
     return createClient({ ...tracker(workspace), fetch: send }).projects()
   }
 
-  return { items, detect, readiness, dispatch, dispatches, autoDispatch, onRunEvent, drain, projects }
+  return { items, detect, readiness, dispatch, dispatches, boardAnswer, sweepBoard, autoDispatch, onRunEvent, drain, projects }
 }
 
 module.exports = { createDispatcher, fingerprintOf, FILE }

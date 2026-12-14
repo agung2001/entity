@@ -9,8 +9,10 @@
  * default pick (Critical–Medium for code, High–Medium for general); one sentence in
  * the foot says what the click writes.
  *
- * After the click the dialog is the receipt: one line per write (`DEMO-1 ✓`,
- * `ACME-14 ✓`, `run on writer · queued`), a failed line names its cause, and
+ * The click writes the **issues** and nothing else — the executor is a second,
+ * explicit verb on the receipt (*Start the agents* / *Start the runs*), because a
+ * click that started agents on a server was a surprise with a bill. The receipt is
+ * one line per write (`DEMO-1 ✓`, `ACME-14 ✓`), a failed line names its cause, and
  * **Retry** redoes only the failed lines — the main process skips everything
  * `dispatches.json` already says was written. A refusal lands here, in the dialog
  * that asked.
@@ -121,13 +123,12 @@ async function send(ids, { through } = {}) {
   }
 }
 
-const submit = () => send(picked.value)
-/* step one on its own: the issues are filed, the executor waits for a second click */
-const fileOnly = () => send(picked.value, { through: false })
-/* step two: the same verb with the same ids, so nothing is filed twice */
+/* The click writes the issues and stops: starting the executor is the receipt's
+   own verb, so a manual dispatch can never start agents by surprise. */
+const submit = () => send(picked.value, { through: false })
 const startExecutor = () => send((entry.value?.items || []).map((line) => line.id), { through: true })
-/* the same verb with the same ids: the main process writes only what is missing */
-const retry = () => send((entry.value?.items || []).map((line) => line.id))
+/* retrying a failed line files it; it does not start anything either */
+const retry = () => send((entry.value?.items || []).map((line) => line.id), { through: false })
 const glyph = (state) => (state === 'ok' ? '✓' : state === 'failed' ? '✗' : '…')
 </script>
 
@@ -228,16 +229,6 @@ const glyph = (state) => (state === 'ok' ? '✓' : state === 'failed' ? '✗' : 
         <template v-else-if="mode === 'pick'">
           <span class="why">{{ sentence }}</span>
           <button class="btn" type="button" :disabled="busy" @click="emit('close')">Cancel</button>
-          <button
-            v-if="executor !== 'none'"
-            class="btn"
-            type="button"
-            :disabled="busy || !fresh.length"
-            title="Writes the issues and their links; nothing runs until you start the executor from this run"
-            @click="fileOnly"
-          >
-            File issues only
-          </button>
           <button class="btn btn-primary" type="button" :disabled="busy || !fresh.length" @click="submit">
             {{ busy ? 'Dispatching…' : 'Dispatch' }}
           </button>

@@ -60,8 +60,10 @@ export function pickWord(pick) {
 }
 
 /**
- * The dialog's one sentence: what the click will write, and where it stops.
- * `Creates 1 parent + 9 issues in ACME, then starts 9 runs on writer.`
+ * The dialog's one sentence: what the click writes. **Issues only, always** — the
+ * executor is a second, explicit verb on the receipt (`Start the agents`), because
+ * a click that silently started agents on a server was a surprise with a bill.
+ * `Creates 1 parent in ACME + 9 issues in ACME.`
  *
  * The parent needs no second project: it is filed in the same project as the
  * issues (the chosen one), because a sub-issue is related to it by key and the
@@ -72,14 +74,7 @@ export function dispatchSentence(dispatch, count, { parentExists = false } = {})
   const tracker = dispatch?.tracker || {}
   const parent = parentExists ? 'Links them to the parent already filed' : `Creates 1 parent in ${tracker.project || '—'}`
   const issues = `${plural(count, 'issue')} in ${tracker.project || '—'}`
-  const executor = dispatch?.executor || {}
-  const then =
-    executor.type === 'entity'
-      ? `, then starts ${plural(count, 'run')} on ${executor.entity}, one at a time`
-      : executor.type === 'orca'
-        ? `, then spawns agents on ${executor.server || 'the server'}; ${executor.reviewer || 'the reviewer'} reviews each pull request`
-        : ' — nothing runs after that'
-  return parentExists ? `Files ${issues}. ${parent}${then}.` : `${parent} + ${issues}${then}.`
+  return parentExists ? `Files ${issues}. ${parent}.` : `${parent} + ${issues}.`
 }
 
 /** The items a kind's default pick ticks in one report. */

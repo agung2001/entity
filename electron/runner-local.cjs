@@ -276,6 +276,10 @@ function readRunFile(record, file, isActive) {
     prompt: meta.prompt || '',
     /* which automation started this turn; '' for a turn a person started */
     automation: meta.automation || '',
+    /* what that turn was for: 'review' (a pull-request round) or '' (the record's
+       own saved turn). The record's Runs list draws only its own turns, so a
+       review round cannot make the history look longer than the days it ran. */
+    role: meta.role || '',
     skill: meta.skill || null,
     status,
     startedAt: meta.startedAt || null,
@@ -397,7 +401,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '', cwd = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '', role = '', cwd = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -459,6 +463,9 @@ function createRunner({ emit = () => {} } = {}) {
          editable, so matching on it erased the log the moment someone fixed a
          typo in it. */
       automation: String(automation || ''),
+      /* what this turn is for: 'review' for a pull-request round, '' for the
+         record's own saved turn — the Runs list draws only the latter */
+      role: String(role || ''),
       mcp: null,
       file: path.join(runsDir(workspace), `${runId}.jsonl`),
       startedMs: Date.now(),
@@ -502,6 +509,7 @@ function createRunner({ emit = () => {} } = {}) {
          resolved to */
       prompt: String(prompt),
       automation: run.automation,
+      role: run.role || '',
       mentions: mentioned.mentions,
       skill: applied.ref
         ? {
@@ -684,6 +692,16 @@ function createRunner({ emit = () => {} } = {}) {
         })
       }
     }
+    /* A journal that still says `running` with no child in this process died with the
+       hub — the same reading `list` makes. Without it one reader said `running` and
+       another said `canceled` for the same file, and the review loop believed a dead
+       round was alive: it waited out the whole claim window instead of re-queueing. */
+    let note = ''
+    if (status === 'running' && !active.has(id)) {
+      status = 'canceled'
+      note = 'hub closed'
+    }
+
     return {
       runId: id,
       workspace: record.id,
@@ -693,9 +711,11 @@ function createRunner({ emit = () => {} } = {}) {
       prompt: meta.prompt || '',
       /* the automation this turn belongs to, so the page can find it again */
       automation: meta.automation || '',
+      role: meta.role || '',
       skill: meta.skill || null,
       mentions: meta.mentions || [],
       status,
+      note,
       startedAt: meta.startedAt || '',
       endedAt: exit?.endedAt || '',
       exitCode: exit?.code ?? null,

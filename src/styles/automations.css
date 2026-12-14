@@ -1968,6 +1968,107 @@
    artifact cell has to opt back in at the same weight, or its button is painted
    under the stretched run opener and every click opens the run's timeline — the
    bug this line exists to end. */
+/* One block per dispatched report: a daily audit files a report a day, so the
+   panel shows the newest and keeps the rest behind one verb. */
+.automations-page .disp-group {
+  display: grid;
+  gap: 6px;
+}
+.automations-page .disp-group + .disp-group {
+  margin-top: 12px;
+}
+.automations-page .disp-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .disp-h .par {
+  color: var(--ink-2);
+}
+.automations-page .disp-h .par a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.automations-page .disp-h .par a:hover,
+.automations-page .disp-h .par a:focus-visible {
+  text-decoration-color: currentColor;
+}
+.automations-page .disp-h .par a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.automations-page .disp-h .sm {
+  margin-left: auto;
+}
+.automations-page .board-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border: 1px solid var(--warn-line, rgba(210, 153, 34, 0.35));
+  border-radius: var(--r-sm);
+  background: var(--warn-bg, rgba(210, 153, 34, 0.08));
+}
+
+.automations-page .board-wait.is-quiet {
+  border-color: var(--line, rgba(255, 255, 255, 0.12));
+  background: transparent;
+}
+/* a stopped agent is the whole point of the strip: its title leads, the options follow */
+.automations-page .board-wait .bw-t {
+  font-weight: 600;
+}
+
+.automations-page .board-wait .bw-d {
+  color: var(--text-dim, #9aa0a6);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--fs-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 42ch;
+}
+
+.automations-page .disp-older {
+  margin: 9px 0 0;
+}
+
+/* A YouTrack key is a link, and the row is one stretched opener that turns every
+   cell inert: the tracker cell opts back in at the same weight as the artifact
+   cell, or the click opens the run instead of the issue. */
+.automations-page .run-r > span.run-yt-cell {
+  z-index: 2;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+.automations-page .run-yt-cell a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.automations-page .run-yt-cell a:hover {
+  text-decoration-color: currentColor;
+}
+.automations-page .run-yt-cell a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .automations-page .run-r > span.run-wrote-cell {
   z-index: 2;
   pointer-events: auto;

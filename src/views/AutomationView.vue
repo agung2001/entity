@@ -61,6 +61,7 @@ import {
   firingsOf,
   isShared,
   rightsOf,
+  answerBoardPrompt,
   loadDispatches,
   reviewLoop,
   loadOutbox,
@@ -454,9 +455,44 @@ async function loadPanel({ refresh = false } = {}) {
     refreshingPanel.value = false
   }
 }
-const dispatchedRows = computed(() =>
-  panel.value.dispatches.flatMap((entry) => entry.items.map((line) => ({ entry, line, key: `${entry.id}:${line.id}` }))),
+/* Answering that dialog: the terminal and the option come from the panel, never
+   from a typed string, and the board refuses a prompt that has gone. */
+const answeringBoard = ref('')
+async function answerBoard(group, option) {
+  if (answeringBoard.value || !group?.waiting) return
+  answeringBoard.value = group.waiting.terminal
+  try {
+    await answerBoardPrompt(id.value, { dispatch: group.id, terminal: group.waiting.terminal, option }, workspace.value)
+    toast(`${option} — sent to the server agent`)
+  } catch (problem) {
+    toast(problem?.message || 'That answer did not reach the board.')
+  } finally {
+    answeringBoard.value = ''
+    await loadPanel({ refresh: true })
+  }
+}
+
+/* One report per entry, newest first: a daily audit files five items a day, and a
+   flat table grew a row per item forever. The newest report is open, the older ones
+   are behind one verb — stale work is still there, it just does not crowd the panel. */
+const reportGroups = computed(() =>
+  (panel.value.dispatches || [])
+    .map((entry) => ({
+      id: entry.id,
+      entry,
+      at: entry.createdAt || '',
+      parent: entry.parent?.key || '',
+      parentUrl: issueUrl(entry.parent?.key || ''),
+      /* the dialog a server agent is stopped on: a job reads "running" either way, so
+         this is the only place a person learns a cluster is waiting on a permission */
+      waiting: entry.executor?.waiting || null,
+      items: (entry.items || []).map((line) => ({ entry, line, key: `${entry.id}:${line.id}` })),
+    }))
+    .filter((group) => group.items.length),
 )
+const reportsOpen = ref(false)
+const shownReports = computed(() => (reportsOpen.value ? reportGroups.value : reportGroups.value.slice(0, 1)))
+const hiddenReports = computed(() => Math.max(0, reportGroups.value.length - shownReports.value.length))
 const panelExecutor = computed(() => record.value?.dispatch?.executor?.type || 'none')
 const runWord = (line) => {
   const exec = line.executor
@@ -464,10 +500,22 @@ const runWord = (line) => {
   if (exec.state === 'failed') return `failed${exec.error ? ` · ${exec.error}` : ''}`
   return exec.state || '—'
 }
-const trackerWord = (line) => {
-  if (line.already) return `already ${line.already}`
-  if (!line.key) return line.error ? 'failed' : '—'
-  return `${line.key}${line.state ? ` · ${line.state}` : ''}${line.linked ? '' : ' · not linked'}`
+/* The tracker's own origin comes from the main process (the definition the write
+   used), so a key in the panel is a link to YouTrack and not a host this page
+   guessed. `http` is never built from the record. */
+const trackerBase = computed(() => {
+  let base = String(panel.value.tracker?.base || '')
+  while (base.endsWith('/')) base = base.slice(0, -1)
+  return base
+})
+const issueUrl = (key) => (trackerBase.value && key ? `${trackerBase.value}/issue/${encodeURIComponent(key)}` : '')
+
+/** A cell's YouTrack fact: the word before the key, the key to link, what follows. */
+const trackerParts = (line) => {
+  const after = (state, linked) => `${state ? ` · ${state}` : ''}${linked ? '' : ' · not linked'}`
+  if (line.already) return { lead: 'already ', key: line.already, tail: '' }
+  if (line.key) return { lead: '', key: line.key, tail: after(line.state, line.linked) }
+  return { lead: line.error ? 'failed' : '—', key: '', tail: '' }
 }
 
 watch(
@@ -601,7 +649,11 @@ async function retryAuto(run) {
   const picked = dispatchOf(run)?.dispatch?.auto?.picked || []
   if (!picked.length) return openDispatch(run)
   try {
-    await dispatchRun(id.value, run.id, picked, workspace.value)
+    /* the retry follows the record's own opt-in: YouTrack only unless *Go through to
+       the executor* was ticked, so a retry never starts agents behind a person's back */
+    await dispatchRun(id.value, run.id, picked, workspace.value, {
+      through: record.value?.dispatch?.auto?.through === true,
+    })
     toast('Auto dispatch retried — the receipt is on the run')
   } catch (problem) {
     toast(problem?.message || 'The retry did not write anything.')
@@ -1003,7 +1055,7 @@ onMounted(() => {
                 <span class="pact">
                   <span class="sm">{{ panel.readAt ? `State read ${clockOf(panel.readAt)}` : 'from dispatches.json' }}</span>
                   <button
-                    v-if="dispatchedRows.length"
+                    v-if="reportGroups.length"
                     class="btn btn-sm"
                     type="button"
                     :disabled="refreshingPanel"
@@ -1021,21 +1073,70 @@ onMounted(() => {
                     <p>{{ panel.error }}</p>
                   </div>
                 </div>
-                <div class="runs" data-dispatches="1" :data-server="panelExecutor === 'orca' ? '1' : null">
+                <div v-if="!reportGroups.length" class="runs-empty" :data-dispatches="1">
+                  Nothing dispatched yet. A run whose report names its items gets <b>Dispatch</b> in its Wrote cell.
+                </div>
+                <div v-for="group in shownReports" :key="group.id" class="disp-group" data-report>
+                  <div class="disp-h">
+                    <span class="mono">{{ group.at ? monthDayOf(group.at) : 'this report' }}</span>
+                    <span v-if="group.parent" class="par">
+                      Parent
+                      <a
+                        v-if="group.parentUrl"
+                        :href="group.parentUrl"
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        :title="`${group.parent} on YouTrack`"
+                      >{{ group.parent }}</a>
+                      <span v-else class="mono">{{ group.parent }}</span>
+                    </span>
+                    <span class="sm">{{ group.items.length }} {{ group.items.length === 1 ? 'item' : 'items' }}</span>
+                  </div>
+                  <p v-if="group.waiting" class="board-wait" data-board-wait="1" :data-terminal="group.waiting.terminal">
+                    <span class="bw-t" :title="group.waiting.detail || ''">⏸ {{ group.waiting.title }}</span>
+                    <span v-if="group.waiting.detail" class="bw-d" :title="group.waiting.detail">{{ group.waiting.detail }}</span>
+                    <button
+                      v-for="option in group.waiting.options"
+                      :key="option"
+                      class="btn btn-sm"
+                      type="button"
+                      :data-answer="option"
+                      :disabled="Boolean(answeringBoard)"
+                      @click="answerBoard(group, option)"
+                    >{{ option }}</button>
+                  </p>
+                  <p v-else-if="group.entry.executor?.autoAnswered" class="board-wait is-quiet" data-board-wait="auto">
+                    <span class="bw-d" :title="group.entry.executor.autoAnswered.detail">answered automatically · {{ group.entry.executor.autoAnswered.option }} · {{ (group.entry.executor.autoAnswered.paths || []).join(' ') }}</span>
+                  </p>
+                  <p v-else-if="group.entry.executor?.waitingError" class="board-wait is-quiet" data-board-wait="error">
+                    <span class="bw-d" :title="group.entry.executor.waitingError">the input dialog could not be read — {{ group.entry.executor.waitingError }}</span>
+                  </p>
+                  <div class="runs" data-dispatches="1" :data-server="panelExecutor === 'orca' ? '1' : null">
                   <div class="run-h">
                     <span>Item</span><span>Title</span><span>YouTrack</span>
                     <span>{{ panelExecutor === 'entity' ? 'Run' : panelExecutor === 'orca' ? 'Server' : 'After' }}</span>
                     <span v-if="panelExecutor === 'orca'">PR · review</span>
                   </div>
-                  <div v-if="!dispatchedRows.length" class="runs-empty">
-                    Nothing dispatched yet. A run whose report names its items gets <b>Dispatch</b> in its Wrote cell.
-                  </div>
-                  <div v-for="row in dispatchedRows" :key="row.key" class="run-r">
+                  <div v-for="row in group.items" :key="row.key" class="run-r">
                     <span :title="row.entry.parent?.key ? `parent ${row.entry.parent.key}` : ''">
                       {{ PRIORITY_WORDS[row.line.priority] }} · {{ row.line.id }}
                     </span>
                     <span class="why"><span class="why-txt" :title="row.line.title">{{ row.line.title }}</span></span>
-                    <span :title="row.line.error || ''">{{ trackerWord(row.line) }}</span>
+                    <span class="run-yt-cell" :title="row.line.error || ''">
+                      <template v-if="trackerParts(row.line).key">
+                        <span v-if="trackerParts(row.line).lead" class="mono">{{ trackerParts(row.line).lead }}</span>
+                        <a
+                          v-if="issueUrl(trackerParts(row.line).key)"
+                          :href="issueUrl(trackerParts(row.line).key)"
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          :title="`${trackerParts(row.line).key} on YouTrack`"
+                        >{{ trackerParts(row.line).key }}</a>
+                        <span v-else class="mono">{{ trackerParts(row.line).key }}</span>
+                        <span v-if="trackerParts(row.line).tail" class="mono">{{ trackerParts(row.line).tail }}</span>
+                      </template>
+                      <template v-else>{{ trackerParts(row.line).lead }}</template>
+                    </span>
                     <span v-if="panelExecutor === 'orca'" :title="serverCell(row.entry, row.line).title">
                       {{ serverCell(row.entry, row.line).label }}
                     </span>
@@ -1044,7 +1145,16 @@ onMounted(() => {
                     </span>
                     <span v-if="panelExecutor === 'orca'">{{ prStageWord(serverCell(row.entry, row.line).pr, reviewRowOf(serverCell(row.entry, row.line).pr)) }}</span>
                   </div>
+                  </div>
                 </div>
+                <p v-if="hiddenReports" class="disp-older">
+                  <button class="btn btn-sm btn-ghost" type="button" data-reports-more @click="reportsOpen = true">
+                    Show {{ hiddenReports }} older {{ hiddenReports === 1 ? 'report' : 'reports' }}
+                  </button>
+                </p>
+                <p v-else-if="reportsOpen && reportGroups.length > 1" class="disp-older">
+                  <button class="btn btn-sm btn-ghost" type="button" @click="reportsOpen = false">Show the newest report only</button>
+                </p>
               </div>
             </section>
           </div>

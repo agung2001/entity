@@ -126,10 +126,45 @@ function createReviewLoop({
   const inflight = new Map()
   /* one writer per workspace file, one tick per workspace */
   const locks = new Map()
-  const ticking = new Set()
+  /* workspace → the ms its tick started. A guard that never expires is a latch: a
+     tick stuck on one dead HTTP call would hold the workspace until the app restarts. */
+  const ticking = new Map()
+  const TICK_STUCK_MS = 10 * 60_000
+  /* A review that nobody answered: the server's revise loop claims within a minute or
+     two, so ten minutes of silence is a stall, and a person must see it as one. */
+  const REVISE_GRACE_MS = 10 * 60_000
+  /* A round that cannot start (a worktree that will not prepare, a reviewer that will
+     not launch) is retried — three times, then a person owns it instead of a loop
+     retrying every minute for ever. */
+  const MAX_START_ATTEMPTS = 3
   /* the finishes heard and not yet written — `settled()` waits for them */
   const pending = new Set()
   let timer = null
+
+  /**
+   * A `orca:reviewing` claim is a lock **this machine wrote**, and the round it names
+   * is a run of this workspace. When that run is no longer running — the app was
+   * restarted, the hub closed, the process died — the claim can never be discharged,
+   * so it is free now instead of after the 120-minute stale window. A claim another
+   * loop wrote (the server's board, a laptop) has no `runId` here and is untouched.
+   */
+  function claimOrphaned(workspace, id) {
+    const line = readState(workspace).prs[id] || {}
+    if (!line.runId || line.stage !== STATES.reviewing) return false
+    try {
+      return runner.read({ workspace, runId: line.runId }).status !== 'running'
+    } catch {
+      return true
+    }
+  }
+
+  /** Hand a pull request to a person, with the sentence that says why. */
+  async function escalate(workspace, id, { repo, number } = {}, why) {
+    await github.setState(repo, number, STATES['needs-human']).catch(() => {})
+    await note(workspace, id, { stage: 'needs-human', runId: '', note: why })
+    log(`review ${id}: ${why}`)
+    return { status: 'skipped', note: why }
+  }
 
   const withLock = (workspace, work) => {
     const previous = locks.get(workspace) || Promise.resolve()
@@ -237,25 +272,81 @@ function createReviewLoop({
     if (label === STATES.revising && !force) return skip('a revision is still running on the server')
     if (!manual && ![STATES['needs-review'], STATES.reviewing].includes(label)) return skip(`labelled ${label || 'nothing'} — the loop takes needs-review only`)
     const nowSec = Math.floor(now() / 1000)
-    if (!force && contract.freshClaimAge(comments, 'review', label, STATES.reviewing, STALE_MINUTES, nowSec) !== null) {
+    if (
+      !force &&
+      contract.freshClaimAge(comments, 'review', label, STATES.reviewing, STALE_MINUTES, nowSec) !== null &&
+      !claimOrphaned(workspace, id)
+    ) {
       return skip('another reviewer holds a fresh claim')
     }
     const reviews = contract.markers(comments, 'review')
     const previous = reviews[reviews.length - 1]
     const sha = String(pr.head?.sha || '')
-    if (previous?.sha === sha && !force) return skip(`round ${previous.round} already reviewed ${sha.slice(0, 7)} — waiting for a revision`)
+    if (previous?.sha === sha && !force) {
+      /* A revision that answered on this same head — including one that *disputed* the
+         items and pushed nothing — is new information: the round 2+ rule is to evaluate
+         each answer, drop what is disputed or keep it with a counter-argument. Waiting
+         for a new commit instead left a disputed PR on `needs-review` with nothing able
+         to pick it up. Round 3 is the last, so a disagreement still bounded by the cap. */
+      const revisions = contract.markers(comments, 'revise')
+      const lastRevision = revisions[revisions.length - 1]
+      const answered =
+        lastRevision &&
+        String(lastRevision.sha || '') === sha &&
+        Number(lastRevision.round || 0) >= Number(previous.round || 0)
+      if (!answered) {
+        /* Nobody revised and nobody will: after the grace window this is a person's
+           pull request, not a loop's — otherwise it waited for ever with a label that
+           said "needs review" and a reviewer that refused to review. */
+        const reviewedAt = Date.parse(previous._created || '') || 0
+        const waited = reviewedAt ? now() - reviewedAt : 0
+        if (waited > REVISE_GRACE_MS) {
+          return escalate(
+            workspace,
+            id,
+            { repo, number },
+            `round ${previous.round} reviewed ${sha.slice(0, 7)} and no revision answered in ${Math.round(waited / 60_000)} min — handed to a person`,
+          )
+        }
+        return skip(`round ${previous.round} already reviewed ${sha.slice(0, 7)} — waiting for a revision`)
+      }
+    }
     const round = reviews.length + 1
+    /* a round that failed to start this many times is not going to start by retrying */
+    const lineNow = readState(workspace).prs[id] || {}
+    if (
+      !force &&
+      lineNow.stage === 'requeued' &&
+      String(lineNow.sha || '') === sha &&
+      Number(lineNow.attempts || 0) >= MAX_START_ATTEMPTS
+    ) {
+      return escalate(
+        workspace,
+        id,
+        { repo, number },
+        `round ${round} could not start after ${lineNow.attempts} attempts — ${lineNow.note || 'no reason recorded'}`,
+      )
+    }
+    /* The claim that is already there for this exact round and commit: a round that
+       died (the app restarted, the worktree could not be prepared, a reviewer that
+       never answered) is retried with the label set again, but the pull request does
+       not collect a second "round 1 started" comment for the same commit. */
+    const claims = contract.markers(comments, 'claim').filter((claim) => claim.role === 'review')
+    const lastClaim = claims[claims.length - 1]
+    const claimed = Boolean(lastClaim && Number(lastClaim.round) === round && String(lastClaim.sha || '') === sha)
 
     /* the claim: the label and the comment are the lock */
     try {
       await github.setState(repo, number, STATES.reviewing)
-      await github.comment(repo, number, contract.claimBody({ round, sha, at: nowSec }))
+      if (!claimed) await github.comment(repo, number, contract.claimBody({ round, sha, at: nowSec }))
     } catch (error) {
       return { status: 'failed', note: `the claim failed — ${String(error?.message || error)}` }
     }
     const release = async (why) => {
+      const line = readState(workspace).prs[id] || {}
+      const attempts = String(line.sha || '') === sha ? Number(line.attempts || 0) + 1 : 1
       await github.setState(repo, number, STATES['needs-review']).catch(() => {})
-      await note(workspace, id, { ...base, stage: 'requeued', runId: '', note: why })
+      await note(workspace, id, { ...base, stage: 'requeued', runId: '', sha, attempts, note: why })
       return { status: 'failed', note: why }
     }
 
@@ -288,6 +379,9 @@ function createReviewLoop({
         prompt: promptOf({ repo, number, round, title: pr.title }),
         note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main', prepared }),
         automation: watch.automation,
+        /* a review round is not the record's saved turn: the page's Runs list draws
+           the record's own runs, and the round lives on the Review loop row */
+        role: 'review',
         cwd: tree.path,
       })
     } catch (error) {
@@ -379,9 +473,21 @@ function createReviewLoop({
     const body = contract.renderComment({ round: roundNo, result, verdict, reason, items, ciFailing: ci.failing, ciPending: ci.pending, mergeState })
     try {
       await github.comment(repo, number, body)
-      await github.setState(repo, number, STATES[verdict])
     } catch (error) {
       return note(workspace, id, { stage: 'requeued', note: `the verdict could not be posted — ${String(error?.message || error)}` })
+    }
+    try {
+      await github.setState(repo, number, STATES[verdict])
+    } catch (error) {
+      /* the comment is on the pull request and the label is not: the tick moves it on
+         the next pass, instead of the claim window hiding it for two hours */
+      return note(workspace, id, {
+        stage: 'posting',
+        round: roundNo,
+        verdict,
+        items: items.length,
+        note: `${reason} — the label could not be moved: ${String(error?.message || error)}`,
+      })
     }
     await note(workspace, id, { stage: 'posted', round: roundNo, verdict, items: items.length, note: reason })
     log(`review ${id}: round ${roundNo} → ${verdict}`)
@@ -390,8 +496,10 @@ function createReviewLoop({
   /* ── the tick ──────────────────────────────────────────────────────── */
 
   async function tick(workspace) {
-    if (ticking.has(workspace)) return
-    ticking.add(workspace)
+    const since = ticking.get(workspace)
+    if (since && now() - since < TICK_STUCK_MS) return
+    if (since) log(`review loop ${workspace}: the previous tick has run ${Math.round((now() - since) / 60_000)} min — starting another`)
+    ticking.set(workspace, now())
     try {
       const state = readState(workspace)
       if (!state.enabled) return
@@ -422,6 +530,22 @@ function createReviewLoop({
         await finishRound(workspace, id, { ok: run?.status === 'ok', cause: run ? `the reviewer run ended ${run.status}` : 'the reviewer run log is gone' })
       }
 
+      /* a verdict whose comment landed and whose label did not: move it now, not in
+         two hours when the claim goes stale */
+      for (const [id, line] of Object.entries(readState(workspace).prs)) {
+        if (line.stage !== 'posting' || !line.verdict) continue
+        try {
+          await github.setState(line.repo, line.number, STATES[line.verdict])
+          await note(workspace, id, {
+            stage: 'posted',
+            note: String(line.note || '').replace(/ — the label could not be moved:.*$/, ''),
+          })
+          log(`review ${id}: the label moved to ${line.verdict}`)
+        } catch {
+          /* next tick */
+        }
+      }
+
       const mine = [...inflight.values()].filter((row) => row.workspace === workspace).length
       let room = Math.max(0, Math.min(MAX_PARALLEL, Number(state.maxParallel) || 1) - mine)
       if (!room) return
@@ -446,7 +570,10 @@ function createReviewLoop({
             if (state.prs[id]?.paused || [...inflight.values()].some((entry) => entry.id === id)) continue
             if (label === STATES.reviewing) {
               const comments = await github.comments(repo, row.number).catch(() => [])
-              if (contract.freshClaimAge(comments, 'review', label, label, STALE_MINUTES, nowSec) !== null) continue
+              const fresh =
+                contract.freshClaimAge(comments, 'review', label, label, STALE_MINUTES, nowSec) !== null &&
+                !claimOrphaned(workspace, id)
+              if (fresh) continue
             }
             candidates.push({ repo, number: row.number, updated: String(row.updated_at || '') })
           }
@@ -545,10 +672,18 @@ function createReviewLoop({
     if (timer || process.env.ENTITY_REVIEW_LOOP === 'off') return
     const schedule = () => {
       timer = setTimeout(async () => {
-        for (const row of workspaces.list()) {
-          if (readState(row.id).enabled) await tick(row.id)
-        }
+        /* The next tick is booked **before** this one does any work. A tick awaits
+           GitHub, Orca, a worktree prepare and a reviewer that may never answer; when
+           the reschedule sat after that await, one hung tick stopped the clock for
+           ever — the panel showed a live loop that had not looked at anything since. */
         schedule()
+        for (const row of workspaces.list()) {
+          try {
+            if (readState(row.id).enabled) await tick(row.id)
+          } catch (error) {
+            log(`review loop ${row.id}: ${error?.message || error}`)
+          }
+        }
       }, TICK_MS * (0.9 + Math.random() * 0.2))
       timer.unref?.()
     }
@@ -563,8 +698,8 @@ function createReviewLoop({
 
   /**
    * `automations.reviewLoop { workspace, automation }` — the panel: the switch, why it
-   * is blocked, and one row per PR of this automation's repository whose orca-meta
-   * names a parent it filed (all of the repository's orca PRs when it filed none yet).
+   * is blocked, and one row per PR this loop has a line for or whose orca-meta names a
+   * parent it filed (all of the repository's orca PRs when it filed none yet).
    */
   async function status({ workspace, automation } = {}) {
     const state = readState(workspace)
@@ -591,7 +726,21 @@ function createReviewLoop({
     const parents = parentsOf(workspace, record.id)
     try {
       const pulls = (await github.openPulls(out.repo)).filter((pr) => contract.currentState(pr))
-      const mine = pulls.filter((pr) => !parents.size || parents.has(contract.readMeta(pr.body).parent)).slice(0, PANEL_ROWS)
+      /* Which pull requests this panel draws. A PR the loop already has a line for is
+         ours by definition — its body needs no `orca-meta`: a PR the server's spawner
+         opened from an issue carries only the review template, and filtering on the
+         meta's parent made a round that was plainly running invisible. Otherwise the
+         parent the PR names decides, and a repository whose parents this automation
+         filed none of yet shows all of its orca PRs. */
+      const mine = pulls
+        .filter((pr) => {
+          const id = prId(out.repo, pr.number)
+          if (state.prs[id]) return true
+          if (!parents.size) return true
+          const parent = contract.readMeta(pr.body || '').parent
+          return Boolean(parent) && parents.has(parent)
+        })
+        .slice(0, PANEL_ROWS)
       for (const pr of mine) {
         const id = prId(out.repo, pr.number)
         const line = state.prs[id] || {}

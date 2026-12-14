@@ -316,3 +316,196 @@ test('a run starts only in its entity’s directory or one of Entity’s review 
   }
 })
 })
+
+plain('Open worktree opens a window of its own, never over the person’s checkout', () => {
+  const root = path.join(__dirname, '..', '..')
+  const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8')
+  /* a review worktree is a second checkout of the same repository: `--reuse-window`
+     would replace the window the person is working in */
+  assert.ok(
+    read('electron', 'rpc.cjs').includes('openInEditor(dir, { newWindow: true })'),
+    'the review worktree asks for a window of its own',
+  )
+  for (const file of ['electron/main.cjs', 'vite.config.js']) {
+    const text = read(...file.split('/'))
+    assert.ok(text.includes("'--new-window'"), `${file} knows the new-window flag`)
+    assert.ok(text.includes('newWindow = false'), `${file} opens a new window when asked`)
+  }
+})
+
+plain('a review nobody answered is handed to a person, a fresh one waits', async (t) => {
+  const run = async (createdAt) => {
+    const { workspace, hub, runner, loop, remote } = setup(t)
+    const sha = remote.push(601, 'i' + String.fromCharCode(10))
+    hub.addPull(REPO, {
+      number: 601,
+      body: meta(),
+      head: { ref: 'i', sha },
+      labels: ['orca:needs-review'],
+      updated_at: '2026-12-14T09:00:00Z',
+      comments: [{ id: 1, created_at: createdAt, body: `<!-- orca-review round=2 sha=${sha} verdict=changes-requested data=e30= -->` }],
+    })
+    await loop.set({ workspace, enabled: true, maxParallel: 1 })
+    await loop.tick(workspace)
+    const status = await loop.status({ workspace, automation: 'aut_store1' })
+    return { started: runner.started.length, label: status.rows[0]?.label || hub.labelsOf(REPO, 601).join(',') }
+  }
+
+  /* reviewed twenty minutes ago, and the server never revised it */
+  const stalled = await run(new Date(Date.now() - 20 * 60_000).toISOString())
+  assert.equal(stalled.started, 0)
+  assert.equal(stalled.label, 'orca:needs-human', 'a stall becomes a person’s job, not a loop’s')
+
+  /* just reviewed: the server has a minute to claim it, so the loop waits */
+  const fresh = await run(new Date().toISOString())
+  assert.equal(fresh.started, 0)
+  assert.equal(fresh.label, 'orca:needs-review', 'a fresh verdict is not a stall')
+})
+
+plain('a round that could not start three times is handed to a person', async (t) => {
+  const { workspace, hub, runner, loop, remote } = setup(t)
+  const sha = remote.push(602, 'j' + String.fromCharCode(10))
+  hub.addPull(REPO, { number: 602, body: meta(), head: { ref: 'j', sha }, labels: ['orca:needs-review'], updated_at: '2026-12-14T09:00:00Z' })
+  await loop.set({ workspace, enabled: true, maxParallel: 1 })
+  const file = path.join(workspaces.workspaceDir(workspace), FILE)
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  state.prs = {
+    [`${REPO}#602`]: { repo: REPO, number: 602, stage: 'requeued', sha, attempts: 3, note: 'the worktree could not be prepared — EPERM' },
+  }
+  fs.writeFileSync(file, JSON.stringify(state))
+  await loop.tick(workspace)
+  assert.equal(runner.started.length, 0, 'the fourth attempt is not made')
+  const status = await loop.status({ workspace, automation: 'aut_store1' })
+  assert.equal(status.rows[0]?.label, 'orca:needs-human')
+})
+
+plain('a verdict whose label did not move is finished on the next tick', async (t) => {
+  const { workspace, hub, loop, remote } = setup(t)
+  const sha = remote.push(603, 'k' + String.fromCharCode(10))
+  hub.addPull(REPO, { number: 603, body: meta(), head: { ref: 'k', sha }, labels: ['orca:reviewing'], updated_at: '2026-12-14T09:00:00Z' })
+  await loop.set({ workspace, enabled: true, maxParallel: 1 })
+  const file = path.join(workspaces.workspaceDir(workspace), FILE)
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  state.prs = {
+    [`${REPO}#603`]: { repo: REPO, number: 603, stage: 'posting', round: 2, verdict: 'changes-requested', note: 'Round 2 — the label could not be moved: 502' },
+  }
+  fs.writeFileSync(file, JSON.stringify(state))
+  await loop.tick(workspace)
+  const status = await loop.status({ workspace, automation: 'aut_store1' })
+  assert.equal(status.rows[0]?.label, 'orca:changes-requested', 'the label lands on the next pass')
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).prs[`${REPO}#603`].stage, 'posted')
+})
+
+plain('a revision that answered on the same head opens the next round, a silent one does not', async (t) => {
+  const run = async (withRevision) => {
+    const { workspace, hub, runner, loop, remote } = setup(t)
+    const sha = remote.push(501, 'h' + String.fromCharCode(10))
+    const older = 'a'.repeat(40)
+    const comments = [
+      { id: 1, body: `<!-- orca-review round=1 sha=${older} verdict=merge-ready data=e30= -->` },
+      { id: 2, body: `<!-- orca-review round=2 sha=${sha} verdict=changes-requested data=e30= -->` },
+    ]
+    if (withRevision) comments.push({ id: 3, body: `## 🔧 Orca Revision
+
+<!-- orca-revise round=2 sha=${sha} data=e30= -->` })
+    hub.addPull(REPO, {
+      number: 501,
+      body: meta(),
+      head: { ref: 'h', sha },
+      labels: ['orca:needs-review'],
+      updated_at: '2026-12-14T09:00:00Z',
+      comments,
+    })
+    await loop.set({ workspace, enabled: true, maxParallel: 1 })
+    await loop.tick(workspace)
+    return { started: runner.started.length, prompt: runner.started[0]?.prompt || '' }
+  }
+
+  /* the review covers this head, and the revision disputed it without pushing a commit */
+  const answered = await run(true)
+  assert.equal(answered.started, 1, 'the dispute is evaluated in round 3')
+  assert.match(answered.prompt, /round 3/)
+
+  /* the same review, and nobody answered yet: nothing to do on this head */
+  const silent = await run(false)
+  assert.equal(silent.started, 0, 'an unchanged head with no answer is left alone')
+})
+
+plain('the panel draws a pull request this loop has a line for, even with no orca-meta', async (t) => {
+  const { workspace, hub, loop, remote } = setup(t)
+  const sha = remote.push(401, 'g' + String.fromCharCode(10))
+  /* a PR the server's spawner opened from an issue: the review template, no orca-meta */
+  hub.addPull(REPO, {
+    number: 401,
+    body: '## Summary' + String.fromCharCode(10) + 'No meta in this body.' + String.fromCharCode(10),
+    head: { ref: 'g', sha },
+    labels: ['orca:reviewing'],
+    updated_at: '2026-12-14T09:00:00Z',
+  })
+  await loop.set({ workspace, enabled: true, maxParallel: 1 })
+  const file = path.join(workspaces.workspaceDir(workspace), FILE)
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  state.prs = {
+    [`${REPO}#401`]: { repo: REPO, number: 401, stage: 'reviewing', round: 2, runId: 'r_round2' },
+  }
+  fs.writeFileSync(file, JSON.stringify(state))
+  const status = await loop.status({ workspace, automation: 'aut_store1' })
+  /* its own line is enough: filtering on the body's parent made a running round invisible */
+  assert.deepEqual(status.rows.map((row) => row.number), [401])
+  assert.equal(status.rows[0].stage, 'reviewing')
+})
+plain('a claim whose run is gone is free now, not after the two-hour window', async (t) => {
+  const { workspace, hub, runner, loop, remote } = setup(t)
+  const sha = remote.push(305, 'e' + String.fromCharCode(10))
+  const fresh = Math.floor(Date.now() / 1000) - 60
+  hub.addPull(REPO, {
+    number: 305,
+    body: meta(),
+    head: { ref: 'e', sha },
+    labels: ['orca:reviewing'],
+    updated_at: '2026-12-14T09:00:00Z',
+    comments: [{ id: 1, body: contract.claimBody({ round: 1, sha, at: fresh }) }],
+  })
+  /* this loop wrote that claim a minute ago; the run it names died with the hub */
+  await loop.set({ workspace, enabled: true, maxParallel: 1 })
+  const file = path.join(workspaces.workspaceDir(workspace), FILE)
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+  state.prs = {
+    [`${REPO}#305`]: { repo: REPO, number: 305, stage: 'reviewing', runId: 'r_gone', round: 1 },
+  }
+  fs.writeFileSync(file, JSON.stringify(state))
+  runner.read = ({ runId }) => ({ id: runId, status: runId === 'r_gone' ? 'canceled' : 'ok' })
+
+  await loop.tick(workspace)
+  assert.equal(runner.started.length, 1, 'an orphaned claim does not hold the pull request')
+  /* the retry re-sets the label but does not post a second claim for the same
+     round and commit: seven "round 1 started" comments on one pull request was the
+     bug this checks */
+  const claims = hub.commentsOf(REPO, 305).filter((row) => String(row.body).includes('orca-claim'))
+  assert.equal(claims.length, 1, 'one claim per round and commit')
+
+  /* a claim with no local run behind it is somebody else's, and keeps its window */
+  const other = setup(t)
+  const sha2 = other.remote.push(306, 'f' + String.fromCharCode(10))
+  other.hub.addPull(REPO, {
+    number: 306,
+    body: meta(),
+    head: { ref: 'f', sha: sha2 },
+    labels: ['orca:reviewing'],
+    updated_at: '2026-12-14T09:00:00Z',
+    comments: [{ id: 2, body: contract.claimBody({ round: 1, sha: sha2, at: fresh }) }],
+  })
+  await other.loop.set({ workspace: other.workspace, enabled: true, maxParallel: 1 })
+  await other.loop.tick(other.workspace)
+  assert.equal(other.runner.started.length, 0, 'another loop’s fresh claim still waits')
+})
+
+plain('a tick that never returns does not stop the clock, and the guard expires', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'review-loop.cjs'), 'utf8')
+  /* the reschedule is booked before the work: a hung tick used to stop the loop for
+     ever, which read as a live loop that never looked at a pull request again */
+  const schedule = source.slice(source.indexOf('const schedule = () =>'), source.indexOf('const stop = () =>'))
+  assert.ok(schedule.indexOf('schedule()') < schedule.indexOf('await tick('), 'the next tick is booked first')
+  assert.ok(source.includes('TICK_STUCK_MS'), 'the in-flight guard expires')
+  assert.ok(source.includes('ticking.set(workspace, now())'), 'the guard records when the tick started')
+})

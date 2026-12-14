@@ -315,6 +315,12 @@ export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace, { thr
     ...(through === undefined ? {} : { through }),
   })
 
+/** Answer the input dialog an Orca agent is stopped on — a permission prompt on the
+    server has no other way in, and an unanswered one holds its cluster for ever.
+    `terminal` and `option` are the board's own strings, read from the panel. */
+export const answerBoardPrompt = (id, { dispatch, terminal, option }, workspace = hub.workspace) =>
+  call('automations.boardAnswer', { workspace, automation: id, dispatch, terminal, option })
+
 /** The Dispatches panel; `refresh` reads the issues' State back from YouTrack. */
 export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.workspace) =>
   call('automations.dispatches', { workspace, automation: id, refresh })
