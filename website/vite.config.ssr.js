@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -10,6 +11,10 @@ const SITE = fileURLToPath(new URL('.', import.meta.url))
 export default defineConfig({
   root: SITE,
   plugins: [vue()],
+  resolve: {
+    /* the same `@/` the client build and the app use */
+    alias: { '@': path.join(SITE, '..', 'src') },
+  },
   build: {
     ssr: 'src/ssr.js',
     outDir: '.ssr',
