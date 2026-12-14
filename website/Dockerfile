@@ -1,7 +1,9 @@
 # The site is code (this repository) plus content (a host directory). Neither is
 # baked into an image: `build` renders on demand and `runtime` is nginx + config,
 # with the rendered site mounted read-only. The build context is the repo root
-# because the shell imports the app's token sheet and its typeface from `src/`.
+# because the shell renders through the app's own files under `src/` — its token
+# sheet, its typeface, its mark drawing and its connector marks — rather than
+# copies of them.
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
@@ -18,9 +20,19 @@ RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 # The shell the build renders through. Posts and the output directory are mounted
 # at run time, so this image carries no content and no rendered page.
 COPY website ./website
+COPY scripts/build-blog.mjs ./scripts/build-blog.mjs
+
+# The app's own files the pages import (`website/vite.config.js` aliases `@` to
+# `src/` for exactly this). Named one by one so the site image stays small and its
+# cache survives app changes it does not read — which also means a page that
+# imports something new from `src/` fails the build here instead of shipping a
+# second copy of the drawing. Add the file when `npm test` or the build names it.
 COPY src/styles/tokens.css ./src/styles/tokens.css
 COPY src/assets/fonts/geist.woff2 ./src/assets/fonts/geist.woff2
-COPY scripts/build-blog.mjs ./scripts/build-blog.mjs
+COPY src/lib/markSvg.js ./src/lib/markSvg.js
+COPY src/components/IntegrationMark.vue ./src/components/IntegrationMark.vue
+COPY src/assets/connectors/maka.png ./src/assets/connectors/maka.png
+COPY src/assets/connectors/habitify.png ./src/assets/connectors/habitify.png
 
 # `docker compose run --rm site-build` (or `npm run website:publish`) renders the
 # posts into the mounted `website/dist`, which nginx then serves.

@@ -40,6 +40,13 @@ is the price of one token source. `npm run website:publish` runs the same build 
 site's `build` stage and writes it where nginx is already serving it — the site image is
 nginx and a config, never a rebuild per post. See `docs/deploy.md`.
 
+**What the image may read.** The build context is the repo root, but the image is not the
+repo: the `build` stage copies the app files the pages render through — the token sheet,
+the typeface, `src/lib/markSvg.js`, `src/components/IntegrationMark.vue` and the two icons
+that component bundles — one named `COPY` per file. A page that imports one more app file
+fails the image build rather than the local render, so `tests/unit/website-image.test.cjs`
+reads those imports and names the missing `COPY` in `npm test` first.
+
 ---
 
 ## 1. What the site has to do
