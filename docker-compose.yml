@@ -62,18 +62,20 @@ services:
       start_period: 20s
       retries: 3
 
-  # The marketing site: static files, so no build of this repo — nginx serves the
-  # bind-mounted `website/` folder. Behind a profile, because a plain `up` should
-  # start the app alone; `COMPOSE_PROFILES=website` in .env opts in.
+  # The marketing site: a prerendered static build (`npm run website:build`), so
+  # it gets its own image instead of a bind mount. Behind a profile, because a
+  # plain `up` should start the app alone; `COMPOSE_PROFILES=website` in .env
+  # opts in.
   website:
     profiles: ["website"]
-    image: nginx:1.27-alpine
+    build:
+      context: .
+      dockerfile: website/Dockerfile
+    image: entity-website:latest
     container_name: entity-website
     restart: unless-stopped
     ports:
       - "${WEBSITE_PORT:-1021}:80"
-    volumes:
-      - ./website:/usr/share/nginx/html:ro
     # nginx writes its temp and pid paths; everything else is the image.
     read_only: true
     tmpfs:

@@ -50,16 +50,18 @@ GitHub package settings.
 
 ## The marketing site (optional)
 
-`website/` is the static marketing page, served by a profile-gated nginx container
+`website/` is the marketing site, served by a profile-gated nginx container
 (`website` in `docker-compose.yml`). Add `COMPOSE_PROFILES=website` to `.env`, then:
 
 ```bash
-docker compose up -d website
+docker compose --profile website up -d --build
 ```
 
-It listens on **1021** (`WEBSITE_PORT`). The app container and image are unchanged:
-the site is a read-only bind mount of the checkout, never built into an image, and a
-plain `docker compose up` still starts the app alone.
+It has its own image: `website/Dockerfile` runs `npm run website:build` (Vite, then
+the blog prerender) and copies the static output into nginx, so its first build takes a
+few minutes longer than the app. It listens on **1021** (`WEBSITE_PORT`). The app
+container and image are unchanged, and a plain `docker compose up` still starts the
+app alone.
 
 ## Same domain as the app
 

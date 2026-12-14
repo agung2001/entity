@@ -80,7 +80,10 @@ function readPosts() {
 const esc = (value) =>
   String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
 
-function document({ title, description, url, body, css, script }) {
+function document({ title, description, url, body, css, script, ogType = 'website', published }) {
+  const publishedAt = published
+    ? `<meta property="article:published_time" content="${esc(published)}">\n`
+    : ''
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
@@ -92,11 +95,11 @@ function document({ title, description, url, body, css, script }) {
 <meta name="theme-color" content="#f8b956">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 <link rel="canonical" href="${esc(url)}">
-<meta property="og:type" content="website">
+<meta property="og:type" content="${ogType}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(url)}">
-<meta name="twitter:card" content="summary">
+${publishedAt}<meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 ${css}
@@ -189,6 +192,8 @@ for (const post of posts) {
       title: `${post.title} — entity`,
       description: post.description,
       url: `${SITE_URL}/blog/${post.slug}.html`,
+      ogType: 'article',
+      published: post.date,
       body: await renderPost(post),
       css,
       script,

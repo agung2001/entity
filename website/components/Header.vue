@@ -12,8 +12,8 @@
       <a href="#rooms">Workspaces</a>
       <a href="#download">Download</a>
       <a href="/blog/">Blog</a>
-      <a href="#" class="is-doc">Docs</a>
-      <a href="#" class="is-doc">Changelog</a>
+      <a href="https://github.com/agung2001/entity/tree/main/docs" class="is-doc">Docs</a>
+      <a href="https://github.com/agung2001/entity/releases" class="is-doc">Changelog</a>
     </nav>
 
     <div class="top-act">

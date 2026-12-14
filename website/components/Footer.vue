@@ -21,23 +21,21 @@
       </div>
       <div>
         <p class="foot-h">Docs</p>
-        <a href="#">Quickstart</a>
-        <a href="#">Workspaces</a>
-        <a href="#">Automations</a>
-        <a href="#">Migrating from Multica</a>
+        <a href="https://github.com/agung2001/entity/blob/main/docs/quickstart.md">Quickstart</a>
+        <a href="https://github.com/agung2001/entity/blob/main/docs/workspaces.md">Workspaces</a>
+        <a href="https://github.com/agung2001/entity/blob/main/docs/automations.md">Automations</a>
+        <a href="/blog/migrating-from-multica.html">Migrating from Multica</a>
       </div>
       <div>
         <p class="foot-h">Community</p>
         <a href="https://github.com/agung2001/entity">GitHub</a>
-        <a href="#">Discussions</a>
-        <a href="#">Changelog</a>
-        <a href="#">X</a>
+        <a href="https://github.com/agung2001/entity/discussions">Discussions</a>
+        <a href="https://github.com/agung2001/entity/releases">Changelog</a>
       </div>
       <div>
         <p class="foot-h">Legal</p>
-        <a href="#">Licence</a>
-        <a href="#">Security</a>
-        <a href="#">Privacy</a>
+        <a href="https://github.com/agung2001/entity/blob/main/LICENSE">Licence</a>
+        <a href="https://github.com/agung2001/entity/blob/main/docs/security.md">Security</a>
       </div>
     </nav>
   </div>
