@@ -22,7 +22,7 @@
     "website": "node scripts/serve-website.mjs",
     "website:build": "node scripts/build-blog.mjs",
     "website:dev": "vite --config website/vite.config.js",
-    "website:publish": "docker compose --profile site-build run --rm --build site-build",
+    "website:publish": "docker compose --profile site-build run --rm -T --build site-build",
     "build": "vite build",
     "preview": "vite preview",
     "clean:dev": "bash scripts/clean-dev.sh",

@@ -47,7 +47,8 @@ case "${1:-}" in
     # app alone; the official deploy is the one place that wants both. Its image holds
     # no pages — they are rendered from the posts directory into the directory nginx
     # serves — so republish first, or `up` keeps serving the previous render.
-    docker compose --profile site-build run --rm --build site-build
+    # `-T`: the deploy runs over a non-interactive ssh runner.
+    docker compose --profile site-build run --rm -T --build site-build
     docker compose --profile website up -d --remove-orphans
     ;;
   *)

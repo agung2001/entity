@@ -30,3 +30,8 @@ FROM nginx:1.27-alpine
 # Nothing but the config: `/usr/share/nginx/html` is the mounted site directory.
 # The one config adds the 404 mapping and the immutable cache for generated media.
 COPY website/nginx.conf /etc/nginx/conf.d/default.conf
+# Generated images are a second mount, and it cannot sit inside the site mount: with
+# a read-only root filesystem Docker would have to create that mount point inside the
+# read-only site directory. `/srv/media` exists in the image for the mount to land on,
+# and the config aliases `/blog/media/` to it.
+RUN mkdir -p /srv/media

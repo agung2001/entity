@@ -80,7 +80,7 @@ services:
       # `npm run website:build` writes here; nginx serves it. Override both with
       # absolute host paths in `.env` — the defaults sit inside this checkout.
       - ${WEBSITE_DIST_DIR:-./website/dist}:/usr/share/nginx/html:ro
-      - ${WEBSITE_MEDIA_DIR:-./website-media}:/usr/share/nginx/html/blog/media:ro
+      - ${WEBSITE_MEDIA_DIR:-./website-media}:/srv/media:ro
     # nginx writes its temp and pid paths; everything else is the image.
     read_only: true
     tmpfs:
