@@ -18,9 +18,11 @@ COPY package.json package-lock.json ./
 RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 
 # The shell the build renders through. Posts and the output directory are mounted
-# at run time, so this image carries no content and no rendered page.
+# at run time, so this image carries no content and no rendered page. `site-head.mjs`
+# is the second half of the build: the head every page writes.
 COPY website ./website
 COPY scripts/build-blog.mjs ./scripts/build-blog.mjs
+COPY scripts/site-head.mjs ./scripts/site-head.mjs
 
 # The app's own files the pages import (`website/vite.config.js` aliases `@` to
 # `src/` for exactly this). Named one by one so the site image stays small and its
@@ -33,6 +35,7 @@ COPY src/lib/markSvg.js ./src/lib/markSvg.js
 COPY src/components/IntegrationMark.vue ./src/components/IntegrationMark.vue
 COPY src/assets/connectors/maka.png ./src/assets/connectors/maka.png
 COPY src/assets/connectors/habitify.png ./src/assets/connectors/habitify.png
+COPY src/assets/connectors/orca.png ./src/assets/connectors/orca.png
 
 # `docker compose run --rm site-build` (or `npm run website:publish`) renders the
 # posts into the mounted `website/dist`, which nginx then serves.

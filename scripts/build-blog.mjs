@@ -7,18 +7,30 @@
  *   $POSTS_DIR/<slug>.md  →  $SITE_OUT/blog/<slug>.html
  *                         →  $SITE_OUT/blog/index.html (+ /blog/page/<n>/)
  *                         →  $SITE_OUT/rss.xml, $SITE_OUT/sitemap.xml
+ *                         →  $SITE_OUT/robots.txt
  *
  * Both paths are environment variables, because content does not live in this
  * repository: `POSTS_DIR` defaults to `website/posts` for local work and points
  * at a host directory in a deploy. `/` is the client build's own page and is left
- * alone. Every generated page is the same `SiteLayout` the home page mounts, so a
- * visitor gets a real document with its own head and no client render of content.
+ * alone — apart from the head block only this script can write, because only it
+ * knows `WEBSITE_URL`. Every generated page is the same `SiteLayout` the home page
+ * mounts, so a visitor gets a real document with its own head and no client render
+ * of content.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { marked } from 'marked'
+import {
+  DESCRIPTION,
+  homeJsonLd,
+  jsonLd,
+  listJsonLd,
+  postJsonLd,
+  robotsTxt,
+  socialHead,
+} from './site-head.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SITE = path.join(ROOT, 'website')
@@ -164,10 +176,13 @@ function document({
   body,
   css,
   script,
+  preload = '',
   ogType = 'website',
   published,
   section,
   articleTags = [],
+  structuredData = [],
+  noindex = false,
 }) {
   /* The head keeps one blank line where a block may be absent, so every build of
      the same input writes the same bytes. */
@@ -190,16 +205,9 @@ function document({
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f8b956">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
-<link rel="canonical" href="${esc(url)}">
 <link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">
-<meta property="og:type" content="${ogType}">
-<meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="${esc(description)}">
-<meta property="og:url" content="${esc(url)}">
-${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}<meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="${esc(title)}">
-<meta name="twitter:description" content="${esc(description)}">
-${css}
+${preload}${noindex ? '<meta name="robots" content="noindex">' : socialHead({ site: SITE_URL, url, title, description, ogType })}
+${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}${structuredData.map((data) => `${jsonLd(data)}\n`).join('')}${css}
 </head>
 <body>
 <div id="app">${body}</div>
@@ -273,22 +281,6 @@ const { renderHome, renderPostList, renderNotFound, renderPost } = await import(
   pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
 )
 
-/* `/` is a client entry, so its head, its hashed tags and its og tags are the ones
-   Vite wrote — only the empty `#app` is replaced, with the markup the same layout
-   renders here. `main.js` then hydrates it, so the copy, the headings and the
-   screenshots are in the HTML a `curl` gets, not painted after a bundle runs. */
-const indexFile = path.join(DIST, 'index.html')
-const emptyApp = '<div id="app"></div>'
-const indexShell = readFileSync(indexFile, 'utf8')
-if (!indexShell.includes(emptyApp)) {
-  throw new Error(`[website] ${indexFile} no longer has an empty #app to prerender into`)
-}
-const homeMarkup = await renderHome()
-writeFileSync(
-  indexFile,
-  indexShell.replace(emptyApp, () => `<div id="app">${homeMarkup}</div>`),
-)
-
 /* The task-1 client build names the files. The home entry carries the one
    stylesheet both page kinds draw from; the `blog` entry is the behaviour script
    for the prerendered pages. */
@@ -303,6 +295,49 @@ const css = (home.css || [])
   .map((file) => `<link rel="stylesheet" crossorigin href="/${file}">`)
   .join('\n')
 const script = `<script type="module" crossorigin src="/${behaviour.file}"></script>`
+
+/* The typeface is the app's Geist, discovered through `site.css` only after that
+   sheet parses — on a slow link that is a round trip spent staring at the system
+   stack. Vite fingerprints it, so the name comes from the directory it just wrote,
+   and the plate is preloaded on every page that draws with it. */
+const fontFile = readdirSync(path.join(DIST, 'assets')).find((file) => /^geist.*\.woff2$/.test(file))
+const preload = fontFile
+  ? `<link rel="preload" href="/assets/${fontFile}" as="font" type="font/woff2" crossorigin>\n`
+  : ''
+
+/* `/` is a client entry, so its hashed tags and the stylesheet are the ones Vite
+   wrote — the empty `#app` is replaced with the markup the same layout renders here,
+   and the head block only this script can write is appended: the canonical URL, the
+   social card and the structured data, all of which need `WEBSITE_URL`. The title and
+   the description are read back out of the shell, so `index.html` stays the one place
+   they are written. `main.js` then hydrates the markup, so the copy, the headings and
+   the shots are in the HTML a `curl` gets, not painted after a bundle runs. */
+const indexFile = path.join(DIST, 'index.html')
+const emptyApp = '<div id="app"></div>'
+const indexShell = readFileSync(indexFile, 'utf8')
+if (!indexShell.includes(emptyApp)) {
+  throw new Error(`[website] ${indexFile} no longer has an empty #app to prerender into`)
+}
+const meta = (tag) => (new RegExp(tag).exec(indexShell) || [])[1] || ''
+const homeTitle = meta('<title>([^<]+)</title>')
+const homeDescription = meta('<meta name="description" content="([^"]+)">')
+if (!homeTitle || !homeDescription) {
+  throw new Error('[website] index.html needs a <title> and a meta description')
+}
+const homeHead = [
+  preload.trimEnd(),
+  socialHead({ site: SITE_URL, url: `${SITE_URL}/`, title: homeTitle, description: homeDescription }),
+  jsonLd(homeJsonLd({ site: SITE_URL })),
+]
+  .filter(Boolean)
+  .join('\n')
+const homeMarkup = await renderHome()
+writeFileSync(
+  indexFile,
+  indexShell
+    .replace('</head>', `${homeHead}\n</head>`)
+    .replace(emptyApp, () => `<div id="app">${homeMarkup}</div>`),
+)
 
 /* Every page the build writes, in the order a sitemap should list them. */
 const entries = [{ pathname: '/' }]
@@ -345,6 +380,16 @@ async function writeList({
         }),
         css,
         script,
+        preload,
+        structuredData: [
+          listJsonLd({
+            site: SITE_URL,
+            url: `${SITE_URL}${pathname}`,
+            title: page === 1 ? title : `${title} — page ${page}`,
+            description: lede,
+            posts: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+          }),
+        ],
       }),
     )
     entries.push({ pathname, lastmod })
@@ -399,6 +444,8 @@ for (const post of posts) {
       body: await renderPost(post),
       css,
       script,
+      preload,
+      structuredData: postJsonLd({ site: SITE_URL, post }),
     }),
   )
   entries.push({ pathname: `/blog/${post.slug}.html`, lastmod: post.date })
@@ -406,18 +453,22 @@ for (const post of posts) {
 
 writeFileSync(path.join(DIST, 'rss.xml'), rss(posts.slice(0, RSS_LIMIT)))
 writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap(entries))
+writeFileSync(path.join(DIST, 'robots.txt'), robotsTxt({ site: SITE_URL }))
 
 /* A miss is a page too: `/blog/nope` gets this with a 404 status, from the
-   static server and from the image's nginx. */
+   static server and from the image's nginx. It is `noindex` and carries no canonical
+   or social card: a 404 is not a page anyone should find, link or share. */
 writeFileSync(
   path.join(DIST, '404.html'),
   document({
     title: 'Page not found — entity',
     description: 'This page is not here.',
     url: `${SITE_URL}/404.html`,
+    noindex: true,
     body: await renderNotFound(),
     css,
     script,
+    preload,
   }),
 )
 

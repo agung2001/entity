@@ -1,26 +1,25 @@
 <script setup>
-import { computed, ref } from 'vue'
 import makaMark from '@/assets/connectors/maka.png'
 import habitifyMark from '@/assets/connectors/habitify.png'
+import orcaMark from '@/assets/connectors/orca.png'
 
 /**
  * The shipped marks, at the row's 22 px.
  *
  * Orca has no mark in the icon library, and its own app icon is the only thing a
  * person recognises — so it is the real bundle icon from the project's own
- * repository, served through jsDelivr and pinned to a release tag rather than a
- * branch. A machine with no network shows the fallback glyph instead of a broken
- * image: the row still reads, because the name next to it is the label.
- *
- * Maka's own app icon is bundled (`src/assets/connectors/maka.png`, from the
- * app's `images/icon.png`) rather than fetched: it is a built-in connector, so
- * the mark has to be there with no network at all. Habitify's is bundled for the
- * same reason (`src/assets/connectors/habitify.png`).
+ * repository (`v1.4.264`, at 128 px), bundled rather than fetched. It used to be a
+ * jsDelivr URL pinned to that tag, which made one 18 px tile the heaviest request
+ * on a page that draws forty of them — 353 kB, and nothing at all for a machine
+ * with no network. Maka's own app icon is bundled for the same reason
+ * (`src/assets/connectors/maka.png`, from the app's `images/icon.png`) and
+ * Habitify's too (`src/assets/connectors/habitify.png`): a built-in connector's
+ * mark has to be there offline, because the row cannot wait for a CDN.
  *
  * YouTrack and `gh` are drawn from `thesvg.org` (its `youtrack` mark and the
- * GitHub mono mark), inlined so the page keeps zero external assets beyond the
- * one Orca icon. GitHub's mark is `currentColor`, so the row can mute it;
- * YouTrack's is a fixed brand palette, so muting is opacity.
+ * GitHub mono mark), inlined so the page keeps zero external requests. GitHub's
+ * mark is `currentColor`, so the row can mute it; YouTrack's is a fixed brand
+ * palette, so muting is opacity.
  *
  * Fitbit is inlined for the same reason and is the only mark drawn from its
  * initials rather than its wordmark: the shipped logo is a diamond of dots, which
@@ -41,28 +40,18 @@ defineProps({
   name: { type: String, default: '' },
   size: { type: [Number, String], default: 22 },
 })
-
-/* jsDelivr resolves this repository from a tag but refuses a commit sha (the
-   repo is over the package-size limit), so the tag is the pin. */
-const ORCA_ICON =
-  'https://cdn.jsdelivr.net/gh/stablyai/orca@v1.4.264/resources/build/icon.png'
-
-const failed = ref(false)
-const showOrcaIcon = computed(() => !failed.value)
 </script>
 
 <template>
   <img
-    v-if="name === 'orca' && showOrcaIcon"
+    v-if="name === 'orca'"
     class="int-mark-img"
-    :src="ORCA_ICON"
+    :src="orcaMark"
     :width="size"
     :height="size"
     alt=""
     aria-hidden="true"
     decoding="async"
-    referrerpolicy="no-referrer"
-    @error="failed = true"
   />
 
   <img

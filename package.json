@@ -56,7 +56,8 @@
     "media:record": "node scripts/record-demos.mjs",
     "media:onboarding": "node scripts/record-onboarding.mjs",
     "media:logo": "node scripts/logo-animation.mjs",
-    "demo": "node scripts/demo.mjs"
+    "demo": "node scripts/demo.mjs",
+    "website:og": "node scripts/og-image.mjs"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "^6.5.3",

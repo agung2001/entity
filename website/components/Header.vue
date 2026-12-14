@@ -18,7 +18,7 @@ function toggleSound() {
 <header class="top" id="top-bar">
   <div class="top-in">
     <a class="brand" href="/" aria-label="entity — home">
-      <img class="brand-mark" src="/assets/mark.svg" alt="" width="26" height="26">
+      <img class="brand-mark" decoding="async" src="/assets/mark.svg" alt="" width="26" height="26">
       <span class="brand-name">entity</span>
     </a>
 

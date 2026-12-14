@@ -365,6 +365,14 @@ h1 {
   background: none;
   cursor: zoom-in;
 }
+/* the recording and the still are one picture (see `components/Shot.vue`); the
+   wrapper must not become a box of its own, or every frame rule above stops
+   matching the image inside it */
+.zoom picture { display: contents; }
+/* the recording and the still are one picture (see `components/Shot.vue`); the
+   wrapper must not become a box of its own, or every frame rule stops matching
+   the image inside it */
+.zoom picture { display: contents; }
 .zoom img { display: block; width: 100%; height: auto; }
 
 /* ── the lightbox ────────────────────────────────────────────────────── */

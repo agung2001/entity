@@ -6,11 +6,13 @@
 <title>entity — one calm place for everything you ask AI to do</title>
 <meta name="description" content="entity is a local-first workspace for AI agents: assistants as Markdown files, workspaces as folders, conversations as real claude, codex, pi or gemini processes on your own machine.">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f8b956">
+<meta name="theme-color" content="#f8b956" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151411" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
-<meta property="og:type" content="website">
-<meta property="og:title" content="entity — one calm place for everything you ask AI to do">
-<meta property="og:description" content="Assistants are Markdown files. Workspaces are folders. Answers are real processes on your own machine.">
+<!-- The canonical URL, the social card and the structured data are written by
+     `scripts/build-blog.mjs`, because they need `WEBSITE_URL` and this file cannot
+     know it. Keep the title, the description and the theme colour here: the build
+     reads them back out of this file, so this is the one place they live. -->
 </head>
 <body>
 <div id="app"></div>

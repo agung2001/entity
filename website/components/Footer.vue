@@ -4,7 +4,7 @@
   <div class="wrap foot-in">
     <div class="foot-brand">
       <a class="brand" href="/" aria-label="entity — top">
-        <img class="brand-mark" src="/assets/mark.svg" alt="" width="24" height="24">
+        <img class="brand-mark" decoding="async" src="/assets/mark.svg" alt="" width="24" height="24">
         <span class="brand-name">entity</span>
       </a>
       <p>A local workspace for AI agents. Your files, your machine, your CLIs.</p>

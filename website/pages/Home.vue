@@ -1,5 +1,6 @@
 <script setup>
 import ChatDemo from '../components/ChatDemo.vue'
+import Shot from '../components/Shot.vue'
 import EntityMark from '../components/EntityMark.vue'
 import IntegrationMark from '../../src/components/IntegrationMark.vue'
 import { CONNECTORS } from '../src/connectors.js'
@@ -61,14 +62,14 @@ const connRail = [...CONNECTORS, ...CONNECTORS]
         It runs the agent CLIs you already have, with the config you already wrote.
       </p>
       <ul class="harness" aria-label="Supported assistant CLIs">
-        <li><img src="/assets/harness/claude.svg" alt="" width="15" height="15"><span>Claude Code</span><code>claude</code></li>
-        <li><img src="/assets/harness/codex.svg" alt="" width="15" height="15"><span>Codex</span><code>codex</code></li>
-        <li><img src="/assets/harness/opencode.svg" alt="" width="15" height="15"><span>opencode</span><code>opencode</code></li>
-        <li><img src="/assets/harness/gemini.svg" alt="" width="15" height="15"><span>Gemini CLI</span><code>gemini</code></li>
-        <li><img src="/assets/harness/pi.svg" alt="" width="15" height="15"><span>pi</span><code>pi</code></li>
-        <li><img src="/assets/harness/ollama.svg" alt="" width="15" height="15"><span>Ollama</span><code>ollama</code></li>
-        <li><img src="/assets/harness/hermes.svg" alt="" width="15" height="15"><span>Hermes Agent</span><code>hermes</code></li>
-        <li><img src="/assets/harness/antigravity.svg" alt="" width="15" height="15"><span>Antigravity</span><code>agy</code></li>
+        <li><img src="/assets/harness/claude.svg" alt="" width="15" height="15" decoding="async"><span>Claude Code</span><code>claude</code></li>
+        <li><img src="/assets/harness/codex.svg" alt="" width="15" height="15" decoding="async"><span>Codex</span><code>codex</code></li>
+        <li><img src="/assets/harness/opencode.svg" alt="" width="15" height="15" decoding="async"><span>opencode</span><code>opencode</code></li>
+        <li><img src="/assets/harness/gemini.svg" alt="" width="15" height="15" decoding="async"><span>Gemini CLI</span><code>gemini</code></li>
+        <li><img src="/assets/harness/pi.svg" alt="" width="15" height="15" decoding="async"><span>pi</span><code>pi</code></li>
+        <li><img src="/assets/harness/ollama.svg" alt="" width="15" height="15" decoding="async"><span>Ollama</span><code>ollama</code></li>
+        <li><img src="/assets/harness/hermes.svg" alt="" width="15" height="15" decoding="async"><span>Hermes Agent</span><code>hermes</code></li>
+        <li><img src="/assets/harness/antigravity.svg" alt="" width="15" height="15" decoding="async"><span>Antigravity</span><code>agy</code></li>
       </ul>
     </div>
   </section>
@@ -195,8 +196,8 @@ never salesy.
           <div class="frame">
             <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / chat</span><span class="frame-tag">one turn, folded</span></div>
             <button class="zoom" type="button" aria-label="Open this screenshot larger">
-              <img src="/assets/shots/chat.webp" width="1440" height="1000"
-                 alt="A launch-note answer above an expanded process fold listing its reasoning and the Read and Write tools, with the composer dock below showing machine, harness and MCP chips.">
+              <Shot name="chat"
+                alt="A launch-note answer above an expanded process fold listing its reasoning and the Read and Write tools, with the composer dock below showing machine, harness and MCP chips." />
             </button>
           </div>
           <figcaption class="shot-note">A real turn: the answer, the steps that produced it, and the dock that sent it.</figcaption>
@@ -239,8 +240,8 @@ never salesy.
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / entity / timeline</span></div>
             <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/timeline.webp" width="1440" height="1000"
-                   alt="A timeline of runs for one assistant, each row showing the day, the harness, the duration and how the turn ended.">
+                <Shot name="timeline"
+                  alt="A timeline of runs for one assistant, each row showing the day, the harness, the duration and how the turn ended." />
               </button>
             </div>
           </figure>
@@ -290,8 +291,8 @@ never salesy.
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">workspaces</span></div>
             <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/workspaces.webp" width="1440" height="1000"
-                   alt="The workspace picker: three workspaces with their assistant, chat and artifact counts, and the form to start a new one.">
+                <Shot name="workspaces"
+                  alt="The workspace picker: three workspaces with their assistant, chat and artifact counts, and the form to start a new one." />
               </button>
             </div>
           </figure>
@@ -313,7 +314,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/skills.webp" width="1440" height="1000" alt="The skills library, each skill a row with the harness it came from.">
+                <Shot name="skills"
+                  alt="The skills library, each skill a row with the harness it came from." />
               </button>
             </div>
             <div class="card-b">
@@ -324,7 +326,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/machines.webp" width="1440" height="1000" alt="The machine fleet: each machine with the harnesses it has and whether they answer.">
+                <Shot name="machines"
+                  alt="The machine fleet: each machine with the harnesses it has and whether they answer." />
               </button>
             </div>
             <div class="card-b">
@@ -335,7 +338,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/artifacts.webp" width="1440" height="1000" alt="The artifact shelf with deliverables, their owners and when each was last opened.">
+                <Shot name="artifacts"
+                  alt="The artifact shelf with deliverables, their owners and when each was last opened." />
               </button>
             </div>
             <div class="card-b">
@@ -346,7 +350,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/connectors.webp" width="1440" height="1000" alt="The connectors roster: MCP servers, CLI rows and REST services, each with its scope and health.">
+                <Shot name="connectors"
+                  alt="The connectors roster: MCP servers, CLI rows and REST services, each with its scope and health." />
               </button>
             </div>
             <div class="card-b">
@@ -357,7 +362,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/learning.webp" width="1440" height="1000" alt="The Learning dialog: a conversation count with presets, a date range and a Review button.">
+                <Shot name="learning"
+                  alt="The Learning dialog: a conversation count with presets, a date range and a Review button." />
               </button>
             </div>
             <div class="card-b">
@@ -368,7 +374,8 @@ never salesy.
           <article class="card">
             <div class="card-shot">
               <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/activity.webp" width="1440" height="1000" alt="The activity journal: a bar chart of the last fourteen days and every thread the workspace started, grouped by day.">
+                <Shot name="activity"
+                  alt="The activity journal: a bar chart of the last fourteen days and every thread the workspace started, grouped by day." />
               </button>
             </div>
             <div class="card-b">
@@ -425,8 +432,8 @@ never salesy.
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / usage</span></div>
             <button class="zoom" type="button" aria-label="Open this screenshot larger">
-                <img src="/assets/shots/usage.webp" width="1440" height="1000"
-                   alt="The usage screen: spend by day and by assistant, with the harness each run used and its share of the total.">
+                <Shot name="usage"
+                  alt="The usage screen: spend by day and by assistant, with the harness each run used and its share of the total." />
               </button>
             </div>
             <figcaption class="shot-note">Sample workspace. Figures are what each harness reported.</figcaption>

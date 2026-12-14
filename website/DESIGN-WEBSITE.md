@@ -338,7 +338,7 @@ No hamburger, because everything it would hold is already in the chip strip or t
 
 ## 10. Imagery rules
 
-All product imagery is a real 1440×1000 screenshot from `docs/assets` — no redrawn UI, no
+All product imagery is a real 1440×1000 capture from `docs/assets` — no redrawn UI, no
 fake data. That has three consequences worth keeping:
 
 1. A shot is never stretched: `width: 100%`, `height: auto`, inside a framed window.
@@ -346,13 +346,81 @@ fake data. That has three consequences worth keeping:
 3. The screenshots show a light app even in dark theme. That is honest — the app ships
    light screenshots — and the frame's own border absorbs the jump in brightness.
 
+**A shot is a still first, a recording second.** Each figure is `components/Shot.vue`:
+`public/assets/shots/<name>.poster.webp` is the capture's settled last frame and the
+`img` the page ships, `<name>.webp` beside it is the 5–7 s loop, and `src/site.js` fetches
+the loop only when the figure comes within a screen of the viewport. The pair is the
+repository's own convention for an animated WebP (`docs/assets/README.md`); the site's
+stills are WebP rather than that convention's JPEG because the page already requires
+WebP. `prefers-reduced-motion: reduce` never swaps, so a loop is required motion, not
+decoration.
+
+Budget, checked by `tests/unit/website-seo.test.cjs`: a poster ≤ 128 kB, a recording
+≤ 1024 kB, every recording paired both ways, and no file in `shots/` that no `<Shot>`
+names. Ten recordings is 5.4 MB — that is the whole reason the still comes first.
+
 Demo data is the app's demo profile: `northwind-studio`, invented assistants
 (`campaign-writer`, `line-editor`, `research-assistant`), invented files. No real name,
 host, token or path appears in the page's own markup.
 
 ---
 
-## 11. Still open
+## 11. Weight and the head
+
+The page is a document with ten recordings in it, so the first paint must not wait for
+any of them. Measured on the built site, before/after this section existed:
+
+| | before | after |
+| --- | --- | --- |
+| front-page transfer | 5.7 MB, uncompressed | 0.49 MB raw — 0.21 MB through the image's gzip |
+| image bytes at load | 5.3 MB | 98 kB (one poster, plus the marks) |
+| HTML + CSS + JS | 357 kB, served uncompressed | 89 kB on the wire (26 + 10 + 53) |
+| external requests | 1 (a 353 kB CDN icon for an 18 px tile) | 0 |
+
+What keeps it there:
+
+- **Still first, loop on demand** — §10. The front page costs one poster.
+- **Every image is sized, described and deferred.** `alt`, `width`, `height`,
+  `decoding="async"` on all of them; `loading="lazy"` on everything over 64 px. Only the
+  26 px mark in the top bar loads eagerly, because it is the one image in the first
+  viewport.
+- **The typeface is preloaded.** `build-blog.mjs` finds Vite's fingerprinted
+  `geist-*.woff2` and preloads it, so the display type is not a round trip behind the
+  stylesheet. `font-display: swap` is the token sheet's own.
+- **No third-party requests.** The last one was the Orca connector mark, fetched from a
+  CDN at 353 kB for an 18 px tile; it is bundled now (`src/assets/connectors/orca.png`),
+  like Maka's and Habitify's, so a built-in connector needs no network anywhere.
+- **The image compresses and caches.** `website/nginx.conf` turns gzip on for HTML, CSS,
+  JS, SVG and XML (nothing in front of the container is guaranteed to add it), gives
+  fingerprinted bundles a year and `immutable`, hand-named assets a week, and documents
+  `no-cache` — a page names the bundles it was built with, so a cached document is a
+  document pointing at files that are gone.
+
+### The head
+
+Every page — the front page, each post, each hub, the blog index, the 404 — is written by
+`scripts/site-head.mjs`, so a crawler reads the same facts wherever it lands:
+
+- `canonical`, `og:url`, `og:site_name`, `og:locale` and the full `og:*` set, with
+  `og:image` absolute (a relative one is ignored by every crawler).
+- `twitter:card` is `summary_large_image` because the card exists:
+  `public/assets/og.png`, 1200×630, drawn from this page's own tokens and typeface by
+  `npm run website:og`. A post has no image of its own and shares it rather than shipping
+  a blank preview.
+- Structured data: `WebSite` + `SoftwareApplication` (licence, repository, a zero price)
+  on the front page; `BlogPosting` + `BreadcrumbList` on a post; `CollectionPage` with an
+  `ItemList` on the index and every hub.
+- `robots.txt` with the `Sitemap:` line, written by the same build; `/404.html` is
+  `noindex` and carries no canonical or card, because a 404 is not a page to find, link
+  or share.
+- The title, the description and the theme colours live in `website/index.html` and are
+  read back out of it by the build — the one thing that file cannot know is `WEBSITE_URL`,
+  which is why the canonical and the card are appended during the build rather than
+  written there twice.
+
+---
+
+## 12. Still open
 
 - **Real links.** Docs, changelog, licence and security link into the repository,
   `Migrating from Multica` links to its own post, and the four download cards point at the

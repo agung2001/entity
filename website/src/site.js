@@ -234,6 +234,23 @@ import { sfx } from './sfx.js'
     if (e.key === 'Escape' || e.key === 'Esc') closeLightbox()
   })
 
+  /* ── the recordings: played when they are about to be seen ─────────── */
+  /* Every figure ships its settled still. The loop beside it is 300–950 kB, so it
+     is fetched only when the figure is a screen away — and never at all for a
+     visitor who asked for less motion. The still is already in the same box, so the
+     swap paints over it without a shift. */
+  var shots = document.querySelectorAll('img[data-anim]');
+  if (shots.length && !reduce && 'IntersectionObserver' in window) {
+    var play = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        play.unobserve(e.target);
+        e.target.src = e.target.getAttribute('data-anim');
+      });
+    }, { rootMargin: '200px 0px' });
+    shots.forEach(function (img) { play.observe(img); });
+  }
+
   /* ── reveal on enter ──────────────────────────────────────────────── */
   var revealables = document.querySelectorAll('.reveal');
   if (reduce || !('IntersectionObserver' in window)) {

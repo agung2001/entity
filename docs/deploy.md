@@ -67,6 +67,13 @@ immutable cache. All three are host paths: set them in `.env`, keep them outside
 checkout, and let the backup job cover them. The container's healthcheck fails until the
 first successful publish, which is the honest state for an empty site.
 
+The site's own nginx (`website/nginx.conf`) is the one place its bytes are handled: it
+compresses HTML, CSS, JS, SVG and XML, gives a fingerprinted bundle a year and the
+hand-named screenshots a week, and marks every document `no-cache` — a page names the
+bundles it was built with, so a cached document outlives its own files. A proxy in front
+of it therefore does not have to compress anything, and a deploy is picked up on the next
+request rather than whenever a browser decides to look again.
+
 It listens on **1021** (`WEBSITE_PORT`). The app container and image are unchanged, and
 a plain `docker compose up` still starts the app alone.
 
