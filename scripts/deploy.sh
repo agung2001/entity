@@ -43,9 +43,11 @@ case "${1:-}" in
     docker run --rm --init entity-test:latest node --test electron/*.test.cjs
     ;;
   up)
-    # The site is its own image and a compose profile, so a plain `docker compose
-    # up` still starts the app alone; the official deploy is the one place that
-    # wants both.
+    # The site is a compose profile, so a plain `docker compose up` still starts the
+    # app alone; the official deploy is the one place that wants both. Its image holds
+    # no pages — they are rendered from the posts directory into the directory nginx
+    # serves — so republish first, or `up` keeps serving the previous render.
+    docker compose --profile site-build run --rm --build site-build
     docker compose --profile website up -d --remove-orphans
     ;;
   *)
