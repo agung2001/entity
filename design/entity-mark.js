@@ -1,18 +1,22 @@
-/* The entity mark, copied from src/composables/entityMark.js.
+/* The entity mark, copied from src/lib/markSvg.js and
+ * src/composables/entityMark.js.
  *
  * The gallery has no build step and opens from file://, so this is a classic
- * script rather than a module. The copy differs from the app in exactly two
+ * script rather than a module. The copy differs from the app in exactly three
  * mechanical ways, and tests/unit/design-gallery.test.cjs re-derives it from
  * src to prove nothing else moved:
  *
  *   1. the vue import became a pass-through — this file animates the DOM
  *      itself, the app uses reactivity to re-render around it;
- *   2. the exports became one global, window.EntityMark.
+ *   2. the two files are inlined in the order the app loads them (the drawing
+ *      first, its consumer second), since a classic script cannot import;
+ *   3. the exports became one global, window.EntityMark.
  *
- * Everything below the shim is the app's code, byte for byte.
+ * Everything below the shim is the app code, byte for byte.
  */
 (function () {
   const reactive = (value) => value
+
 
 const U = 4
 const N = 9
@@ -275,8 +279,83 @@ const SHAPES = [
   },
 ]
 
-const DEFAULT_SHAPE = 'squircle'
 const shapeById = (id) => SHAPES.find((shape) => shape.id === id) || SHAPES[0]
+
+const on = (mask, r, c) =>
+  r >= 0 && r < N && c >= 0 && c < N && mask[r].charAt(c) === '1'
+
+/* Light falls from the top-left: the top row and left column are the lit
+   faces, the bottom row and right column fall into the extrusion shadow. */
+function cell(mask, r, c) {
+  const up = !on(mask, r - 1, c)
+  const left = !on(mask, r, c - 1)
+  const down = !on(mask, r + 1, c)
+  const right = !on(mask, r, c + 1)
+  if (up) return 'hi'
+  if (left && !down) return 'hi'
+  if (down || right || left) return 'sh'
+  return 'fc'
+}
+
+/* Merge cells into runs so the surface has no seams and the DOM stays small. */
+function runs(mask, d, fixed) {
+  let s = ''
+  for (let r = 0; r < N; r++) {
+    let c = 0
+    while (c < N) {
+      if (!on(mask, r, c)) {
+        c++
+        continue
+      }
+      const k = fixed || cell(mask, r, c)
+      let e = c
+      while (e + 1 < N && on(mask, r, e + 1) && (fixed || cell(mask, r, e + 1) === k)) e++
+      const x = O + c * U + d
+      const y = O + r * U + d
+      const w = (e - c + 1) * U
+      s += `<rect class="${k}" x="${x}" y="${y}" width="${w}" height="${U}"/>`
+      c = e + 1
+    }
+  }
+  return s
+}
+
+function eyesFor(row) {
+  return EYES.map((p, i) => {
+    const x = O + p[0] * U
+    const w = U * 2
+    return (
+      '<g class="ey">' +
+      `<rect class="eye" x="${x}" y="${O + row * U}" width="${w}" height="${w}"/>` +
+      `<rect class="glint" x="${x}" y="${O + row * U}" width="${U}" height="${U}"/>` +
+      `<rect class="lid${i ? ' b' : ''}" x="${x}" y="${O + row * U}" width="${w}" height="${w}"/>` +
+      '</g>'
+    )
+  }).join('')
+}
+
+const svgCache = new Map()
+function svgFor(shapeId) {
+  const shape = shapeById(shapeId)
+  if (svgCache.has(shape.id)) return svgCache.get(shape.id)
+  const mask = shape.mask
+  const svg =
+    '<svg viewBox="-21 -21 50 50" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+    '<g class="hd"><g class="bd">' +
+    runs(mask, U * 2, 'dx2') +
+    runs(mask, U, 'dx1') +
+    runs(mask, 0) +
+    eyesFor(3) +
+    '</g></g></svg>'
+  svgCache.set(shape.id, svg)
+  return svg
+}
+
+/* The drawing lives in src/lib/markSvg.js so the marketing site can render
+   the same character without this module's Vue, rAF loop and document.
+   Re-exported here: this module is still the app's public surface. */
+
+const DEFAULT_SHAPE = 'squircle'
 
 /* One cadence for every mark. How far the gaze travels, how often it re-aims,
    how often the lids close, how greedy a wink is and how slow the breath is. */
@@ -638,76 +717,6 @@ function applyMark(el, mark) {
   el.style.setProperty('--mk-h', String(c.h))
   const badge = el.querySelector('.mood')
   if (badge) badge.textContent = moodGlyph(mark.mood)
-}
-
-const on = (mask, r, c) =>
-  r >= 0 && r < N && c >= 0 && c < N && mask[r].charAt(c) === '1'
-
-/* Light falls from the top-left: the top row and left column are the lit
-   faces, the bottom row and right column fall into the extrusion shadow. */
-function cell(mask, r, c) {
-  const up = !on(mask, r - 1, c)
-  const left = !on(mask, r, c - 1)
-  const down = !on(mask, r + 1, c)
-  const right = !on(mask, r, c + 1)
-  if (up) return 'hi'
-  if (left && !down) return 'hi'
-  if (down || right || left) return 'sh'
-  return 'fc'
-}
-
-/* Merge cells into runs so the surface has no seams and the DOM stays small. */
-function runs(mask, d, fixed) {
-  let s = ''
-  for (let r = 0; r < N; r++) {
-    let c = 0
-    while (c < N) {
-      if (!on(mask, r, c)) {
-        c++
-        continue
-      }
-      const k = fixed || cell(mask, r, c)
-      let e = c
-      while (e + 1 < N && on(mask, r, e + 1) && (fixed || cell(mask, r, e + 1) === k)) e++
-      const x = O + c * U + d
-      const y = O + r * U + d
-      const w = (e - c + 1) * U
-      s += `<rect class="${k}" x="${x}" y="${y}" width="${w}" height="${U}"/>`
-      c = e + 1
-    }
-  }
-  return s
-}
-
-function eyesFor(row) {
-  return EYES.map((p, i) => {
-    const x = O + p[0] * U
-    const w = U * 2
-    return (
-      '<g class="ey">' +
-      `<rect class="eye" x="${x}" y="${O + row * U}" width="${w}" height="${w}"/>` +
-      `<rect class="glint" x="${x}" y="${O + row * U}" width="${U}" height="${U}"/>` +
-      `<rect class="lid${i ? ' b' : ''}" x="${x}" y="${O + row * U}" width="${w}" height="${w}"/>` +
-      '</g>'
-    )
-  }).join('')
-}
-
-const svgCache = new Map()
-function svgFor(shapeId) {
-  const shape = shapeById(shapeId)
-  if (svgCache.has(shape.id)) return svgCache.get(shape.id)
-  const mask = shape.mask
-  const svg =
-    '<svg viewBox="-21 -21 50 50" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
-    '<g class="hd"><g class="bd">' +
-    runs(mask, U * 2, 'dx2') +
-    runs(mask, U, 'dx1') +
-    runs(mask, 0) +
-    eyesFor(3) +
-    '</g></g></svg>'
-  svgCache.set(shape.id, svg)
-  return svg
 }
 
 /* Parsing one SVG string per mark was the expensive part of mounting a list

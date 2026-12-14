@@ -78,14 +78,21 @@ test('no page reaches the network or the author machine', () => {
     for (const leak of ['/Users/', 'file://', '~/']) assert.ok(!html.includes(leak), `${file}: ${leak}`)
   }
 })
-test('the gallery runs the app own mark renderer, not a drawing of one', () => {
-  const app = fs.readFileSync(path.join(ROOT, 'src', 'composables', 'entityMark.js'), 'utf8')
-  const copy = fs.readFileSync(path.join(DESIGN, 'entity-mark.js'), 'utf8')
-  const body = app
+/* The drawing moved to src/lib/markSvg.js when the marketing site started
+   rendering the same character; the gallery copy is both halves, in the order
+   the app loads them, with the imports and exports shimmed. */
+const appBody = (file) =>
+  fs.readFileSync(path.join(ROOT, file), 'utf8')
     .replace(/^\/\*\*[\s\S]*?\*\/\n/, '')
-    .replace("import { reactive } from 'vue'\n", '')
+    .replace(/^import .*\n/gm, '')
+    .replace(/^export \{.*\}\n/gm, '')
     .replace(/^export (const|function) /gm, '$1 ')
-  assert.ok(copy.includes(body), 'design/entity-mark.js drifted from src — re-copy it')
+
+test('the gallery runs the app own mark renderer, not a drawing of one', () => {
+  const copy = fs.readFileSync(path.join(DESIGN, 'entity-mark.js'), 'utf8')
+  for (const file of ['src/lib/markSvg.js', 'src/composables/entityMark.js']) {
+    assert.ok(copy.includes(appBody(file)), `design/entity-mark.js drifted from ${file} — re-copy it`)
+  }
 })
 
 test('every page style block is balanced', () => {
