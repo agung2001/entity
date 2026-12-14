@@ -19,7 +19,7 @@ website/
   src/site.js            theme, sticky bar, section spy, copy button, reveal
   src/blog.js            those behaviours for the prerendered blog pages
   src/ssr.js             prerender entry: renders the layout to a string
-  posts/<slug>.md        one post: three-key frontmatter + Markdown (`POSTS_DIR`)
+  posts/<slug>.md        one post: frontmatter + Markdown (`POSTS_DIR`)
   site.css               the site's own scale, on the app's imported tokens
   public/assets/         mark.svg, harness/*.svg, shots/*.webp — copied as-is
   vite.config.js         client build: `/` and src/blog.js
@@ -234,14 +234,17 @@ Legal). The bottom line is mono: `© 2026 entity` / `no account · no dashboard 
 
 ## 6. Blog
 
-A post is a Markdown file: `website/posts/<slug>.md`, a three-key frontmatter block,
-then the body.
+A post is a Markdown file: `website/posts/<slug>.md`, a frontmatter block, then the body.
+`title`, `description` and `date` are required; `category` (one label) and `tags` (a
+comma list, because the parser has no list shape) are optional.
 
 ```
 ---
 title: Migrating from Multica
 description: one sentence — the meta description and the row's subtitle
 date: 2026-12-14
+category: Migration
+tags: multica, migration, workspaces
 ---
 ```
 
@@ -249,17 +252,28 @@ date: 2026-12-14
 body through `marked`, drops the one `# ` heading the page repeats itself, and prerenders
 `/blog/<slug>.html` through the same `SiteLayout` the home page mounts. Each post gets its
 own `<title>`, description, canonical and `og:*`/Twitter tags (`og:type` `article`, plus
-`article:published_time`); `/blog/` is the index, newest first, and `/rss.xml` the feed.
-Absolute URLs come from `WEBSITE_URL` and default to a reserved example domain.
+`article:published_time`, `article:section` and one `article:tag` per tag); `/blog/` is
+the index, newest first, and `/rss.xml` the feed. Absolute URLs come from `WEBSITE_URL`
+and default to a reserved example domain.
+
+**Categories and tags are pages, not just metadata.** Every label a post carries becomes a
+hub — `/blog/category/<slug>/`, `/blog/tag/<slug>/` — with its own title, description and
+canonical, because a search result should land on "everything about X" rather than on the
+whole archive. The index lists both, with the count each one holds, so every hub is one
+click from the front of the blog; a post carries its own as chips under the lede. Labels
+slug the same way (`MCP servers` and `mcp-servers` are one hub) and exist only while a
+post carries them — there is no taxonomy file to keep in step.
 
 The body is the one place on the site that is read rather than skimmed: a 68ch measure,
 heading rhythm, and code, table and quote styling, all drawn from the app's tokens. Dates
 are mono, like every other fact here.
 
 The index is paginated at twenty rows — `/blog/`, then `/blog/page/2/` — because one
-page listing thousands of posts is a megabyte of HTML and a slow paint. The feed keeps
-the newest fifty; `sitemap.xml` lists every page and every post, with the post's date as
-its `lastmod`. Generated images are not in the build at all: they live in `MEDIA_DIR`
+page listing thousands of posts is a megabyte of HTML and a slow paint; a busy hub
+paginates the same way under its own path. The feed keeps the newest fifty and carries
+each post's labels as `<category>`; `sitemap.xml` lists every page, every hub and every
+post, with the newest date in each as its `lastmod`. Generated images are not in the
+build at all: they live in `MEDIA_DIR`
 and are served at `/blog/media/…` with a one-year immutable cache, named by content hash
 so a URL never changes its bytes.
 

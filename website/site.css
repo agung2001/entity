@@ -1134,6 +1134,52 @@ h1 {
   color: var(--muted);
 }
 
+/* Categories and tags: one term is a pill, and a hub page is where it leads. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .04em;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color .12s ease, border-color .12s ease;
+}
+.chip:hover { color: var(--ink); border-color: var(--border-strong); }
+.post-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; }
+
+.taxonomy { margin-top: 44px; padding-top: 22px; border-top: 1px solid var(--border); }
+.taxonomy-h {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.taxonomy-row { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.taxonomy-row a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  font-size: var(--t-small);
+  color: var(--ink-2);
+  text-decoration: none;
+  transition: color .12s ease, border-color .12s ease;
+}
+.taxonomy-row a:hover { color: var(--ink); border-color: var(--border-strong); }
+.taxonomy-row a span {
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  color: var(--muted);
+}
+
 .post h1 { max-width: 22ch; }
 .post .date { margin-bottom: 14px; }
 

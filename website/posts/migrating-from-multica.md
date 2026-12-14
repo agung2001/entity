@@ -2,6 +2,8 @@
 title: Migrating from Multica
 description: Entity's unit of work is a Markdown file; Multica's is a database row behind an API.
 date: 2026-12-14
+category: Migration
+tags: multica, migration, workspaces, skills, mcp
 ---
 
 # Migrating from Multica

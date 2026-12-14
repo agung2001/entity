@@ -16,6 +16,8 @@ function renderPage(page, props) {
 }
 
 export const renderHome = () => renderPage(Home)
-export const renderBlogIndex = (posts, page, pages) => renderPage(Blog, { posts, page, pages })
+/* One list renderer for the blog index and every category and tag hub: the page
+   only passes its own heading, lede and path, so the three cannot look different. */
+export const renderPostList = (page) => renderPage(Blog, page)
 export const renderNotFound = () => renderPage(NotFound)
 export const renderPost = (post) => renderPage(Post, { post })

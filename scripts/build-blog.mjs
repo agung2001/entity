@@ -70,7 +70,54 @@ function readPost(slug, source, origin) {
     .parse(source.slice(block[0].length), { async: false })
     .replace(/^\s*<h1[^>]*>[\s\S]*?<\/h1>\s*/, '')
 
-  return { slug, ...meta, label: formatDate(meta.date), html }
+  /* `category` is one label; `tags` is a comma list on one line — the parser has no
+     list shape yet (see the ponytail above). Both are optional: a post without
+     them is still a post, it is just not filed anywhere. */
+  const category = meta.category ? makeTerm(meta.category) : null
+  const tags = []
+  for (const part of (meta.tags || '').split(',')) {
+    const label = part.trim()
+    const tag = label ? makeTerm(label) : null
+    if (tag && !tags.some((existing) => existing.slug === tag.slug)) tags.push(tag)
+  }
+
+  return { slug, ...meta, category, tags, label: formatDate(meta.date), html }
+}
+
+/* A term's URL segment. Accents fold, punctuation becomes a dash, and an empty
+   result falls back to the label so two odd labels cannot both become "". */
+function termSlug(label) {
+  const folded = label
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return folded || label.toLowerCase().replace(/\s+/g, '-')
+}
+
+const makeTerm = (label) => ({ label, slug: termSlug(label) })
+
+/* Categories and tags are derived from the posts: no config, no index file, and a
+   label exists only while some post carries it. Two labels that slug the same way
+   merge, which is the honest reading of "MCP servers" and "mcp-servers". */
+function buildTaxonomy(posts) {
+  const collect = (entries) => {
+    const map = new Map()
+    for (const { term, post } of entries) {
+      const entry = map.get(term.slug) || { ...term, posts: [] }
+      entry.posts.push(post)
+      map.set(term.slug, entry)
+    }
+    return [...map.values()].map((entry) => ({ ...entry, count: entry.posts.length }))
+  }
+
+  return {
+    categories: collect(
+      posts.filter((post) => post.category).map((post) => ({ term: post.category, post })),
+    ),
+    tags: collect(posts.flatMap((post) => post.tags.map((term) => ({ term, post })))),
+  }
 }
 
 function formatDate(iso) {
@@ -110,10 +157,29 @@ function readPosts() {
 const esc = (value) =>
   String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
 
-function document({ title, description, url, body, css, script, ogType = 'website', published }) {
+function document({
+  title,
+  description,
+  url,
+  body,
+  css,
+  script,
+  ogType = 'website',
+  published,
+  section,
+  articleTags = [],
+}) {
+  /* The head keeps one blank line where a block may be absent, so every build of
+     the same input writes the same bytes. */
   const publishedAt = published
     ? `<meta property="article:published_time" content="${esc(published)}">\n`
     : ''
+  const taxonomy = [
+    section ? `<meta property="article:section" content="${esc(section)}">` : '',
+    ...articleTags.map((tag) => `<meta property="article:tag" content="${esc(tag)}">`),
+  ]
+    .filter(Boolean)
+    .join('\n')
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
@@ -125,11 +191,12 @@ function document({ title, description, url, body, css, script, ogType = 'websit
 <meta name="theme-color" content="#f8b956">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 <link rel="canonical" href="${esc(url)}">
+<link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">
 <meta property="og:type" content="${ogType}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${esc(url)}">
-${publishedAt}<meta name="twitter:card" content="summary">
+${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}<meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
 ${css}
@@ -144,15 +211,17 @@ ${script}
 
 function rss(posts) {
   const items = posts
-    .map(
-      (post) => `    <item>
+    .map((post) => {
+      const terms = [post.category?.label, ...post.tags.map((tag) => tag.label)].filter(Boolean)
+      const categories = terms.map((label) => `      <category>${esc(label)}</category>\n`).join('')
+      return `    <item>
       <title>${esc(post.title)}</title>
       <link>${SITE_URL}/blog/${post.slug}.html</link>
       <guid>${SITE_URL}/blog/${post.slug}.html</guid>
       <pubDate>${rfc822(post.date)}</pubDate>
       <description>${esc(post.description)}</description>
-    </item>`,
-    )
+${categories}    </item>`
+    })
     .join('\n')
 
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -169,16 +238,11 @@ ${posts.length ? `    <lastBuildDate>${rfc822(posts[0].date)}</lastBuildDate>\n`
 `
 }
 
-function sitemap(posts, pageCount) {
-  const blogPage = (n) => (n === 1 ? '/blog/' : `/blog/page/${n}/`)
-  const lines = ['/', ...Array.from({ length: pageCount }, (_, index) => blogPage(index + 1))].map(
-    (pathname) => `  <url><loc>${esc(SITE_URL + pathname)}</loc></url>`,
-  )
-  for (const post of posts) {
-    lines.push(
-      `  <url><loc>${esc(`${SITE_URL}/blog/${post.slug}.html`)}</loc><lastmod>${post.date}</lastmod></url>`,
-    )
-  }
+function sitemap(entries) {
+  const lines = entries.map((entry) => {
+    const lastmod = entry.lastmod ? `<lastmod>${esc(entry.lastmod)}</lastmod>` : ''
+    return `  <url><loc>${esc(SITE_URL + entry.pathname)}</loc>${lastmod}</url>`
+  })
 
   return `<?xml version="1.0" encoding="utf-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -196,7 +260,7 @@ const runVite = (...args) =>
   })
 
 const posts = readPosts()
-const pageCount = Math.max(1, Math.ceil(posts.length / PAGE_SIZE))
+const taxonomy = buildTaxonomy(posts)
 
 /* `--outDir` only when it is not the config's own: outside the project root Vite
    also has to be told to empty it. */
@@ -205,7 +269,7 @@ const outArgs = OUTSIDE_ROOT ? ['--outDir', DIST, '--emptyOutDir'] : []
 runVite('website/vite.config.js', ...outArgs)
 runVite('website/vite.config.ssr.js')
 
-const { renderHome, renderBlogIndex, renderNotFound, renderPost } = await import(
+const { renderHome, renderPostList, renderNotFound, renderPost } = await import(
   pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
 )
 
@@ -240,33 +304,85 @@ const css = (home.css || [])
   .join('\n')
 const script = `<script type="module" crossorigin src="/${behaviour.file}"></script>`
 
-mkdirSync(path.join(DIST, 'blog'), { recursive: true })
+/* Every page the build writes, in the order a sitemap should list them. */
+const entries = [{ pathname: '/' }]
 
-/* One document per page of the index: `/blog/` is page 1, `/blog/page/2/` the
-   rest, so a directory index finds them without a router. */
-const blogPath = (n) => (n === 1 ? '/blog/' : `/blog/page/${n}/`)
-for (let page = 1; page <= pageCount; page += 1) {
-  const file =
-    page === 1
-      ? path.join(DIST, 'blog', 'index.html')
-      : path.join(DIST, 'blog', 'page', String(page), 'index.html')
-  mkdirSync(path.dirname(file), { recursive: true })
+/* One list page family: `/blog/` or a hub, then `/…/page/N/`. They all render the
+   same component and the same document shape, so an index page, a category hub and
+   a tag hub cannot drift apart. */
+async function writeList({
+  basePath,
+  eyebrow,
+  title,
+  lede,
+  posts: items,
+  lastmod,
+  categories = [],
+  tags = [],
+}) {
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  for (let page = 1; page <= pages; page += 1) {
+    const pathname = page === 1 ? basePath : `${basePath}page/${page}/`
+    const file = path.join(DIST, pathname, 'index.html')
+    mkdirSync(path.dirname(file), { recursive: true })
 
-  writeFileSync(
-    file,
-    document({
-      title: page === 1 ? 'Blog — entity' : `Blog — page ${page} — entity`,
-      description: 'Notes from building a local workspace for AI agents.',
-      url: `${SITE_URL}${blogPath(page)}`,
-      body: await renderBlogIndex(
-        posts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-        page,
-        pageCount,
-      ),
-      css,
-      script,
-    }),
-  )
+    writeFileSync(
+      file,
+      document({
+        title: page === 1 ? `${title} — entity` : `${title} — page ${page} — entity`,
+        description: lede,
+        url: `${SITE_URL}${pathname}`,
+        body: await renderPostList({
+          posts: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+          page,
+          pages,
+          eyebrow,
+          title,
+          lede,
+          basePath,
+          categories,
+          tags,
+        }),
+        css,
+        script,
+      }),
+    )
+    entries.push({ pathname, lastmod })
+  }
+}
+
+const terms = (list) => list.map(({ label, slug, count }) => ({ label, slug, count }))
+
+await writeList({
+  basePath: '/blog/',
+  eyebrow: 'Writing',
+  title: 'Blog',
+  lede: 'Notes from building a local workspace for AI agents.',
+  posts,
+  lastmod: posts[0]?.date,
+  categories: terms(taxonomy.categories),
+  tags: terms(taxonomy.tags),
+})
+
+/* A hub per category and per tag: a real page with its own title, description and
+   canonical, because a search result should land on "everything about X" and not
+   on the whole archive. */
+const hubs = [
+  ...taxonomy.categories.map((hub) => ({ ...hub, segment: 'category', kind: 'Category' })),
+  ...taxonomy.tags.map((hub) => ({ ...hub, segment: 'tag', kind: 'Tag' })),
+]
+for (const hub of hubs) {
+  await writeList({
+    basePath: `/blog/${hub.segment}/${hub.slug}/`,
+    eyebrow: hub.kind,
+    title: hub.kind === 'Tag' ? `#${hub.label}` : hub.label,
+    lede:
+      hub.kind === 'Tag'
+        ? `Every post tagged ${hub.label}.`
+        : `Every post filed under ${hub.label}.`,
+    posts: hub.posts,
+    lastmod: hub.posts[0]?.date,
+  })
 }
 
 for (const post of posts) {
@@ -278,15 +394,18 @@ for (const post of posts) {
       url: `${SITE_URL}/blog/${post.slug}.html`,
       ogType: 'article',
       published: post.date,
+      section: post.category?.label,
+      articleTags: post.tags.map((tag) => tag.label),
       body: await renderPost(post),
       css,
       script,
     }),
   )
+  entries.push({ pathname: `/blog/${post.slug}.html`, lastmod: post.date })
 }
 
 writeFileSync(path.join(DIST, 'rss.xml'), rss(posts.slice(0, RSS_LIMIT)))
-writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap(posts, pageCount))
+writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap(entries))
 
 /* A miss is a page too: `/blog/nope` gets this with a 404 status, from the
    static server and from the image's nginx. */
@@ -303,5 +422,5 @@ writeFileSync(
 )
 
 console.log(
-  `[website] ${posts.length} post(s), ${pageCount} index page(s), /blog/, /404.html, /rss.xml and /sitemap.xml written`,
+  `[website] ${posts.length} post(s), ${taxonomy.categories.length} category hub(s), ${taxonomy.tags.length} tag hub(s), /blog/, /404.html, /rss.xml and /sitemap.xml written`,
 )
