@@ -22,13 +22,6 @@
   --t-body: 15px;
   --t-small: 13.5px;
   --t-micro: 10.5px;
-  --night: #151411;
-  --night-surface: #1d1b17;
-  --night-border: #33302a;
-  --night-border-2: #4c463c;
-  --night-ink: #f2eee4;
-  --night-ink-2: #c7c2b6;
-  --night-muted: #948d80;
   --shadow-frame: 0 1px 2px rgb(20 18 12 / 4%), 0 30px 60px -34px rgb(20 18 12 / 32%);
   --shadow-card: 0 1px 2px rgb(20 18 12 / 3%);
 }
@@ -549,72 +542,18 @@ html.is-lb { overflow: hidden; }
   --amp: -3px;
 }
 
-/* ── the app, replaying a turn ───────────────────────────────────────── */
-/* The section the chat demo sits in: the hero's wash and the hero's grid, with
-   a second, warmer copy of the grid that follows the pointer. */
-.play {
+/* ── the lit floor: the ground the page's last two sections stand on ──── */
+/* The cast's own six colours blurred into one wash, the hero's 32px grid masked
+   to an ellipse, and a second copy of that grid in the accent lit only inside a
+   280px circle under the pointer. --px/--py are pixels inside the section, put
+   there by site.js; off canvas until a visitor points at the page, so nothing
+   glows before it is asked to. */
+.lit {
   position: relative;
-  padding: 100px 0 80px;
-  border-top: 1px solid var(--border);
-  /* where the pointer is, in pixels inside the section — off-canvas until it
-     moves, so nothing is lit before a visitor points at the page */
   --px: -999px;
   --py: -999px;
-  background:
-    radial-gradient(58% 34% at 50% 104%, color-mix(in oklab, var(--accent-soft) 76%, transparent), transparent 72%),
-    var(--surface);
 }
-/* the hero's floor grid, masked to an ellipse so it fades before it ends */
-.play::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: .62;
-  background-image:
-    linear-gradient(to right, var(--border-strong) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border-strong) 1px, transparent 1px);
-  background-size: 32px 32px;
-  -webkit-mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
-  mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
-}
-/* and the same grid again in the accent, in one 280px circle under the pointer */
-.play-grid {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.play-grid::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    520px circle at var(--px) var(--py),
-    color-mix(in oklab, var(--accent-soft) 92%, transparent),
-    transparent 76%
-  );
-}
-.play-grid::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px);
-  background-size: 32px 32px;
-  -webkit-mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
-  mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
-}
-/* on the night surface the lit grid reads twice as loud, so it is halved */
-:root[data-theme='dark'] .play-grid::after {
-  background-image:
-    linear-gradient(to right, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px);
-}
-:root[data-theme='dark'] .play-grid::before { opacity: .5; }
-/* The room is lit by the cast's own six colours, blurred into one another — a
-   wash rather than a pattern, so the floor grid stays the only line work. */
-.play::before {
+.lit::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -631,8 +570,63 @@ html.is-lb { overflow: hidden; }
   -webkit-mask-image: linear-gradient(#000, transparent 92%);
   mask-image: linear-gradient(#000, transparent 92%);
 }
-:root[data-theme='dark'] .play::before { opacity: .42; }
-.play > .wrap { position: relative; z-index: 1; }
+.lit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .62;
+  background-image:
+    linear-gradient(to right, var(--lit-line, var(--border-strong)) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lit-line, var(--border-strong)) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
+  mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
+}
+.lit-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lit-grid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    520px circle at var(--px) var(--py),
+    var(--lit-glow, color-mix(in oklab, var(--accent-soft) 92%, transparent)),
+    transparent 76%
+  );
+}
+.lit-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
+  mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
+}
+/* on the night surface the lit grid reads twice as loud, so it is halved */
+:root[data-theme='dark'] .lit::before { opacity: .42; }
+:root[data-theme='dark'] .lit-grid::before { opacity: .5; }
+:root[data-theme='dark'] .lit-grid::after {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px);
+}
+.lit > .wrap { position: relative; z-index: 1; }
+
+/* ── the app, replaying a turn ───────────────────────────────────────── */
+.play {
+  padding: 100px 0 80px;
+  border-top: 1px solid var(--border);
+  background:
+    radial-gradient(58% 34% at 50% 104%, color-mix(in oklab, var(--accent-soft) 76%, transparent), transparent 72%),
+    var(--surface);
+}
 
 .play h2 {
   margin: 0 0 14px;
@@ -1590,18 +1584,25 @@ html.is-lb { overflow: hidden; }
 .fit-m { margin: 0; font-family: var(--mono); font-size: 9.5px; color: var(--muted); text-align: right; padding-right: 2px; }
 
 /* ── download ────────────────────────────────────────────────────────── */
+/* the same ground as the app section — surface, wash, floor grid — so the band
+   is light and colourful by day and night by night, with no palette of its own */
 .download {
-  margin-top: 24px;
-  background: var(--night);
-  color: var(--night-ink);
-  padding: 76px 0 54px;
-  --accent-soft: #3a2e17;
-  --accent-ink: #ffd88a;
-  --muted: var(--night-muted);
-  --ink: var(--night-ink);
-  --ink-2: var(--night-ink-2);
+  border-top: 1px solid var(--border);
+  background:
+    radial-gradient(56% 38% at 50% 108%, color-mix(in oklab, var(--accent-soft) 76%, transparent), transparent 72%),
+    var(--surface);
+  padding: 96px 0 64px;
 }
-:root[data-theme='dark'] .download { background: var(--night-surface); }
+
+/* three of the cast, out in the gutters: only where a screen actually has them */
+.dl-cast { position: absolute; inset: 0; pointer-events: none; }
+.dl-ent { position: absolute; animation: bob 3.4s ease-in-out infinite; --amp: -6px; }
+.dl-ent:nth-child(1) { left: 2.6%; top: 24%; }
+.dl-ent:nth-child(2) { right: 3%; top: 19%; animation-delay: -1.3s; }
+.dl-ent:nth-child(3) { right: 8.5%; bottom: 20%; animation-delay: -2.2s; }
+@media (max-width: 1520px) {
+  .dl-cast { display: none; }
+}
 
 .dl-in {
   display: grid;
@@ -1610,28 +1611,24 @@ html.is-lb { overflow: hidden; }
   row-gap: 0;
   align-items: start;
 }
-.eyebrow.on-night {
-  background: transparent;
-  border-color: var(--night-border);
-  color: var(--night-ink-2);
-}
+
 .download h2 {
   margin: 0 0 16px;
   font-size: clamp(30px, 3.6vw, 46px);
   font-weight: 600;
   line-height: 1.06;
   letter-spacing: -.026em;
-  color: var(--night-ink);
+  color: var(--ink);
 }
-.dl-lede { margin: 0; max-width: 42ch; font-size: 15px; line-height: 1.6; color: var(--night-ink-2); }
+.dl-lede { margin: 0; max-width: 42ch; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
 .dl-req {
   margin: 20px 0 0;
   padding-top: 14px;
-  border-top: 1px solid var(--night-border);
+  border-top: 1px solid var(--border);
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: .02em;
-  color: var(--night-muted);
+  color: var(--muted);
 }
 
 .dl-grid {
@@ -1643,13 +1640,13 @@ html.is-lb { overflow: hidden; }
   display: grid;
   gap: 1px;
   padding: 15px 16px 14px;
-  border: 1px solid var(--night-border);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
-  background: var(--night-surface);
+  background: var(--bg);
   text-decoration: none;
   transition: border-color .14s ease, transform .14s ease, background-color .14s ease;
 }
-.dl-card:hover { border-color: var(--night-border-2); transform: translateY(-1px); background: color-mix(in oklab, var(--night-surface) 82%, #fff); }
+.dl-card:hover { border-color: var(--border-strong); transform: translateY(-1px); background: var(--surface-2); }
 .dl-os {
   display: inline-flex;
   align-items: center;
@@ -1657,16 +1654,16 @@ html.is-lb { overflow: hidden; }
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -.006em;
-  color: var(--night-ink);
+  color: var(--ink);
 }
 .dl-icon { width: 17px; height: 17px; flex: none; }
-.dl-arch { font-size: 11.5px; color: var(--night-muted); }
+.dl-arch { font-size: 11.5px; color: var(--muted); }
 .dl-fact {
   margin-top: 7px;
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: .01em;
-  color: var(--night-muted);
+  color: var(--muted);
 }
 .dl-go {
   margin-top: 9px;
@@ -1693,10 +1690,10 @@ html.is-lb { overflow: hidden; }
   gap: 8px 20px;
   margin: 34px 0 0;
   padding-top: 14px;
-  border-top: 1px solid var(--night-border);
+  border-top: 1px solid var(--border);
   font-family: var(--mono);
   font-size: 9.5px;
-  color: var(--night-muted);
+  color: var(--muted);
 }
 .dl-foot a { color: var(--accent-ink); text-decoration: none; }
 .dl-foot a:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -1915,6 +1912,8 @@ html.is-lb { overflow: hidden; }
   .top-in { transition: none; }
   /* the page becomes a still poster of the same composition */
   .gang .ent,
+  .sec-ent,
+  .dl-ent,
   .ent.is-pop,
   .ent .lid { animation: none; }
   .ent [data-part='eyes'] { transform: none; transition: none; }

@@ -112,7 +112,7 @@ import { sfx } from './sfx.js'
      properties (so the gaze costs nothing per character), and the section's
      grid reads where the pointer is in pixels, so the lit copy of it follows. */
   if (!reduce) {
-    var grid = document.querySelector('.play');
+    var lits = document.querySelectorAll('.lit');
     var px = 0, py = 0, gx = 0, gy = 0, queued = false;
     var flush = function () {
       queued = false;
@@ -120,11 +120,11 @@ import { sfx } from './sfx.js'
       root.style.setProperty('--gy', (py * 2.8).toFixed(2) + 'px');
       root.style.setProperty('--mx', px.toFixed(3));
       root.style.setProperty('--my', py.toFixed(3));
-      if (grid) {
-        /* read the rect here, once a frame at most, never per pointer event */
-        var box = grid.getBoundingClientRect();
-        grid.style.setProperty('--px', (gx - box.left).toFixed(0) + 'px');
-        grid.style.setProperty('--py', (gy - box.top).toFixed(0) + 'px');
+      /* read the rects here, once a frame at most, never per pointer event */
+      for (var i = 0; i < lits.length; i++) {
+        var box = lits[i].getBoundingClientRect();
+        lits[i].style.setProperty('--px', (gx - box.left).toFixed(0) + 'px');
+        lits[i].style.setProperty('--py', (gy - box.top).toFixed(0) + 'px');
       }
     };
     window.addEventListener('pointermove', function (e) {

@@ -74,9 +74,9 @@ const connRail = [...CONNECTORS, ...CONNECTORS]
   </section>
 
   <!-- ── the app, replaying a turn ─────────────────────────────────── -->
-  <section class="play" id="play">
+  <section class="play lit" id="play">
     <!-- the pointer-lit copy of the floor grid; --px/--py come from site.js -->
-    <div class="play-grid" aria-hidden="true"></div>
+    <div class="lit-grid" aria-hidden="true"></div>
     <div class="wrap">
       <div class="sec-h">
         <p class="sec-n">In the app</p>
@@ -506,10 +506,17 @@ never salesy.
   </div>
 
   <!-- ── download ──────────────────────────────────────────────────── -->
-  <section class="download" id="download">
+  <section class="download lit" id="download">
+    <div class="lit-grid" aria-hidden="true"></div>
+    <!-- three of the cast, out in the gutters a wide screen has to spare -->
+    <div class="dl-cast" aria-hidden="true">
+      <EntityMark class="dl-ent" shape="crystal" color="sky" :width="104" />
+      <EntityMark class="dl-ent" shape="cloud" color="lime" :width="76" />
+      <EntityMark class="dl-ent" shape="hex" color="ember" mood="😴" :width="56" />
+    </div>
     <div class="wrap dl-in">
       <div class="dl-copy reveal">
-        <p class="eyebrow on-night"><span class="pip"></span>Download</p>
+        <p class="eyebrow"><span class="pip"></span>Download</p>
         <h2>One download.<br>Then it is yours.</h2>
         <p class="dl-lede">
           Free, AGPL-3.0, no account. Install the CLIs you already use once, and never open
