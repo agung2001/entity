@@ -48,8 +48,8 @@ test('the run row says one of four things, and nothing for a report with no bloc
 
 test('the sentence says what the click writes, and where it stops', async () => {
   const { dispatchSentence, pickWord } = await words
-  const base = { tracker: { project: 'ACME', parentProject: 'DEMO' } }
-  assert.equal(dispatchSentence({ ...base, executor: { type: 'none' } }, 9), 'Creates 1 parent in DEMO + 9 issues in ACME — nothing runs after that.')
+  const base = { tracker: { project: 'ACME' } }
+  assert.equal(dispatchSentence({ ...base, executor: { type: 'none' } }, 9), 'Creates 1 parent in ACME + 9 issues in ACME — nothing runs after that.')
   assert.match(dispatchSentence({ ...base, executor: { type: 'entity', entity: 'writer' } }, 3), /then starts 3 runs on writer, one at a time\.$/)
   assert.match(dispatchSentence({ ...base, executor: { type: 'orca', server: 'build-1', reviewer: 'blake' } }, 1), /1 issue in ACME, then spawns agents on build-1; blake reviews each pull request./)
   assert.equal(dispatchSentence(base, 0), 'Pick at least one item.')
@@ -111,6 +111,39 @@ test('Output offers the third option, and the page draws Dispatch only from the 
   assert.match(dialog, /Write a report with work items/)
   assert.match(view, /runItems\(/, 'the row asks automations.items')
   assert.doesNotMatch(view, /entity-items/, 'the renderer never parses a report')
+  /* Dispatch is its own panel: the four facts that decide where a report's items go
+     are configuration, and Properties is what the turn does. One panel per
+     question, so the split is checked rather than remembered. */
+  assert.match(
+    view,
+    /<section v-if="itemsMode \|\| record\.dispatch" class="panel">[\s\S]*?<span class="t">Dispatch<\/span>/,
+    'Dispatch has its own panel, not rows inside Properties',
+  )
   assert.match(sheet, /useDialogDismiss\(/)
   assert.match(sheet, /Retry failed lines/)
+})
+
+test('a dispatch is two verbs when a person wants them separately (ENTITY-105)', () => {
+  const dialog = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationDispatchDialog.vue'), 'utf8')
+  /* step one: file the issues; step two: start the executor from the receipt */
+  assert.match(dialog, /File issues only/)
+  assert.match(dialog, /through: false/)
+  assert.match(dialog, /through: true/)
+  assert.match(dialog, /Start the agents|Start the runs|Start the executor/)
+})
+test('one tracker project, picked from YouTrack — no parent project field (ENTITY-105)', () => {
+  const sheet = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationDispatchSettings.vue'), 'utf8')
+  assert.match(sheet, /data-project-pick/, 'the project is a picker over the tracker')
+  assert.doesNotMatch(sheet, /id="dispatch-parent"/, 'the parent project field is gone')
+  assert.doesNotMatch(sheet, /parentProject/, 'the sheet never sends a second project key')
+})
+test('the server agent’s fields are pickers, never typed text (ENTITY-112)', () => {
+  const sheet = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationDispatchSettings.vue'), 'utf8')
+  /* Server = the ssh hosts Entity already reads; GitHub repository = `orca repo
+     list` on that host. A typed `owner/name` failed hours later, on the server. */
+  assert.match(sheet, /data-server-pick/, 'the server is a picker over ~/.ssh/config')
+  assert.match(sheet, /data-repo-pick/, 'the GitHub repository is a picker over orca repo list')
+  assert.doesNotMatch(sheet, /id="dispatch-repo"/, 'the repository is not a text field')
+  assert.match(sheet, /automations\.serverRepos|serverRepos\(/, 'the list comes from the main process')
+  assert.match(sheet, /Orca not running/, 'a stopped Orca carries a sign in the Local repository field')
 })

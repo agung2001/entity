@@ -27,7 +27,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import PickMenu from '@/components/PickMenu.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { defaultPick, dispatchGaps, PRIORITIES, PRIORITY_WORDS } from '@/lib/dispatch'
-import { detectDispatch, dispatchReadiness, entityChoices, orcaRepos, updateAutomation } from '@/stores/automations'
+import { detectDispatch, dispatchReadiness, entityChoices, orcaRepos, serverRepos, trackerProjects, updateAutomation } from '@/stores/automations'
+import { fleet, loadFleet } from '@/stores/fleet'
 import { hub } from '@/stores/hub'
 import { github, readLogins, useForEntity } from '@/connectors/github/useGithub'
 
@@ -61,27 +62,143 @@ async function readOrca() {
   pickOrcaRepo()
 }
 const sameRepo = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
+/* The list is Orca's, not the automation's: every git repository registered there
+   is offered, with the GitHub `owner/name` its origin names as the row's note. The
+   one matching the picked GitHub repository is suggested, never used to hide the
+   rest — an automation that names no repository still has checkouts to pick from. */
 const orcaMatches = computed(() => (orca.value?.repos || []).filter((row) => sameRepo(row.slug, form.repo.trim())))
 const orcaOptions = computed(() => [
   { id: '', label: 'None — Entity clones it, no Orca' },
-  ...orcaMatches.value.map((row) => ({ id: row.path, label: row.name, meta: row.path })),
+  ...(orca.value?.repos || [])
+    .slice()
+    .sort((a, b) => String(a.slug || a.name).localeCompare(String(b.slug || b.name)))
+    .map((row) => ({ id: row.path, label: row.name, meta: row.slug ? `${row.slug} · ${row.path}` : row.path })),
   /* a stored path Orca no longer lists stays visible, so it can be seen and changed */
-  ...(form.checkout && !orcaMatches.value.some((row) => row.path === form.checkout) ? [{ id: form.checkout, label: form.checkout, meta: 'not in Orca' }] : []),
+  ...(form.checkout && !(orca.value?.repos || []).some((row) => row.path === form.checkout)
+    ? [{ id: form.checkout, label: form.checkout, meta: 'not in Orca' }]
+    : []),
 ])
 /** The one Orca repository of this GitHub repository, picked when nothing is yet. */
 function pickOrcaRepo() {
   if (!form.checkout && form.executor === 'orca' && orcaMatches.value.length === 1) form.checkout = orcaMatches.value[0].path
 }
+
+/* ── the tracker's projects ─────────────────────────────────────────
+   *Issues go to project* is a picker over the workspace's YouTrack connector, not a
+   typed key: a typo used to surface as a refusal at dispatch, hours after the sheet
+   was saved. The parent issue needs no second project — it is filed in this one and
+   the items are related to it on the first click. */
+const projects = ref({ reading: false, rows: [], error: '' })
+const projectOptions = computed(() => {
+  const rows = projects.value.rows.map((row) => ({ id: row.key, label: row.key, meta: row.name }))
+  const chosen = form.project.trim().toUpperCase()
+  if (chosen && !rows.some((row) => row.id === chosen)) {
+    rows.unshift({ id: chosen, label: chosen, meta: projects.value.error ? 'not read yet' : 'not in this tracker' })
+  }
+  return rows
+})
+async function readProjects() {
+  if (projects.value.reading) return
+  projects.value = { ...projects.value, reading: true, error: '' }
+  try {
+    const rows = await trackerProjects(props.workspace)
+    projects.value = { reading: false, rows: Array.isArray(rows) ? rows : [], error: '' }
+  } catch (problem) {
+    projects.value = { reading: false, rows: [], error: problem?.message || 'YouTrack could not be read.' }
+  }
+}
+
+/* ── the server agent's two pickers (ENTITY-112) ─────────────────────
+   Neither field is typed. **Server** is one of the ssh hosts Entity already
+   reads for the Machines page. **GitHub repository** is `orca repo list` on that
+   host, so the person picks from the repositories the server's board really
+   knows instead of typing `owner/name` that fails hours later. A stopped Orca or
+   an ssh host that does not answer is said with Orca's (or ssh's) own sentence
+   and an *Ask again* — never an empty list that reads as "there are none". */
+const sshHosts = ref(null)
+const serverRead = ref({ reading: false, repos: [], running: false, detail: '', skipped: 0, error: '' })
+
+async function readHosts() {
+  try {
+    await loadFleet()
+    sshHosts.value = [...(fleet.hosts || [])]
+  } catch {
+    sshHosts.value = []
+  }
+}
+
+async function readServerRepos({ ask = false } = {}) {
+  const host = form.server.trim()
+  if (!host) {
+    serverRead.value = { reading: false, repos: [], running: false, detail: '', skipped: 0, error: '' }
+    return
+  }
+  /* the open handler and the server watcher both ask on open; one read answers */
+  if (serverRead.value.reading) return
+  serverRead.value = { ...serverRead.value, reading: true, error: '' }
+  try {
+    const answer = await serverRepos(host, { ask })
+    serverRead.value = {
+      reading: false,
+      repos: answer?.repos || [],
+      running: answer?.running === true,
+      detail: answer?.detail || '',
+      skipped: Number(answer?.skipped) || 0,
+      error: '',
+    }
+  } catch (problem) {
+    serverRead.value = {
+      reading: false,
+      repos: [],
+      running: false,
+      detail: '',
+      skipped: 0,
+      error: problem?.message || 'The server could not be asked.',
+    }
+  }
+  settleRepo()
+}
+
+/**
+ * What the field shows after a read: a repository the picked server does not
+ * have is cleared rather than left in place, and the server's only repository is
+ * picked for itself. A read that failed (`Orca is not running`) never clears a
+ * stored answer: the person's choice survives a host that happens to be asleep.
+ */
+function settleRepo() {
+  const read = serverRead.value
+  if (read.reading || !read.running || !read.repos.length) return
+  if (form.repo.trim() && !read.repos.some((row) => sameRepo(row.slug, form.repo.trim()))) form.repo = ''
+  if (!form.repo.trim() && read.repos.length === 1) form.repo = read.repos[0].slug
+}
+
+const hostOptions = computed(() => {
+  const rows = (sshHosts.value || []).map((host) => ({ id: host.alias, label: host.alias, meta: host.spec }))
+  /* a stored alias no longer in ~/.ssh/config stays visible, so it can be seen */
+  if (form.server.trim() && !rows.some((row) => row.id === form.server.trim())) {
+    rows.push({ id: form.server.trim(), label: form.server.trim(), meta: 'not in ~/.ssh/config' })
+  }
+  return rows
+})
+
+const repoOnServer = computed(() =>
+  serverRead.value.repos.some((row) => sameRepo(row.slug, form.repo.trim())),
+)
+const repoOptions = computed(() => {
+  const rows = serverRead.value.repos.map((row) => ({ id: row.slug, label: row.slug, meta: row.path }))
+  if (form.repo.trim() && !repoOnServer.value) {
+    rows.unshift({ id: form.repo.trim(), label: form.repo.trim(), meta: 'not in Orca on this server' })
+  }
+  return rows
+})
 /* the signals that answered, then the ones that did not, folded into one line —
    five rows of dashes read as five failures when one ✓ is the whole answer */
 const signalsHit = computed(() => (detection.value?.signals || []).filter((signal) => signal.ok))
-const signalsMissed = computed(() => (detection.value?.signals || []).filter((signal) => !signal.ok))
 const detecting = ref(false)
 
 const form = reactive({
   kind: '',
   project: '',
-  parentProject: '',
   executor: 'none',
   entity: '',
   server: '',
@@ -103,7 +220,6 @@ function seed() {
   const stored = props.automation?.dispatch || null
   form.kind = stored?.kind || ''
   form.project = stored?.tracker?.project || ''
-  form.parentProject = stored?.tracker?.parentProject || ''
   form.executor = stored?.executor?.type || 'none'
   form.entity = stored?.executor?.entity || ''
   form.server = stored?.executor?.server || ''
@@ -191,6 +307,17 @@ watch(
   },
 )
 
+/* another server is another registry: its repositories are read again, and a
+   repository the new host does not have is cleared by `settleRepo` */
+watch(
+  () => [form.executor, form.server],
+  ([executor, server], [prevExecutor, prevServer] = []) => {
+    if (!props.open || executor !== 'orca') return
+    if (executor === prevExecutor && String(server || '') === String(prevServer || '')) return
+    readServerRepos()
+  },
+)
+
 watch(
   () => props.open,
   (open) => {
@@ -201,8 +328,13 @@ watch(
     seed()
     detect()
     readLogins().catch(() => {})
+    readHosts()
     readOrca()
-    if (form.executor === 'orca' && form.server) check()
+    readProjects()
+    if (form.executor === 'orca' && form.server) {
+      readServerRepos()
+      check()
+    }
   },
   { immediate: true },
 )
@@ -228,7 +360,7 @@ const togglePick = (priority) => {
 
 const draft = computed(() => ({
   kind: form.kind,
-  tracker: { project: form.project.trim().toUpperCase(), parentProject: form.parentProject.trim().toUpperCase() },
+  tracker: { project: form.project.trim().toUpperCase() },
   executor: {
       type: form.executor,
       entity: form.entity,
@@ -317,12 +449,6 @@ async function save() {
                 <span :title="signal.detail">{{ signal.detail }}</span>
               </li>
               <li v-if="!signalsHit.length"><b>– No signal points to a repository</b><span>nothing below named one</span></li>
-              <li v-if="signalsMissed.length" data-signals-missed>
-                <b>{{ signalsHit.length ? 'Not needed' : 'Looked at' }}</b>
-                <span :title="signalsMissed.map((signal) => `${signal.label}: ${signal.detail}`).join('\n')">
-                  {{ signalsMissed.map((signal) => `${signal.label} — ${signal.detail}`).join(' · ') }}
-                </span>
-              </li>
             </template>
           </ul>
           <span v-if="detection?.suggest" class="hint">
@@ -349,14 +475,24 @@ async function save() {
         </div>
 
         <div class="fld">
-          <label for="dispatch-project">Issues go to project</label>
-          <input id="dispatch-project" v-model="form.project" class="acct-input" type="text" autocomplete="off" maxlength="20" placeholder="ACME" />
-          <span class="hint">One YouTrack issue per item, in this project's key.</span>
-        </div>
-        <div class="fld">
-          <label for="dispatch-parent">Parent goes to project</label>
-          <input id="dispatch-parent" v-model="form.parentProject" class="acct-input" type="text" autocomplete="off" maxlength="20" placeholder="DEMO" />
-          <span class="hint">A new parent per report; every item relates to it. The tracker is this workspace's YouTrack connector.</span>
+          <label>Issues go to project</label>
+          <PickMenu
+            v-model="form.project"
+            class="field-select"
+            head="Issues go to project"
+            :options="projectOptions"
+            :disabled="projects.reading"
+            data-project-pick
+          />
+          <span v-if="projects.reading" class="hint">Reading projects from YouTrack…</span>
+          <span v-else-if="projects.error" class="hint" role="alert">
+            YouTrack could not be read: {{ projects.error }}
+            <button class="btn btn-sm btn-ghost" type="button" @click="readProjects">Ask again</button>
+          </span>
+          <span v-else class="hint">
+            One YouTrack issue per item, in this project. The report's parent issue is created in the same project on the first
+            dispatch, and every sub-issue is related to it — there is nothing else to pick.
+          </span>
         </div>
 
         <div class="fld">
@@ -393,16 +529,61 @@ async function save() {
         </div>
         <template v-if="form.executor === 'orca'">
           <div class="fld">
-            <label for="dispatch-server">Server</label>
-            <input id="dispatch-server" v-model="form.server" class="acct-input" type="text" autocomplete="off" maxlength="80" placeholder="build-1" />
-            <span class="hint">An ssh host from ~/.ssh/config, as on the Machines page. Entity opens its own tunnel to the board there for each call.</span>
+            <label>Server</label>
+            <PickMenu
+              v-model="form.server"
+              class="field-select"
+              head="Server"
+              icons="machine"
+              :options="hostOptions"
+              :disabled="sshHosts !== null && !hostOptions.length"
+              data-server-pick
+            />
+            <span v-if="sshHosts && !hostOptions.length" class="hint" role="alert">
+              No ssh host in {{ fleet.displayPath || '~/.ssh/config' }} — add a Host block there, as the Machines page reads the same file.
+            </span>
+            <span v-else class="hint">
+              An ssh host from {{ fleet.displayPath || '~/.ssh/config' }}, as on the Machines page. Entity opens its own tunnel to the board there for each call.
+            </span>
           </div>
           <div class="fld">
-            <label for="dispatch-repo">GitHub repository</label>
-            <input id="dispatch-repo" v-model="form.repo" class="acct-input" type="text" autocomplete="off" placeholder="owner/name" />
+            <label>GitHub repository</label>
+            <PickMenu
+              v-model="form.repo"
+              class="field-select"
+              head="GitHub repository"
+              :options="repoOptions"
+              :disabled="!form.server.trim() || serverRead.reading"
+              data-repo-pick
+            />
+            <span v-if="!form.server.trim()" class="hint">
+              Pick a server first — the list is the repositories Orca has on that host, read with orca repo list.
+            </span>
+            <span v-else-if="serverRead.reading" class="hint">Reading orca repo list on {{ form.server.trim() }}…</span>
+            <span v-else-if="serverRead.error" class="hint" role="alert">
+              {{ form.server.trim() }} could not be asked: {{ serverRead.error }}
+              <button class="btn btn-sm btn-ghost" type="button" @click="readServerRepos({ ask: true })">Ask again</button>
+            </span>
+            <span v-else-if="!serverRead.running" class="hint" role="alert">
+              Orca on {{ form.server.trim() }} is not running — start it there, then
+              <button class="btn btn-sm btn-ghost" type="button" @click="readServerRepos({ ask: true })">Ask again</button>.
+              {{ serverRead.detail }}
+            </span>
+            <span v-else-if="!serverRead.repos.length" class="hint" role="alert">
+              Orca on {{ form.server.trim() }} has no GitHub repository — add one there, then
+              <button class="btn btn-sm btn-ghost" type="button" @click="readServerRepos({ ask: true })">Ask again</button>.
+            </span>
+            <span v-else class="hint">
+              A repository registered in Orca on {{ form.server.trim() }}; its origin is the owner/name GitHub is asked for.
+              <template v-if="serverRead.skipped">
+                {{ serverRead.skipped }} more there {{ serverRead.skipped === 1 ? 'has' : 'have' }} no GitHub origin and
+                {{ serverRead.skipped === 1 ? 'is' : 'are' }} not offered.
+              </template>
+              <button class="btn btn-sm btn-ghost" type="button" @click="readServerRepos({ ask: true })">Ask again</button>
+            </span>
           </div>
           <div class="fld">
-            <label>Local repository</label>
+            <label>Local repository <span v-if="orca && !orca.running" class="tag" data-st="paused">Orca not running</span></label>
             <PickMenu
               v-model="form.checkout"
               class="field-select"
@@ -416,14 +597,16 @@ async function save() {
               <button class="btn btn-sm btn-ghost" type="button" :disabled="orcaReading" @click="readOrca">{{ orcaReading ? 'Asking…' : 'Ask again' }}</button>.
               The review loop waits for it.
             </span>
-            <span v-else-if="orca && !orcaMatches.length" class="hint" role="alert">
-              No repository in Orca has {{ form.repo.trim() || 'this repository' }} as its origin. Add your checkout in Orca, then
+            <span v-else-if="orca && form.repo.trim() && !orcaMatches.length" class="hint">
+              No checkout in Orca has {{ form.repo.trim() }} as its origin — the list is every repository Orca has, so pick the one
+              you mean, or add your checkout in Orca and
               <button class="btn btn-sm btn-ghost" type="button" :disabled="orcaReading" @click="readOrca">{{ orcaReading ? 'Asking…' : 'Ask again' }}</button>.
             </span>
             <span class="hint">
-              A repository registered in Orca. Each pull request is reviewed in an Orca worktree of it (#N key in the app), with the files
-              below copied in, so you can open it and test by hand; Orca removes it an hour after the pull request is merged or closed.
-              Your branch and uncommitted work are never touched.
+              Every git repository registered in Orca on this machine, with the GitHub name its origin answers to beside it. Each pull
+              request is reviewed in an Orca worktree of the one picked (#N key in the app), with the files below copied in, so you can
+              open it and test by hand; Orca removes it an hour after the pull request is merged or closed. Your branch and uncommitted
+              work are never touched.
             </span>
           </div>
           <div class="fld">

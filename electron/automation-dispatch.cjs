@@ -374,7 +374,6 @@ ${itemSpec(line, entry, record)}`,
           updatedAt: '',
           kind: settings.kind,
           project: settings.tracker.project,
-          parentProject: settings.tracker.parentProject,
           parent: { key: '', title: '', error: '' },
           order: [],
           items: {},
@@ -422,7 +421,7 @@ ${itemSpec(line, entry, record)}`,
         entry.parent.title = `${record.name} — ${date}`
         try {
           entry.parent.key = await client.createIssue({
-            project: settings.tracker.parentProject,
+            project: settings.tracker.project,
             summary: entry.parent.title,
             description: [
               `Work items from the automation “${record.name}”, run ${run.runId}${found.artifact ? ` (report \`${found.artifact}\`)` : ''}.`,
@@ -547,7 +546,6 @@ ${itemSpec(line, entry, record)}`,
       updatedAt: '',
       kind: settings.kind,
       project: settings.tracker.project,
-      parentProject: settings.tracker.parentProject,
       parent: { key: '', title: '', error: '' },
       order: [],
       items: {},
@@ -728,7 +726,17 @@ ${itemSpec(line, entry, record)}`,
     timer.unref?.()
   }
 
-  return { items, detect, readiness, dispatch, dispatches, autoDispatch, onRunEvent, drain }
+  /**
+   * The projects this workspace's token can write to — Properties → Dispatch's
+   * *Issues go to* picker. A read, through the same tracker and client the
+   * dispatch itself uses, so a tracker that refuses is said here in its own
+   * words instead of becoming a typed key that fails at dispatch time.
+   */
+  async function projects({ workspace } = {}) {
+    return createClient({ ...tracker(workspace), fetch: send }).projects()
+  }
+
+  return { items, detect, readiness, dispatch, dispatches, autoDispatch, onRunEvent, drain, projects }
 }
 
 module.exports = { createDispatcher, fingerprintOf, FILE }

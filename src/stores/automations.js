@@ -271,6 +271,20 @@ export const dispatchReadiness = (id, { server, repo, checkout }, workspace = hu
 /** Local repository choices: `{ running, detail, repos: [{ path, name, slug }] }` from Orca. */
 export const orcaRepos = () => call('automations.orcaRepos')
 
+/**
+ * GitHub repository choices for a server agent: Orca's repositories on that ssh
+ * host, `{ running, detail, repos: [{ path, name, slug }], skipped }`, read over
+ * ssh. `ask` skips the half-minute cache (the dialog's *Ask again*).
+ */
+export const serverRepos = (server, { ask = false } = {}) => call('automations.serverRepos', { server, ask })
+
+/**
+ * The tracker's projects for the *Issues go to* picker: `[{ key, name }]`, read
+ * from YouTrack with this workspace's connector. A tracker with no server or no
+ * token refuses with its own sentence, which the sheet prints.
+ */
+export const trackerProjects = (workspace = hub.workspace) => call('automations.trackerProjects', { workspace })
+
 /** The panel: `{ enabled, maxParallel, blocked, reviewer, rows, rounds, error }`. */
 export const reviewLoop = (id, workspace = hub.workspace) => call('automations.reviewLoop', { workspace, automation: id })
 
@@ -286,9 +300,20 @@ export const reviewAct = (id, { repo, number, action }, workspace = hub.workspac
 export const reviewOpen = (id, { repo, number, key, action = 'editor' }, workspace = hub.workspace) =>
   call('automations.reviewOpen', { workspace, automation: id, repo, number, key, action })
 
-/** File the picked items; answers the run's dispatch entry — the receipt. */
-export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
-  call('automations.dispatch', { workspace, automation: id, runId, itemIds })
+/**
+ * File the picked items; `through` decides whether the executor starts in the same
+ * write. `undefined` is the one click that does both, `false` is *File issues only*
+ * (the executor waits for a second click), `true` starts it. A second write files
+ * nothing twice — the main process skips every line `dispatches.json` already has.
+ */
+export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace, { through } = {}) =>
+  call('automations.dispatch', {
+    workspace,
+    automation: id,
+    runId,
+    itemIds,
+    ...(through === undefined ? {} : { through }),
+  })
 
 /** The Dispatches panel; `refresh` reads the issues' State back from YouTrack. */
 export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.workspace) =>

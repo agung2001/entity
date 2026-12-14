@@ -23,8 +23,7 @@ export const defaultPick = (kind) => (kind === 'code' ? ['critical', 'high', 'me
 export function dispatchGaps(dispatch) {
   const gaps = []
   if (!dispatch?.kind) gaps.push('confirm Code or General')
-  if (!dispatch?.tracker?.project) gaps.push('name the tracker project')
-  if (!dispatch?.tracker?.parentProject) gaps.push('name the parent project')
+  if (!dispatch?.tracker?.project) gaps.push('pick the project the issues go to')
   const executor = dispatch?.executor || {}
   if (executor.type === 'entity' && !executor.entity) gaps.push('pick the entity that runs the items')
   if (executor.type === 'orca' && !executor.server) gaps.push('name the server (an ssh host)')
@@ -62,12 +61,16 @@ export function pickWord(pick) {
 
 /**
  * The dialog's one sentence: what the click will write, and where it stops.
- * `Creates 1 parent in DEMO + 9 issues in ACME, then starts 9 runs on writer.`
+ * `Creates 1 parent + 9 issues in ACME, then starts 9 runs on writer.`
+ *
+ * The parent needs no second project: it is filed in the same project as the
+ * issues (the chosen one), because a sub-issue is related to it by key and the
+ * backend creates it on the first click. A person picks one project, not two.
  */
 export function dispatchSentence(dispatch, count, { parentExists = false } = {}) {
   if (!count) return 'Pick at least one item.'
   const tracker = dispatch?.tracker || {}
-  const parent = parentExists ? `Links them to the parent already filed` : `Creates 1 parent in ${tracker.parentProject || '—'}`
+  const parent = parentExists ? 'Links them to the parent already filed' : `Creates 1 parent in ${tracker.project || '—'}`
   const issues = `${plural(count, 'issue')} in ${tracker.project || '—'}`
   const executor = dispatch?.executor || {}
   const then =

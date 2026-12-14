@@ -72,7 +72,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
 | `kpis` | `[]` until Properties → KPI targets adds one, then `[{ key, label, unit, target, direction, setBy, setAt }]` with `direction` `up` or `down` — see [KPI check](#kpi-check). A file without it loads unchanged |
 | `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
-| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project, parentProject }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged |
+| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged, and one written before `parentProject` was dropped still loads: that key is read and ignored |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
@@ -300,7 +300,7 @@ flowchart LR
   I -->|"≥ 1 item"| D["Dispatch N<br/>(run row)"]
   I -->|"0 items"| E["0 items"]
   I -->|"does not parse"| U["unreadable · l.12"]
-  D --> Y["YouTrack: parent in DEMO<br/>+ issues in ACME, relates to"]
+  D --> Y["YouTrack: parent + issues in ACME<br/>sub-issues relate to it"]
   Y --> X{"executor"}
   X -->|"none"| N["issues wait for a person"]
   X -->|"entity"| EN["one run per item,<br/>queued per entity"]
@@ -308,6 +308,13 @@ flowchart LR
 ```
 
 ### When Dispatch appears
+
+On the record's page, Dispatch is **its own panel**, not four rows inside Properties:
+*Properties* is what the turn does — entity, model, machine, Output, trigger — and
+*Dispatch* is where the items a report names go afterwards (kind, tracker, executor,
+auto). One panel per question, so reading what an automation does does not mean walking
+past the tracker it files into; the panel's head says what a click still needs
+(`2 to fill`, `ready to dispatch`), read from the same `dispatchGaps` the write refuses on.
 
 1. **Output says it.** The third option, *Write a report with work items*
    (`output: 'items'`), adds `ITEMS_RULE` to the run's instructions through the same
@@ -343,7 +350,9 @@ string ends the element, as a browser would — the rule asks for `</script>`.
 
 A separate fact from whether Dispatch appears: it only decides where the items go.
 **Properties → Dispatch** reads five signals in the main process
-(`automations.detect`, `electron/automation-detect.cjs`) and prints them as facts:
+(`automations.detect`, `electron/automation-detect.cjs`) and prints **the ones that
+answered** as facts — a signal that found nothing is not printed, because a list of
+dashes reads as a list of failures:
 
 | # | signal | how |
 | --- | --- | --- |
@@ -362,23 +371,38 @@ dispatch uses. A suggestion that differs from the stored answer is said, not app
 ### The settings, and the dialog
 
 Set once in Properties → Dispatch and read back by the dialog as facts with
-*Change in Properties*: kind, **tracker project** (the issues) and **parent project**
-(the parent), executor, and the **default pick** — Critical–Medium for code,
-High–Medium for general. No board, sprint or project key is a constant in the code;
-the keys are the record's.
+*Change in Properties*: kind, **tracker project** (one picker over the workspace's
+YouTrack projects, `automations.trackerProjects` — a key is never typed), executor,
+and the **default pick** — Critical–Medium for code, High–Medium for general. No
+board, sprint or project key is a constant in the code; the project is the record's.
+
+**One project, not two.** The parent issue of a report is filed in the same project
+as the items, by the backend, on the first click: the person picks where the work
+goes and nothing else, and every sub-issue is related to that parent by key. There is
+no *parent project* field and no gap for it — a record written before the change keeps
+the key it stored, and dispatch ignores it.
 
 The **Dispatch dialog** ticks the default pick, lists every item (priority · id ·
 title · kind · location), and says in one sentence what the click writes —
-`Creates 1 parent in DEMO + 9 issues in ACME, then starts 9 runs on writer, one at a
+`Creates 1 parent in ACME + 9 issues in ACME, then starts 9 runs on writer, one at a
 time.` After the click it is the **receipt**: one line per write (`DEMO-1`,
 `ACME-14`, `run on writer · queued`, `job #12`), a failed line names its cause, and
 **Retry failed lines** writes only those.
+
+**Two clicks, if you want them.** With an executor set, the dialog offers *File issues
+only* beside the main verb: the parent and its issues are written, the executor is not
+started, and the receipt says so (*The issues are filed. Nothing runs until you say
+so.*). Come back to the same run — the row still says `Dispatch N` with `N filed` — and
+the receipt's primary verb is *Start the agents* / *Start the runs*: the same write with
+the same ids, so nothing is filed twice and the spawn happens once. This is the manual
+half of *Go through to the executor*: one `through` flag (`false` stops at YouTrack,
+`true` starts), and the click that names no flag does both.
 
 ### What is written
 
 | step | REST call | notes |
 | --- | --- | --- |
-| the parent | `POST /api/issues` in the parent project | `<automation name> — <run date>`; one per report, created once |
+| the parent | `POST /api/issues` in the chosen project | `<automation name> — <run date>`; one per report, created once, never in a second project |
 | each item | `POST /api/issues` in the tracker project | summary = title; description = description + **Acceptance** + location + where it came from |
 | the link | `POST /api/commands` `relates to <parent>` | the shape orca-board reads |
 | the priority | `POST /api/commands` `Priority <value>` | critical → Critical, high → Major, medium → Normal, low/info → Minor. Best-effort: a tracker whose Priority holds other names keeps the issue, and the line says `priority not set` |
@@ -424,7 +448,7 @@ auto-dispatches.
 ### Auto dispatch
 
 **Properties → Dispatch → Dispatch automatically after each run** — drawn disabled
-until kind, tracker project, parent project, executor and default pick are answered,
+until kind, tracker project, executor and default pick are answered,
 with the missing fact named. It is the same write minus the click, heard in the main
 process on the run's exit (`dispatcher.onRunEvent`, fed every runner event beside the
 scheduler), so it follows `Run now`, a catch-up and a clock firing alike:
@@ -492,8 +516,22 @@ PR are skipped.
 **Orca must be running** for a record with a Local repository: `orca status` is asked
 each tick, and while it does not answer the loop waits and the panel says *Orca is not
 running* — Entity never starts it. **Local repository** in Properties → Dispatch is a
-picker over `orca repo list` (`automations.orcaRepos`), filtered to the checkouts
-whose `origin` is the GitHub repository, and picks the only one by itself.
+picker over `orca repo list` (`automations.orcaRepos`) — **every** git repository
+registered in Orca on this machine, with the GitHub `owner/name` its origin names as
+the row's note, because the list is Orca's and not the automation's. The one matching
+the picked GitHub repository is suggested, and picked by itself when it is the only
+match; while Orca does not answer the field carries an *Orca not running* tag and an
+*Ask again*.
+
+**Neither server field is typed.** **Server** is a picker over the same `~/.ssh/config`
+hosts the Machines page lists (`ssh.hosts`) — a host name is never free text, so it
+cannot be read by `ssh` as an option. **GitHub repository** is `orca repo list --json`
+run on that host (`automations.serverRepos`, one `ssh`, `orca status` first), its
+`gitRemoteIdentity.remoteUrl` turned into `owner/name`; the list is sorted, a
+repository with no GitHub origin is counted rather than offered, and a read is cached
+for 30 s with *Ask again* as the way past it. An Orca that is not running **there** is
+the same shape of answer as here — `{ running: false, detail, repos: [] }` with Orca's
+(or ssh's) own sentence — never an empty list that reads as "there are none".
 
 **Cleanup**, as on the Orca board: a PR this loop reviewed that is merged or closed has
 its review worktree removed an hour after it closed — never while it has uncommitted

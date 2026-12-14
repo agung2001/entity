@@ -63,6 +63,21 @@ const fresh = computed(() => picked.value.filter((id) => !filed(id)))
 const sentence = computed(() => dispatchSentence(settings.value, fresh.value.length, { parentExists: Boolean(entry.value?.parent?.key) }))
 const receipt = computed(() => receiptLines(entry.value))
 const when = computed(() => (props.run?.startedAt ? stampOf(props.run.startedAt) : 'this run'))
+/* A manual dispatch is two verbs when somebody else runs the work: file the issues,
+   read them in YouTrack, then start. "through" is the switch, and it is the same one
+   auto dispatch's *Go through to the executor* writes. */
+const executor = computed(() => settings.value?.executor?.type || 'none')
+/* An executor record of any state means the start was already asked for: a failed
+   spawn is the receipt's *Retry failed lines*, not a second Start button. */
+const executorStarted = computed(
+  () => Boolean(entry.value?.executor) || (entry.value?.items || []).some((line) => line?.executor),
+)
+const waitingToStart = computed(
+  () => executor.value !== 'none' && Boolean(entry.value?.parent?.key) && !executorStarted.value,
+)
+const startLabel = computed(() =>
+  executor.value === 'orca' ? 'Start the agents' : executor.value === 'entity' ? 'Start the runs' : 'Start the executor',
+)
 
 useDialogDismiss({
   active: () => props.open,
@@ -91,12 +106,12 @@ function toggle(id) {
   picked.value = picked.value.includes(id) ? picked.value.filter((value) => value !== id) : [...picked.value, id]
 }
 
-async function send(ids) {
+async function send(ids, { through } = {}) {
   if (busy.value || !props.automation || !props.run || !ids.length) return
   busy.value = true
   error.value = ''
   try {
-    entry.value = await dispatchRun(props.automation.id, props.run.id, ids, props.workspace)
+    entry.value = await dispatchRun(props.automation.id, props.run.id, ids, props.workspace, { through })
     mode.value = 'receipt'
     emit('dispatched', entry.value)
   } catch (problem) {
@@ -107,6 +122,10 @@ async function send(ids) {
 }
 
 const submit = () => send(picked.value)
+/* step one on its own: the issues are filed, the executor waits for a second click */
+const fileOnly = () => send(picked.value, { through: false })
+/* step two: the same verb with the same ids, so nothing is filed twice */
+const startExecutor = () => send((entry.value?.items || []).map((line) => line.id), { through: true })
 /* the same verb with the same ids: the main process writes only what is missing */
 const retry = () => send((entry.value?.items || []).map((line) => line.id))
 const glyph = (state) => (state === 'ok' ? '✓' : state === 'failed' ? '✗' : '…')
@@ -150,7 +169,7 @@ const glyph = (state) => (state === 'ok' ? '✓' : state === 'failed' ? '✗' : 
         <template v-else-if="mode === 'pick'">
           <ul class="confirm-list">
             <li><b>Kind</b><span>{{ kindWord(settings) }}</span></li>
-            <li><b>Tracker</b><span>parent in {{ settings.tracker.parentProject }} · issues in {{ settings.tracker.project }} · relates to</span></li>
+            <li><b>Tracker</b><span>issues in {{ settings.tracker.project }} · one parent, related by key</span></li>
             <li><b>Executor</b><span>{{ executorWord(settings) }}</span></li>
             <li><b>Default pick</b><span>{{ pickWord(settings.pick) }}</span></li>
           </ul>
@@ -209,17 +228,37 @@ const glyph = (state) => (state === 'ok' ? '✓' : state === 'failed' ? '✗' : 
         <template v-else-if="mode === 'pick'">
           <span class="why">{{ sentence }}</span>
           <button class="btn" type="button" :disabled="busy" @click="emit('close')">Cancel</button>
+          <button
+            v-if="executor !== 'none'"
+            class="btn"
+            type="button"
+            :disabled="busy || !fresh.length"
+            title="Writes the issues and their links; nothing runs until you start the executor from this run"
+            @click="fileOnly"
+          >
+            File issues only
+          </button>
           <button class="btn btn-primary" type="button" :disabled="busy || !fresh.length" @click="submit">
             {{ busy ? 'Dispatching…' : 'Dispatch' }}
           </button>
         </template>
         <template v-else>
-          <span class="why">{{ receipt.retry ? 'A failed line names its cause.' : 'Every line was written.' }}</span>
+          <span class="why">{{
+            receipt.retry
+              ? 'A failed line names its cause.'
+              : waitingToStart
+                ? 'The issues are filed. Nothing runs until you say so.'
+                : 'Every line was written.'
+          }}</span>
           <button class="btn" type="button" :disabled="busy" @click="mode = 'pick'">Pick more</button>
           <button v-if="receipt.retry" class="btn" type="button" :disabled="busy" @click="retry">
             {{ busy ? 'Retrying…' : 'Retry failed lines' }}
           </button>
-          <button class="btn btn-primary" type="button" :disabled="busy" @click="emit('close')">Done</button>
+          <button v-if="waitingToStart" class="btn" type="button" :disabled="busy" @click="emit('close')">Done</button>
+          <button v-if="waitingToStart" class="btn btn-primary" type="button" :disabled="busy" @click="startExecutor">
+            {{ busy ? 'Starting…' : startLabel }}
+          </button>
+          <button v-else class="btn btn-primary" type="button" :disabled="busy" @click="emit('close')">Done</button>
         </template>
       </footer>
     </div>

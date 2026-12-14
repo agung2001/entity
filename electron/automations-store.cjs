@@ -326,7 +326,6 @@ function dispatchOf(raw) {
     confirmedAt: String(raw.confirmedAt || ''),
     tracker: {
       project: projectKeyOf(raw.tracker?.project),
-      parentProject: projectKeyOf(raw.tracker?.parentProject),
     },
     executor: {
       type,
@@ -358,8 +357,7 @@ function dispatchOf(raw) {
 function dispatchGaps(dispatch) {
   const gaps = []
   if (!dispatch?.kind) gaps.push('confirm Code or General')
-  if (!dispatch?.tracker?.project) gaps.push('name the tracker project')
-  if (!dispatch?.tracker?.parentProject) gaps.push('name the parent project')
+  if (!dispatch?.tracker?.project) gaps.push('pick the project the issues go to')
   const executor = dispatch?.executor || {}
   if (executor.type === 'entity' && !executor.entity) gaps.push('pick the entity that runs the items')
   if (executor.type === 'orca' && !executor.server) gaps.push('name the server (an ssh host)')

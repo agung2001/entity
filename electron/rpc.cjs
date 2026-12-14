@@ -724,6 +724,14 @@ function createRpc({
     /* Local repository choices: the repositories registered in Orca, and whether it
        runs — review worktrees are Orca worktrees of the one picked (ENTITY-112). */
     'automations.orcaRepos': () => require('./review-orca.cjs').createOrcaCli().projects(),
+    /* The tracker's projects, for the *Issues go to* picker: read from YouTrack
+       through the dispatcher's own client, never typed (ENTITY-105). */
+    'automations.trackerProjects': (args = {}) => dispatcher.projects({ workspace: args.workspace }),
+    /* GitHub repository choices for a server agent: Orca's repositories on the
+       picked host, read over ssh — the field is a picker, never a typed
+       `owner/name` (ENTITY-112). `ask: true` is the dialog's *Ask again*. */
+    'automations.serverRepos': (args = {}) =>
+      require('./review-orca.cjs').remoteProjects({ server: args.server, ask: args.ask === true }),
     'automations.reviewLoopSet': automationCall('automations.reviewLoopSet', (args) => reviewLoop.set(args)),
     'automations.reviewAct': automationCall('automations.reviewAct', (args) => reviewLoop.act(args)),
     /* Open a PR's review worktree in VS Code, to test the same head by hand

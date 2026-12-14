@@ -566,6 +566,15 @@ const autoWord = computed(() => {
   }
   return `after each run · up to ${auto.cap} items · ${auto.through ? 'through to the executor' : 'YouTrack only'}`
 })
+/* The Dispatch panel's head: what a click still needs, read from the same
+   `dispatchGaps` the store refuses on — a head that says *ready* about a sheet
+   with a gap in it would be the panel disagreeing with the write. */
+const dispatchFact = computed(() => {
+  if (!itemsMode.value) return 'no work items written'
+  if (!dispatchSettings.value?.kind) return 'not confirmed yet'
+  const gaps = dispatchGapsNow.value.length
+  return gaps ? `${gaps} to fill` : 'ready to dispatch'
+})
 
 const openDispatch = (run) => {
   dispatching.value = run
@@ -1115,55 +1124,6 @@ onMounted(() => {
                       </button>
                     </dd>
                   </div>
-                  <!-- Dispatch's four facts, each opening the one sheet that sets them. -->
-                  <template v-if="itemsMode || record.dispatch">
-                    <div class="prop">
-                      <dt>Dispatch</dt>
-                      <dd>
-                        <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
-                          {{ kindWord(dispatchSettings) }}
-                          <span class="prop-sub">
-                            {{
-                              dispatchSettings?.confirmedBy
-                                ? `confirmed by ${dispatchSettings.confirmedBy}`
-                                : dispatchSettings?.kind
-                                  ? 'confirmed'
-                                  : 'read the signals and confirm Code or General'
-                            }}
-                          </span>
-                        </button>
-                      </dd>
-                    </div>
-                    <div class="prop">
-                      <dt>Tracker</dt>
-                      <dd class="mono">
-                        <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
-                          {{
-                            dispatchSettings?.tracker?.project
-                              ? `issues in ${dispatchSettings.tracker.project} · parent in ${dispatchSettings.tracker.parentProject || '—'}`
-                              : 'not set'
-                          }}
-                        </button>
-                      </dd>
-                    </div>
-                    <div class="prop">
-                      <dt>Executor</dt>
-                      <dd>
-                        <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
-                          {{ executorWord(dispatchSettings) }}
-                          <span class="prop-sub">default pick {{ pickWord(dispatchSettings?.pick) }}</span>
-                        </button>
-                      </dd>
-                    </div>
-                    <div class="prop">
-                      <dt>Auto dispatch</dt>
-                      <dd>
-                        <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
-                          {{ autoWord }}
-                        </button>
-                      </dd>
-                    </div>
-                  </template>
                   <!-- The trigger's two facts live here now: the clock row said them
                        twice, and a second panel is a second thing to keep in step. -->
                   <div class="prop">
@@ -1212,6 +1172,69 @@ onMounted(() => {
                   :events="record.trigger?.events || []"
                   :workspace="workspace"
                 />
+              </div>
+            </section>
+
+            <!-- Dispatch is its own panel, not four rows in Properties (ENTITY-105).
+                 Nothing here is a fact about the turn: Output says a report carries
+                 work items, and these four say where those items go afterwards.
+                 Reading what an automation *does* no longer means walking past the
+                 tracker it files into. -->
+            <section v-if="itemsMode || record.dispatch" class="panel">
+              <div class="panel-h">
+                <span class="t">Dispatch</span>
+                <span class="sm">{{ dispatchFact }}</span>
+              </div>
+              <div class="panel-b">
+                <dl class="props">
+                  <!-- four facts, each opening the one sheet that sets them -->
+                  <div class="prop">
+                    <dt>Kind</dt>
+                    <dd>
+                      <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
+                        {{ kindWord(dispatchSettings) }}
+                        <span class="prop-sub">
+                          {{
+                            dispatchSettings?.confirmedBy
+                              ? `confirmed by ${dispatchSettings.confirmedBy}`
+                              : dispatchSettings?.kind
+                                ? 'confirmed'
+                                : 'read the signals and confirm Code or General'
+                          }}
+                        </span>
+                      </button>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Tracker</dt>
+                    <dd class="mono">
+                      <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
+                        {{
+                          dispatchSettings?.tracker?.project
+                            ? `issues in ${dispatchSettings.tracker.project}`
+                            : 'not set'
+                        }}
+                      </button>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Executor</dt>
+                    <dd>
+                      <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
+                        {{ executorWord(dispatchSettings) }}
+                        <span class="prop-sub">default pick {{ pickWord(dispatchSettings?.pick) }}</span>
+                      </button>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Auto dispatch</dt>
+                    <dd>
+                      <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
+                        {{ autoWord }}
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
               </div>
             </section>
 
