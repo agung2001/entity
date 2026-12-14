@@ -1,13 +1,34 @@
 <script setup>
 import EntityMark from '../components/EntityMark.vue'
+import { SHAPES } from '../../src/lib/markSvg.js'
+
+/* The crew band walks every silhouette the app ships, twice, so the loop has
+   no seam; neighbours take different colours, the same shape keeps its own. */
+const CREW_COLORS = ['sun', 'ember', 'lime', 'mint', 'sky', 'orchid']
+const row = SHAPES.map((shape, i) => ({
+  shape: shape.id,
+  color: CREW_COLORS[i % CREW_COLORS.length],
+  delay: `${((i % 6) * 0.42).toFixed(2)}s`,
+}))
+const crew = [...row, ...row]
 </script>
 
 <template>
   <!-- ── hero ──────────────────────────────────────────────────────── -->
   <section class="hero" id="top">
     <div class="wrap hero-in">
+      <!-- seven of the thirty silhouettes the app ships, one per assistant -->
+      <div class="gang" aria-hidden="true">
+        <div class="slot" style="--x:-212px;--y:16px;--r:-11deg;--d:0s;--z:1"><EntityMark shape="blob" color="mint" mood="😄" :width="88" /></div>
+        <div class="slot" style="--x:-146px;--y:-44px;--r:8deg;--d:.5s;--z:0"><EntityMark shape="crystal" color="sky" :width="70" /></div>
+        <div class="slot" style="--x:-74px;--y:26px;--r:-5deg;--d:1.1s;--z:2"><EntityMark shape="hex" color="orchid" mood="😎" :width="96" /></div>
+        <div class="slot" style="--x:6px;--y:-30px;--r:4deg;--d:.2s;--z:3"><EntityMark shape="squircle" color="sun" mood="🤩" :width="124" /></div>
+        <div class="slot" style="--x:84px;--y:20px;--r:-8deg;--d:.8s;--z:2"><EntityMark shape="cloud" color="lime" :width="82" /></div>
+        <div class="slot" style="--x:148px;--y:-46px;--r:11deg;--d:1.4s;--z:0"><EntityMark shape="flower" color="ember" mood="😴" :width="66" /></div>
+        <div class="slot" style="--x:214px;--y:14px;--r:-12deg;--d:.35s;--z:1"><EntityMark shape="house" color="orchid" :width="78" /></div>
+      </div>
+
       <p class="eyebrow"><span class="pip"></span>Local-first agent workspace</p>
-      <div class="hero-crown"><EntityMark /></div>
       <h1>One calm place for everything you ask AI to do.</h1>
       <p class="lede">
         An assistant is a Markdown file. A workspace is a folder. A conversation is a
@@ -28,6 +49,7 @@ import EntityMark from '../components/EntityMark.vue'
         <li>No account needed</li>
       </ul>
       <figure class="hero-shot">
+        <span class="perch" aria-hidden="true"><EntityMark shape="gem" color="ember" mood="😄" :width="54" /></span>
         <div class="frame">
           <div class="frame-bar">
             <span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -40,6 +62,14 @@ import EntityMark from '../components/EntityMark.vue'
         <figcaption class="shot-note">A studio workspace: six assistants, the year's spend, the days each one worked.</figcaption>
       </figure>
     </div>
+  </section>
+
+  <!-- ── the crew: every silhouette the app ships, walking ─────────── -->
+  <section class="crew" aria-label="Every silhouette the app ships">
+    <div class="crew-track" aria-hidden="true">
+      <EntityMark v-for="(c, i) in crew" :key="i" :shape="c.shape" :color="c.color" :width="44" :style="`--d:${c.delay}`" />
+    </div>
+    <p class="crew-note">Thirty silhouettes · six colours · any mood — one per assistant, stored with the workspace</p>
   </section>
 
   <!-- ── harness strip ─────────────────────────────────────────────── -->

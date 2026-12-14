@@ -1,24 +1,36 @@
 <script setup>
-import { svgFor } from '../../src/lib/markSvg.js'
+import { castSvg } from '../../src/lib/markSvg.js'
 
-/* The app's own drawing (src/lib/markSvg.js), with the three parts the hero's
-   CSS animates marked. The outer <svg> is the page's, so the poster can size
-   and label it; every rect inside comes from the shared drawing and is never
-   retyped here. */
-const mark = svgFor('squircle')
-  .replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')
-  .replace('<g class="bd">', '<g class="bd" data-part="body">')
-  .replace(/<g class="ey">/g, '<g class="ey" data-part="eye">')
-  .replace(/<rect class="lid/g, '<rect data-part="lid" class="lid')
+/* The app's six colours, mirrored because `entityMark.js` reaches for
+   `document` and cannot come to the site; the id is the caller's, the hex is
+   this component's business. */
+const COLORS = {
+  sun: '#f8b956',
+  ember: '#ec8b55',
+  lime: '#cfe36f',
+  mint: '#8adfc6',
+  sky: '#8db6ed',
+  orchid: '#d59aeb',
+}
+
+const props = defineProps({
+  shape: { type: String, default: 'squircle' },
+  color: { type: String, default: 'sun' },
+  mood: { type: String, default: '' },
+  width: { type: Number, default: 72 },
+})
+
+const hex = COLORS[props.color] || COLORS.sun
+const art = castSvg(props.shape, hex)
+
+/* blink phase per character, so a gang does not blink as one: 0.4–1.9 s */
+const phase = [...(props.shape + props.color)].reduce((n, ch) => n + ch.charCodeAt(0), 0)
+const style = { '--s': `${props.width}px`, '--bd': `${(((phase % 16) / 10) + 0.4).toFixed(2)}s` }
 </script>
 
 <template>
-  <svg
-    class="hero-char"
-    viewBox="-20 -20 44 44"
-    shape-rendering="crispEdges"
-    role="img"
-    aria-label="entity — the app's voxel character"
-    v-html="mark"
-  />
+  <span class="ent" :style="style">
+    <span class="ent-art" v-html="art"></span>
+    <span v-if="mood" class="mood">{{ mood }}</span>
+  </span>
 </template>

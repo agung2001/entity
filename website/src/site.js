@@ -105,6 +105,49 @@
     });
   });
 
+  /* ── the cast: eyes follow the pointer, a click hops and throws sparks ── */
+  /* One listener for the page: every character reads the same two custom
+     properties, so the gaze costs nothing per character. */
+  if (!reduce) {
+    window.addEventListener('pointermove', function (e) {
+      var x = Math.max(-1.6, Math.min(1.6, (e.clientX / innerWidth - 0.5) * 3.6));
+      var y = Math.max(-1.2, Math.min(1.2, (e.clientY / innerHeight - 0.5) * 2.8));
+      root.style.setProperty('--gx', x.toFixed(2) + 'px');
+      root.style.setProperty('--gy', y.toFixed(2) + 'px');
+    }, { passive: true });
+  }
+
+  /* Seven pixel sparks in the app's six colours, thrown from where it was hit. */
+  var SPARKS = ['#f8b956', '#ec8b55', '#cfe36f', '#8adfc6', '#8db6ed', '#d59aeb'];
+
+  function drop(el) { el.remove(); }
+
+  function sparkAt(x, y) {
+    for (var i = 0, el; i < 7; i++) {
+      el = document.createElement('i');
+      el.className = 'spark';
+      el.style.background = SPARKS[i % SPARKS.length];
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.setProperty('--sx', (Math.random() * 120 - 60).toFixed(0) + 'px');
+      el.style.setProperty('--sy', (Math.random() * -110 - 20).toFixed(0) + 'px');
+      document.body.append(el);
+      setTimeout(drop, 620, el);
+    }
+  }
+
+  document.addEventListener('click', function (e) {
+    var target = e.target.closest('.ent, .perch');
+    if (!target) return;
+    target.classList.remove('is-pop');
+    void target.offsetWidth;
+    target.classList.add('is-pop');
+    setTimeout(function () { target.classList.remove('is-pop'); }, 460);
+    if (reduce) return;
+    var box = target.getBoundingClientRect();
+    sparkAt(box.left + box.width / 2, box.top + box.height * 0.42);
+  });
+
   /* ── reveal on enter ──────────────────────────────────────────────── */
   var revealables = document.querySelectorAll('.reveal');
   if (reduce || !('IntersectionObserver' in window)) {

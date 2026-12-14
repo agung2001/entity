@@ -339,3 +339,85 @@ export function svgFor(shapeId) {
   svgCache.set(shape.id, svg)
   return svg
 }
+
+/* ── the cast ──────────────────────────────────────────────────────────────
+   The website's characters: the same mask, extruded four bands deep in flat
+   shades and lit in three tones, so the block reads solid — the Minecraft
+   read, in vector. Two eyes with the app's 1 × 1 glint and a lid CSS owns.
+   The app's own mark (svgFor above) keeps its shallower extrusion and is not
+   touched by any of this. */
+
+/* One hex in, its five tones out: a negative t moves the colour toward black,
+   a positive t toward white — the family the app derives from `--mk`. */
+const tone = (hex, t) => {
+  const to = t < 0 ? 0 : 255
+  return (
+    '#' +
+    [1, 3, 5]
+      .map((i) => {
+        const v = parseInt(hex.slice(i, i + 2), 16)
+        return Math.round(v + (to - v) * Math.abs(t))
+          .toString(16)
+          .padStart(2, '0')
+      })
+      .join('')
+  )
+}
+
+/* only the cells of one tone, so the lit face can be drawn as three flat
+   shades from the same cell() that already decides them */
+const toneMask = (mask, k) =>
+  mask.map((row, r) =>
+    [...row].map((ch, c) => (ch === '1' && cell(mask, r, c) === k ? '1' : '0')).join('')
+  )
+
+const faceOf = (mask, hex) => {
+  const hi = tone(hex, 0.34)
+  return (
+    `<g fill="${hi}">${runs(toneMask(mask, 'hi'), 0, 'hi')}</g>` +
+    `<g fill="${hex}">${runs(toneMask(mask, 'fc'), 0, 'fc')}</g>` +
+    `<g fill="${tone(hex, -0.16)}">${runs(toneMask(mask, 'sh'), 0, 'sh')}</g>`
+  )
+}
+
+/* the app's two 2 × 2 eyes, a 1 × 1 glint each, and a solid lid for the blink */
+const eyesOfCast = (hex, lid) =>
+  '<g data-part="eyes">' +
+  EYES.map(([col, row]) => {
+    const x = O + col * U
+    const y = O + row * U
+    const w = U * 2
+    return (
+      `<rect x="${x}" y="${y}" width="${w}" height="${w}" fill="#151006"/>` +
+      `<rect x="${x}" y="${y}" width="${U}" height="${U}" fill="${tone(hex, 0.34)}"/>` +
+      (lid ? `<rect class="lid" x="${x}" y="${y}" width="${w}" height="${w}" fill="${hex}"/>` : '')
+    )
+  }).join('') +
+  '</g>'
+
+/* the deep mark: four bands, far to near, then the lit face and the eyes */
+export function castSvg(shapeId, colorHex) {
+  const mask = shapeById(shapeId).mask
+  const band = (d, t) => `<g fill="${tone(colorHex, -t)}">${runs(mask, d, 'dx')}</g>`
+  return (
+    '<svg viewBox="-19 -19 54 54" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+    band(15, 0.66) +
+    band(11, 0.5) +
+    band(7, 0.34) +
+    band(4, 0.18) +
+    faceOf(mask, colorHex) +
+    eyesOfCast(colorHex, true) +
+    '</svg>'
+  )
+}
+
+/* the flat face alone, for the 30 shape buttons: no depth band, no lid */
+export function previewSvg(shapeId, colorHex) {
+  const mask = shapeById(shapeId).mask
+  return (
+    '<svg viewBox="-19 -19 38 38" shape-rendering="crispEdges" aria-hidden="true" focusable="false">' +
+    faceOf(mask, colorHex) +
+    eyesOfCast(colorHex, false) +
+    '</svg>'
+  )
+}

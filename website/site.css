@@ -15,7 +15,7 @@
   /* ── the site's own scale ─────────────────────────────────────────── */
   --wrap: 1240px;
   --gut: 28px;
-  --t-display: clamp(38px, 4.9vw, 64px);
+  --t-display: clamp(38px, 4.8vw, 68px);
   --t-h2: clamp(26px, 2.7vw, 37px);
   --t-h3: clamp(17px, 1.5vw, 20px);
   --t-lede: clamp(17px, 1.3vw, 19.5px);
@@ -232,23 +232,38 @@ code, pre, kbd { font-family: var(--mono); }
 .hero {
   position: relative;
   overflow: clip;
+  /* clears the floating bar: 14px inset + 52px pill + the air below it */
+  padding: 120px 0 0;
 }
-/* the stage's light: one soft amber bloom behind the character, static */
+/* the room's light: one warm pool under the gang, and a pixel grid on the floor */
 .hero::before {
   content: "";
   position: absolute;
   inset: -60px 0 auto;
-  height: 820px;
-  background: radial-gradient(46% 44% at 50% 24%, var(--accent-soft), transparent 74%);
-  opacity: 1;
+  height: 760px;
   pointer-events: none;
+  background:
+    radial-gradient(46% 52% at 50% 26%, color-mix(in oklab, var(--accent-soft) 88%, transparent), transparent 72%),
+    radial-gradient(30% 34% at 84% 6%, color-mix(in oklab, var(--accent-soft) 46%, transparent), transparent 70%);
 }
-:root[data-theme='dark'] .hero::before { opacity: .5; }
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .5;
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(60% 44% at 50% 22%, #000, transparent 76%);
+  mask-image: radial-gradient(60% 44% at 50% 22%, #000, transparent 76%);
+}
 
-/* clears the floating bar: 14px inset + 52px pill + the air below it */
 .hero-in {
   position: relative;
-  padding: 104px var(--gut) 0;
+  z-index: 1;
+  padding-bottom: 84px;
   text-align: center;
 }
 
@@ -257,9 +272,13 @@ code, pre, kbd { font-family: var(--mono); }
   align-items: center;
   gap: 9px;
   margin: 0 0 18px;
+  padding: 6px 13px 6px 11px;
+  border: 1px solid color-mix(in oklab, var(--border-strong) 72%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--bg);
   font-family: var(--mono);
   font-size: var(--t-micro);
-  letter-spacing: .14em;
+  letter-spacing: .13em;
   text-transform: uppercase;
   color: var(--ink-2);
 }
@@ -271,17 +290,6 @@ code, pre, kbd { font-family: var(--mono); }
   flex: none;
 }
 
-/* The hero's kicker is a pill laid on the glow; the download band's
-   `.eyebrow.on-night` keeps the plain kicker it has always had. */
-.hero .eyebrow {
-  margin: 0 0 20px;
-  padding: 6px 13px 6px 11px;
-  border: 1px solid color-mix(in oklab, var(--border-strong) 72%, transparent);
-  border-radius: var(--r-pill);
-  background: var(--bg);
-  letter-spacing: .13em;
-}
-
 h1 {
   margin: 0 0 20px;
   font-size: var(--t-display);
@@ -291,12 +299,10 @@ h1 {
   text-wrap: balance;
 }
 .hero h1 {
-  max-width: 19ch;
-  margin: 0 auto 20px;
-  font-size: clamp(35px, 5.5vw, 74px);
-  line-height: 1.01;
+  margin-inline: auto;
+  max-width: 17ch;
+  line-height: 1.02;
   letter-spacing: -.033em;
-  text-wrap: balance;
 }
 
 .lede {
@@ -315,7 +321,7 @@ h1 {
   background: var(--surface);
   color: var(--ink);
 }
-.hero .lede { max-width: 62ch; margin: 0 auto; text-wrap: pretty; }
+.hero .lede { max-width: 58ch; margin-inline: auto; }
 
 .cta-row {
   display: flex;
@@ -323,103 +329,34 @@ h1 {
   gap: 10px;
   margin-top: 28px;
 }
-.hero .cta-row { justify-content: center; }
+.hero .cta-row { justify-content: center; margin-top: 26px; }
 
-/* the character: the app's own drawing, sized here, moved by CSS */
-.hero-crown { width: clamp(124px, 13.6vw, 178px); margin: 0 auto 20px; }
-.hero-char {
-  display: block;
-  width: 100%;
-  height: auto;
-  filter: drop-shadow(0 16px 18px color-mix(in oklab, var(--accent-ink) 26%, transparent));
-  animation: hero-hop 1.4s cubic-bezier(.34, .06, .4, .98) .9s 1 normal both;
-}
-/* a drawing, not UI: the app's own palette, literal hex by design, so the
-   character reads identically in both themes */
-.hero-char .hi { fill: #f8d77e; }
-.hero-char .fc { fill: #f0b52e; }
-.hero-char .sh { fill: #c48a20; }
-.hero-char .dx1 { fill: #a1711d; }
-.hero-char .dx2 { fill: #644311; }
-.hero-char .eye { fill: #151006; }
-.hero-char .glint { fill: #f8d77e; }
-.hero-char .lid { fill: #f0b52e; }
-
-/* Breathe on the body, blink on the lids, hop on the root — never two on one
-   element: the scales would multiply and the landing would look elastic. */
-.hero-char [data-part='body'] {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: hero-breathe 4s ease-in-out infinite;
-}
-.hero-char [data-part='lid'] {
-  opacity: 0;
-  animation: hero-blink 2.9s step-end infinite;
-}
-/* The hover replay needs its own name: re-declaring a finished `both`
-   animation does not restart it, so the character would hop once and never
-   again. */
-@media (prefers-reduced-motion: no-preference) {
-  .hero:has(.btn-accent:hover) .hero-char {
-    animation: hero-hop-again 1.4s cubic-bezier(.34, .06, .4, .98) 0s 1 normal both;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-char,
-  .hero-char [data-part='body'],
-  .hero-char [data-part='lid'] { animation: none; }
-}
-
-@keyframes hero-breathe {
-  0%, 100% { transform: scale(1.008, .992); }
-  50% { transform: scale(.992, 1.008); }
-}
-@keyframes hero-blink {
-  0%, 86% { opacity: 0; }
-  87%, 92% { opacity: 1; }
-  93%, 100% { opacity: 0; }
-}
-@keyframes hero-hop {
-  0% { transform: translateY(0) scale(1, 1); }
-  12% { transform: translateY(0) scale(.94, 1.06); }
-  34% { transform: translateY(-13%) scale(1.03, .98); }
-  54% { transform: translateY(-14%) scale(1.01, .99); }
-  68% { transform: translateY(0) scale(.94, 1.05); }
-  82% { transform: translateY(-3%) scale(1.02, .98); }
-  100% { transform: translateY(0) scale(1, 1); }
-}
-@keyframes hero-hop-again {
-  0% { transform: translateY(0) scale(1, 1); }
-  12% { transform: translateY(0) scale(.94, 1.06); }
-  34% { transform: translateY(-13%) scale(1.03, .98); }
-  54% { transform: translateY(-14%) scale(1.01, .99); }
-  68% { transform: translateY(0) scale(.94, 1.05); }
-  82% { transform: translateY(-3%) scale(1.02, .98); }
-  100% { transform: translateY(0) scale(1, 1); }
-}
-
-/* the same four facts as one mono line, so the fold fits the window's edge */
+/* the four facts, one mono line beside the pixel they belong to */
 .hero-facts {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0 26px;
-  max-width: 760px;
-  margin: 38px auto 0;
-  padding: 13px 0 0;
-  border-top: 1px solid var(--border);
+  gap: 8px 26px;
+  margin: 26px 0 0;
+  padding: 0;
   list-style: none;
   font-family: var(--mono);
   font-size: var(--t-micro);
-  letter-spacing: .1em;
+  letter-spacing: .09em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.hero-facts li { display: flex; align-items: center; gap: 8px; }
-.hero-facts li + li::before { content: "·"; color: var(--border-strong); }
+.hero-facts li { display: inline-flex; align-items: center; gap: 7px; }
+.hero-facts li:first-child::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--accent);
+}
 
 /* ── the screenshot frame (a window, not a card) ─────────────────────── */
-.hero-shot { max-width: 1120px; margin: 46px auto 0; }
+.hero-shot { position: relative; max-width: 1120px; margin: 54px auto 0; }
 .shot { margin: 0; }
 .frame {
   border: 1px solid var(--border);
@@ -459,9 +396,107 @@ h1 {
   color: var(--muted);
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   the cast. One drawing, the app's own: a 9 × 9 silhouette from
+   src/lib/markSvg.js, extruded in flat shades (the Minecraft read), two eyes
+   with a glint, an optional mood badge. Shape and colour are the app's own
+   thirty silhouettes and six colours.
+   ══════════════════════════════════════════════════════════════════════ */
+.ent { position: relative; display: block; line-height: 0; width: var(--s, 72px); transform-origin: 50% 100%; }
+.ent-art { display: block; }
+.ent svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ent .mood {
+  position: absolute;
+  right: -4%;
+  bottom: 2%;
+  width: 34%;
+  height: 34%;
+  display: grid;
+  place-items: center;
+  border-radius: 26%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 6px rgb(20 18 12 / 12%);
+  font-size: calc(var(--s, 56px) * .16);
+  line-height: 1;
+}
+/* the blink: a solid pixel that steps on and off, never a fade */
+.ent .lid { animation: ent-blink 5.2s step-end infinite; animation-delay: var(--bd, .4s); }
+/* the gaze: the eyes shift at most 1.6 px toward the pointer */
+.ent [data-part='eyes'] { transform: translate(var(--gx, 0px), var(--gy, 0px)); transition: transform .18s ease-out; }
+@keyframes ent-blink {
+  0%, 86% { opacity: 0; }
+  87%, 92% { opacity: 1; }
+  93%, 100% { opacity: 0; }
+}
+
+/* the gang in the hero: seven of them, each on its own bob */
+.gang { position: relative; height: 190px; margin: 0 auto 8px; max-width: 760px; }
+.gang .slot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: var(--z, 1);
+  transform: translate(calc(-50% + var(--x, 0px) * var(--k, 1)), calc(-50% + var(--y, 0px) * var(--k, 1))) rotate(var(--r, 0deg));
+}
+.gang .ent { width: var(--s, 76px); animation: bob 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.gang .ent:hover { animation-play-state: paused; }
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(var(--amp, -7px)); }
+}
+
+/* a click: a hop and a squash, then back to whatever it was doing */
+.ent.is-pop { animation: pop .44s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes pop {
+  0% { transform: scale(1, 1); }
+  35% { transform: scale(1.1, .9); }
+  70% { transform: scale(.96, 1.04); }
+  100% { transform: scale(1, 1); }
+}
+
+/* sparks: seven pixels of the app's own colours, thrown from the character */
+.spark { position: fixed; width: 6px; height: 6px; border-radius: 1px; pointer-events: none; z-index: 60; animation: spark .6s ease-out forwards; }
+@keyframes spark {
+  from { opacity: 1; transform: translate(0, 0) scale(1); }
+  to { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(.4); }
+}
+
+/* a small character standing upright on a tilted object */
+.perch { position: absolute; z-index: 3; transform: rotateY(calc(-1 * var(--ry, 0deg))) rotateX(calc(-1 * var(--rx, 0deg))); }
+/* the hero's perch stands on the window's top-left corner */
+.hero-shot .perch { left: 16px; top: -12px; }
+
+/* the crew: all thirty silhouettes, twice, walking right to left */
+.crew {
+  position: relative;
+  overflow: clip;
+  padding: 26px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.crew-track { display: flex; gap: 34px; width: max-content; animation: walk 46s linear infinite; }
+.crew:hover .crew-track { animation-play-state: paused; }
+.crew-track .ent { width: 44px; animation: bob 2.8s ease-in-out infinite; animation-delay: var(--d, 0s); }
+@keyframes walk {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.crew-note {
+  position: relative;
+  text-align: center;
+  margin: 0;
+  padding-top: 18px;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 /* ── harness strip ───────────────────────────────────────────────────── */
 .strip {
-  margin-top: 48px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -1033,7 +1068,11 @@ h1 {
   row-gap: 0;
   align-items: start;
 }
-.eyebrow.on-night { color: var(--accent-ink); }
+.eyebrow.on-night {
+  background: transparent;
+  border-color: var(--night-border);
+  color: var(--night-ink-2);
+}
 .download h2 {
   margin: 0 0 16px;
   font-size: clamp(30px, 3.6vw, 46px);
@@ -1323,6 +1362,14 @@ h1 {
   .reveal { opacity: 1; transform: none; transition: none; }
   .btn:hover, .card:hover, .dl-card:hover { transform: none; }
   .top-in { transition: none; }
+  /* the page becomes a still poster of the same composition */
+  .gang .ent,
+  .crew-track .ent,
+  .crew-track,
+  .ent.is-pop,
+  .ent .lid { animation: none; }
+  .ent [data-part='eyes'] { transform: none; transition: none; }
+  .spark { display: none; }
 }
 
 /* ══ responsive ═══════════════════════════════════════════════════════ */
@@ -1387,11 +1434,10 @@ h1 {
 }
 
 @media (max-width: 760px) {
-  .hero-in { padding-top: 96px; }
-  .hero h1 { max-width: 15ch; }
-  .hero-facts { gap: 2px 16px; margin-top: 30px; }
-  .hero-facts li + li::before { content: none; }
-  .hero-shot { margin: 34px auto 0; }
+  .hero { padding-top: 92px; }
+  .gang { height: 172px; max-width: 100%; --k: .33; }
+  .gang .ent { width: calc(var(--s, 76px) * .6); }
+  .hero-facts { font-size: 9.5px; gap: 6px 16px; }
 }
 
 @media (max-width: 720px) {
