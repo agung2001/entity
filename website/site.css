@@ -231,28 +231,25 @@ code, pre, kbd { font-family: var(--mono); }
 /* ── hero ────────────────────────────────────────────────────────────── */
 .hero {
   position: relative;
-  /* clears the floating bar: 14px inset + 52px pill + the air below it */
-  padding: 140px 0 64px;
   overflow: clip;
 }
+/* the stage's light: one soft amber bloom behind the character, static */
 .hero::before {
   content: "";
   position: absolute;
-  inset: -140px 0 auto auto;
-  width: min(980px, 78vw);
-  height: 640px;
-  background: radial-gradient(58% 58% at 62% 42%, var(--accent-soft), transparent 72%);
-  opacity: .85;
+  inset: -60px 0 auto;
+  height: 820px;
+  background: radial-gradient(46% 44% at 50% 24%, var(--accent-soft), transparent 74%);
+  opacity: 1;
   pointer-events: none;
 }
-:root[data-theme='dark'] .hero::before { opacity: .42; }
+:root[data-theme='dark'] .hero::before { opacity: .5; }
 
+/* clears the floating bar: 14px inset + 52px pill + the air below it */
 .hero-in {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.18fr);
-  gap: clamp(32px, 5vw, 68px);
-  align-items: center;
+  padding: 104px var(--gut) 0;
+  text-align: center;
 }
 
 .eyebrow {
@@ -274,12 +271,31 @@ code, pre, kbd { font-family: var(--mono); }
   flex: none;
 }
 
+/* The hero's kicker is a pill laid on the glow; the download band's
+   `.eyebrow.on-night` keeps the plain kicker it has always had. */
+.hero .eyebrow {
+  margin: 0 0 20px;
+  padding: 6px 13px 6px 11px;
+  border: 1px solid color-mix(in oklab, var(--border-strong) 72%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  letter-spacing: .13em;
+}
+
 h1 {
   margin: 0 0 20px;
   font-size: var(--t-display);
   font-weight: 600;
   line-height: 1.03;
   letter-spacing: -.028em;
+  text-wrap: balance;
+}
+.hero h1 {
+  max-width: 19ch;
+  margin: 0 auto 20px;
+  font-size: clamp(35px, 5.5vw, 74px);
+  line-height: 1.01;
+  letter-spacing: -.033em;
   text-wrap: balance;
 }
 
@@ -299,6 +315,7 @@ h1 {
   background: var(--surface);
   color: var(--ink);
 }
+.hero .lede { max-width: 62ch; margin: 0 auto; text-wrap: pretty; }
 
 .cta-row {
   display: flex;
@@ -306,34 +323,103 @@ h1 {
   gap: 10px;
   margin-top: 28px;
 }
+.hero .cta-row { justify-content: center; }
 
-.facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 20px;
-  margin: 34px 0 0;
-  max-width: 480px;
+/* the character: the app's own drawing, sized here, moved by CSS */
+.hero-crown { width: clamp(124px, 13.6vw, 178px); margin: 0 auto 20px; }
+.hero-char {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 16px 18px color-mix(in oklab, var(--accent-ink) 26%, transparent));
+  animation: hero-hop 1.4s cubic-bezier(.34, .06, .4, .98) .9s 1 normal both;
 }
-.facts > div {
-  padding: 11px 0 12px;
+/* a drawing, not UI: the app's own palette, literal hex by design, so the
+   character reads identically in both themes */
+.hero-char .hi { fill: #f8d77e; }
+.hero-char .fc { fill: #f0b52e; }
+.hero-char .sh { fill: #c48a20; }
+.hero-char .dx1 { fill: #a1711d; }
+.hero-char .dx2 { fill: #644311; }
+.hero-char .eye { fill: #151006; }
+.hero-char .glint { fill: #f8d77e; }
+.hero-char .lid { fill: #f0b52e; }
+
+/* Breathe on the body, blink on the lids, hop on the root — never two on one
+   element: the scales would multiply and the landing would look elastic. */
+.hero-char [data-part='body'] {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: hero-breathe 4s ease-in-out infinite;
+}
+.hero-char [data-part='lid'] {
+  opacity: 0;
+  animation: hero-blink 2.9s step-end infinite;
+}
+/* The hover replay needs its own name: re-declaring a finished `both`
+   animation does not restart it, so the character would hop once and never
+   again. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero:has(.btn-accent:hover) .hero-char {
+    animation: hero-hop-again 1.4s cubic-bezier(.34, .06, .4, .98) 0s 1 normal both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-char,
+  .hero-char [data-part='body'],
+  .hero-char [data-part='lid'] { animation: none; }
+}
+
+@keyframes hero-breathe {
+  0%, 100% { transform: scale(1.008, .992); }
+  50% { transform: scale(.992, 1.008); }
+}
+@keyframes hero-blink {
+  0%, 86% { opacity: 0; }
+  87%, 92% { opacity: 1; }
+  93%, 100% { opacity: 0; }
+}
+@keyframes hero-hop {
+  0% { transform: translateY(0) scale(1, 1); }
+  12% { transform: translateY(0) scale(.94, 1.06); }
+  34% { transform: translateY(-13%) scale(1.03, .98); }
+  54% { transform: translateY(-14%) scale(1.01, .99); }
+  68% { transform: translateY(0) scale(.94, 1.05); }
+  82% { transform: translateY(-3%) scale(1.02, .98); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes hero-hop-again {
+  0% { transform: translateY(0) scale(1, 1); }
+  12% { transform: translateY(0) scale(.94, 1.06); }
+  34% { transform: translateY(-13%) scale(1.03, .98); }
+  54% { transform: translateY(-14%) scale(1.01, .99); }
+  68% { transform: translateY(0) scale(.94, 1.05); }
+  82% { transform: translateY(-3%) scale(1.02, .98); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+/* the same four facts as one mono line, so the fold fits the window's edge */
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 26px;
+  max-width: 760px;
+  margin: 38px auto 0;
+  padding: 13px 0 0;
   border-top: 1px solid var(--border);
-}
-.facts dt {
+  list-style: none;
   font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: .11em;
+  font-size: var(--t-micro);
+  letter-spacing: .1em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.facts dd {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink);
-}
+.hero-facts li { display: flex; align-items: center; gap: 8px; }
+.hero-facts li + li::before { content: "·"; color: var(--border-strong); }
 
 /* ── the screenshot frame (a window, not a card) ─────────────────────── */
-.hero-shot { margin: 0; }
+.hero-shot { max-width: 1120px; margin: 46px auto 0; }
 .shot { margin: 0; }
 .frame {
   border: 1px solid var(--border);
@@ -1242,9 +1328,6 @@ h1 {
 /* ══ responsive ═══════════════════════════════════════════════════════ */
 
 @media (max-width: 1180px) {
-  .hero-in { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .hero { padding-top: 76px; }
-  .hero-shot { max-width: 760px; }
   .split-media { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .split-media .stack { order: -1; }
   .doc { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -1303,12 +1386,18 @@ h1 {
   .strip-in { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
 
+@media (max-width: 760px) {
+  .hero-in { padding-top: 96px; }
+  .hero h1 { max-width: 15ch; }
+  .hero-facts { gap: 2px 16px; margin-top: 30px; }
+  .hero-facts li + li::before { content: none; }
+  .hero-shot { margin: 34px auto 0; }
+}
+
 @media (max-width: 720px) {
   :root { --gut: 20px; --t-body: 14.5px; }
   .posts a { grid-template-columns: minmax(0, 1fr); }
   .posts span { grid-column: 1; }
-  .hero { padding: 52px 0 44px; }
-  .facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .split { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .pair { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .sec { padding: 56px 0; }
@@ -1337,8 +1426,4 @@ h1 {
   .harness li { font-size: 11.5px; padding: 0 8px; }
   .fits li { grid-template-columns: minmax(0, 1fr); }
   .fit-m { grid-column: 1; grid-row: 3; text-align: left; }
-}
-
-@media (max-width: 366px) {
-  .facts { grid-template-columns: minmax(0, 1fr); }
 }
