@@ -6,6 +6,14 @@ release
 .DS_Store
 .vite
 
+# The site's prerender bundle: rebuilt by `npm run website:build`.
+website/.ssr
+
+# Site content and generated media. The build reads them and neither is tracked; a
+# deploy points `POSTS_DIR` / `WEBSITE_MEDIA_DIR` at a host directory instead.
+/posts
+website-media
+
 # Local server secrets; keep .env.example tracked
 .env
 .env*

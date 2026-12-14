@@ -1,8 +1,10 @@
+# `website/` is deliberately *not* listed: the site image builds from this same
+# context (`website/Dockerfile`) and needs the tree. The app image copies named
+# paths only, so the site still stays out of the app image.
 node_modules
 dist
 dist-electron
 release
-website
 .git
 .gitignore
 .github

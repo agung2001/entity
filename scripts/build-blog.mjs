@@ -1,0 +1,426 @@
+#!/usr/bin/env node
+/**
+ * Build the marketing site: the client bundle, then one prerendered document per
+ * post, the paginated blog index, the feed and the sitemap. `npm run
+ * website:build` runs this.
+ *
+ *   $POSTS_DIR/<slug>.md  →  $SITE_OUT/blog/<slug>.html
+ *                         →  $SITE_OUT/blog/index.html (+ /blog/page/<n>/)
+ *                         →  $SITE_OUT/rss.xml, $SITE_OUT/sitemap.xml
+ *
+ * Both paths are environment variables, because content does not live in this
+ * repository: `POSTS_DIR` defaults to `website/posts` for local work and points
+ * at a host directory in a deploy. `/` is the client build's own page and is left
+ * alone. Every generated page is the same `SiteLayout` the home page mounts, so a
+ * visitor gets a real document with its own head and no client render of content.
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { marked } from 'marked'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const SITE = path.join(ROOT, 'website')
+
+/* Content can live outside the checkout (it usually does); so can the output.
+   Both are resolved against the repo root so a relative value works anywhere. */
+const POSTS = path.resolve(ROOT, process.env.POSTS_DIR || path.join('website', 'posts'))
+const DIST = path.resolve(ROOT, process.env.SITE_OUT || path.join('website', 'dist'))
+const OUTSIDE_ROOT = DIST !== path.join(SITE, 'dist')
+
+/* One page of the index. The build is cheap (measured ~0.07 ms per post), but a
+   single page listing thousands of rows is a megabyte of HTML and a slow paint. */
+const PAGE_SIZE = 20
+
+/* The feed is a "what's new" list; the sitemap is the complete one. */
+const RSS_LIMIT = 50
+
+/* A deploy sets WEBSITE_URL; the default is a reserved example domain, because a
+   feed that points at a site nobody owns is worse than one that points at nothing. */
+const SITE_URL = process.env.WEBSITE_URL || 'https://entity.example.com'
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/* ── posts ───────────────────────────────────────────────────────────── */
+
+/* ponytail: frontmatter is a `key: value` block, not YAML — swap in a parser
+   when a post needs lists, quoted values or a second shape of date. */
+function readPost(slug, source, origin) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(source)
+  if (!block) throw new Error(`${origin}: no frontmatter block`)
+
+  const meta = {}
+  for (const line of block[1].split('\n')) {
+    const at = line.indexOf(':')
+    if (at > 0) meta[line.slice(0, at).trim()] = line.slice(at + 1).trim()
+  }
+  for (const key of ['title', 'description', 'date']) {
+    if (!meta[key]) throw new Error(`${origin}: frontmatter needs "${key}"`)
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) {
+    throw new Error(`${origin}: date must be YYYY-MM-DD`)
+  }
+
+  /* The page renders the title itself, so drop the one the Markdown repeats. */
+  const html = marked
+    .parse(source.slice(block[0].length), { async: false })
+    .replace(/^\s*<h1[^>]*>[\s\S]*?<\/h1>\s*/, '')
+
+  /* `category` is one label; `tags` is a comma list on one line — the parser has no
+     list shape yet (see the ponytail above). Both are optional: a post without
+     them is still a post, it is just not filed anywhere. */
+  const category = meta.category ? makeTerm(meta.category) : null
+  const tags = []
+  for (const part of (meta.tags || '').split(',')) {
+    const label = part.trim()
+    const tag = label ? makeTerm(label) : null
+    if (tag && !tags.some((existing) => existing.slug === tag.slug)) tags.push(tag)
+  }
+
+  return { slug, ...meta, category, tags, label: formatDate(meta.date), html }
+}
+
+/* A term's URL segment. Accents fold, punctuation becomes a dash, and an empty
+   result falls back to the label so two odd labels cannot both become "". */
+function termSlug(label) {
+  const folded = label
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return folded || label.toLowerCase().replace(/\s+/g, '-')
+}
+
+const makeTerm = (label) => ({ label, slug: termSlug(label) })
+
+/* Categories and tags are derived from the posts: no config, no index file, and a
+   label exists only while some post carries it. Two labels that slug the same way
+   merge, which is the honest reading of "MCP servers" and "mcp-servers". */
+function buildTaxonomy(posts) {
+  const collect = (entries) => {
+    const map = new Map()
+    for (const { term, post } of entries) {
+      const entry = map.get(term.slug) || { ...term, posts: [] }
+      entry.posts.push(post)
+      map.set(term.slug, entry)
+    }
+    return [...map.values()].map((entry) => ({ ...entry, count: entry.posts.length }))
+  }
+
+  return {
+    categories: collect(
+      posts.filter((post) => post.category).map((post) => ({ term: post.category, post })),
+    ),
+    tags: collect(posts.flatMap((post) => post.tags.map((term) => ({ term, post })))),
+  }
+}
+
+function formatDate(iso) {
+  const [year, month, day] = iso.split('-').map(Number)
+  return `${day} ${MONTHS[month - 1]} ${year}`
+}
+
+/* RFC 822, from the post's own date — never from the clock, so two builds of the
+   same tree write the same bytes. */
+const rfc822 = (iso) => new Date(`${iso}T00:00:00Z`).toUTCString()
+
+function readPosts() {
+  let files
+  try {
+    files = readdirSync(POSTS)
+  } catch {
+    /* No content is a real state for a fresh local checkout, but a directory that
+       was explicitly configured and is not there is a broken deploy: rendering it
+       would publish an empty blog over a live one. */
+    if (process.env.POSTS_DIR) throw new Error(`[website] POSTS_DIR does not exist: ${POSTS}`)
+    console.warn(`[website] no posts directory at ${POSTS} — building an empty blog`)
+    return []
+  }
+
+  return files
+    .filter((file) => file.endsWith('.md'))
+    .map((file) =>
+      readPost(file.slice(0, -3), readFileSync(path.join(POSTS, file), 'utf8'), path.join(POSTS, file)),
+    )
+    /* The slug breaks ties: two posts on one date must not swap places between
+       machines, or the build stops being reproducible. */
+    .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug))
+}
+
+/* ── documents ───────────────────────────────────────────────────────── */
+
+const esc = (value) =>
+  String(value).replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+
+function document({
+  title,
+  description,
+  url,
+  body,
+  css,
+  script,
+  ogType = 'website',
+  published,
+  section,
+  articleTags = [],
+}) {
+  /* The head keeps one blank line where a block may be absent, so every build of
+     the same input writes the same bytes. */
+  const publishedAt = published
+    ? `<meta property="article:published_time" content="${esc(published)}">\n`
+    : ''
+  const taxonomy = [
+    section ? `<meta property="article:section" content="${esc(section)}">` : '',
+    ...articleTags.map((tag) => `<meta property="article:tag" content="${esc(tag)}">`),
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return `<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8b956">
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="canonical" href="${esc(url)}">
+<link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">
+<meta property="og:type" content="${ogType}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(url)}">
+${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
+${css}
+</head>
+<body>
+<div id="app">${body}</div>
+${script}
+</body>
+</html>
+`
+}
+
+function rss(posts) {
+  const items = posts
+    .map((post) => {
+      const terms = [post.category?.label, ...post.tags.map((tag) => tag.label)].filter(Boolean)
+      const categories = terms.map((label) => `      <category>${esc(label)}</category>\n`).join('')
+      return `    <item>
+      <title>${esc(post.title)}</title>
+      <link>${SITE_URL}/blog/${post.slug}.html</link>
+      <guid>${SITE_URL}/blog/${post.slug}.html</guid>
+      <pubDate>${rfc822(post.date)}</pubDate>
+      <description>${esc(post.description)}</description>
+${categories}    </item>`
+    })
+    .join('\n')
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>entity — blog</title>
+    <link>${SITE_URL}/blog/</link>
+    <description>Notes from building a local workspace for AI agents.</description>
+    <language>en</language>
+    <atom:link href="${SITE_URL}/rss.xml" rel="self" type="application/rss+xml"/>
+${posts.length ? `    <lastBuildDate>${rfc822(posts[0].date)}</lastBuildDate>\n` : ''}${items}
+  </channel>
+</rss>
+`
+}
+
+function sitemap(entries) {
+  const lines = entries.map((entry) => {
+    const lastmod = entry.lastmod ? `<lastmod>${esc(entry.lastmod)}</lastmod>` : ''
+    return `  <url><loc>${esc(SITE_URL + entry.pathname)}</loc>${lastmod}</url>`
+  })
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${lines.join('\n')}
+</urlset>
+`
+}
+
+/* ── build ───────────────────────────────────────────────────────────── */
+
+const runVite = (...args) =>
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', ...args], {
+    cwd: ROOT,
+    stdio: 'inherit',
+  })
+
+const posts = readPosts()
+const taxonomy = buildTaxonomy(posts)
+
+/* `--outDir` only when it is not the config's own: outside the project root Vite
+   also has to be told to empty it. */
+const outArgs = OUTSIDE_ROOT ? ['--outDir', DIST, '--emptyOutDir'] : []
+
+runVite('website/vite.config.js', ...outArgs)
+runVite('website/vite.config.ssr.js')
+
+const { renderHome, renderPostList, renderNotFound, renderPost } = await import(
+  pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
+)
+
+/* `/` is a client entry, so its head, its hashed tags and its og tags are the ones
+   Vite wrote — only the empty `#app` is replaced, with the markup the same layout
+   renders here. `main.js` then hydrates it, so the copy, the headings and the
+   screenshots are in the HTML a `curl` gets, not painted after a bundle runs. */
+const indexFile = path.join(DIST, 'index.html')
+const emptyApp = '<div id="app"></div>'
+const indexShell = readFileSync(indexFile, 'utf8')
+if (!indexShell.includes(emptyApp)) {
+  throw new Error(`[website] ${indexFile} no longer has an empty #app to prerender into`)
+}
+const homeMarkup = await renderHome()
+writeFileSync(
+  indexFile,
+  indexShell.replace(emptyApp, () => `<div id="app">${homeMarkup}</div>`),
+)
+
+/* The task-1 client build names the files. The home entry carries the one
+   stylesheet both page kinds draw from; the `blog` entry is the behaviour script
+   for the prerendered pages. */
+const manifest = JSON.parse(readFileSync(path.join(DIST, '.vite', 'manifest.json'), 'utf8'))
+const home = manifest['index.html']
+const behaviour = Object.values(manifest).find((entry) => String(entry.src).endsWith('src/blog.js'))
+if (!home || !behaviour) {
+  throw new Error('[website] the client build did not emit the home page and `src/blog.js`')
+}
+
+const css = (home.css || [])
+  .map((file) => `<link rel="stylesheet" crossorigin href="/${file}">`)
+  .join('\n')
+const script = `<script type="module" crossorigin src="/${behaviour.file}"></script>`
+
+/* Every page the build writes, in the order a sitemap should list them. */
+const entries = [{ pathname: '/' }]
+
+/* One list page family: `/blog/` or a hub, then `/…/page/N/`. They all render the
+   same component and the same document shape, so an index page, a category hub and
+   a tag hub cannot drift apart. */
+async function writeList({
+  basePath,
+  eyebrow,
+  title,
+  lede,
+  posts: items,
+  lastmod,
+  categories = [],
+  tags = [],
+}) {
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  for (let page = 1; page <= pages; page += 1) {
+    const pathname = page === 1 ? basePath : `${basePath}page/${page}/`
+    const file = path.join(DIST, pathname, 'index.html')
+    mkdirSync(path.dirname(file), { recursive: true })
+
+    writeFileSync(
+      file,
+      document({
+        title: page === 1 ? `${title} — entity` : `${title} — page ${page} — entity`,
+        description: lede,
+        url: `${SITE_URL}${pathname}`,
+        body: await renderPostList({
+          posts: items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+          page,
+          pages,
+          eyebrow,
+          title,
+          lede,
+          basePath,
+          categories,
+          tags,
+        }),
+        css,
+        script,
+      }),
+    )
+    entries.push({ pathname, lastmod })
+  }
+}
+
+const terms = (list) => list.map(({ label, slug, count }) => ({ label, slug, count }))
+
+await writeList({
+  basePath: '/blog/',
+  eyebrow: 'Writing',
+  title: 'Blog',
+  lede: 'Notes from building a local workspace for AI agents.',
+  posts,
+  lastmod: posts[0]?.date,
+  categories: terms(taxonomy.categories),
+  tags: terms(taxonomy.tags),
+})
+
+/* A hub per category and per tag: a real page with its own title, description and
+   canonical, because a search result should land on "everything about X" and not
+   on the whole archive. */
+const hubs = [
+  ...taxonomy.categories.map((hub) => ({ ...hub, segment: 'category', kind: 'Category' })),
+  ...taxonomy.tags.map((hub) => ({ ...hub, segment: 'tag', kind: 'Tag' })),
+]
+for (const hub of hubs) {
+  await writeList({
+    basePath: `/blog/${hub.segment}/${hub.slug}/`,
+    eyebrow: hub.kind,
+    title: hub.kind === 'Tag' ? `#${hub.label}` : hub.label,
+    lede:
+      hub.kind === 'Tag'
+        ? `Every post tagged ${hub.label}.`
+        : `Every post filed under ${hub.label}.`,
+    posts: hub.posts,
+    lastmod: hub.posts[0]?.date,
+  })
+}
+
+for (const post of posts) {
+  writeFileSync(
+    path.join(DIST, 'blog', `${post.slug}.html`),
+    document({
+      title: `${post.title} — entity`,
+      description: post.description,
+      url: `${SITE_URL}/blog/${post.slug}.html`,
+      ogType: 'article',
+      published: post.date,
+      section: post.category?.label,
+      articleTags: post.tags.map((tag) => tag.label),
+      body: await renderPost(post),
+      css,
+      script,
+    }),
+  )
+  entries.push({ pathname: `/blog/${post.slug}.html`, lastmod: post.date })
+}
+
+writeFileSync(path.join(DIST, 'rss.xml'), rss(posts.slice(0, RSS_LIMIT)))
+writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap(entries))
+
+/* A miss is a page too: `/blog/nope` gets this with a 404 status, from the
+   static server and from the image's nginx. */
+writeFileSync(
+  path.join(DIST, '404.html'),
+  document({
+    title: 'Page not found — entity',
+    description: 'This page is not here.',
+    url: `${SITE_URL}/404.html`,
+    body: await renderNotFound(),
+    css,
+    script,
+  }),
+)
+
+console.log(
+  `[website] ${posts.length} post(s), ${taxonomy.categories.length} category hub(s), ${taxonomy.tags.length} tag hub(s), /blog/, /404.html, /rss.xml and /sitemap.xml written`,
+)

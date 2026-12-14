@@ -4,25 +4,41 @@ The marketing site for Entity, designed in the app's own language. This document
 spec: what each section decides, the tokens and scale it draws from, how it behaves on a
 narrow screen, and what is still an open question.
 
-Open `index.html` in a browser. Everything is one static page — no build, no framework,
-no network calls except the docs/GitHub links, which are placeholders.
+The site is a Vite multi-page app: every page is a document of its own, prerendered at
+build time — `/` from `pages/Home.vue`, the blog from Markdown — and hydrated in the
+browser. No router, no client-side render of content, no network calls except the
+docs/GitHub links.
 
 ```
 website/
-  index.html            the page
-  site.css              tokens (copied from the app) + the site's own scale
-  site.js               theme, sticky bar, section spy, copy button, reveal
-  assets/
-    geist.woff2         the app's typeface (inlined into site.css as base64 — see below)
-    mark.svg            the app's mark
-    harness/*.svg       the eight CLIs the app runs
-    shots/*.webp        1440×1000 screenshots taken from the app (docs/assets)
+  index.html             the `/` entry: document head, #app, /src/main.js
+  layouts/SiteLayout.vue skip link, Header, <main>, Footer — the one shell
+  components/            Header.vue, Footer.vue
+  pages/                 Home.vue (this page), Blog.vue, Post.vue, NotFound.vue
+  src/main.js            mounts Home in the layout for `/`
+  src/site.js            theme, sticky bar, section spy, copy button, reveal
+  src/blog.js            those behaviours for the prerendered blog pages
+  src/ssr.js             prerender entry: renders the layout to a string
+  posts/<slug>.md        one post: frontmatter + Markdown (`POSTS_DIR`)
+  site.css               the site's own scale, on the app's imported tokens
+  public/assets/         mark.svg, harness/*.svg, shots/*.webp — copied as-is
+  vite.config.js         client build: `/` and src/blog.js
+  vite.config.ssr.js     prerender build: src/ssr.js → .ssr/ssr.js
+  Dockerfile             the site image: build, then nginx
+  nginx.conf             the image's one mapping: 404 → /404.html
 ```
 
-**Serving.** `npm run website` serves this folder at http://localhost:5185/ (`-- --port`,
-`-- --lan`), but the page still works when opened straight from disk: the font is inlined
-as a base64 `data:` URL because a browser refuses to fetch a font over `file://` (the page
-would silently fall back to `system-ui` and lose its typography).
+**Serving.** `npm run website:build` renders into `website/dist/` — `/`, `/blog/` and its
+pages, `/404.html`, `/rss.xml`, `/sitemap.xml` — and `npm run website` serves that
+folder at http://localhost:5185/ (`-- --port`, `-- --lan`). Content is deliberately not
+in this repository: `POSTS_DIR` points at the posts (default `website/posts`) and
+`SITE_OUT` at the output (default `website/dist`), so a deploy renders a host directory
+into a host directory. A path the folder does not have gets `404.html` with a 404
+status, from that server and from the image's nginx. A page no longer opens straight
+from disk: the stylesheet is bundled and the typeface is the app's own `.woff2`, which
+is the price of one token source. `npm run website:publish` runs the same build in the
+site's `build` stage and writes it where nginx is already serving it — the site image is
+nginx and a config, never a rebuild per post. See `docs/deploy.md`.
 
 ---
 
@@ -66,9 +82,12 @@ place by stating something the app actually does.
 
 ## 3. Tokens
 
-Every colour, radius, font and semantic value is copied from `src/styles/tokens.css`.
-Nothing on the page introduces a new colour. If the app's token changes, this file changes
-with it.
+Every colour, radius, font and semantic value comes from `src/styles/tokens.css`, which
+`site.css` imports: one source, so a change in the app reaches the page with no copy to
+keep in step. `src/styles/shell.css` — the app's `#app`, `.main-scroll` and `.view`
+layout — is deliberately not imported, because this page is a document that scrolls
+itself, not a window with a scroll column inside it. Nothing on the page introduces a
+new colour.
 
 | token | light | dark |
 | --- | --- | --- |
@@ -116,7 +135,11 @@ with `.11–.16em` of tracking.
 ## 4. Grid
 
 - Page: `max-width: 1240px`, `28px` inline gutters → `20px` under 720px.
-- Top bar: `62px`, full-width, blurred `--bg` at 86%, hairline appears after 8px of scroll.
+- Top bar: a floating glass pill — fixed `14px` from the top, `1240px` wide at most, `52px`
+  tall, translucent `--bg` over a `16px` blur with one hairline ring; after 8px of scroll
+  the glass densifies, the shadow lifts and the pill narrows to 98.5%. It sits above the
+  document, so every page carries its own top offset (`140px` on the hero, `120px` on the
+  blog and the 404).
 - Body: `208px | 904px` with a `72px` gap. The left column is a sticky index — the page's
   spine, and the only navigation besides the top bar.
 - Sections: `78px` of vertical padding, a hairline above each one, `scroll-margin-top`
@@ -209,13 +232,63 @@ Legal). The bottom line is mono: `© 2026 entity` / `no account · no dashboard 
 
 ---
 
-## 6. Motion
+## 6. Blog
+
+A post is a Markdown file: `website/posts/<slug>.md`, a frontmatter block, then the body.
+`title`, `description` and `date` are required; `category` (one label) and `tags` (a
+comma list, because the parser has no list shape) are optional.
+
+```
+---
+title: Migrating from Multica
+description: one sentence — the meta description and the row's subtitle
+date: 2026-12-14
+category: Migration
+tags: multica, migration, workspaces
+---
+```
+
+`npm run website:build` renders it: `scripts/build-blog.mjs` parses that block, runs the
+body through `marked`, drops the one `# ` heading the page repeats itself, and prerenders
+`/blog/<slug>.html` through the same `SiteLayout` the home page mounts. Each post gets its
+own `<title>`, description, canonical and `og:*`/Twitter tags (`og:type` `article`, plus
+`article:published_time`, `article:section` and one `article:tag` per tag); `/blog/` is
+the index, newest first, and `/rss.xml` the feed. Absolute URLs come from `WEBSITE_URL`
+and default to a reserved example domain.
+
+**Categories and tags are pages, not just metadata.** Every label a post carries becomes a
+hub — `/blog/category/<slug>/`, `/blog/tag/<slug>/` — with its own title, description and
+canonical, because a search result should land on "everything about X" rather than on the
+whole archive. The index lists both, with the count each one holds, so every hub is one
+click from the front of the blog; a post carries its own as chips under the lede. Labels
+slug the same way (`MCP servers` and `mcp-servers` are one hub) and exist only while a
+post carries them — there is no taxonomy file to keep in step.
+
+The body is the one place on the site that is read rather than skimmed: a 68ch measure,
+heading rhythm, and code, table and quote styling, all drawn from the app's tokens. Dates
+are mono, like every other fact here.
+
+The index is paginated at twenty rows — `/blog/`, then `/blog/page/2/` — because one
+page listing thousands of posts is a megabyte of HTML and a slow paint; a busy hub
+paginates the same way under its own path. The feed keeps the newest fifty and carries
+each post's labels as `<category>`; `sitemap.xml` lists every page, every hub and every
+post, with the newest date in each as its `lastmod`. Generated images are not in the
+build at all: they live in `MEDIA_DIR`
+and are served at `/blog/media/…` with a one-year immutable cache, named by content hash
+so a URL never changes its bytes.
+
+A new *page* is a new folder with an `index.html` — the entry list is a glob of every
+`.html` under `website/`. The blog needs no config change at all: drop in a file, build.
+
+---
+
+## 7. Motion
 
 Four behaviours, all of them small enough to be invisible when they fail:
 
 | where | what |
 | --- | --- |
-| Top bar | hairline + shadow fade in after 8px of scroll |
+| Top bar | the glass densifies, the shadow lifts and the pill narrows to 98.5% after 8px of scroll |
 | Sections | `.reveal` rises 10px and fades in once, 500ms, `cubic-bezier(.22,.61,.36,1)` |
 | Rail | the current section's link turns `--ink` with a 2px `--accent` left rule |
 | Copy | the code panel's Copy button reads `Copied` for 1.6s |
@@ -225,7 +298,7 @@ everything immediately. No parallax, no scroll-jacking, no cursor effects.
 
 ---
 
-## 7. Narrow screens
+## 8. Narrow screens
 
 | breakpoint | what changes |
 | --- | --- |
@@ -240,7 +313,7 @@ No hamburger, because everything it would hold is already in the chip strip or t
 
 ---
 
-## 8. Accessibility
+## 9. Accessibility
 
 - Heading order is `h1` → `h2` per section → `h3` per card/fact. No skipped levels.
 - The rail and footer are `<nav>` with labels; the ledger uses `role="table"` with
@@ -256,7 +329,7 @@ No hamburger, because everything it would hold is already in the chip strip or t
 
 ---
 
-## 9. Imagery rules
+## 10. Imagery rules
 
 All product imagery is a real 1440×1000 screenshot from `docs/assets` — no redrawn UI, no
 fake data. That has three consequences worth keeping:
@@ -272,10 +345,12 @@ host, token or path appears in the page's own markup.
 
 ---
 
-## 10. Still open
+## 11. Still open
 
-- **Real links.** Docs, GitHub, changelog, licence and the four download URLs are `#`.
-  The release facts (`4.2.1`, sizes) are illustrative and marked as such on the page.
+- **Real links.** Docs, changelog, licence and security link into the repository,
+  `Migrating from Multica` links to its own post, and the four download cards point at the
+  releases page. The release facts (`4.2.1`, sizes) are still illustrative and marked as
+  such on the page.
 - **Screenshots for later features.** `Automations`, `News`, `Goals`, `MCP` and the command
   palette have no current 1440×1000 shot; the palette card was replaced by Activity for
   this reason. Five more shots would fill the sixth card honestly.

@@ -33,7 +33,8 @@ case "${1:-}" in
     git clean -fd -e .env
     ;;
   build)
-    docker compose build
+    # Both images: the app, and the site's own nginx image behind the profile.
+    docker compose --profile website build
     ;;
   test)
     # The runtime image is intentionally lean (dist/server/electron only), while
@@ -42,9 +43,12 @@ case "${1:-}" in
     docker run --rm --init entity-test:latest node --test electron/*.test.cjs
     ;;
   up)
-    # The site ships from the same checkout and is a compose profile, so a plain
-    # `docker compose up` still starts the app alone; the official deploy is the
-    # one place that wants both.
+    # The site is a compose profile, so a plain `docker compose up` still starts the
+    # app alone; the official deploy is the one place that wants both. Its image holds
+    # no pages — they are rendered from the posts directory into the directory nginx
+    # serves — so republish first, or `up` keeps serving the previous render.
+    # `-T`: the deploy runs over a non-interactive ssh runner.
+    docker compose --profile site-build run --rm -T --build site-build
     docker compose --profile website up -d --remove-orphans
     ;;
   *)
