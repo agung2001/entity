@@ -9,14 +9,17 @@
  *   npm run website -- --port 5299    # start looking at 5299
  *   npm run website -- --lan          # 0.0.0.0, for a phone on the same network
  *
+ * A post's generated images are not in `dist` — the build empties it — so
+ * `/blog/media/*` is served from `MEDIA_DIR` (default `website-media/`).
+ *
  * A port that is already taken is not an error: the listener moves to the next free
  * one and prints where it landed, like `npm run design`, because a stale socket must
  * not be able to stop the command.
  *
  * The handler is `server/static.cjs` — the same one the server build serves `dist/`
  * with — so the MIME table, the traversal guard and the cache headers are not a second
- * copy here. Nothing outside `website/dist/` is reachable: the root is that one
- * directory, so a page cannot ask for `../package.json` however it spells the path.
+ * copy here. Nothing outside `website/dist/` and `MEDIA_DIR/` is reachable: those are
+ * the two roots, so a page cannot ask for `../package.json` however it spells the path.
  */
 import http from 'node:http'
 import path from 'node:path'
@@ -26,6 +29,9 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WEBSITE = path.join(ROOT, 'website', 'dist')
+/* Generated images are not in `dist` (the build empties it), so locally they are
+   served from their own directory — the same split the image makes with nginx. */
+const MEDIA = path.resolve(ROOT, process.env.MEDIA_DIR || 'website-media')
 const { createStatic } = createRequire(import.meta.url)('../server/static.cjs')
 
 const args = process.argv.slice(2)
@@ -56,6 +62,7 @@ if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {
 /* `spa: false` — one page per entry and its assets, no router, so a path this folder
    does not have falls through to the site's own 404 document, not to the index again. */
 const files = createStatic({ distDir: WEBSITE, spa: false })
+const media = createStatic({ distDir: MEDIA, spa: false })
 
 if (!files.hasBuild()) {
   console.error(
@@ -76,6 +83,11 @@ try {
 function handle(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
   if (files.serve(req, res, url)) return
+
+  if (url.pathname.startsWith('/blog/media/')) {
+    const inner = new URL(url.pathname.slice('/blog/media'.length), 'http://localhost')
+    if (media.serve(req, res, inner)) return
+  }
 
   if (notFound) {
     res.statusCode = 404

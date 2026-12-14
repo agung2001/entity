@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
  * Build the marketing site: the client bundle, then one prerendered document per
- * post, the blog index, and the feed. `npm run website:build` runs this.
+ * post, the paginated blog index, the feed and the sitemap. `npm run
+ * website:build` runs this.
  *
- *   website/posts/<slug>.md  →  website/dist/blog/<slug>.html
- *                            →  website/dist/blog/index.html
- *                            →  website/dist/rss.xml
+ *   $POSTS_DIR/<slug>.md  →  $SITE_OUT/blog/<slug>.html
+ *                         →  $SITE_OUT/blog/index.html (+ /blog/page/<n>/)
+ *                         →  $SITE_OUT/rss.xml, $SITE_OUT/sitemap.xml
  *
- * `/` is the client build's own page and is left alone. Every generated page is
- * the same `SiteLayout` the home page mounts, rendered once at build time, so a
+ * Both paths are environment variables, because content does not live in this
+ * repository: `POSTS_DIR` defaults to `website/posts` for local work and points
+ * at a host directory in a deploy. `/` is the client build's own page and is left
+ * alone. Every generated page is the same `SiteLayout` the home page mounts, so a
  * visitor gets a real document with its own head and no client render of content.
  */
 import { execFileSync } from 'node:child_process'
@@ -19,8 +22,19 @@ import { marked } from 'marked'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SITE = path.join(ROOT, 'website')
-const DIST = path.join(SITE, 'dist')
-const POSTS = path.join(SITE, 'posts')
+
+/* Content can live outside the checkout (it usually does); so can the output.
+   Both are resolved against the repo root so a relative value works anywhere. */
+const POSTS = path.resolve(ROOT, process.env.POSTS_DIR || path.join('website', 'posts'))
+const DIST = path.resolve(ROOT, process.env.SITE_OUT || path.join('website', 'dist'))
+const OUTSIDE_ROOT = DIST !== path.join(SITE, 'dist')
+
+/* One page of the index. The build is cheap (measured ~0.07 ms per post), but a
+   single page listing thousands of rows is a megabyte of HTML and a slow paint. */
+const PAGE_SIZE = 20
+
+/* The feed is a "what's new" list; the sitemap is the complete one. */
+const RSS_LIMIT = 50
 
 /* A deploy sets WEBSITE_URL; the default is a reserved example domain, because a
    feed that points at a site nobody owns is worse than one that points at nothing. */
@@ -35,9 +49,9 @@ const MONTHS = [
 
 /* ponytail: frontmatter is a `key: value` block, not YAML — swap in a parser
    when a post needs lists, quoted values or a second shape of date. */
-function readPost(slug, source) {
+function readPost(slug, source, origin) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(source)
-  if (!block) throw new Error(`website/posts/${slug}.md: no frontmatter block`)
+  if (!block) throw new Error(`${origin}: no frontmatter block`)
 
   const meta = {}
   for (const line of block[1].split('\n')) {
@@ -45,10 +59,10 @@ function readPost(slug, source) {
     if (at > 0) meta[line.slice(0, at).trim()] = line.slice(at + 1).trim()
   }
   for (const key of ['title', 'description', 'date']) {
-    if (!meta[key]) throw new Error(`website/posts/${slug}.md: frontmatter needs "${key}"`)
+    if (!meta[key]) throw new Error(`${origin}: frontmatter needs "${key}"`)
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) {
-    throw new Error(`website/posts/${slug}.md: date must be YYYY-MM-DD`)
+    throw new Error(`${origin}: date must be YYYY-MM-DD`)
   }
 
   /* The page renders the title itself, so drop the one the Markdown repeats. */
@@ -69,10 +83,26 @@ function formatDate(iso) {
 const rfc822 = (iso) => new Date(`${iso}T00:00:00Z`).toUTCString()
 
 function readPosts() {
-  return readdirSync(POSTS)
+  let files
+  try {
+    files = readdirSync(POSTS)
+  } catch {
+    /* No content is a real state for a fresh local checkout, but a directory that
+       was explicitly configured and is not there is a broken deploy: rendering it
+       would publish an empty blog over a live one. */
+    if (process.env.POSTS_DIR) throw new Error(`[website] POSTS_DIR does not exist: ${POSTS}`)
+    console.warn(`[website] no posts directory at ${POSTS} — building an empty blog`)
+    return []
+  }
+
+  return files
     .filter((file) => file.endsWith('.md'))
-    .map((file) => readPost(file.slice(0, -3), readFileSync(path.join(POSTS, file), 'utf8')))
-    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((file) =>
+      readPost(file.slice(0, -3), readFileSync(path.join(POSTS, file), 'utf8'), path.join(POSTS, file)),
+    )
+    /* The slug breaks ties: two posts on one date must not swap places between
+       machines, or the build stops being reproducible. */
+    .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug))
 }
 
 /* ── documents ───────────────────────────────────────────────────────── */
@@ -139,6 +169,24 @@ ${posts.length ? `    <lastBuildDate>${rfc822(posts[0].date)}</lastBuildDate>\n`
 `
 }
 
+function sitemap(posts, pageCount) {
+  const blogPage = (n) => (n === 1 ? '/blog/' : `/blog/page/${n}/`)
+  const lines = ['/', ...Array.from({ length: pageCount }, (_, index) => blogPage(index + 1))].map(
+    (pathname) => `  <url><loc>${esc(SITE_URL + pathname)}</loc></url>`,
+  )
+  for (const post of posts) {
+    lines.push(
+      `  <url><loc>${esc(`${SITE_URL}/blog/${post.slug}.html`)}</loc><lastmod>${post.date}</lastmod></url>`,
+    )
+  }
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${lines.join('\n')}
+</urlset>
+`
+}
+
 /* ── build ───────────────────────────────────────────────────────────── */
 
 const runVite = (...args) =>
@@ -148,8 +196,13 @@ const runVite = (...args) =>
   })
 
 const posts = readPosts()
+const pageCount = Math.max(1, Math.ceil(posts.length / PAGE_SIZE))
 
-runVite('website/vite.config.js')
+/* `--outDir` only when it is not the config's own: outside the project root Vite
+   also has to be told to empty it. */
+const outArgs = OUTSIDE_ROOT ? ['--outDir', DIST, '--emptyOutDir'] : []
+
+runVite('website/vite.config.js', ...outArgs)
 runVite('website/vite.config.ssr.js')
 
 const { renderHome, renderBlogIndex, renderNotFound, renderPost } = await import(
@@ -189,17 +242,32 @@ const script = `<script type="module" crossorigin src="/${behaviour.file}"></scr
 
 mkdirSync(path.join(DIST, 'blog'), { recursive: true })
 
-writeFileSync(
-  path.join(DIST, 'blog', 'index.html'),
-  document({
-    title: 'Blog — entity',
-    description: 'Notes from building a local workspace for AI agents.',
-    url: `${SITE_URL}/blog/`,
-    body: await renderBlogIndex(posts),
-    css,
-    script,
-  }),
-)
+/* One document per page of the index: `/blog/` is page 1, `/blog/page/2/` the
+   rest, so a directory index finds them without a router. */
+const blogPath = (n) => (n === 1 ? '/blog/' : `/blog/page/${n}/`)
+for (let page = 1; page <= pageCount; page += 1) {
+  const file =
+    page === 1
+      ? path.join(DIST, 'blog', 'index.html')
+      : path.join(DIST, 'blog', 'page', String(page), 'index.html')
+  mkdirSync(path.dirname(file), { recursive: true })
+
+  writeFileSync(
+    file,
+    document({
+      title: page === 1 ? 'Blog — entity' : `Blog — page ${page} — entity`,
+      description: 'Notes from building a local workspace for AI agents.',
+      url: `${SITE_URL}${blogPath(page)}`,
+      body: await renderBlogIndex(
+        posts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+        page,
+        pageCount,
+      ),
+      css,
+      script,
+    }),
+  )
+}
 
 for (const post of posts) {
   writeFileSync(
@@ -217,7 +285,8 @@ for (const post of posts) {
   )
 }
 
-writeFileSync(path.join(DIST, 'rss.xml'), rss(posts))
+writeFileSync(path.join(DIST, 'rss.xml'), rss(posts.slice(0, RSS_LIMIT)))
+writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap(posts, pageCount))
 
 /* A miss is a page too: `/blog/nope` gets this with a 404 status, from the
    static server and from the image's nginx. */
@@ -233,4 +302,6 @@ writeFileSync(
   }),
 )
 
-console.log(`[website] ${posts.length} post(s), /blog/index.html, /404.html and /rss.xml written`)
+console.log(
+  `[website] ${posts.length} post(s), ${pageCount} index page(s), /blog/, /404.html, /rss.xml and /sitemap.xml written`,
+)

@@ -62,10 +62,10 @@ services:
       start_period: 20s
       retries: 3
 
-  # The marketing site: a prerendered static build (`npm run website:build`), so
-  # it gets its own image instead of a bind mount. Behind a profile, because a
-  # plain `up` should start the app alone; `COMPOSE_PROFILES=website` in .env
-  # opts in.
+  # The marketing site: nginx and one config. The rendered pages and the generated
+  # images are host directories, because content is not in this repository and a
+  # post should not need an image rebuild. Behind a profile, because a plain `up`
+  # should start the app alone; `COMPOSE_PROFILES=website` in .env opts in.
   website:
     profiles: ["website"]
     build:
@@ -76,6 +76,11 @@ services:
     restart: unless-stopped
     ports:
       - "${WEBSITE_PORT:-1021}:80"
+    volumes:
+      # `npm run website:build` writes here; nginx serves it. Override both with
+      # absolute host paths in `.env` — the defaults sit inside this checkout.
+      - ${WEBSITE_DIST_DIR:-./website/dist}:/usr/share/nginx/html:ro
+      - ${WEBSITE_MEDIA_DIR:-./website-media}:/usr/share/nginx/html/blog/media:ro
     # nginx writes its temp and pid paths; everything else is the image.
     read_only: true
     tmpfs:
@@ -93,6 +98,24 @@ services:
       timeout: 5s
       start_period: 5s
       retries: 3
+
+  # Renders the site: posts in (read-only), static pages out into the directory
+  # nginx is already serving. A one-shot, so it has its own profile and is never
+  # started by `up`. `npm run website:publish` runs it.
+  site-build:
+    profiles: ["site-build"]
+    build:
+      context: .
+      dockerfile: website/Dockerfile
+      target: build
+    image: entity-website-build:latest
+    restart: "no"
+    volumes:
+      - ${WEBSITE_POSTS_DIR:-./website/posts}:/app/website/posts:ro
+      - ${WEBSITE_DIST_DIR:-./website/dist}:/app/website/dist
+    environment:
+      WEBSITE_URL: ${WEBSITE_URL:-https://entity.example.com}
+    command: ["npm", "run", "website:build"]
 
 volumes:
   entity-data:

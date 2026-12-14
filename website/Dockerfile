@@ -1,6 +1,7 @@
-# The marketing site: the same Vite build `npm run website:build` runs here,
-# baked into an nginx image. The build context is the repo root, because the
-# site imports the app's token sheet and its typeface from `src/`.
+# The site is code (this repository) plus content (a host directory). Neither is
+# baked into an image: `build` renders on demand and `runtime` is nginx + config,
+# with the rendered site mounted read-only. The build context is the repo root
+# because the shell imports the app's token sheet and its typeface from `src/`.
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
@@ -14,18 +15,18 @@ COPY package.json package-lock.json ./
 # install time starts to matter.
 RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
 
-# Every file the build reads: the site itself (its two vite configs live in it),
-# the tokens it imports, the font that sheet points at, and the build script.
+# The shell the build renders through. Posts and the output directory are mounted
+# at run time, so this image carries no content and no rendered page.
 COPY website ./website
 COPY src/styles/tokens.css ./src/styles/tokens.css
 COPY src/assets/fonts/geist.woff2 ./src/assets/fonts/geist.woff2
 COPY scripts/build-blog.mjs ./scripts/build-blog.mjs
 
-RUN npm run website:build
+# `docker compose run --rm site-build` (or `npm run website:publish`) renders the
+# posts into the mounted `website/dist`, which nginx then serves.
+CMD ["npm", "run", "website:build"]
 
 FROM nginx:1.27-alpine
-# `dist/` is already a static tree: index.html, blog/, assets/, 404.html, rss.xml.
-# The one config file adds nothing but the 404 mapping; the compose service runs
-# this read-only.
+# Nothing but the config: `/usr/share/nginx/html` is the mounted site directory.
+# The one config adds the 404 mapping and the immutable cache for generated media.
 COPY website/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/website/dist /usr/share/nginx/html

@@ -16,6 +16,6 @@ function renderPage(page, props) {
 }
 
 export const renderHome = () => renderPage(Home)
-export const renderBlogIndex = (posts) => renderPage(Blog, { posts })
+export const renderBlogIndex = (posts, page, pages) => renderPage(Blog, { posts, page, pages })
 export const renderNotFound = () => renderPage(NotFound)
 export const renderPost = (post) => renderPage(Post, { post })

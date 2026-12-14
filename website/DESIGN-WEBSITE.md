@@ -19,7 +19,7 @@ website/
   src/site.js            theme, sticky bar, section spy, copy button, reveal
   src/blog.js            those behaviours for the prerendered blog pages
   src/ssr.js             prerender entry: renders the layout to a string
-  posts/<slug>.md        one post: three-key frontmatter + Markdown
+  posts/<slug>.md        one post: three-key frontmatter + Markdown (`POSTS_DIR`)
   site.css               the site's own scale, on the app's imported tokens
   public/assets/         mark.svg, harness/*.svg, shots/*.webp — copied as-is
   vite.config.js         client build: `/` and src/blog.js
@@ -28,13 +28,17 @@ website/
   nginx.conf             the image's one mapping: 404 → /404.html
 ```
 
-**Serving.** `npm run website:build` writes `website/dist/` — `/`, `/blog/`,
-`/404.html`, `/rss.xml` — and `npm run website` serves that folder at
-http://localhost:5185/ (`-- --port`, `-- --lan`). A path the folder does not have gets
-`404.html` with a 404 status, from that server and from the image's nginx. A page no
-longer opens straight from disk: the stylesheet is bundled and the typeface is the app's
-own `.woff2`, which is the price of one token source. The `website` compose profile
-builds the same thing into an nginx image — see `docs/deploy.md`.
+**Serving.** `npm run website:build` renders into `website/dist/` — `/`, `/blog/` and its
+pages, `/404.html`, `/rss.xml`, `/sitemap.xml` — and `npm run website` serves that
+folder at http://localhost:5185/ (`-- --port`, `-- --lan`). Content is deliberately not
+in this repository: `POSTS_DIR` points at the posts (default `website/posts`) and
+`SITE_OUT` at the output (default `website/dist`), so a deploy renders a host directory
+into a host directory. A path the folder does not have gets `404.html` with a 404
+status, from that server and from the image's nginx. A page no longer opens straight
+from disk: the stylesheet is bundled and the typeface is the app's own `.woff2`, which
+is the price of one token source. `npm run website:publish` runs the same build in the
+site's `build` stage and writes it where nginx is already serving it — the site image is
+nginx and a config, never a rebuild per post. See `docs/deploy.md`.
 
 ---
 
@@ -251,6 +255,13 @@ Absolute URLs come from `WEBSITE_URL` and default to a reserved example domain.
 The body is the one place on the site that is read rather than skimmed: a 68ch measure,
 heading rhythm, and code, table and quote styling, all drawn from the app's tokens. Dates
 are mono, like every other fact here.
+
+The index is paginated at twenty rows — `/blog/`, then `/blog/page/2/` — because one
+page listing thousands of posts is a megabyte of HTML and a slow paint. The feed keeps
+the newest fifty; `sitemap.xml` lists every page and every post, with the post's date as
+its `lastmod`. Generated images are not in the build at all: they live in `MEDIA_DIR`
+and are served at `/blog/media/…` with a one-year immutable cache, named by content hash
+so a URL never changes its bytes.
 
 A new *page* is a new folder with an `index.html` — the entry list is a glob of every
 `.html` under `website/`. The blog needs no config change at all: drop in a file, build.

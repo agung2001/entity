@@ -1119,6 +1119,21 @@ h1 {
 }
 .empty { margin-top: 36px; font-size: var(--t-small); color: var(--muted); }
 
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 32px;
+}
+.pager-count {
+  margin-inline: auto;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .06em;
+  color: var(--muted);
+}
+
 .post h1 { max-width: 22ch; }
 .post .date { margin-bottom: 14px; }
 
