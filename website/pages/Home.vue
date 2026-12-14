@@ -71,28 +71,6 @@ const connRail = [...CONNECTORS, ...CONNECTORS]
         <li><img src="/assets/harness/antigravity.svg" alt="" width="15" height="15"><span>Antigravity</span><code>agy</code></li>
       </ul>
     </div>
-
-    <!-- what those CLIs can reach: every connector the app ships, each with
-         its mark, the head you type, and what it actually reads -->
-    <div class="conn-band">
-      <div class="wrap">
-        <p class="conn-h">Connectors</p>
-        <p class="conn-lead">
-          The services an agent can reach, each one a <code>@mention:</code> in a turn.
-        </p>
-      </div>
-      <div class="conn-rail">
-        <ul class="conn-track" aria-label="Services the app can connect to">
-          <li v-for="(c, i) in connRail" :key="i" :aria-hidden="i >= CONNECTORS.length ? 'true' : null">
-            <IntegrationMark :name="c.id" :size="18" />
-            <span class="conn-copy">
-              <span class="conn-name">{{ c.label }}<code v-if="c.mention">@{{ c.mention }}:</code></span>
-              <span class="conn-sum" :title="c.summary">{{ c.summary }}</span>
-            </span>
-          </li>
-        </ul>
-      </div>
-    </div>
   </section>
 
   <!-- ── the app, replaying a turn ─────────────────────────────────── -->
@@ -104,15 +82,30 @@ const connRail = [...CONNECTORS, ...CONNECTORS]
         <p class="sec-n">In the app</p>
         <h2>A workspace, mid-turn.</h2>
         <p class="sec-sub">
-          Threads on the left, one conversation on the right. Watch the composer type,
-          the turn run, and four runs spawn from a single instruction.
+          Threads on the left, one conversation on the right. Pick one and watch it
+          play — a plain question first, then a skill, connectors, sub-threads and
+          four runs, each a step further than the last.
         </p>
       </div>
+      <!-- the window, its five threads, and the note that names the one playing -->
       <ChatDemo />
-      <p class="demo-note">
-        The chat, replaying a turn. The workspace and the paper run are invented; the
-        flow — a real CLI, a real transcript — is the app's.
-      </p>
+    </div>
+
+    <!-- the marquee alone: every connector the app ships, each with its mark,
+         the head you type, and what it actually reads — the list names itself
+         through the ul's label, so no heading repeats it above the fold -->
+    <div class="conn-band">
+      <div class="conn-rail">
+        <ul class="conn-track" aria-label="Services the app can connect to">
+          <li v-for="(c, i) in connRail" :key="i" :aria-hidden="i >= CONNECTORS.length ? 'true' : null">
+            <IntegrationMark :name="c.id" :size="18" />
+            <span class="conn-copy">
+              <span class="conn-name">{{ c.label }}<code v-if="c.mention">@{{ c.mention }}:</code></span>
+              <span class="conn-sum" :title="c.summary">{{ c.summary }}</span>
+            </span>
+          </li>
+        </ul>
+      </div>
     </div>
   </section>
 
