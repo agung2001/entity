@@ -119,7 +119,7 @@ const THREADS = [
       ['answer', ['Stand note drafted: one page, both dates, the address on the second line, and the six papers in the order they were printed.']],
       ['fold', '38s · 1 reasoning · 1 tool'],
       ['type', 'spawn 4 — one tone each: warm, plain, short, long.'],
-      ['send'],
+      ['send', 'quiet'],
       ['runs', [
         { shape: 'squircle', color: 'sun', label: 'warm', note: 'claude' },
         { shape: 'blob', color: 'mint', label: 'plain', note: 'codex' },
@@ -183,9 +183,13 @@ async function run(mine) {
     } else if (kind === 'send') {
       push('mine', { text: typed.value })
       typed.value = ''
-      ans = push('answer', { text: '' })
-      fold = push('fold', { text: '', live: true })
-      if (!(await step(1000, mine))) return
+      ans = -1
+      fold = -1
+      if (arg !== 'quiet') {
+        ans = push('answer', { text: '' })
+        fold = push('fold', { text: '', live: true })
+      }
+      if (!(await step(arg === 'quiet' ? 420 : 1000, mine))) return
     } else if (kind === 'answer') {
       for (const word of arg.join('\n\n').split(' ')) {
         const b = blocks.value[ans]
@@ -327,7 +331,7 @@ onBeforeUnmount(() => {
                 <EntityMark :shape="MARK().shape" :color="MARK().color" :mood="MARK().mood" :width="22" />
               </div>
 
-              <div v-else-if="b.kind === 'answer'" class="demo-turn">
+              <div v-else-if="b.kind === 'answer' && b.text" class="demo-turn">
                 <EntityMark :shape="MARK().shape" :color="MARK().color" :mood="MARK().mood" :width="22" />
                 <p class="demo-answer">{{ b.text }}</p>
               </div>
