@@ -24,6 +24,8 @@ COPY scripts/build-blog.mjs ./scripts/build-blog.mjs
 RUN npm run website:build
 
 FROM nginx:1.27-alpine
-# `dist/` is already a static tree: index.html, blog/, assets/, rss.xml. No nginx
-# config is needed; the compose service runs this read-only.
+# `dist/` is already a static tree: index.html, blog/, assets/, 404.html, rss.xml.
+# The one config file adds nothing but the 404 mapping; the compose service runs
+# this read-only.
+COPY website/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/website/dist /usr/share/nginx/html

@@ -152,7 +152,7 @@ const posts = readPosts()
 runVite('website/vite.config.js')
 runVite('website/vite.config.ssr.js')
 
-const { renderHome, renderBlogIndex, renderPost } = await import(
+const { renderHome, renderBlogIndex, renderNotFound, renderPost } = await import(
   pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
 )
 
@@ -219,4 +219,18 @@ for (const post of posts) {
 
 writeFileSync(path.join(DIST, 'rss.xml'), rss(posts))
 
-console.log(`[website] ${posts.length} post(s), /blog/index.html and /rss.xml written`)
+/* A miss is a page too: `/blog/nope` gets this with a 404 status, from the
+   static server and from the image's nginx. */
+writeFileSync(
+  path.join(DIST, '404.html'),
+  document({
+    title: 'Page not found — entity',
+    description: 'This page is not here.',
+    url: `${SITE_URL}/404.html`,
+    body: await renderNotFound(),
+    css,
+    script,
+  }),
+)
+
+console.log(`[website] ${posts.length} post(s), /blog/index.html, /404.html and /rss.xml written`)

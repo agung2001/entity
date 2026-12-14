@@ -2,7 +2,7 @@
 <!-- ── top bar ─────────────────────────────────────────────────────── -->
 <header class="top" id="top-bar">
   <div class="top-in">
-    <a class="brand" href="#top" aria-label="entity — home">
+    <a class="brand" href="/" aria-label="entity — home">
       <img class="brand-mark" src="/assets/mark.svg" alt="" width="26" height="26">
       <span class="brand-name">entity</span>
     </a>

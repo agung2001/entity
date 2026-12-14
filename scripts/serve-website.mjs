@@ -20,6 +20,7 @@
  */
 import http from 'node:http'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
@@ -53,7 +54,7 @@ if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {
 }
 
 /* `spa: false` — one page per entry and its assets, no router, so a path this folder
-   does not have is a 404 rather than the index again. */
+   does not have falls through to the site's own 404 document, not to the index again. */
 const files = createStatic({ distDir: WEBSITE, spa: false })
 
 if (!files.hasBuild()) {
@@ -63,9 +64,27 @@ if (!files.hasBuild()) {
   process.exit(1)
 }
 
+/* The site's own 404 document, read once like `hasBuild`: a rebuild means restarting
+   this server, which was already true of every page it serves. */
+let notFound = null
+try {
+  notFound = readFileSync(path.join(WEBSITE, '404.html'))
+} catch {
+  notFound = null
+}
+
 function handle(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
   if (files.serve(req, res, url)) return
+
+  if (notFound) {
+    res.statusCode = 404
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.setHeader('cache-control', 'no-cache')
+    res.end(req.method === 'HEAD' ? undefined : notFound)
+    return
+  }
+
   res.statusCode = 404
   res.setHeader('content-type', 'text/plain; charset=utf-8')
   res.setHeader('cache-control', 'no-cache')

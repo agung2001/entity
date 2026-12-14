@@ -3,7 +3,7 @@
 <footer class="foot">
   <div class="wrap foot-in">
     <div class="foot-brand">
-      <a class="brand" href="#top" aria-label="entity — top">
+      <a class="brand" href="/" aria-label="entity — top">
         <img class="brand-mark" src="/assets/mark.svg" alt="" width="24" height="24">
         <span class="brand-name">entity</span>
       </a>

@@ -14,7 +14,7 @@ website/
   index.html             the `/` entry: document head, #app, /src/main.js
   layouts/SiteLayout.vue skip link, Header, <main>, Footer — the one shell
   components/            Header.vue, Footer.vue
-  pages/                 Home.vue (this page), Blog.vue, Post.vue
+  pages/                 Home.vue (this page), Blog.vue, Post.vue, NotFound.vue
   src/main.js            mounts Home in the layout for `/`
   src/site.js            theme, sticky bar, section spy, copy button, reveal
   src/blog.js            those behaviours for the prerendered blog pages
@@ -25,13 +25,16 @@ website/
   vite.config.js         client build: `/` and src/blog.js
   vite.config.ssr.js     prerender build: src/ssr.js → .ssr/ssr.js
   Dockerfile             the site image: build, then nginx
+  nginx.conf             the image's one mapping: 404 → /404.html
 ```
 
-**Serving.** `npm run website:build` writes `website/dist/` — `/`, `/blog/`, `/rss.xml` —
-and `npm run website` serves that folder at http://localhost:5185/ (`-- --port`,
-`-- --lan`). A page no longer opens straight from disk: the stylesheet is bundled and the
-typeface is the app's own `.woff2`, which is the price of one token source. The `website`
-compose profile builds the same thing into an nginx image — see `docs/deploy.md`.
+**Serving.** `npm run website:build` writes `website/dist/` — `/`, `/blog/`,
+`/404.html`, `/rss.xml` — and `npm run website` serves that folder at
+http://localhost:5185/ (`-- --port`, `-- --lan`). A path the folder does not have gets
+`404.html` with a 404 status, from that server and from the image's nginx. A page no
+longer opens straight from disk: the stylesheet is bundled and the typeface is the app's
+own `.woff2`, which is the price of one token source. The `website` compose profile
+builds the same thing into an nginx image — see `docs/deploy.md`.
 
 ---
 
@@ -128,7 +131,11 @@ with `.11–.16em` of tracking.
 ## 4. Grid
 
 - Page: `max-width: 1240px`, `28px` inline gutters → `20px` under 720px.
-- Top bar: `62px`, full-width, blurred `--bg` at 86%, hairline appears after 8px of scroll.
+- Top bar: a floating glass pill — fixed `14px` from the top, `1240px` wide at most, `52px`
+  tall, translucent `--bg` over a `16px` blur with one hairline ring; after 8px of scroll
+  the glass densifies, the shadow lifts and the pill narrows to 98.5%. It sits above the
+  document, so every page carries its own top offset (`140px` on the hero, `120px` on the
+  blog and the 404).
 - Body: `208px | 904px` with a `72px` gap. The left column is a sticky index — the page's
   spine, and the only navigation besides the top bar.
 - Sections: `78px` of vertical padding, a hairline above each one, `scroll-margin-top`
@@ -256,7 +263,7 @@ Four behaviours, all of them small enough to be invisible when they fail:
 
 | where | what |
 | --- | --- |
-| Top bar | hairline + shadow fade in after 8px of scroll |
+| Top bar | the glass densifies, the shadow lifts and the pill narrows to 98.5% after 8px of scroll |
 | Sections | `.reveal` rises 10px and fades in once, 500ms, `cubic-bezier(.22,.61,.36,1)` |
 | Rail | the current section's link turns `--ink` with a 2px `--accent` left rule |
 | Copy | the code panel's Copy button reads `Copied` for 1.6s |
