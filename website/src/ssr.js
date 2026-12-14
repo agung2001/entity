@@ -1,6 +1,7 @@
 import { createSSRApp, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import SiteLayout from '../layouts/SiteLayout.vue'
+import Home from '../pages/Home.vue'
 import Blog from '../pages/Blog.vue'
 import Post from '../pages/Post.vue'
 
@@ -13,5 +14,6 @@ function renderPage(page, props) {
   )
 }
 
+export const renderHome = () => renderPage(Home)
 export const renderBlogIndex = (posts) => renderPage(Blog, { posts })
 export const renderPost = (post) => renderPage(Post, { post })

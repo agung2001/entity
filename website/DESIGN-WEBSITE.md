@@ -4,9 +4,10 @@ The marketing site for Entity, designed in the app's own language. This document
 spec: what each section decides, the tokens and scale it draws from, how it behaves on a
 narrow screen, and what is still an open question.
 
-The site is a Vite multi-page app: `/` is a Vue page, the blog is prerendered from
-Markdown, and every page is a document of its own — no router, no client-side render of
-content, no network calls except the docs/GitHub links.
+The site is a Vite multi-page app: every page is a document of its own, prerendered at
+build time — `/` from `pages/Home.vue`, the blog from Markdown — and hydrated in the
+browser. No router, no client-side render of content, no network calls except the
+docs/GitHub links.
 
 ```
 website/

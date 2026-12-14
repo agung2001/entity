@@ -152,8 +152,24 @@ const posts = readPosts()
 runVite('website/vite.config.js')
 runVite('website/vite.config.ssr.js')
 
-const { renderBlogIndex, renderPost } = await import(
+const { renderHome, renderBlogIndex, renderPost } = await import(
   pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
+)
+
+/* `/` is a client entry, so its head, its hashed tags and its og tags are the ones
+   Vite wrote — only the empty `#app` is replaced, with the markup the same layout
+   renders here. `main.js` then hydrates it, so the copy, the headings and the
+   screenshots are in the HTML a `curl` gets, not painted after a bundle runs. */
+const indexFile = path.join(DIST, 'index.html')
+const emptyApp = '<div id="app"></div>'
+const indexShell = readFileSync(indexFile, 'utf8')
+if (!indexShell.includes(emptyApp)) {
+  throw new Error(`[website] ${indexFile} no longer has an empty #app to prerender into`)
+}
+const homeMarkup = await renderHome()
+writeFileSync(
+  indexFile,
+  indexShell.replace(emptyApp, () => `<div id="app">${homeMarkup}</div>`),
 )
 
 /* The task-1 client build names the files. The home entry carries the one
