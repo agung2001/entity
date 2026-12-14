@@ -36,7 +36,7 @@ const USAGE = `entity — read and change the files that define the agents in a 
   entity entity get <name>
   entity entity set-instructions <name> (--body <text> | --body-stdin | --body-file <f>)
                                   [--if-unchanged '<stamp json from get>']
-  entity entity set-fields <name> [--harness h] [--model m] [--dir d] [--prefer a,b]
+  entity entity set-fields <name> [--harness h] [--model m] [--dir d] [--starts-from a,b]
   entity entity audit [--limit n]
 
   entity mcp list
@@ -76,6 +76,9 @@ Notes
   - Clone is the one write with a consent path: a pinned run copying into
     another workspace gets code "needs_consent" and writes nothing there until
     the person allows that exact content in the window.
+  - \`--starts-from a,b\` is the entity's starter skills — its "Starts from"
+    list, the \`starts-from:\` line in its file, which only sorts that entity's
+    \`/\` menu. \`--prefer\` is the old name of the same flag and still works.
 `
 
 /* ── argument parsing ─────────────────────────────────────────────── */
@@ -333,16 +336,21 @@ function runEntity(action, rest, flags, target, output) {
       for (const key of ['harness', 'model', 'dir']) {
         if (key in flags) patch[key] = flags[key] === true ? '' : String(flags[key])
       }
-      /* `--prefer a,b` replaces the entity's starter-skill line; `--prefer ""`
-         clears it. The names are checked against this workspace's skills by the
-         command layer, so a typo is an error here rather than a dead bookmark. */
-      if ('prefer' in flags) {
-        patch.prefer = flags.prefer === true
-          ? []
-          : String(flags.prefer).split(',').map((name) => name.trim()).filter(Boolean)
+      /* `--starts-from a,b` replaces the entity's starter-skill line; an empty
+         value clears it. `--prefer` is the old name of this flag, kept so a
+         prompt written against it keeps working. The names are checked against
+         this workspace's skills by the command layer, so a typo is an error here
+         rather than a dead bookmark. */
+      const starters =
+        'starts-from' in flags ? flags['starts-from'] : 'prefer' in flags ? flags.prefer : undefined
+      if (starters !== undefined) {
+        patch.startsFrom =
+          starters === true
+            ? []
+            : String(starters).split(',').map((name) => name.trim()).filter(Boolean)
       }
       if (!Object.keys(patch).length) {
-        fail('Nothing to set. Use --harness, --model, --dir or --prefer.')
+        fail('Nothing to set. Use --harness, --model, --dir or --starts-from.')
       }
       return emitJson(unwrap(core.call('entity.setFields', { workspace, name, patch })))
     }

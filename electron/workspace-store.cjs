@@ -1444,13 +1444,13 @@ function seedEntities(staging, attachedSkills, selected) {
   const dir = path.join(staging, 'entities')
   for (const sample of SAMPLES) {
     if (wanted && !wanted.has(sample.name)) continue
-    const skills = sample.preferredSkills.filter((skill) => names.has(skill))
-    const preferLine = skills.length ? `prefer: ${skills.join(', ')}\n` : ''
+    const skills = sample.starterSkills.filter((skill) => names.has(skill))
+    const startsFromLine = skills.length ? `starts-from: ${skills.join(', ')}\n` : ''
     const markLine = ['shape', 'color', 'mood']
       .filter((key) => sample[key])
       .map((key) => `${key}: ${sample[key]}\n`)
       .join('')
-    const text = `---\nname: ${sample.name}\nharness: ${sample.harness}\nmodel: ${sample.model}\ndir: ${tilde(HOME)}\n${preferLine}${markLine}---\n\n${sample.body}`
+    const text = `---\nname: ${sample.name}\nharness: ${sample.harness}\nmodel: ${sample.model}\ndir: ${tilde(HOME)}\n${startsFromLine}${markLine}---\n\n${sample.body}`
     fs.writeFileSync(path.join(dir, `${sample.name}.md`), text, 'utf8')
   }
 }

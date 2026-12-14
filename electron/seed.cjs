@@ -3,9 +3,9 @@
  *
  * Nothing writes these unless the setup wizard's "start with sample entities"
  * box is ticked — a fresh workspace is empty until the user creates something.
- * `preferredSkills` is only a wish list: the seeder keeps the skills that the
+ * `starterSkills` is only a wish list: the seeder keeps the skills that the
  * workspace actually has, so a sample entity never ships with a broken
- * `prefer:` line.
+ * `starts-from:` line.
  */
 const SAMPLES = [
   {
@@ -17,7 +17,7 @@ const SAMPLES = [
     shape: 'shield',
     color: 'orchid',
     mood: 'focus',
-    preferredSkills: ['code'],
+    starterSkills: ['code'],
     body: `# Chief of Staff
 
 You coordinate the other entities. You turn an outcome into a short plan, hand
@@ -38,7 +38,7 @@ each piece to the right specialist, and keep the thread's context together.
     shape: 'leaf',
     color: 'mint',
     mood: 'happy',
-    preferredSkills: ['web-research'],
+    starterSkills: ['web-research'],
     body: `# Writer
 
 You write and edit content that a person can read once and understand.
@@ -58,7 +58,7 @@ You write and edit content that a person can read once and understand.
     shape: 'cloud',
     color: 'sky',
     mood: 'cool',
-    preferredSkills: [],
+    starterSkills: [],
     body: `# Secretary
 
 You are the main assistant for this workspace. You can be asked anything, and

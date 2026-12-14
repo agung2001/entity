@@ -1,5 +1,5 @@
 /* ── the start-from shelf ───────────────────────────────────────────────
-   One line in an entity file — `prefer:` — drawn once, by
+   One line in an entity file — `starts-from:` — drawn once, by
    `components/StartFromShelf.vue`, on the entity page and on the skill page.
 
    It is a numbered list, not a chip soup and not a card grid: the number is the
@@ -237,7 +237,7 @@ a.sf-name:hover {
   text-overflow: ellipsis;
   margin-top: 1px;
 }
-/* A name `prefer:` holds and the workspace does not is a note, not a fault: it
+/* A name the line holds and the workspace does not is a note, not a fault: it
    keeps its index and its × still writes. The word `gone` is the signal, not
    the hue. */
 .sf-row[data-gone='1'] .sf-name {

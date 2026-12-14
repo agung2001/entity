@@ -50,7 +50,7 @@ const step = ref(1)
 const title = ref(props.initialTitle)
 const sentence = ref(props.initialSentence)
 /* Who plans this goal. It is a real choice, not decoration: the composer's `/`
-   menu offers that entity's preferred skills, and the record keeps the name so
+   menu offers the skills that entity starts from, and the record keeps the name so
    the goal page can say who it was planned by. It is not who the tasks are for —
    that is the scope below. */
 const entities = computed(() => hub.agents || [])

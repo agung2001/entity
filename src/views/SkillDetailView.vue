@@ -8,7 +8,7 @@ import VoxelMark from '@/components/VoxelMark.vue'
 import { COLORS, heroColorFor } from '@/composables/entityMark'
 import { readSkillEntry } from '@/composables/localBridge'
 import { copyText } from '@/lib/clipboard'
-import { entities, movePreferredSkill, togglePreferredSkill } from '@/stores/entities'
+import { entities, moveStarterSkill, toggleStarterSkill } from '@/stores/entities'
 import { hub, toast } from '@/stores/hub'
 import {
   attachSkill,
@@ -70,21 +70,22 @@ let token = 0
 
 const files = computed(() => entry.value?.files || [])
 
-/* Every entity that names this skill in its own `prefer:` line — in the order
-   the workspace lists them, because each row's number is that entity's own file
-   order, and sorting by it would interleave twelve unrelated lines. */
+/* Every entity that starts from this skill — the one that names it in its own
+   `starts-from:` line — in the order the workspace lists them, because each
+   row's number is that entity's own file order, and sorting by it would
+   interleave twelve unrelated lines. */
 const starters = computed(() =>
   hub.agents
     .map((a) => {
-      const at = Array.isArray(a.prefer) ? a.prefer.indexOf(name.value) : -1
+      const at = Array.isArray(a.startsFrom) ? a.startsFrom.indexOf(name.value) : -1
       return at < 0 ? null : { ...a, at }
     })
     .filter(Boolean),
 )
 
 /* The shelf rows: one per entity, the arrows following *that* entity's own
-   `prefer:` line — an up arrow on the first name in the file is disabled even
-   when nine other entities sit above it in this list. */
+   `starts-from:` line — an up arrow on the first name in the file is disabled
+   even when nine other entities sit above it in this list. */
 const starterRows = computed(() =>
   starters.value.map((a) => ({
     key: a.name,
@@ -94,66 +95,66 @@ const starterRows = computed(() =>
     meta: [a.harnessLabel, a.model].filter(Boolean).join(' · '),
     to: { name: 'entity', params: { workspace: hub.workspace, name: a.name } },
     up: a.at > 0,
-    down: a.at < (Array.isArray(a.prefer) ? a.prefer.length : 0) - 1,
+    down: a.at < (Array.isArray(a.startsFrom) ? a.startsFrom.length : 0) - 1,
   })),
 )
 
-/* Everyone who does not name it, which is the half that makes this a bookmark
-   and not a grant: they all still get the skill in their own `/` menu. */
+/* Everyone who does not start from it, which is the half that makes this a
+   bookmark and not a grant: they all still get the skill in their own `/` menu. */
 const others = computed(() => {
   const named = new Set(starters.value.map((a) => a.name))
   return hub.agents.filter((a) => !named.has(a.name)).map((a) => ({ name: a.name }))
 })
 
 /* The same picker, seen from the other side: choose the entities that should
-   name this skill first. It writes each entity's own `prefer:` line — there is
-   no skill-side record, which is why the sheet is a per-entity write. */
+   start from this skill. It writes each entity's own `starts-from:` line — there
+   is no skill-side record, which is why the sheet is a per-entity write. */
 const entityChoices = computed(() => {
   const target = name.value
   return hub.agents.map((a) => ({
     id: a.name,
     label: a.name,
     meta: a.harnessLabel,
-    on: Array.isArray(a.prefer) && a.prefer.includes(target),
+    on: Array.isArray(a.startsFrom) && a.startsFrom.includes(target),
   }))
 })
 
-const preferBusy = ref('')
-const preferError = ref(null)
+const starterBusy = ref('')
+const starterError = ref(null)
 
 /* A rejection is reported in the shelf, beside the card it left unchanged. The
    file is the entity's own, not this skill's — that is where the write went. */
-async function writePrefer(entityName, fn) {
+async function writeStarter(entityName, fn) {
   if (!name.value) return
-  preferError.value = null
+  starterError.value = null
   try {
     await fn()
   } catch (problem) {
-    preferError.value = {
+    starterError.value = {
       file: `entities/${entityName}.md`,
-      message: problem?.message || 'the bookmark could not be written to the file.',
+      message: problem?.message || 'the starter skills could not be written to the file.',
     }
   } finally {
-    preferBusy.value = ''
+    starterBusy.value = ''
   }
 }
 
-function togglePrefer(entityName) {
-  if (!name.value || preferBusy.value) return
-  preferBusy.value = entityName
-  return writePrefer(entityName, () => togglePreferredSkill(entityName, name.value))
+function toggleStarter(entityName) {
+  if (!name.value || starterBusy.value) return
+  starterBusy.value = entityName
+  return writeStarter(entityName, () => toggleStarterSkill(entityName, name.value))
 }
 
-function movePrefer(entityName, direction) {
-  if (preferBusy.value) return
+function moveStarter(entityName, direction) {
+  if (starterBusy.value) return
   const agent = hub.agents.find((a) => a.name === entityName)
-  const list = Array.isArray(agent?.prefer) ? agent.prefer : []
+  const list = Array.isArray(agent?.startsFrom) ? agent.startsFrom : []
   const from = list.indexOf(name.value)
   if (from < 0) return
   const to = direction === 'up' ? from - 1 : from + 1
   if (to < 0 || to >= list.length) return
-  preferBusy.value = entityName
-  return writePrefer(entityName, () => movePreferredSkill(entityName, from, to))
+  starterBusy.value = entityName
+  return writeStarter(entityName, () => moveStarterSkill(entityName, from, to))
 }
 
 const version = computed(() => item.value?.version || '')
@@ -531,13 +532,13 @@ async function attach() {
             :rows="starterRows"
             :loading="entities.loading"
             :rest="{ route: callRoute, items: others }"
-            :busy="preferBusy"
-            :error="preferError"
+            :busy="starterBusy"
+            :error="starterError"
             empty-title="No entity starts from this one."
             empty-body="Every entity still gets it in their / menu — this only says who reaches for it first."
-            @toggle="togglePrefer"
-            @move="movePrefer"
-            @remove="togglePrefer"
+            @toggle="toggleStarter"
+            @move="moveStarter"
+            @remove="toggleStarter"
           />
         </div>
 
@@ -590,8 +591,8 @@ async function attach() {
                 <span class="pn">
                   {{ starters.length }} of {{ hub.agents.length }}
                 </span>
-                <code class="pp" :title="starters.length ? starters.map((a) => a.name).join(', ') : `no entity names ${name} in its prefer: line`">
-                  {{ starters.length ? starters.map((a) => a.name).join(', ') : 'no prefer: line names it' }}
+                <code class="pp" :title="starters.length ? starters.map((a) => a.name).join(', ') : `no entity starts from ${name}`">
+                  {{ starters.length ? starters.map((a) => a.name).join(', ') : 'no entity starts from it' }}
                 </code>
               </div>
             </div>

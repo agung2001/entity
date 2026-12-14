@@ -73,9 +73,17 @@ yourself.
 The same works for MCP: servers in `<workspace>/mcp.json` apply to every entity in
 this workspace, so a server someone added there is already yours to use — do not
 ask to have it bound, and do not try to have one attached to a single entity: the
-pool belongs to the workspace, and `harness`, `model`, `dir` and `prefer` are the
-only fields that are per entity. `prefer:` is a bookmark, though: it reorders that
-entity's `/` menu and never adds or removes a skill.
+pool belongs to the workspace, and `harness`, `model`, `dir` and `starts-from` are
+the only fields that are per entity.
+
+The **starter skills** — the app calls this shelf *Starts from*, the file calls it
+`starts-from:`, and `entity get` returns it as `startsFrom` — are a bookmark, not a
+grant: they only put those skills at the top of that entity's `/` menu. Every
+workspace skill stays reachable either way, so the line adds and removes nothing.
+When someone asks you to "make X my starter skill", they mean that line, and you
+change it with `entity set-fields <name> --starts-from x` — not by naming the
+skill in the entity's instructions body, which does not put anything in the menu.
+An empty value (`--starts-from ""`) clears the list.
 
 - `--help` on any verb beats guessing a flag.
 - A name is not an id: `list` first, then act on what it returned.

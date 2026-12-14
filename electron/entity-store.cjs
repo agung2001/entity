@@ -3,14 +3,16 @@
  *
  *   <ws>/entities/<name>.md
  *
- * Frontmatter is the configuration (`harness`, `model`, `dir`), the body is the
- * instructions the harness receives. Three things read that file and they must
- * not disagree: this app, a person with `$EDITOR`, and git.
+ * Frontmatter is the configuration (`harness`, `model`, `dir`, `starts-from`),
+ * the body is the instructions the harness receives. Three things read that file
+ * and they must not disagree: this app, a person with `$EDITOR`, and git.
  *
  * There is no per-entity access list. Skills and MCP servers belong to the
  * workspace, so every entity sees all of them — an entity file cannot take one
  * away from itself or from its siblings. `skills:`/`mcp:` lines in older files
- * are left alone by the reader and dropped by the next write.
+ * are left alone by the reader and dropped by the next write. The starter skills
+ * ("Starts from") are `starts-from:`, which is a bookmark order and never one of
+ * those grants.
  */
 const fs = require('node:fs')
 const path = require('node:path')
@@ -20,6 +22,7 @@ const {
   expandHome,
   parseFrontmatter,
   frontmatterBody,
+  splitList,
   mdRules,
   firstHeading,
   firstParagraph,
@@ -86,11 +89,11 @@ function readFile(workspaceId, file) {
     harness: String(fm.harness || '').trim(),
     model: String(fm.model || '').trim(),
     dir: String(fm.dir || '').trim(),
-    /* a bookmark, not a grant: this only sorts the entity's own `/` menu */
-    prefer: String(fm.prefer || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
+    /* The starter skills — "Starts from" — in file order. A bookmark, not a
+       grant: this only sorts the entity's own `/` menu. `prefer:` is the same
+       list under its old name, read so a file written before the rename keeps
+       working; the next save rewrites it as `starts-from:` and drops it. */
+    startsFrom: splitList(fm['starts-from'] ?? fm.prefer),
     mark: {
       shape: String(fm.shape || '').trim(),
       color: String(fm.color || '').trim(),
@@ -145,6 +148,7 @@ function list(workspaceId) {
         harness: '',
         model: '',
         dir: '',
+        startsFrom: [],
         mark: { shape: '', color: '', mood: '' },
         instructions: '',
         rules: [],
@@ -169,9 +173,21 @@ function read(workspaceId, name) {
 
 /* Keys this writer owns. `skills` and `mcp` are here on purpose: they used to
    name a subset of the workspace, nothing reads them now, and listing them keeps
-   a stale line from being copied forward forever with no effect. `prefer` is
-   owned because it does have an effect — it is written back explicitly below. */
-const KNOWN_KEYS = new Set(['name', 'harness', 'model', 'dir', 'prefer', 'skills', 'mcp', 'memory'])
+   a stale line from being copied forward forever with no effect. `prefer` is the
+   old name of `starts-from` and stays listed for the same reason: it is read as
+   a fallback and then dropped, so one file can never carry two disagreeing
+   starter lists. */
+const KNOWN_KEYS = new Set([
+  'name',
+  'harness',
+  'model',
+  'dir',
+  'starts-from',
+  'prefer',
+  'skills',
+  'mcp',
+  'memory',
+])
 
 function serialize(entity) {
   const lines = ['---', `name: ${entity.name}`, `harness: ${entity.harness}`]
@@ -179,7 +195,7 @@ function serialize(entity) {
   lines.push(`dir: ${entity.dir}`)
   /* owned above, so the unknown-key loop below skips it — write it here or the
      next save silently drops the bookmark */
-  if (entity.prefer?.length) lines.push(`prefer: ${entity.prefer.join(', ')}`)
+  if (entity.startsFrom?.length) lines.push(`starts-from: ${entity.startsFrom.join(', ')}`)
   /* `off` only: `on` is the default, and writing it would add a line to every
      file a person opens and saves without changing anything. */
   if (entity.memory === 'off') lines.push('memory: off')

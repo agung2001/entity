@@ -33,16 +33,17 @@ class PlatformError extends Error {
 }
 
 /* the keys `entity set-fields` may write; skills and mcp are the workspace's */
-const FIELDS = new Set(['harness', 'model', 'dir', 'prefer'])
+const FIELDS = new Set(['harness', 'model', 'dir', 'startsFrom'])
 
 /**
- * The `prefer:` line is the entity's own starter-skill bookmark, and only skills
- * this workspace has belong on it. A name that matches nothing is still written
- * to the file and then filtered out of the entity's `/` menu — a bookmark that
- * does nothing, which is the failure the entity panel warns about. Refused here
- * instead, naming what the workspace actually has.
+ * The starter skills — "Starts from", the file's `starts-from:` line — are the
+ * entity's own bookmark list, and only skills this workspace has belong on it. A
+ * name that matches nothing is still written to the file and then filtered out
+ * of the entity's `/` menu — a bookmark that does nothing, which is the failure
+ * the entity panel warns about. Refused here instead, naming what the workspace
+ * actually has.
  */
-function preferList(record, value) {
+function startsFromList(record, value) {
   const wanted = (Array.isArray(value) ? value : String(value ?? '').split(','))
     .map((name) => String(name ?? '').trim())
     .filter(Boolean)
@@ -149,6 +150,10 @@ function describeEntity(record, name) {
        how a run finds out, so it is part of the description */
     memory: entity.memory,
     dir: entity.dir,
+    /* the starter skills, in `/` menu order. `entity get` is how a run finds out
+       what its own page shows, so the list is a first-class field here and not
+       something to dig out of `frontmatter`. */
+    startsFrom: entity.startsFrom,
     description: String(entity.frontmatter?.description || entity.summary || '').trim(),
     mark: entity.mark,
     instructions: entity.instructions,
@@ -460,7 +465,7 @@ const verbs = {
     return { name: entity.name, bytes: Buffer.byteLength(body), previousBytes, stamp: after }
   },
 
-  /** Config only: harness, model, dir, prefer. The body has its own verb. */
+  /** Config only: harness, model, dir, starts-from. The body has its own verb. */
   'entity.setFields': (record, name, patch) => {
     const file = entityFile(record, name)
     const entity = entities.read(record.id, name)
@@ -470,10 +475,19 @@ const verbs = {
       throw new PlatformError('invalid', 'patch must be an object.')
     }
 
+    /* `prefer` is the old name of the starter list. A script or a prompt that
+       still says it means `startsFrom`, so it is normalized once here and the
+       rest of the verb only ever sees one spelling. */
+    const fields = { ...patch }
+    if (fields.prefer !== undefined && fields.startsFrom === undefined) {
+      fields.startsFrom = fields.prefer
+      delete fields.prefer
+    }
+
     const changed = []
     const next = { ...entity }
 
-    for (const key of Object.keys(patch)) {
+    for (const key of Object.keys(fields)) {
       /* `skills`/`mcp` get their own sentence: they are not a typo, they are a
          rule -- those belong to the workspace and every entity gets all of
          them. Refused rather than ignored, so a script cannot believe it
@@ -488,25 +502,25 @@ const verbs = {
         throw new PlatformError('invalid', `"${key}" is not a field you can set here (${[...FIELDS].join(', ')}).`)
       }
     }
-    if (patch.harness !== undefined) {
-      const harness = text(patch.harness, 'harness').trim()
+    if (fields.harness !== undefined) {
+      const harness = text(fields.harness, 'harness').trim()
       if (!entities.HARNESSES.includes(harness)) {
         throw new PlatformError('invalid', `harness must be one of ${entities.HARNESSES.join(', ')}.`)
       }
       next.harness = harness
       changed.push('harness')
     }
-    if (patch.model !== undefined) {
-      next.model = text(patch.model, 'model').trim()
+    if (fields.model !== undefined) {
+      next.model = text(fields.model, 'model').trim()
       changed.push('model')
     }
-    if (patch.dir !== undefined) {
-      next.dir = text(patch.dir, 'dir').trim()
+    if (fields.dir !== undefined) {
+      next.dir = text(fields.dir, 'dir').trim()
       changed.push('dir')
     }
-    if (patch.prefer !== undefined) {
-      next.prefer = preferList(record, patch.prefer)
-      changed.push('prefer')
+    if (fields.startsFrom !== undefined) {
+      next.startsFrom = startsFromList(record, fields.startsFrom)
+      changed.push('starts-from')
     }
     entities.write(next)
     audit.append(record, { verb: 'entity.setFields', target: entity.name, fields: changed })

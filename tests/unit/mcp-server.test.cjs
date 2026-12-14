@@ -131,7 +131,7 @@ test('the MCP server authenticates and serves workspace tools', async (t) => {
   assert.equal(JSON.parse(created.body.result.content[0].text).name, 'from-mcp')
   assert.equal(fs.existsSync(path.join(workspace.path, 'entities', 'from-mcp.md')), true)
 
-  /* A workspace skill exists, so `prefer` has something real to name. */
+  /* A workspace skill exists, so the starter list has something real to name. */
   const skill = path.join(workspace.path, 'skills', 'design-maka')
   fs.mkdirSync(skill, { recursive: true })
   fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: design-maka\n---\n\n# design-maka\n')
@@ -139,23 +139,39 @@ test('the MCP server authenticates and serves workspace tools', async (t) => {
 
   const updated = await call('tools/call', {
     name: 'update_entity',
-    arguments: { workspace: workspace.id, name: 'from-mcp', prefer: ['design-maka'] },
+    arguments: { workspace: workspace.id, name: 'from-mcp', startsFrom: ['design-maka'] },
   })
   assert.equal(updated.body.result.isError, false, updated.body.result.content[0].text)
   const payload = JSON.parse(updated.body.result.content[0].text)
-  assert.deepEqual(payload.changed, ['prefer'])
-  assert.deepEqual(payload.prefer, ['design-maka'])
+  assert.deepEqual(payload.changed, ['starts-from'])
+  assert.deepEqual(payload.startsFrom, ['design-maka'])
   /* the body was not a casualty of a config write */
   assert.match(payload.summary, /Reads the repo/)
-  assert.match(fs.readFileSync(entityFile, 'utf8'), /^prefer: design-maka$/m)
+  assert.match(fs.readFileSync(entityFile, 'utf8'), /^starts-from: design-maka$/m)
 
   const unknown = await call('tools/call', {
     name: 'update_entity',
-    arguments: { workspace: workspace.id, name: 'from-mcp', prefer: ['not-a-skill'] },
+    arguments: { workspace: workspace.id, name: 'from-mcp', startsFrom: ['not-a-skill'] },
   })
   assert.equal(unknown.body.result.isError, true)
   assert.match(unknown.body.result.content[0].text, /not-a-skill/)
-  assert.match(fs.readFileSync(entityFile, 'utf8'), /^prefer: design-maka$/m, 'a refused name changed nothing')
+  assert.match(fs.readFileSync(entityFile, 'utf8'), /^starts-from: design-maka$/m, 'a refused name changed nothing')
+
+  /* `get_entity` states the starter list as a field, not as raw frontmatter —
+     an agent asking "what does designer start from?" must not have to parse it. */
+  const read = await call('tools/call', {
+    name: 'get_entity',
+    arguments: { workspace: workspace.id, name: 'from-mcp' },
+  })
+  assert.deepEqual(JSON.parse(read.body.result.content[0].text).startsFrom, ['design-maka'])
+
+  /* the old argument name still means the same list */
+  const alias = await call('tools/call', {
+    name: 'update_entity',
+    arguments: { workspace: workspace.id, name: 'from-mcp', prefer: ['design-maka'] },
+  })
+  assert.equal(alias.body.result.isError, false, alias.body.result.content[0].text)
+  assert.deepEqual(JSON.parse(alias.body.result.content[0].text).startsFrom, ['design-maka'])
 })
 
 /* Paid for once: `npm run dev` and the packaged app share ~/.entity, so they

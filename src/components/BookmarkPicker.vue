@@ -6,20 +6,21 @@ import { matchesQuery } from '@/composables/search'
 /**
  * The bookmark picker: one trigger, a searchable list, a check per row.
  *
- * It is used twice — the entity page picks skills for its `prefer:` line, the
- * skill page picks the entities that name it — and both write the *same* line
- * in an entity file. So the sheet is deliberately not a filter: it never hides
- * what the workspace already offers, it only marks what this file names first.
+ * It is used twice — the entity page picks the skills it starts from, the skill
+ * page picks the entities that start from it — and both write the *same*
+ * `starts-from:` line in an entity file. So the sheet is deliberately not a
+ * filter: it never hides what the workspace already offers, it only marks what
+ * this file names first.
  *
- * Picking does not close the sheet: a `prefer:` line is several names, and
- * closing after each one would mean reopening the trigger per pick.
+ * Picking does not close the sheet: the line holds several names, and closing
+ * after each one would mean reopening the trigger per pick.
  */
 const props = defineProps({
   /** menu title, e.g. "Starts from" */
   head: { type: String, required: true },
   /** trigger text, e.g. "Add skill" */
   label: { type: String, default: 'Select' },
-  /** [{ id, label, meta, on }] — `on` is the state in the file */
+  /** [{ id, label, meta, on }] — `on` is the state in the entity's file */
   options: { type: Array, required: true },
   disabled: { type: Boolean, default: false },
 })

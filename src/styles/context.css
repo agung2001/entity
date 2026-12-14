@@ -639,8 +639,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The per-entity bookmark: the one row kind that is ordered by the entity file. */
-.ask-cmd .pref {
+/* The per-entity starter skill: the one row kind the entity file orders. */
+.ask-cmd .starter {
   flex: none;
   font-family: var(--mono);
   font-size: var(--fs-micro);

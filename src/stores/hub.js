@@ -709,8 +709,9 @@ const SKILL_REF_NAME = /^[A-Za-z0-9._-]+$/
  * different file and stays visible). Every entity sees the same list: nothing
  * here is granted or filtered by what one entity "carries", because no entity
  * carries a skill of its own. The one per-entity ordering is the entity's own
- * `prefer:` list — a starting point at the top of the workspace group, never a
- * grant and never a filter.
+ * `starts-from:` list — the starter skills on its "Starts from" shelf, a
+ * starting point at the top of the workspace group, never a grant and never a
+ * filter.
  *
  * `machine` is the thread's machine. Only this machine's libraries can be read,
  * so a thread pinned anywhere else gets an empty menu and the composer's own
@@ -752,25 +753,25 @@ export function slashMenu(
       .filter(Boolean),
   )
 
-  /* The entity's bookmarks, in the entity's own order, kept only when the skill
-     really is attached here and can be typed as a reference. Never a grant: a
-     name the workspace lacks is simply not offered. */
+  /* The entity's starter skills, in the entity's own order, kept only when the
+     skill really is attached here and can be typed as a reference. Never a
+     grant: a name the workspace lacks is simply not offered. */
   const attachedSet = new Set(attached)
-  const preferred = (Array.isArray(agent?.prefer) ? agent.prefer : []).filter(
+  const starters = (Array.isArray(agent?.startsFrom) ? agent.startsFrom : []).filter(
     (name) => attachedSet.has(name) && SKILL_REF_NAME.test(name),
   )
 
   const items = []
   /* A bookmark is the one per-entity ordering: it starts the menu, then the rest
-     of the workspace group follows in the same order as before. `preferred` is a
-     flag rather than a sentence in the description, because the row has a badge
-     for it and the description has to stay the same text for every row. */
-  for (const name of preferred) {
+     of the workspace group follows in the same order as before. `startsFrom` is
+     a flag rather than a sentence in the description, because the row has a
+     badge for it and the description has to stay the same text for every row. */
+  for (const name of starters) {
     items.push({
       name: `${prefix}workspace:${name}`,
       desc: 'Skill attached to this workspace',
       kind: 'skill',
-      preferred: true,
+      startsFrom: true,
     })
   }
 
@@ -787,7 +788,7 @@ export function slashMenu(
 
   for (const name of attached) {
     /* already offered at the top as a bookmark — never twice */
-    if (preferred.includes(name)) continue
+    if (starters.includes(name)) continue
     items.push({
       name: `${prefix}workspace:${name}`,
       desc: 'Skill attached to this workspace',

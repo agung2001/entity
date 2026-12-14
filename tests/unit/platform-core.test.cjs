@@ -200,11 +200,11 @@ test('an entity cannot be given an exclusive skill or MCP list', () => {
 })
 
 /* An agent that wants a workspace skill to open with it could not say so: the
-   MCP surface had no update verb and `set-fields` had no `prefer`. The line is
+   MCP surface had no update verb and `set-fields` had no starter list. The line is
    also the one place a typo is silent — it is written, then filtered out of the
    `/` menu — so the verb checks the workspace and refuses by name. */
-test('the prefer line names real workspace skills, in order, and clears cleanly', () => {
-  const workspace = freshWorkspace('prefer')
+test('the starts-from line names real workspace skills, in order, and clears cleanly', () => {
+  const workspace = freshWorkspace('starts-from')
   entities.scaffold({ workspace, name: 'designer', harness: 'pi' })
   const skills = path.join(PROFILE, 'workspaces', workspace, 'skills')
   for (const name of ['design-maka', 'design-entity']) {
@@ -213,28 +213,58 @@ test('the prefer line names real workspace skills, in order, and clears cleanly'
   }
   const file = () => fs.readFileSync(path.join(PROFILE, 'workspaces', workspace, 'entities', 'designer.md'), 'utf8')
 
-  const refused = core.call('entity.setFields', { workspace, name: 'designer', patch: { prefer: ['design-makka'] } })
+  const refused = core.call('entity.setFields', { workspace, name: 'designer', patch: { startsFrom: ['design-makka'] } })
   assert.equal(refused.ok, false)
   assert.equal(refused.code, 'invalid')
   assert.match(refused.error, /design-makka/)
   assert.match(refused.error, /design-maka/, 'the refusal names what the workspace has')
-  assert.doesNotMatch(file(), /^prefer:/m, 'nothing was written')
+  assert.doesNotMatch(file(), /^starts-from:/m, 'nothing was written')
 
   const ok = core.call('entity.setFields', {
     workspace,
     name: 'designer',
-    patch: { prefer: ['design-maka', 'Design-Entity', 'design-maka'] },
+    patch: { startsFrom: ['design-maka', 'Design-Entity', 'design-maka'] },
   })
   assert.equal(ok.ok, true, ok.error)
-  assert.deepEqual(ok.data.changed, ['prefer'])
+  assert.deepEqual(ok.data.changed, ['starts-from'])
   /* order kept, casing canonical, the duplicate dropped, one line only */
-  assert.match(file(), /^prefer: design-maka, design-entity$/m)
-  assert.equal((file().match(/^prefer:/gm) || []).length, 1)
+  assert.match(file(), /^starts-from: design-maka, design-entity$/m)
+  assert.equal((file().match(/^starts-from:/gm) || []).length, 1)
   assert.match(file(), /^name: designer$/m)
 
-  const cleared = core.call('entity.setFields', { workspace, name: 'designer', patch: { prefer: [] } })
+  const cleared = core.call('entity.setFields', { workspace, name: 'designer', patch: { startsFrom: [] } })
   assert.equal(cleared.ok, true, cleared.error)
-  assert.doesNotMatch(file(), /^prefer:/m, 'an empty list removes the line instead of writing a blank one')
+  assert.doesNotMatch(file(), /^starts-from:/m, 'an empty list removes the line instead of writing a blank one')
+})
+
+/* The list used to be spelled `prefer:`, on the file and in the patch. A file
+   written then is read the same way and the next save moves it to `starts-from:`,
+   and a caller that still says `prefer` means the same field — so neither an old
+   file nor an old prompt has to be rewritten by hand, and no file ends up
+   carrying two lists that disagree. */
+test('an old prefer line is read as the starter skills and rewritten as starts-from', () => {
+  const workspace = freshWorkspace('starter-migration')
+  entities.scaffold({ workspace, name: 'designer', harness: 'pi' })
+  const skills = path.join(PROFILE, 'workspaces', workspace, 'skills')
+  for (const name of ['design-maka', 'design-entity']) {
+    fs.mkdirSync(path.join(skills, name), { recursive: true })
+    fs.writeFileSync(path.join(skills, name, 'SKILL.md'), `---\nname: ${name}\n---\n\n# ${name}\n`)
+  }
+  const file = path.join(PROFILE, 'workspaces', workspace, 'entities', 'designer.md')
+  const legacy = fs.readFileSync(file, 'utf8').replace(/^dir: .*$/m, 'dir: ~\nprefer: design-maka, design-entity')
+  fs.writeFileSync(file, legacy)
+
+  /* the reader sees the old line as the starter list */
+  assert.deepEqual(entities.read(workspace, 'designer').startsFrom, ['design-maka', 'design-entity'])
+
+  /* the old patch key still writes the same field, in the same order */
+  const ok = core.call('entity.setFields', { workspace, name: 'designer', patch: { prefer: ['design-entity'] } })
+  assert.equal(ok.ok, true, ok.error)
+  assert.deepEqual(ok.data.changed, ['starts-from'])
+  const saved = fs.readFileSync(file, 'utf8')
+  assert.match(saved, /^starts-from: design-entity$/m)
+  assert.doesNotMatch(saved, /^prefer:/m, 'one list, one spelling — the old line is gone')
+  assert.deepEqual(entities.read(workspace, 'designer').startsFrom, ['design-entity'])
 })
 
 test('a described entity can be duplicated and deleted', () => {

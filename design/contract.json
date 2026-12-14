@@ -212,7 +212,7 @@
       "page": "composer.html",
       "source": "src/components/SlashComposer.vue, src/styles/chat.css:931, context.css:461",
       "when": "the chat input — the one control a member types into for minutes at a time",
-      "classes": ["cp-dock", "slash-form", "slash-input", "slash-actions", "attach-picker", "attach-btn", "slash-hint", "slash-hint-term", "slash-hint-sep", "slash-enh", "enh-spark", "slash-grow", "go", "go-stop", "cp-alert", "retry", "dismiss", "grow", "slash-compose", "ask-cmdbox", "ask-cmd", "ask-cmd-more", "name", "pref", "desc", "k"],
+      "classes": ["cp-dock", "slash-form", "slash-input", "slash-actions", "attach-picker", "attach-btn", "slash-hint", "slash-hint-term", "slash-hint-sep", "slash-enh", "enh-spark", "slash-grow", "go", "go-stop", "cp-alert", "retry", "dismiss", "grow", "slash-compose", "ask-cmdbox", "ask-cmd", "ask-cmd-more", "name", "starter", "desc", "k"],
       "skeleton": "<div class=\"cp-dock\"><form class=\"slash-form\"><textarea class=\"slash-input\" rows=\"1\"></textarea><div class=\"slash-actions\"><button class=\"attach-btn\">…</button><span class=\"slash-hint\"><span class=\"slash-hint-term\"><kbd>⏎</kbd> send</span></span><span class=\"slash-grow\"></span><button class=\"go\">↑</button></div></form></div>",
       "tokens": ["--bg", "--border-strong", "--r-md", "--r-xs", "--ink", "--accent-soft", "--danger-soft", "--muted"],
       "geometry": { "card": "1px --border-strong, --r-md", "field": "min-height 30px, max min(46vh, 400px)", "row": "36px", "send": "30px circle" },

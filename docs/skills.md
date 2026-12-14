@@ -100,9 +100,14 @@ the skill itself.
 
 Nothing here is per entity. A skill belongs to the workspace — every entity sees all
 of them — so there is no `skills:` list to keep in step, and one agent cannot hold a
-skill its siblings lack. An entity file may carry `prefer: name, name` as a bookmark
-that only sorts that entity's own `/` menu; removing the line changes nothing else,
-because it never added a skill in the first place.
+skill its siblings lack.
+
+An entity file may carry `starts-from: name, name` — the entity's **starter
+skills**, the *Starts from* shelf on its page. It is a bookmark that only sorts that
+entity's own `/` menu: removing the line changes nothing else, because it never
+added a skill in the first place. The line used to be spelled `prefer:`; a file that
+still has one is read the same way and rewritten as `starts-from:` the next time it
+is saved.
 
 ## Related
 

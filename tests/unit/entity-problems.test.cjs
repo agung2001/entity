@@ -54,6 +54,7 @@ test('a stale skills:/mcp: line in an old file changes nothing', () => {
       'dir: ~',
       'skills: house-style',
       'mcp: ghost',
+      'prefer: house-style',
       '---',
       '',
       '# Old',
@@ -65,12 +66,18 @@ test('a stale skills:/mcp: line in an old file changes nothing', () => {
   assert.deepEqual(read.problems, [])
   assert.equal(read.skills, undefined, 'the reader stops inventing an access list')
   assert.equal(read.mcp, undefined)
+  /* `prefer` is not one of those dead keys: it is the old name of the starter
+     list, so it is read — and only it. */
+  assert.deepEqual(read.startsFrom, ['house-style'])
 
-  /* And the next write drops the keys: nothing reads them, so keeping them
-     would only look like configuration. */
+  /* And the next write drops the dead keys — nothing reads them, so keeping them
+     would only look like configuration — and renames the starter list to
+     `starts-from`, so one file never carries two lists that could disagree. */
   entities.write({ ...read, model: 'opus' })
   const saved = fs.readFileSync(file, 'utf8')
   assert.doesNotMatch(saved, /^(skills|mcp):/m)
+  assert.doesNotMatch(saved, /^prefer:/m)
+  assert.match(saved, /^starts-from: house-style$/m)
   assert.match(saved, /^model: opus$/m)
   /* everything else the file carried survives */
   assert.match(saved, /^name: old$/m)

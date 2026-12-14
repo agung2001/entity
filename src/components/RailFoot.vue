@@ -16,7 +16,7 @@ import SlashComposer from '@/components/SlashComposer.vue'
  * reason, a stale read). It sits above the composer, never under the caret.
  */
 const props = defineProps({
-  /** The entity the box is working as, for its preferred skills. */
+  /** The entity the box is working as, for the skills it starts from. */
   agent: { type: Object, default: () => ({}) },
   machine: { type: String, default: 'local' },
   /** The text still in the box: the host owns the draft. */

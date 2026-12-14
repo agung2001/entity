@@ -1,14 +1,14 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import EntityMark from '@/components/EntityMark.vue'
-import PreferPicker from '@/components/PreferPicker.vue'
+import BookmarkPicker from '@/components/BookmarkPicker.vue'
 
 /**
- * The start-from shelf: one line in an entity file — `prefer:` — drawn once.
+ * The start-from shelf: one line in an entity file — `starts-from:` — drawn once.
  *
- * The entity page reads it forwards (the skills this entity reaches for first),
- * the skill page backwards (the entities that reach for this skill first). Both
- * are editing the same single line and neither is granting a permission, so the
+ * The entity page reads it forwards (the skills this entity starts from), the
+ * skill page backwards (the entities that start from this skill). Both are
+ * editing the same single line and neither is granting a permission, so the
  * order is the fact worth drawing: the row number *is* the `/` menu position.
  *
  * It is a numbered list, not a chip soup and not a card grid. The card is the
@@ -60,7 +60,7 @@ const ordinal = (n) => ORDINALS[n - 1] || `${n}th`
    a number that means nothing to anyone. */
 const positionOf = (row, i) => row.position || i + 1
 
-/* A name `prefer:` holds and the workspace does not is a note, not an error: it
+/* A name the line holds and the workspace does not is a note, not an error: it
    keeps its index, says `gone`, and its × still writes the removal. */
 function metaOf(row, i) {
   const at = positionOf(row, i)
@@ -150,7 +150,7 @@ watch(
     <div class="sf-head">
       <h2>{{ head }}</h2>
       <span class="k">{{ count }}</span>
-      <PreferPicker
+      <BookmarkPicker
         class="sf-add"
         :head="addHead"
         :label="addLabel"
@@ -180,7 +180,7 @@ watch(
         </div>
         <!-- the entity page's way out of an empty shelf; the skill page already
              has its `+ Add entity` on the head and the everyone-else set below -->
-        <PreferPicker
+        <BookmarkPicker
           v-if="kind === 'skill'"
           class="sf-add"
           :head="addHead"

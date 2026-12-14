@@ -29,10 +29,10 @@ import {
   entities,
   findEntity,
   loadEntities,
-  movePreferredSkill,
+  moveStarterSkill,
   revealEntity,
   saveEntity,
-  togglePreferredSkill,
+  toggleStarterSkill,
 } from '@/stores/entities'
 import { colorById, markFor } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
@@ -121,12 +121,12 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
    work; the empty state says the same thing in its own words. */
 const noteLine = `Order only. Every workspace skill stays reachable in this entity's / menu — these just sit at the top of it.`
 
-/* The entity's own bookmark order — file order, and the row number is the
-   position the `/` menu gives it. A name the workspace does not have is a note,
-   not a problem: `prefer:` is a bookmark, so a stale entry never makes the
-   entity wrong, and it keeps its index. */
-const preferred = computed(() =>
-  (agent.value?.prefer || []).map((name) => {
+/* The entity's starter skills — its `starts-from:` line, in file order, and the
+   row number is the position the `/` menu gives it. A name the workspace does
+   not have is a note, not a problem: the list is a bookmark, so a stale entry
+   never makes the entity wrong, and it keeps its index. */
+const starterRows = computed(() =>
+  (agent.value?.startsFrom || []).map((name) => {
     const skill = hub.skills.find((item) => item.name === name && !item.missing)
     return {
       key: name,
@@ -144,7 +144,7 @@ const preferred = computed(() =>
    name the workspace cannot resolve would write a bookmark that does nothing, so
    it is not offered — the `/` menu uses the same grammar. */
 const skillChoices = computed(() => {
-  const chosen = new Set(agent.value?.prefer || [])
+  const chosen = new Set(agent.value?.startsFrom || [])
   return hub.skills
     .filter((skill) => !skill.missing && /^[A-Za-z0-9._-]+$/.test(skill.name))
     .map((skill) => ({
@@ -155,40 +155,40 @@ const skillChoices = computed(() => {
     }))
 })
 
-const preferBusy = ref('')
-const preferError = ref(null)
+const starterBusy = ref('')
+const starterError = ref(null)
 
-/* Both the sheet and the shelf write the same `prefer:` line through the same
-   store call. A rejection is reported in the shelf, next to the card it left
+/* Both the sheet and the shelf write the same `starts-from:` line through the
+   same store call. A rejection is reported in the shelf, next to the card it left
    unchanged — the file path is the thing a person can act on. */
-async function writePrefer(fn) {
+async function writeStarter(fn) {
   if (!agent.value) return
-  preferError.value = null
+  starterError.value = null
   try {
     await fn()
   } catch (error) {
-    preferError.value = {
+    starterError.value = {
       file: agent.value.displayPath || `entities/${agent.value.name}.md`,
-      message: error?.message || 'the bookmark could not be written to the file.',
+      message: error?.message || 'the starter skills could not be written to the file.',
     }
   } finally {
-    preferBusy.value = ''
+    starterBusy.value = ''
   }
 }
 
-function togglePrefer(name) {
-  if (!agent.value || preferBusy.value) return
-  preferBusy.value = name
-  return writePrefer(() => togglePreferredSkill(agent.value.name, name))
+function toggleStarter(name) {
+  if (!agent.value || starterBusy.value) return
+  starterBusy.value = name
+  return writeStarter(() => toggleStarterSkill(agent.value.name, name))
 }
 
-function movePrefer(rowKey, direction) {
+function moveStarter(rowKey, direction) {
   if (!agent.value) return
-  const from = (agent.value.prefer || []).indexOf(rowKey)
+  const from = (agent.value.startsFrom || []).indexOf(rowKey)
   const to = direction === 'up' ? from - 1 : from + 1
-  if (from < 0 || to < 0 || to >= (agent.value.prefer || []).length) return
-  preferBusy.value = rowKey
-  return writePrefer(() => movePreferredSkill(agent.value.name, from, to))
+  if (from < 0 || to < 0 || to >= (agent.value.startsFrom || []).length) return
+  starterBusy.value = rowKey
+  return writeStarter(() => moveStarterSkill(agent.value.name, from, to))
 }
 
 /* ── config diff ──────────────────────────────────────────────────── */
@@ -759,22 +759,22 @@ async function copyPath() {
           <section class="entp-sec">
             <StartFromShelf
               head="Starts from"
-              :count="`${preferred.length} of ${plural(hub.skills.length, 'skill')}`"
+              :count="`${starterRows.length} of ${plural(hub.skills.length, 'skill')}`"
               add-label="Add skill"
               add-head="Skills to start from"
               kind="skill"
               :pick-options="skillChoices"
-              :rows="preferred"
+              :rows="starterRows"
               :loading="entities.loading"
               :disabled="saving"
-              :busy="preferBusy"
-              :error="preferError"
-              :note="preferred.length ? noteLine : ''"
+              :busy="starterBusy"
+              :error="starterError"
+              :note="starterRows.length ? noteLine : ''"
               empty-title="No starting point yet."
               :empty-body="`The / menu lists every workspace skill in its default order.`"
-              @toggle="togglePrefer"
-              @move="movePrefer"
-              @remove="togglePrefer"
+              @toggle="toggleStarter"
+              @move="moveStarter"
+              @remove="toggleStarter"
             />
           </section>
         </div>

@@ -110,17 +110,22 @@ const TOOL_DEFS = [
     name: 'update_entity',
     title: 'Update entity',
     description:
-      'Change an existing entity in place. `prefer` sets its starter skills (the skills it opens with); harness, model and dir set its config. Fields you omit are left alone, the instructions body is never touched, and frontmatter this tool does not know (shape, color, mood, description) survives. Requires writes to be enabled in Account → MCP.',
+      'Change an existing entity in place. `startsFrom` sets its starter skills — the "Starts from" list at the top of that entity\'s `/` menu, which is the `starts-from:` line in its file. That list is a bookmark, not a grant: every workspace skill stays reachable either way. harness, model and dir set its config. Fields you omit are left alone, the instructions body is never touched (naming a skill in the body does not make it a starter), and frontmatter this tool does not know (shape, color, mood, description) survives. Requires writes to be enabled in Account → MCP.',
     inputSchema: {
       type: 'object',
       properties: {
         workspace: workspaceArg,
         name: { type: 'string', description: 'Entity file name, e.g. designer.' },
-        prefer: {
+        startsFrom: {
           type: 'array',
           items: { type: 'string' },
           description:
-            'Workspace skill names, in menu order. Replaces the whole line; [] clears it. A name this workspace does not have is refused, not stored.',
+            'Starter skills — the "Starts from" list — as workspace skill names in menu order. Replaces the whole line; [] clears it. A name this workspace does not have is refused, not stored.',
+        },
+        prefer: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Deprecated alias of `startsFrom` (the file key used to be `prefer:`). Use `startsFrom`.',
         },
         harness: {
           type: 'string',
@@ -535,6 +540,9 @@ function summaryOf(entity) {
     name: entity.name,
     harness: entity.harness,
     model: entity.model,
+    /* the starter skills ("Starts from") in `/` menu order — part of the summary
+       so an agent never has to dig them out of raw frontmatter */
+    startsFrom: entity.startsFrom || [],
     summary: entity.summary,
     ok: entity.ok,
     problems: entity.problems,
@@ -664,14 +672,15 @@ async function callTool(name, args = {}, ctx = {}) {
       for (const key of ['harness', 'model', 'dir']) {
         if (args[key] !== undefined) patch[key] = String(args[key])
       }
-      if (args.prefer !== undefined) {
-        if (!Array.isArray(args.prefer)) {
-          throw new Error('prefer must be an array of skill names, e.g. ["design-maka"].')
+      if (args.startsFrom !== undefined || args.prefer !== undefined) {
+        const value = args.startsFrom !== undefined ? args.startsFrom : args.prefer
+        if (!Array.isArray(value)) {
+          throw new Error('startsFrom must be an array of skill names, e.g. ["design-maka"].')
         }
-        patch.prefer = args.prefer.map((name) => String(name ?? '').trim()).filter(Boolean)
+        patch.startsFrom = value.map((name) => String(name ?? '').trim()).filter(Boolean)
       }
       if (!Object.keys(patch).length) {
-        throw new Error('Nothing to update. Pass prefer, harness, model or dir.')
+        throw new Error('Nothing to update. Pass startsFrom, harness, model or dir.')
       }
       /* the command layer, not the store: validation, containment and the audit
          row for an entity write live in one place (`platform-core` docs say so) */
@@ -681,7 +690,6 @@ async function callTool(name, args = {}, ctx = {}) {
       return {
         ...summaryOf(saved),
         changed: result.data.changed,
-        prefer: saved?.prefer || [],
         stamp: result.data.stamp,
       }
     }

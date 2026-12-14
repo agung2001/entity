@@ -9,11 +9,18 @@ workspace instead of asking you to copy things by hand.
 "$ENTITY_CLI_PATH" entity list
 "$ENTITY_CLI_PATH" entity get release-captain --output json
 "$ENTITY_CLI_PATH" entity set-instructions release-captain --body-stdin
+"$ENTITY_CLI_PATH" entity set-fields release-captain --starts-from design-maka
 "$ENTITY_CLI_PATH" skill create writing-skill --description "Plain, warm prose" --body-stdin
 "$ENTITY_CLI_PATH" mcp add github --command npx --args -y,server-github
 "$ENTITY_CLI_PATH" workspace list
 "$ENTITY_CLI_PATH" workspace set-context --context-stdin
 ```
+
+`--starts-from` is the odd one: it sets the entity's **starter skills** — the
+*Starts from* shelf on its page, the `starts-from:` line in its file — which only
+sorts that entity's own `/` menu and grants nothing. It is not the same as naming a
+skill in `set-instructions`, which puts nothing in the menu. An empty value clears
+the list; `--prefer` is the old name of the same flag and still works.
 
 ```mermaid
 flowchart LR

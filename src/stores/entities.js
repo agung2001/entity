@@ -33,8 +33,9 @@ export function toAgent(entity) {
     harnessLabel: harnessLabel(entity.harness),
     model: entity.model || '',
     dir,
-    /* the entity's own bookmark order for the `/` menu; never a grant */
-    prefer: Array.isArray(entity.prefer) ? entity.prefer : [],
+    /* the starter skills ("Starts from") in the entity's own order for the `/`
+       menu; a bookmark, never a grant */
+    startsFrom: Array.isArray(entity.startsFrom) ? entity.startsFrom : [],
     /* `off` = the person turned this entity's memory off; `on` is the default */
     memory: entity.memory === 'off' ? 'off' : 'on',
     status: 'sleep',
@@ -96,40 +97,41 @@ export async function saveEntity(entity) {
 }
 
 /**
- * Add or remove one skill in an entity's `prefer:` line.
+ * Add or remove one skill in an entity's `starts-from:` line — its starter
+ * skills, the "Starts from" shelf.
  *
  * The bookmark lives in the entity file and nowhere else, so both pickers — the
  * entity page naming skills and the skill page naming entities — write through
  * this one function. Order is the file's: a new name appends, so the order the
  * person picked in is the order the `/` menu shows.
  */
-export async function togglePreferredSkill(entityName, skillName) {
+export async function toggleStarterSkill(entityName, skillName) {
   const raw = findEntity(entityName)
   if (!raw) throw new Error(`"${entityName}" is no longer in the workspace.`)
-  const current = Array.isArray(raw.prefer) ? raw.prefer : []
+  const current = Array.isArray(raw.startsFrom) ? raw.startsFrom : []
   const next = current.includes(skillName)
     ? current.filter((name) => name !== skillName)
     : [...current, skillName]
-  return saveEntity({ ...raw, prefer: next })
+  return saveEntity({ ...raw, startsFrom: next })
 }
 
 /**
- * Swap two names in an entity's `prefer:` line.
+ * Swap two names in an entity's `starts-from:` line.
  *
  * The order is the `/` menu's, so a move is one write of the whole line — not
  * a remove and an add, which would pass through a state where the name is in
  * neither file nor menu. The same `saveEntity` call as the toggle above.
  */
-export async function movePreferredSkill(entityName, from, to) {
+export async function moveStarterSkill(entityName, from, to) {
   const raw = findEntity(entityName)
   if (!raw) throw new Error(`"${entityName}" is no longer in the workspace.`)
-  const current = Array.isArray(raw.prefer) ? [...raw.prefer] : []
+  const current = Array.isArray(raw.startsFrom) ? [...raw.startsFrom] : []
   const a = current[from]
   const b = current[to]
   if (a === undefined || b === undefined || from === to) return raw
   current[from] = b
   current[to] = a
-  return saveEntity({ ...raw, prefer: current })
+  return saveEntity({ ...raw, startsFrom: current })
 }
 
 export async function scaffoldEntity({ name, harness, model = '', description = '', mark = null }) {

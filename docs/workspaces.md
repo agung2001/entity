@@ -45,6 +45,7 @@ name: brand-writer
 harness: claude
 model: claude-sonnet-4-5
 dir: ~/Documents/campaigns
+starts-from: house-style
 ---
 # Brand Writer
 
@@ -71,8 +72,11 @@ The body reaches the harness as a system prompt (`claude`, `pi`) or as prompt te
 (`codex`, `opencode`, `gemini`); the prompt itself always goes in on **stdin**, and
 `cwd` is the entity's `dir`. Skills and MCP servers are not in that frontmatter:
 they belong to the workspace, so every entity gets all of them and an entity cannot
-narrow the list. Its problems are its own — an unknown harness, a `dir` that is not
-there — and the file stays readable and the run is still allowed.
+narrow the list. `starts-from` is the one line about skills that *is* per entity, and
+it grants nothing — it is the entity's **starter skills**, the *Starts from* shelf on
+its page, and it only sorts that entity's own `/` menu. Its problems are its own — an
+unknown harness, a `dir` that is not there — and the file stays readable and the run
+is still allowed.
 
 Nothing is seeded behind your back. The first room from the welcome wizard starts with
 the three roles it names — `chief-of-staff`, `writer` and `secretary` — and the

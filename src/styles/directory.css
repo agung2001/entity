@@ -1457,7 +1457,7 @@
 }
 /* The entity page's *Starts from* shelf is `components/StartFromShelf.vue` and
    `startfrom.css`: the chip and the mono footnote it used to draw here are gone,
-   because the order in `prefer:` is the fact worth drawing and a 9 px mono line
+   because the order in `starts-from:` is the fact worth drawing and a 9 px mono line
    was the only sentence that explained it. (.entp-chips stays — the hero and the
    MCP page still use it.) */
 /* MCP is a workspace setting, not an entity one: the entity page shows nothing. */
