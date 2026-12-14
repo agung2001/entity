@@ -109,20 +109,29 @@ import { sfx } from './sfx.js'
 
   /* ── the cast: eyes follow the pointer, a click hops and throws sparks ── */
   /* One listener for the page: every character reads the same two custom
-     properties (so the gaze costs nothing per character), and the playground's
-     cubes read the two wider ones, so the room leans with the pointer. */
+     properties (so the gaze costs nothing per character), and the section's
+     grid reads where the pointer is in pixels, so the lit copy of it follows. */
   if (!reduce) {
-    var px = 0, py = 0, queued = false;
+    var grid = document.querySelector('.play');
+    var px = 0, py = 0, gx = 0, gy = 0, queued = false;
     var flush = function () {
       queued = false;
       root.style.setProperty('--gx', (px * 3.6).toFixed(2) + 'px');
       root.style.setProperty('--gy', (py * 2.8).toFixed(2) + 'px');
       root.style.setProperty('--mx', px.toFixed(3));
       root.style.setProperty('--my', py.toFixed(3));
+      if (grid) {
+        /* read the rect here, once a frame at most, never per pointer event */
+        var box = grid.getBoundingClientRect();
+        grid.style.setProperty('--px', (gx - box.left).toFixed(0) + 'px');
+        grid.style.setProperty('--py', (gy - box.top).toFixed(0) + 'px');
+      }
     };
     window.addEventListener('pointermove', function (e) {
       px = Math.max(-0.445, Math.min(0.445, e.clientX / innerWidth - 0.5));
       py = Math.max(-0.4285, Math.min(0.4285, e.clientY / innerHeight - 0.5));
+      gx = e.clientX;
+      gy = e.clientY;
       if (!queued) {
         queued = true;
         requestAnimationFrame(flush);

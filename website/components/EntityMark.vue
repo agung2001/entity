@@ -10,7 +10,7 @@ const props = defineProps({
   width: { type: Number, default: 72 },
 })
 
-/* redrawn whenever the caller changes a setting — the playground does that */
+/* redrawn whenever the caller changes a setting, so a caller may drive it */
 const art = computed(() => castSvg(props.shape, colorById(props.color).hex))
 
 /* blink phase per character, so a gang does not blink as one: 0.4–1.9 s */

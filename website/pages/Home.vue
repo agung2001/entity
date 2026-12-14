@@ -1,5 +1,5 @@
 <script setup>
-import DressEntity from '../components/DressEntity.vue'
+import ChatDemo from '../components/ChatDemo.vue'
 import EntityMark from '../components/EntityMark.vue'
 import IntegrationMark from '../../src/components/IntegrationMark.vue'
 import { CONNECTORS } from '../src/connectors.js'
@@ -95,28 +95,24 @@ const connRail = [...CONNECTORS, ...CONNECTORS]
     </div>
   </section>
 
-  <!-- ── playground: dress your entity ─────────────────────────────── -->
+  <!-- ── the app, replaying a turn ─────────────────────────────────── -->
   <section class="play" id="play">
-    <!-- the room is built of blocks: three voxel towers turning slowly, two
-         loose cubes tumbling past them -->
-    <div class="play-scene" aria-hidden="true">
-      <span class="vox-stack vox-a"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
-      <span class="vox-stack vox-b"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
-      <span class="vox-stack vox-c"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
-      <span class="vox-float vox-d"><span class="cube"><i></i><i></i><i></i></span></span>
-      <span class="vox-stack vox-f"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
-      <span class="vox-float vox-e"><span class="cube"><i></i><i></i><i></i></span></span>
-    </div>
+    <!-- the pointer-lit copy of the floor grid; --px/--py come from site.js -->
+    <div class="play-grid" aria-hidden="true"></div>
     <div class="wrap">
       <div class="sec-h">
-        <p class="sec-n">Playground</p>
-        <h2>Dress your entity.</h2>
+        <p class="sec-n">In the app</p>
+        <h2>A workspace, mid-turn.</h2>
         <p class="sec-sub">
-          A silhouette, a colour and a mood are three settings, not a redesign. Pick
-          them; the character redraws. Every assistant in a workspace keeps its own.
+          Threads on the left, one conversation on the right. Watch the composer type,
+          the turn run, and four runs spawn from a single instruction.
         </p>
       </div>
-      <DressEntity />
+      <ChatDemo />
+      <p class="demo-note">
+        The chat, replaying a turn. The workspace and the paper run are invented; the
+        flow — a real CLI, a real transcript — is the app's.
+      </p>
     </div>
   </section>
 

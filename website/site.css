@@ -540,62 +540,71 @@ html.is-lb { overflow: hidden; }
   --amp: -3px;
 }
 
-/* the whole cast, inside the playground: press one and the character above
-   wears its silhouette, its colour and its mood */
-.cast { margin-top: 56px; padding-top: 26px; border-top: 1px solid var(--border); }
-.cast-h {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 0 0 18px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: .11em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.cast-h b {
-  font-family: var(--font);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink);
-}
-.cast-row { display: flex; flex-wrap: wrap; gap: 14px 12px; }
-.cast-pick {
-  padding: 0;
-  border: 0;
-  background: none;
-  line-height: 0;
-  cursor: pointer;
-  transition: transform .14s ease;
-}
-.cast-pick:hover { transform: translateY(-3px); }
-.cast-pick .ent { animation: bob 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); --amp: -4px; }
-.cast-note {
-  margin: 24px 0 0;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-/* ── the playground: dress your entity ───────────────────────────────── */
-/* The workshop the characters are made in: a grid stage on the left, the three
-   settings on the right. Every control is a real button with aria-pressed. */
+/* ── the app, replaying a turn ───────────────────────────────────────── */
+/* The section the chat demo sits in: the hero's wash and the hero's grid, with
+   a second, warmer copy of the grid that follows the pointer. */
 .play {
   position: relative;
   padding: 104px 0;
   border-top: 1px solid var(--border);
-  /* a warm pool on the floor, so the blocks stand on something */
+  /* where the pointer is, in pixels inside the section — off-canvas until it
+     moves, so nothing is lit before a visitor points at the page */
+  --px: -999px;
+  --py: -999px;
   background:
     radial-gradient(58% 34% at 50% 104%, color-mix(in oklab, var(--accent-soft) 76%, transparent), transparent 72%),
     var(--surface);
 }
-/* The workshop is lit by the cast's own six colours, blurred into one another —
-   a wash rather than a pattern, so nothing competes with the stage's grid. */
+/* the hero's floor grid, masked to an ellipse so it fades before it ends */
+.play::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .62;
+  background-image:
+    linear-gradient(to right, var(--border-strong) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border-strong) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
+  mask-image: radial-gradient(58% 52% at 50% 4%, #000, transparent 78%);
+}
+/* and the same grid again in the accent, in one 280px circle under the pointer */
+.play-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.play-grid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    520px circle at var(--px) var(--py),
+    color-mix(in oklab, var(--accent-soft) 92%, transparent),
+    transparent 76%
+  );
+}
+.play-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 52%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
+  mask-image: radial-gradient(280px circle at var(--px) var(--py), #000, transparent);
+}
+/* on the night surface the lit grid reads twice as loud, so it is halved */
+:root[data-theme='dark'] .play-grid::after {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--accent) 28%, transparent) 1px, transparent 1px);
+}
+:root[data-theme='dark'] .play-grid::before { opacity: .5; }
+/* The room is lit by the cast's own six colours, blurred into one another — a
+   wash rather than a pattern, so the floor grid stays the only line work. */
 .play::before {
   content: "";
   position: absolute;
@@ -616,74 +625,6 @@ html.is-lb { overflow: hidden; }
 :root[data-theme='dark'] .play::before { opacity: .42; }
 .play > .wrap { position: relative; z-index: 1; }
 
-/* ── the playroom is built of blocks ──────────────────────────────────── */
-/* Flat-shaded cubes — a front, a lit top, a shaded side, the same recipe the
-   cast is drawn with — stacked into three towers that turn on a turntable, and
-   two loose cubes tumbling past them. The whole scene leans a few degrees
-   towards the pointer, so the room answers without a click. */
-.play-scene {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  perspective: 900px;
-  transform: rotateX(calc(var(--my, 0) * -5deg)) rotateY(calc(var(--mx, 0) * 7deg));
-  transition: transform .5s cubic-bezier(.22, .61, .36, 1);
-}
-.vox-stack,
-.vox-float {
-  position: absolute;
-  width: var(--w, 22px);
-  height: var(--w, 22px);
-  transform-style: preserve-3d;
-}
-.vox-stack { animation: vox-turn 72s linear infinite; }
-.cube { position: absolute; inset: 0; transform-style: preserve-3d; }
-.vox-stack .cube {
-  transform: translateY(calc(var(--i, 0) * var(--w, 22px) * -1));
-  animation: none;
-}
-.vox-stack .cube:nth-child(1) { --i: 0; }
-.vox-stack .cube:nth-child(2) { --i: 1; }
-.vox-stack .cube:nth-child(3) { --i: 2; }
-.vox-float .cube { animation: cube-spin 46s linear infinite; }
-.cube i { position: absolute; inset: 0; display: block; background: var(--c, var(--accent)); }
-.cube i:nth-child(1) { transform: translateZ(calc(var(--w, 22px) / 2)); }
-.cube i:nth-child(2) {
-  transform: rotateY(90deg) translateZ(calc(var(--w, 22px) / 2));
-  background: color-mix(in oklab, var(--c, var(--accent)) 64%, #000);
-}
-.cube i:nth-child(3) {
-  transform: rotateX(90deg) translateZ(calc(var(--w, 22px) / 2));
-  background: color-mix(in oklab, var(--c, var(--accent)) 58%, #fff);
-}
-@keyframes vox-turn {
-  from { transform: rotateX(-18deg) rotateY(0deg); }
-  to { transform: rotateX(-18deg) rotateY(360deg); }
-}
-@keyframes cube-spin {
-  from { transform: rotateX(-24deg) rotateY(0deg); }
-  to { transform: rotateX(-24deg) rotateY(360deg); }
-}
-/* three towers, and two loose blocks between them */
-.vox-a { left: 2%; top: 206px; --w: 32px; }
-.vox-a .cube:nth-child(1) { --c: #8adfc6; }
-.vox-a .cube:nth-child(2) { --c: #cfe36f; }
-.vox-b { right: 2.2%; top: 92px; --w: 24px; animation-duration: 58s; animation-direction: reverse; }
-.vox-b .cube:nth-child(1) { --c: #8db6ed; }
-.vox-b .cube:nth-child(2) { --c: #d59aeb; }
-.vox-b .cube:nth-child(3) { --c: #f8b956; }
-.vox-c { right: 4.4%; bottom: 22%; --w: 20px; animation-duration: 66s; }
-.vox-c .cube:nth-child(1) { --c: #ec8b55; }
-.vox-c .cube:nth-child(2) { --c: #f8b956; }
-.vox-d { left: 6.5%; top: 344px; --w: 12px; }
-.vox-f { left: 1.2%; bottom: 12%; --w: 16px; animation-duration: 62s; animation-direction: reverse; }
-.vox-f .cube:nth-child(1) { --c: #d59aeb; }
-.vox-f .cube:nth-child(2) { --c: #8db6ed; }
-.vox-d .cube { --c: #f8b956; animation-duration: 40s; animation-direction: reverse; }
-.vox-e { right: 7.5%; top: 312px; --w: 9px; }
-.vox-e .cube { --c: #d59aeb; animation-duration: 52s; }
-:root[data-theme='dark'] .cube i:nth-child(2) { background: color-mix(in oklab, var(--c, var(--accent)) 78%, #000); }
-:root[data-theme='dark'] .cube i:nth-child(3) { background: color-mix(in oklab, var(--c, var(--accent)) 74%, #fff); }
 .play h2 {
   margin: 0 0 14px;
   font-size: var(--t-h2);
@@ -692,141 +633,307 @@ html.is-lb { overflow: hidden; }
   letter-spacing: -.024em;
   text-wrap: balance;
 }
-.play-in {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: clamp(28px, 4vw, 64px);
-  align-items: center;
-  margin-top: 44px;
-}
-.play-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 480px;
+/* ── the app, replaying a turn ────────────────────────────────────────── */
+/* A replay of the real chat: the rail of threads on the left, one conversation
+   on the right, its dotted paper, and a composer that types by itself. */
+.demo {
+  /* wider than the text column: the panel is a window, and a window is not
+     held to 74 characters. The inline margins pull it out of .wrap evenly. */
+  --d-w: min(1500px, calc(100vw - 2 * (var(--gut) + 8px)));
+  width: var(--d-w);
+  margin: 40px calc((100% - var(--d-w)) / 2) 0;
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   background: var(--bg);
-  background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-  background-size: 26px 26px;
-  /* the panel is a block too: two hard pixel offsets give it a side and a
-     bottom face, the same way a voxel in the cast is drawn */
-  box-shadow:
-    5px 5px 0 color-mix(in oklab, var(--surface-2) 84%, var(--accent-ink) 16%),
-    10px 10px 0 color-mix(in oklab, var(--surface-2) 68%, var(--accent-ink) 26%),
-    0 30px 60px -52px color-mix(in oklab, var(--ink) 34%, transparent);
+  box-shadow: var(--shadow-frame);
+  overflow: clip;
 }
-.play-stage::before {
-  content: "";
-  position: absolute;
-  width: 230px;
-  height: 230px;
+/* a plain window bar: three dots left, the window's name centred */
+.demo-bar {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  align-items: center;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.demo-dots { display: flex; gap: 6px; }
+.demo-dots i {
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in oklab, var(--accent-soft) 90%, transparent), transparent 78%);
+  background: color-mix(in oklab, var(--border-strong) 78%, transparent);
 }
-.play-stage .ent {
-  position: relative;
-  cursor: pointer;
-  transition: transform .18s ease;
-  filter: drop-shadow(0 26px 22px color-mix(in oklab, var(--accent-ink) 18%, transparent));
-}
-.play-stage .ent:hover { transform: translateY(-4px); }
-.play-tag {
-  position: absolute;
-  left: 14px;
-  top: 12px;
+.demo-bar-t {
   font-family: var(--mono);
   font-size: 9.5px;
+  letter-spacing: .06em;
+  text-align: center;
+  color: var(--muted);
+}
+.demo-body { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+
+.demo-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px 14px;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.demo-rail-h { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 3px; font-size: 12.5px; font-weight: 600; }
+.demo-rail-h b {
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.demo-rail-h i {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  font-style: normal;
+  color: var(--muted);
+}
+.demo-search {
+  display: flex;
+  align-items: center;
+  height: 27px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  font-size: 11px;
+  color: var(--muted);
+}
+.demo-threads { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.demo-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+}
+.demo-row.is-on { border-color: var(--border-strong); background: var(--bg); }
+.demo-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.demo-t-title { font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--ink); }
+.demo-t-meta { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 9px; color: var(--muted); }
+.demo-t-meta em {
+  padding: 2px 5px;
+  border-radius: var(--r-xs);
+  background: color-mix(in oklab, var(--ok) 14%, transparent);
+  font-style: normal;
+  font-size: 8px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+.demo-t-sub { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+
+.demo-thread { display: flex; flex-direction: column; min-height: 660px; }
+.demo-crumb {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  margin: 0;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 9px;
   letter-spacing: .1em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.ctl { margin: 26px 0 0; }
-.ctl-h {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 0 0 9px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: .11em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.ctl-h b {
-  font-family: var(--font);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink);
-}
-.shapes { display: flex; flex-wrap: wrap; gap: 7px; }
-.shape-btn {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  padding: 6px;
+.demo-crumb-tools { display: flex; gap: 6px; margin-left: auto; font-size: 8.5px; }
+.demo-crumb-tools i {
+  padding: 3px 7px;
   border: 1px solid var(--border);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--bg);
-  cursor: pointer;
-  transition: transform .12s, border-color .12s, box-shadow .12s;
+  font-style: normal;
 }
-.shape-btn svg { display: block; width: 100%; height: auto; }
-.shape-btn:hover { transform: translateY(-2px); border-color: var(--border-strong); }
-.shape-btn[aria-pressed='true'] {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 60%, transparent);
+.demo-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
 }
-.colors { display: flex; gap: 8px; }
-.color-btn {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid color-mix(in oklab, #000 18%, transparent);
-  border-radius: 50%;
-  cursor: pointer;
-  transition: transform .12s;
+.demo-h-title { display: block; font-size: 13px; font-weight: 600; }
+.demo-h-sub { display: block; font-family: var(--mono); font-size: 9px; color: var(--muted); }
+
+.demo-msgs {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 11px;
+  padding: 18px 16px 14px;
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--border-strong) 88%, transparent) 1px, transparent 1.3px);
+  background-size: 24px 24px;
 }
-.color-btn:hover { transform: scale(1.08); }
-.color-btn[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
-.moods { display: flex; flex-wrap: wrap; gap: 7px; }
-.mood-btn {
-  height: 34px;
-  min-width: 38px;
-  padding: 0 9px;
+.demo-past { display: flex; flex-direction: column; gap: 11px; padding-bottom: 13px; border-bottom: 1px dashed var(--border); }
+.demo-mine { display: flex; align-items: flex-end; gap: 7px; align-self: flex-end; max-width: 82%; }
+.demo-mine p {
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 13px 13px 4px 13px;
+  background: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--bg);
+}
+.demo-turn { display: flex; align-items: flex-start; gap: 7px; max-width: 560px; }
+.demo-answer {
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px 13px 13px 13px;
+  background: var(--surface);
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--ink-2);
+}
+.demo-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  margin: 0 0 0 29px;
+  padding: 5px 11px;
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   background: var(--bg);
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  transition: transform .12s, border-color .12s;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
-.mood-btn:hover { transform: translateY(-2px); }
-.mood-btn[aria-pressed='true'] {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 60%, transparent);
+.demo-fold.is-live::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: demo-pulse 1.1s ease-in-out infinite;
 }
-.play-act { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 26px; }
-.play-count { font-family: var(--mono); font-size: 10px; color: var(--muted); }
-.mark-line {
-  margin: 22px 0 0;
-  padding: 12px 14px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--r);
+@keyframes demo-pulse {
+  0%, 100% { opacity: .3; }
+  50% { opacity: 1; }
+}
+.demo-runs { display: flex; flex-wrap: wrap; gap: 7px; margin-left: 29px; }
+.demo-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 5px 10px 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
   background: var(--bg);
   font-family: var(--mono);
-  font-size: 10.5px;
-  line-height: 1.7;
+  font-size: 9.5px;
   color: var(--ink-2);
-  overflow-wrap: anywhere;
+  animation: demo-in .3s cubic-bezier(.22, .61, .36, 1);
 }
-.mark-line b { color: var(--ink); font-weight: 600; }
+.demo-run code { font-size: 9px; color: var(--muted); }
+.demo-kept {
+  margin: 0 0 0 29px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  color: var(--muted);
+  animation: demo-in .3s ease;
+}
+@keyframes demo-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.demo-composer {
+  position: relative;
+  margin: 0 14px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  box-shadow: 0 14px 26px -22px rgb(20 18 12 / 46%);
+}
+.demo-chips {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+.demo-input {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 42px;
+  margin: 0;
+  padding: 11px 44px 11px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.demo-ph { color: var(--muted); }
+.demo-caret {
+  width: 1.5px;
+  height: 13px;
+  margin-top: 3px;
+  background: var(--ink);
+  animation: demo-caret 1s steps(1) infinite;
+}
+.demo-caret.is-off { opacity: 0; animation: none; }
+@keyframes demo-caret {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.demo-send {
+  position: absolute;
+  right: 11px;
+  bottom: 11px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid color-mix(in oklab, var(--accent) 60%, #000);
+  border-radius: 50%;
+  background: var(--accent);
+  font-size: 13px;
+  color: var(--on-accent);
+  opacity: .45;
+  transition: opacity .2s ease, transform .16s ease;
+}
+.demo-send.is-live { opacity: 1; transform: scale(1.08); }
+.demo-note {
+  margin: 26px 0 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.7;
+  letter-spacing: .02em;
+  text-align: center;
+  color: var(--muted);
+}
 
 /* ── harness strip ───────────────────────────────────────────────────── */
 .strip {
@@ -1785,16 +1892,12 @@ html.is-lb { overflow: hidden; }
   .top-in { transition: none; }
   /* the page becomes a still poster of the same composition */
   .gang .ent,
-  .cast-pick .ent,
   .ent.is-pop,
   .ent .lid { animation: none; }
   .ent [data-part='eyes'] { transform: none; transition: none; }
-  .play-stage .ent:hover { transform: none; }
+  .demo-fold.is-live::before,
+  .demo-caret { animation: none; }
   .conn-track { flex-wrap: wrap; width: auto; animation: none; padding: 0 var(--gut); }
-  .cube,
-  .vox-stack,
-  .vox-float .cube { animation: none; }
-  .play-scene { transform: none; transition: none; }
   .conn-track li[aria-hidden='true'] { display: none; }
   .spark { display: none; }
 }
@@ -1850,6 +1953,10 @@ html.is-lb { overflow: hidden; }
 
 @media (max-width: 940px) {
   .top-nav { display: none; }
+  /* the rail folds away before the thread gets too narrow to read */
+  .demo-body { grid-template-columns: minmax(0, 1fr); }
+  .demo-rail { display: none; }
+  .demo-crumb-tools { display: none; }
   .dl-in { grid-template-columns: minmax(0, 1fr); }
   .dl-foot { margin-top: 22px; }
   .foot-in { grid-template-columns: minmax(0, 1fr); }
@@ -1865,16 +1972,10 @@ html.is-lb { overflow: hidden; }
   .gang { height: 172px; max-width: 100%; --k: .33; }
   .gang .ent { width: calc(var(--s, 76px) * .6); }
   .hero-facts { font-size: 9.5px; gap: 6px 16px; }
-  .play-in { grid-template-columns: minmax(0, 1fr); gap: 30px; }
-  .play-stage { min-height: 290px; }
-  .play-stage .ent { width: 136px; }
-  .cast { margin-top: 40px; }
-  .cast-row { gap: 12px 8px; }
-  /* the gutters are 20 px here: one tower and one loose cube, down in the
-     section's bottom padding where nothing else lives */
-  .vox-b, .vox-c, .vox-e, .vox-f { display: none; }
-  .vox-a { left: 10%; top: auto; bottom: 38px; --w: 18px; }
-  .vox-d { left: auto; right: 14%; top: auto; bottom: 74px; --w: 10px; }
+  .demo { --d-w: 100%; }
+  .demo-bar { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+  .demo-thread { min-height: 460px; }
+  .demo-mine p, .demo-answer, .demo-input { font-size: 11.5px; }
 }
 
 @media (max-width: 720px) {
