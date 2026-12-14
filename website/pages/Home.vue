@@ -1,16 +1,12 @@
 <script setup>
+import DressEntity from '../components/DressEntity.vue'
 import EntityMark from '../components/EntityMark.vue'
-import { SHAPES } from '../../src/lib/markSvg.js'
+import IntegrationMark from '../../src/components/IntegrationMark.vue'
+import { CONNECTORS } from '../src/connectors.js'
+import { OS_MARKS } from '../src/os-marks.js'
 
-/* The crew band walks every silhouette the app ships, twice, so the loop has
-   no seam; neighbours take different colours, the same shape keeps its own. */
-const CREW_COLORS = ['sun', 'ember', 'lime', 'mint', 'sky', 'orchid']
-const row = SHAPES.map((shape, i) => ({
-  shape: shape.id,
-  color: CREW_COLORS[i % CREW_COLORS.length],
-  delay: `${((i % 6) * 0.42).toFixed(2)}s`,
-}))
-const crew = [...row, ...row]
+/* the connector ticker is the same list twice, so the loop has no seam */
+const connRail = [...CONNECTORS, ...CONNECTORS]
 </script>
 
 <template>
@@ -37,10 +33,16 @@ const crew = [...row, ...row]
       </p>
       <div class="cta-row">
         <a class="btn btn-accent btn-lg btn-stack" href="#download">
-          <span>Download for macOS</span>
-          <span class="btn-sub">Apple silicon · 118 MB</span>
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6v10.2m0 0 4.1-4.1m-4.1 4.1-4.1-4.1"/><path d="M4.6 16.4v2.3l1.7 1.7h11.4l1.7-1.7v-2.3"/></svg>
+          <span class="btn-stack-text">
+            <span>Download for macOS</span>
+            <span class="btn-sub">Apple silicon · 118 MB</span>
+          </span>
         </a>
-        <a class="btn btn-ghost btn-lg" href="#file">See it work</a>
+        <a class="btn btn-ghost btn-lg" href="#file">
+          See it work
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 12h15m0 0-4.6-4.6M19.2 12l-4.6 4.6"/></svg>
+        </a>
       </div>
       <ul class="hero-facts">
         <li>8 agent CLIs</li>
@@ -48,28 +50,7 @@ const crew = [...row, ...row]
         <li>AGPL-3.0</li>
         <li>No account needed</li>
       </ul>
-      <figure class="hero-shot">
-        <span class="perch" aria-hidden="true"><EntityMark shape="gem" color="ember" mood="😄" :width="54" /></span>
-        <div class="frame">
-          <div class="frame-bar">
-            <span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="frame-path">northwind-studio</span>
-            <span class="frame-tag">six assistants · one folder</span>
-          </div>
-          <img src="/assets/shots/studio.webp" width="1440" height="1000"
-               alt="A studio workspace: six assistants with their harness marks, the year's spend chart and a calendar of the days each one worked.">
-        </div>
-        <figcaption class="shot-note">A studio workspace: six assistants, the year's spend, the days each one worked.</figcaption>
-      </figure>
     </div>
-  </section>
-
-  <!-- ── the crew: every silhouette the app ships, walking ─────────── -->
-  <section class="crew" aria-label="Every silhouette the app ships">
-    <div class="crew-track" aria-hidden="true">
-      <EntityMark v-for="(c, i) in crew" :key="i" :shape="c.shape" :color="c.color" :width="44" :style="`--d:${c.delay}`" />
-    </div>
-    <p class="crew-note">Thirty silhouettes · six colours · any mood — one per assistant, stored with the workspace</p>
   </section>
 
   <!-- ── harness strip ─────────────────────────────────────────────── -->
@@ -89,6 +70,53 @@ const crew = [...row, ...row]
         <li><img src="/assets/harness/hermes.svg" alt="" width="15" height="15"><span>Hermes Agent</span><code>hermes</code></li>
         <li><img src="/assets/harness/antigravity.svg" alt="" width="15" height="15"><span>Antigravity</span><code>agy</code></li>
       </ul>
+    </div>
+
+    <!-- what those CLIs can reach: every connector the app ships, each with
+         its mark, the head you type, and what it actually reads -->
+    <div class="conn-band">
+      <div class="wrap">
+        <p class="conn-h">Connectors</p>
+        <p class="conn-lead">
+          The services an agent can reach, each one a <code>@mention:</code> in a turn.
+        </p>
+      </div>
+      <div class="conn-rail">
+        <ul class="conn-track" aria-label="Services the app can connect to">
+          <li v-for="(c, i) in connRail" :key="i" :aria-hidden="i >= CONNECTORS.length ? 'true' : null">
+            <IntegrationMark :name="c.id" :size="18" />
+            <span class="conn-copy">
+              <span class="conn-name">{{ c.label }}<code v-if="c.mention">@{{ c.mention }}:</code></span>
+              <span class="conn-sum" :title="c.summary">{{ c.summary }}</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── playground: dress your entity ─────────────────────────────── -->
+  <section class="play" id="play">
+    <!-- the room is built of blocks: three voxel towers turning slowly, two
+         loose cubes tumbling past them -->
+    <div class="play-scene" aria-hidden="true">
+      <span class="vox-stack vox-a"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
+      <span class="vox-stack vox-b"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
+      <span class="vox-stack vox-c"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
+      <span class="vox-float vox-d"><span class="cube"><i></i><i></i><i></i></span></span>
+      <span class="vox-stack vox-f"><span class="cube"><i></i><i></i><i></i></span><span class="cube"><i></i><i></i><i></i></span></span>
+      <span class="vox-float vox-e"><span class="cube"><i></i><i></i><i></i></span></span>
+    </div>
+    <div class="wrap">
+      <div class="sec-h">
+        <p class="sec-n">Playground</p>
+        <h2>Dress your entity.</h2>
+        <p class="sec-sub">
+          A silhouette, a colour and a mood are three settings, not a redesign. Pick
+          them; the character redraws. Every assistant in a workspace keeps its own.
+        </p>
+      </div>
+      <DressEntity />
     </div>
   </section>
 
@@ -114,7 +142,7 @@ const crew = [...row, ...row]
       <!-- 01 -->
       <section class="sec" id="file">
         <header class="sec-h reveal">
-          <p class="sec-n">01</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="leaf" color="mint" :width="30" />01</p>
           <h2>The instruction is a file.</h2>
           <p class="sec-sub">
             A little frontmatter decides the harness, the model and the folder. The body is
@@ -166,7 +194,7 @@ never salesy.
       <!-- 02 -->
       <section class="sec" id="conversations">
         <header class="sec-h reveal">
-          <p class="sec-n">02</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="cloud" color="sky" :width="30" />02</p>
           <h2>Conversations you can re-read.</h2>
           <p class="sec-sub">
             Ask in plain language. Long turns fold into steps you can open: what the
@@ -177,8 +205,10 @@ never salesy.
         <figure class="shot wide reveal">
           <div class="frame">
             <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / chat</span><span class="frame-tag">one turn, folded</span></div>
-            <img src="/assets/shots/chat.webp" width="1440" height="1000"
+            <button class="zoom" type="button" aria-label="Open this screenshot larger">
+              <img src="/assets/shots/chat.webp" width="1440" height="1000"
                  alt="A launch-note answer above an expanded process fold listing its reasoning and the Read and Write tools, with the composer dock below showing machine, harness and MCP chips.">
+            </button>
           </div>
           <figcaption class="shot-note">A real turn: the answer, the steps that produced it, and the dock that sent it.</figcaption>
         </figure>
@@ -207,7 +237,7 @@ never salesy.
       <!-- 03 -->
       <section class="sec" id="audit">
         <header class="sec-h reveal">
-          <p class="sec-n">03</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="hex" color="orchid" :width="30" />03</p>
           <h2>Nothing is simulated.</h2>
           <p class="sec-sub">
             A missing binary, a signed-out CLI, a rate limit — each one is reported as a
@@ -219,8 +249,10 @@ never salesy.
           <figure class="shot shot-narrow">
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / entity / timeline</span></div>
-              <img src="/assets/shots/timeline.webp" width="1440" height="1000"
+            <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/timeline.webp" width="1440" height="1000"
                    alt="A timeline of runs for one assistant, each row showing the day, the harness, the duration and how the turn ended.">
+              </button>
             </div>
           </figure>
 
@@ -239,7 +271,7 @@ never salesy.
       <!-- 04 -->
       <section class="sec" id="rooms">
         <header class="sec-h reveal">
-          <p class="sec-n">04</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="house" color="ember" :width="30" />04</p>
           <h2>Rooms, not projects.</h2>
           <p class="sec-sub">
             A studio, a marketing desk, your notes. Each workspace owns its assistants,
@@ -268,8 +300,10 @@ never salesy.
           <figure class="shot">
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">workspaces</span></div>
-              <img src="/assets/shots/workspaces.webp" width="1440" height="1000"
+            <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/workspaces.webp" width="1440" height="1000"
                    alt="The workspace picker: three workspaces with their assistant, chat and artifact counts, and the form to start a new one.">
+              </button>
             </div>
           </figure>
         </div>
@@ -278,7 +312,7 @@ never salesy.
       <!-- 05 -->
       <section class="sec" id="screens">
         <header class="sec-h reveal">
-          <p class="sec-n">05</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="sparkle" color="lime" :width="30" />05</p>
           <h2>One screen per job.</h2>
           <p class="sec-sub">
             Not a dashboard of everything. Six small screens, each answering one question
@@ -288,42 +322,66 @@ never salesy.
 
         <div class="cards reveal">
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/skills.webp" width="1440" height="1000" alt="The skills library, each skill a row with the harness it came from."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/skills.webp" width="1440" height="1000" alt="The skills library, each skill a row with the harness it came from.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Skills <code>skills/</code></h3>
               <p>The library each harness already wrote, in one place. Read one, copy one, add your own.</p>
             </div>
           </article>
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/machines.webp" width="1440" height="1000" alt="The machine fleet: each machine with the harnesses it has and whether they answer."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/machines.webp" width="1440" height="1000" alt="The machine fleet: each machine with the harnesses it has and whether they answer.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Machines</h3>
               <p>Which machine a run happened on, which harnesses it has, and which of them answer.</p>
             </div>
           </article>
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/artifacts.webp" width="1440" height="1000" alt="The artifact shelf with deliverables, their owners and when each was last opened."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/artifacts.webp" width="1440" height="1000" alt="The artifact shelf with deliverables, their owners and when each was last opened.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Artifacts</h3>
               <p>What the assistants actually produced — shared, archived, and still on disk.</p>
             </div>
           </article>
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/connectors.webp" width="1440" height="1000" alt="The connectors roster: MCP servers, CLI rows and REST services, each with its scope and health."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/connectors.webp" width="1440" height="1000" alt="The connectors roster: MCP servers, CLI rows and REST services, each with its scope and health.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Connectors <code>@gmail:</code></h3>
               <p>Twenty services in one roster. Each row states its scope and whether its credential still works.</p>
             </div>
           </article>
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/learning.webp" width="1440" height="1000" alt="The Learning dialog: a conversation count with presets, a date range and a Review button."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/learning.webp" width="1440" height="1000" alt="The Learning dialog: a conversation count with presets, a date range and a Review button.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Learning</h3>
               <p>Ten threads read, a sharper brief proposed as a diff. Applied only when you click.</p>
             </div>
           </article>
           <article class="card">
-            <div class="card-shot"><img src="/assets/shots/activity.webp" width="1440" height="1000" alt="The activity journal: a bar chart of the last fourteen days and every thread the workspace started, grouped by day."></div>
+            <div class="card-shot">
+              <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/activity.webp" width="1440" height="1000" alt="The activity journal: a bar chart of the last fourteen days and every thread the workspace started, grouped by day.">
+              </button>
+            </div>
             <div class="card-b">
               <h3>Activity</h3>
               <p>Every conversation the workspace started, and the sessions it can still pick up.</p>
@@ -337,7 +395,7 @@ never salesy.
       <section class="sec band" id="files">
         <div class="band-in">
           <header class="sec-h reveal">
-            <p class="sec-n">06</p>
+            <p class="sec-n"><EntityMark class="sec-ent" shape="flower" color="sun" :width="30" />06</p>
             <h2>Files, not a server.</h2>
             <p class="sec-sub">
               Nothing here needs a running service. A workspace is a folder you can open in
@@ -365,7 +423,7 @@ never salesy.
       <!-- 07 -->
       <section class="sec" id="cost">
         <header class="sec-h reveal">
-          <p class="sec-n">07</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="star" color="mint" :width="30" />07</p>
           <h2>What a run costs.</h2>
           <p class="sec-sub">
             Duration, tokens and price are what the harness reported — not an estimate this
@@ -377,8 +435,10 @@ never salesy.
           <figure class="shot">
             <div class="frame">
               <div class="frame-bar"><span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="frame-path">northwind-studio / usage</span></div>
-              <img src="/assets/shots/usage.webp" width="1440" height="1000"
+            <button class="zoom" type="button" aria-label="Open this screenshot larger">
+                <img src="/assets/shots/usage.webp" width="1440" height="1000"
                    alt="The usage screen: spend by day and by assistant, with the harness each run used and its share of the total.">
+              </button>
             </div>
             <figcaption class="shot-note">Sample workspace. Figures are what each harness reported.</figcaption>
           </figure>
@@ -417,7 +477,7 @@ never salesy.
       <!-- 08 -->
       <section class="sec" id="fits">
         <header class="sec-h reveal">
-          <p class="sec-n">08</p>
+          <p class="sec-n"><EntityMark class="sec-ent" shape="heart" color="orchid" :width="30" />08</p>
           <h2>Where it fits.</h2>
           <p class="sec-sub">
             It is not only for code. The screenshots on this page are one workspace doing
@@ -471,25 +531,25 @@ never salesy.
 
       <div class="dl-grid reveal">
         <a class="dl-card is-primary" href="https://github.com/agung2001/entity/releases/latest">
-          <span class="dl-os">macOS</span>
+          <span class="dl-os"><svg class="dl-icon" :viewBox="OS_MARKS.macos.box" fill="currentColor" aria-hidden="true"><path :d="OS_MARKS.macos.d"/></svg>macOS</span>
           <span class="dl-arch">Apple silicon</span>
           <span class="dl-fact">universal · .dmg</span>
           <span class="dl-go">Download <span aria-hidden="true">↓</span></span>
         </a>
         <a class="dl-card" href="https://github.com/agung2001/entity/releases/latest">
-          <span class="dl-os">macOS</span>
+          <span class="dl-os"><svg class="dl-icon" :viewBox="OS_MARKS.macos.box" fill="currentColor" aria-hidden="true"><path :d="OS_MARKS.macos.d"/></svg>macOS</span>
           <span class="dl-arch">Intel</span>
           <span class="dl-fact">universal · .dmg</span>
           <span class="dl-go">Download <span aria-hidden="true">↓</span></span>
         </a>
         <a class="dl-card" href="https://github.com/agung2001/entity/releases/latest">
-          <span class="dl-os">Windows</span>
+          <span class="dl-os"><svg class="dl-icon" :viewBox="OS_MARKS.windows.box" fill="currentColor" aria-hidden="true"><path :d="OS_MARKS.windows.d"/></svg>Windows</span>
           <span class="dl-arch">11 &amp; 10</span>
           <span class="dl-fact">.exe</span>
           <span class="dl-go">Download <span aria-hidden="true">↓</span></span>
         </a>
         <a class="dl-card" href="https://github.com/agung2001/entity/releases/latest">
-          <span class="dl-os">Linux</span>
+          <span class="dl-os"><svg class="dl-icon" :viewBox="OS_MARKS.linux.box" fill="currentColor" aria-hidden="true"><path :d="OS_MARKS.linux.d"/></svg>Linux</span>
           <span class="dl-arch">x86_64</span>
           <span class="dl-fact">AppImage</span>
           <span class="dl-go">Download <span aria-hidden="true">↓</span></span>

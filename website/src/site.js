@@ -2,6 +2,8 @@
    Four small behaviours: theme, sticky-bar state, section spy, reveal.
    No framework and no composables — one DOM script that reads the rendered
    page, imported by `main.js` after the app mounts. */
+import { sfx } from './sfx.js'
+
 (function () {
   'use strict';
 
@@ -107,13 +109,24 @@
 
   /* ── the cast: eyes follow the pointer, a click hops and throws sparks ── */
   /* One listener for the page: every character reads the same two custom
-     properties, so the gaze costs nothing per character. */
+     properties (so the gaze costs nothing per character), and the playground's
+     cubes read the two wider ones, so the room leans with the pointer. */
   if (!reduce) {
+    var px = 0, py = 0, queued = false;
+    var flush = function () {
+      queued = false;
+      root.style.setProperty('--gx', (px * 3.6).toFixed(2) + 'px');
+      root.style.setProperty('--gy', (py * 2.8).toFixed(2) + 'px');
+      root.style.setProperty('--mx', px.toFixed(3));
+      root.style.setProperty('--my', py.toFixed(3));
+    };
     window.addEventListener('pointermove', function (e) {
-      var x = Math.max(-1.6, Math.min(1.6, (e.clientX / innerWidth - 0.5) * 3.6));
-      var y = Math.max(-1.2, Math.min(1.2, (e.clientY / innerHeight - 0.5) * 2.8));
-      root.style.setProperty('--gx', x.toFixed(2) + 'px');
-      root.style.setProperty('--gy', y.toFixed(2) + 'px');
+      px = Math.max(-0.445, Math.min(0.445, e.clientX / innerWidth - 0.5));
+      py = Math.max(-0.4285, Math.min(0.4285, e.clientY / innerHeight - 0.5));
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(flush);
+      }
     }, { passive: true });
   }
 
@@ -136,17 +149,81 @@
     }
   }
 
+  /* Every press answers: a character pops, anything else you can press ticks —
+     one handler, so no control is silent while its neighbour sings. */
   document.addEventListener('click', function (e) {
-    var target = e.target.closest('.ent, .perch');
-    if (!target) return;
-    target.classList.remove('is-pop');
-    void target.offsetWidth;
-    target.classList.add('is-pop');
-    setTimeout(function () { target.classList.remove('is-pop'); }, 460);
-    if (reduce) return;
-    var box = target.getBoundingClientRect();
-    sparkAt(box.left + box.width / 2, box.top + box.height * 0.42);
+    var ent = e.target.closest('.ent, .perch');
+    if (ent) {
+      ent.classList.remove('is-pop');
+      void ent.offsetWidth;
+      ent.classList.add('is-pop');
+      setTimeout(function () { ent.classList.remove('is-pop'); }, 460);
+      sfx.pop();
+      if (reduce) return;
+      var box = ent.getBoundingClientRect();
+      sparkAt(box.left + box.width / 2, box.top + box.height * 0.42);
+      return;
+    }
+    var act = e.target.closest('a[href], button');
+    if (!act || act.disabled) return;
+    if (act.dataset.sfx === 'roll') sfx.roll();
+    else sfx.tick();
   });
+
+  /* ── the lightbox: every screenshot opens at its own size ──────────── */
+  /* One dialog, built on first use, reused for all ten shots. Esc closes it,
+     as every dismissible surface on this site does. */
+  var lightbox = null
+  var lbReturn = null
+
+  function buildLightbox() {
+    var box = document.createElement('div')
+    box.className = 'lb'
+    box.hidden = true
+    box.setAttribute('role', 'dialog')
+    box.setAttribute('aria-modal', 'true')
+    box.setAttribute('aria-label', 'Screenshot')
+    box.innerHTML =
+      '<button class="lb-x" type="button" aria-label="Close"><span aria-hidden="true">\u00d7</span></button>' +
+      '<figure class="lb-fig"><img class="lb-img" alt=""><figcaption class="lb-cap"></figcaption></figure>'
+    box.addEventListener('click', function (e) {
+      if (e.target === box || e.target.closest('.lb-x')) closeLightbox()
+    })
+    document.body.append(box)
+    return box
+  }
+
+  function openLightbox(img) {
+    if (!lightbox) lightbox = buildLightbox()
+    var shot = lightbox.querySelector('.lb-img')
+    shot.src = img.currentSrc || img.src
+    shot.alt = img.alt || ''
+    var fig = img.closest('figure')
+    var note = fig && fig.querySelector('.shot-note')
+    lightbox.querySelector('.lb-cap').textContent = note ? note.textContent : img.alt || ''
+    lbReturn = img.closest('.zoom')
+    lightbox.hidden = false
+    document.documentElement.classList.add('is-lb')
+    lightbox.querySelector('.lb-x').focus()
+  }
+
+  function closeLightbox() {
+    if (!lightbox || lightbox.hidden) return
+    lightbox.hidden = true
+    lightbox.querySelector('.lb-img').removeAttribute('src')
+    document.documentElement.classList.remove('is-lb')
+    if (lbReturn) lbReturn.focus()
+  }
+
+  document.addEventListener('click', function (e) {
+    var zoom = e.target.closest('.zoom')
+    if (!zoom) return
+    openLightbox(zoom.querySelector('img'))
+  })
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') closeLightbox()
+  })
 
   /* ── reveal on enter ──────────────────────────────────────────────── */
   var revealables = document.querySelectorAll('.reveal');

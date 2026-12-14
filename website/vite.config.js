@@ -29,6 +29,11 @@ export default defineConfig({
   root: SITE,
   base: '/',
   plugins: [vue()],
+  resolve: {
+    /* The site reuses what the app already draws — the cast and the connector
+       marks — so the app's own `@/` imports resolve here too. */
+    alias: { '@': path.join(SITE, '..', 'src') },
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -126,13 +126,19 @@ code, pre, kbd { font-family: var(--mono); }
 .btn-lg { height: 46px; padding: 0 18px; border-radius: var(--r-md); font-size: 14px; }
 
 .btn-stack {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   height: 52px;
   padding: 0 20px;
 }
+.btn-stack-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.btn-icon { width: 17px; height: 17px; flex: none; }
 .btn-stack .btn-sub {
   font-family: var(--mono);
   font-size: 9.5px;
@@ -263,7 +269,7 @@ code, pre, kbd { font-family: var(--mono); }
 .hero-in {
   position: relative;
   z-index: 1;
-  padding-bottom: 84px;
+  padding-bottom: 76px;
   text-align: center;
 }
 
@@ -330,6 +336,8 @@ h1 {
   margin-top: 28px;
 }
 .hero .cta-row { justify-content: center; margin-top: 26px; }
+/* the two actions are one row: same height, one leading icon each */
+.hero .cta-row .btn { height: 52px; }
 
 /* the four facts, one mono line beside the pixel they belong to */
 .hero-facts {
@@ -355,8 +363,68 @@ h1 {
   background: var(--accent);
 }
 
+/* every screenshot is a button that opens it at its own size */
+.zoom {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.zoom img { display: block; width: 100%; height: auto; }
+
+/* ── the lightbox ────────────────────────────────────────────────────── */
+html.is-lb { overflow: hidden; }
+.lb {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 4vmin;
+  background: rgb(10 10 9 / 86%);
+  backdrop-filter: blur(6px);
+}
+.lb[hidden] { display: none; }
+.lb-fig { margin: 0; width: min(1400px, 94vw); }
+.lb-img {
+  display: block;
+  width: 100%;
+  max-height: 84vh;
+  object-fit: contain;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: 0 40px 90px -40px rgb(0 0 0 / 80%);
+}
+.lb-cap {
+  margin: 12px 0 0;
+  font-family: var(--mono);
+  font-size: var(--t-micro);
+  letter-spacing: .02em;
+  text-align: center;
+  color: rgb(242 238 228 / 68%);
+}
+.lb-x {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: var(--r-pill);
+  background: rgb(0 0 0 / 32%);
+  color: rgb(242 238 228);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+.lb-x:hover { background: rgb(255 255 255 / 16%); border-color: rgb(255 255 255 / 40%); }
+
 /* ── the screenshot frame (a window, not a card) ─────────────────────── */
-.hero-shot { position: relative; max-width: 1120px; margin: 54px auto 0; }
 .shot { margin: 0; }
 .frame {
   border: 1px solid var(--border);
@@ -417,7 +485,7 @@ h1 {
   background: var(--bg);
   border: 1px solid var(--border);
   box-shadow: 0 2px 6px rgb(20 18 12 / 12%);
-  font-size: calc(var(--s, 56px) * .16);
+  font-size: max(10px, calc(var(--s, 56px) * .16));
   line-height: 1;
 }
 /* the blink: a solid pixel that steps on and off, never a fade */
@@ -464,42 +532,384 @@ h1 {
 
 /* a small character standing upright on a tilted object */
 .perch { position: absolute; z-index: 3; transform: rotateY(calc(-1 * var(--ry, 0deg))) rotateX(calc(-1 * var(--rx, 0deg))); }
-/* the hero's perch stands on the window's top-left corner */
-.hero-shot .perch { left: 16px; top: -12px; }
 
-/* the crew: all thirty silhouettes, twice, walking right to left */
-.crew {
-  position: relative;
-  overflow: clip;
-  padding: 26px 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+/* a small character in every numbered section, so the page keeps moving past
+   the hero — one per explanation, each with its own silhouette and colour */
+.sec-ent {
+  animation: bob 3.4s ease-in-out infinite;
+  --amp: -3px;
 }
-.crew-track { display: flex; gap: 34px; width: max-content; animation: walk 46s linear infinite; }
-.crew:hover .crew-track { animation-play-state: paused; }
-.crew-track .ent { width: 44px; animation: bob 2.8s ease-in-out infinite; animation-delay: var(--d, 0s); }
-@keyframes walk {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.crew-note {
-  position: relative;
-  text-align: center;
-  margin: 0;
-  padding-top: 18px;
+
+/* the whole cast, inside the playground: press one and the character above
+   wears its silhouette, its colour and its mood */
+.cast { margin-top: 56px; padding-top: 26px; border-top: 1px solid var(--border); }
+.cast-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 18px;
   font-family: var(--mono);
-  font-size: var(--t-micro);
+  font-size: 9.5px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.cast-h b {
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+.cast-row { display: flex; flex-wrap: wrap; gap: 14px 12px; }
+.cast-pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+  transition: transform .14s ease;
+}
+.cast-pick:hover { transform: translateY(-3px); }
+.cast-pick .ent { animation: bob 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); --amp: -4px; }
+.cast-note {
+  margin: 24px 0 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
   letter-spacing: .06em;
   text-transform: uppercase;
   color: var(--muted);
 }
+
+/* ── the playground: dress your entity ───────────────────────────────── */
+/* The workshop the characters are made in: a grid stage on the left, the three
+   settings on the right. Every control is a real button with aria-pressed. */
+.play {
+  position: relative;
+  padding: 104px 0;
+  border-top: 1px solid var(--border);
+  /* a warm pool on the floor, so the blocks stand on something */
+  background:
+    radial-gradient(58% 34% at 50% 104%, color-mix(in oklab, var(--accent-soft) 76%, transparent), transparent 72%),
+    var(--surface);
+}
+/* The workshop is lit by the cast's own six colours, blurred into one another —
+   a wash rather than a pattern, so nothing competes with the stage's grid. */
+.play::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 520px;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 62% at 6% -4%, color-mix(in oklab, #8adfc6 30%, transparent), transparent 72%),
+    radial-gradient(34% 56% at 32% -8%, color-mix(in oklab, #d59aeb 24%, transparent), transparent 74%),
+    radial-gradient(36% 60% at 62% -4%, color-mix(in oklab, #8db6ed 26%, transparent), transparent 72%),
+    radial-gradient(30% 50% at 88% 2%, color-mix(in oklab, #cfe36f 22%, transparent), transparent 74%),
+    radial-gradient(28% 44% at 50% 10%, color-mix(in oklab, #f8b956 20%, transparent), transparent 76%);
+  filter: blur(26px);
+  opacity: .95;
+  -webkit-mask-image: linear-gradient(#000, transparent 92%);
+  mask-image: linear-gradient(#000, transparent 92%);
+}
+:root[data-theme='dark'] .play::before { opacity: .42; }
+.play > .wrap { position: relative; z-index: 1; }
+
+/* ── the playroom is built of blocks ──────────────────────────────────── */
+/* Flat-shaded cubes — a front, a lit top, a shaded side, the same recipe the
+   cast is drawn with — stacked into three towers that turn on a turntable, and
+   two loose cubes tumbling past them. The whole scene leans a few degrees
+   towards the pointer, so the room answers without a click. */
+.play-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  perspective: 900px;
+  transform: rotateX(calc(var(--my, 0) * -5deg)) rotateY(calc(var(--mx, 0) * 7deg));
+  transition: transform .5s cubic-bezier(.22, .61, .36, 1);
+}
+.vox-stack,
+.vox-float {
+  position: absolute;
+  width: var(--w, 22px);
+  height: var(--w, 22px);
+  transform-style: preserve-3d;
+}
+.vox-stack { animation: vox-turn 72s linear infinite; }
+.cube { position: absolute; inset: 0; transform-style: preserve-3d; }
+.vox-stack .cube {
+  transform: translateY(calc(var(--i, 0) * var(--w, 22px) * -1));
+  animation: none;
+}
+.vox-stack .cube:nth-child(1) { --i: 0; }
+.vox-stack .cube:nth-child(2) { --i: 1; }
+.vox-stack .cube:nth-child(3) { --i: 2; }
+.vox-float .cube { animation: cube-spin 46s linear infinite; }
+.cube i { position: absolute; inset: 0; display: block; background: var(--c, var(--accent)); }
+.cube i:nth-child(1) { transform: translateZ(calc(var(--w, 22px) / 2)); }
+.cube i:nth-child(2) {
+  transform: rotateY(90deg) translateZ(calc(var(--w, 22px) / 2));
+  background: color-mix(in oklab, var(--c, var(--accent)) 64%, #000);
+}
+.cube i:nth-child(3) {
+  transform: rotateX(90deg) translateZ(calc(var(--w, 22px) / 2));
+  background: color-mix(in oklab, var(--c, var(--accent)) 58%, #fff);
+}
+@keyframes vox-turn {
+  from { transform: rotateX(-18deg) rotateY(0deg); }
+  to { transform: rotateX(-18deg) rotateY(360deg); }
+}
+@keyframes cube-spin {
+  from { transform: rotateX(-24deg) rotateY(0deg); }
+  to { transform: rotateX(-24deg) rotateY(360deg); }
+}
+/* three towers, and two loose blocks between them */
+.vox-a { left: 2%; top: 206px; --w: 32px; }
+.vox-a .cube:nth-child(1) { --c: #8adfc6; }
+.vox-a .cube:nth-child(2) { --c: #cfe36f; }
+.vox-b { right: 2.2%; top: 92px; --w: 24px; animation-duration: 58s; animation-direction: reverse; }
+.vox-b .cube:nth-child(1) { --c: #8db6ed; }
+.vox-b .cube:nth-child(2) { --c: #d59aeb; }
+.vox-b .cube:nth-child(3) { --c: #f8b956; }
+.vox-c { right: 4.4%; bottom: 22%; --w: 20px; animation-duration: 66s; }
+.vox-c .cube:nth-child(1) { --c: #ec8b55; }
+.vox-c .cube:nth-child(2) { --c: #f8b956; }
+.vox-d { left: 6.5%; top: 344px; --w: 12px; }
+.vox-f { left: 1.2%; bottom: 12%; --w: 16px; animation-duration: 62s; animation-direction: reverse; }
+.vox-f .cube:nth-child(1) { --c: #d59aeb; }
+.vox-f .cube:nth-child(2) { --c: #8db6ed; }
+.vox-d .cube { --c: #f8b956; animation-duration: 40s; animation-direction: reverse; }
+.vox-e { right: 7.5%; top: 312px; --w: 9px; }
+.vox-e .cube { --c: #d59aeb; animation-duration: 52s; }
+:root[data-theme='dark'] .cube i:nth-child(2) { background: color-mix(in oklab, var(--c, var(--accent)) 78%, #000); }
+:root[data-theme='dark'] .cube i:nth-child(3) { background: color-mix(in oklab, var(--c, var(--accent)) 74%, #fff); }
+.play h2 {
+  margin: 0 0 14px;
+  font-size: var(--t-h2);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -.024em;
+  text-wrap: balance;
+}
+.play-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(28px, 4vw, 64px);
+  align-items: center;
+  margin-top: 44px;
+}
+.play-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 480px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 26px 26px;
+  /* the panel is a block too: two hard pixel offsets give it a side and a
+     bottom face, the same way a voxel in the cast is drawn */
+  box-shadow:
+    5px 5px 0 color-mix(in oklab, var(--surface-2) 84%, var(--accent-ink) 16%),
+    10px 10px 0 color-mix(in oklab, var(--surface-2) 68%, var(--accent-ink) 26%),
+    0 30px 60px -52px color-mix(in oklab, var(--ink) 34%, transparent);
+}
+.play-stage::before {
+  content: "";
+  position: absolute;
+  width: 230px;
+  height: 230px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--accent-soft) 90%, transparent), transparent 78%);
+}
+.play-stage .ent {
+  position: relative;
+  cursor: pointer;
+  transition: transform .18s ease;
+  filter: drop-shadow(0 26px 22px color-mix(in oklab, var(--accent-ink) 18%, transparent));
+}
+.play-stage .ent:hover { transform: translateY(-4px); }
+.play-tag {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ctl { margin: 26px 0 0; }
+.ctl-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 9px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ctl-h b {
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+.shapes { display: flex; flex-wrap: wrap; gap: 7px; }
+.shape-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  cursor: pointer;
+  transition: transform .12s, border-color .12s, box-shadow .12s;
+}
+.shape-btn svg { display: block; width: 100%; height: auto; }
+.shape-btn:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.shape-btn[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.colors { display: flex; gap: 8px; }
+.color-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, #000 18%, transparent);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform .12s;
+}
+.color-btn:hover { transform: scale(1.08); }
+.color-btn[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+.moods { display: flex; flex-wrap: wrap; gap: 7px; }
+.mood-btn {
+  height: 34px;
+  min-width: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform .12s, border-color .12s;
+}
+.mood-btn:hover { transform: translateY(-2px); }
+.mood-btn[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.play-act { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 26px; }
+.play-count { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.mark-line {
+  margin: 22px 0 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.mark-line b { color: var(--ink); font-weight: 600; }
 
 /* ── harness strip ───────────────────────────────────────────────────── */
 .strip {
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+
+/* what those CLIs can reach: the connector roster, walking like a ticker */
+.conn-band {
+  margin-top: 22px;
+  padding: 16px 0 18px;
+  border-top: 1px solid var(--border);
+  overflow: clip;
+}
+.conn-h {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.conn-lead { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
+.conn-lead code { font-size: 11.5px; color: var(--ink-2); }
+.conn-rail {
+  overflow: clip;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 42px, #000 calc(100% - 42px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 42px, #000 calc(100% - 42px), transparent);
+}
+.conn-track {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  animation: conn-walk 84s linear infinite;
+}
+.conn-band:hover .conn-track { animation-play-state: paused; }
+.conn-track li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 286px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+/* the marks are the app's own component, so only layout lives here */
+.conn-track .int-mark-svg { display: block; flex: none; }
+.conn-track .int-mark-img {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+.conn-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.conn-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.conn-name code { font-size: 11px; font-weight: 400; color: var(--muted); }
+.conn-sum {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+@keyframes conn-walk {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 .strip-in {
   display: grid;
@@ -537,6 +947,8 @@ h1 {
   white-space: nowrap;
 }
 .harness img { display: block; opacity: .92; }
+/* the harness marks are drawn in #181713 ink, so dark mode flips them white */
+:root[data-theme='dark'] .harness img { filter: brightness(0) invert(1); opacity: .9; }
 .harness code {
   font-size: 10px;
   color: var(--muted);
@@ -1108,7 +1520,16 @@ h1 {
   transition: border-color .14s ease, transform .14s ease, background-color .14s ease;
 }
 .dl-card:hover { border-color: var(--night-border-2); transform: translateY(-1px); background: color-mix(in oklab, var(--night-surface) 82%, #fff); }
-.dl-os { font-size: 14px; font-weight: 600; letter-spacing: -.006em; color: var(--night-ink); }
+.dl-os {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.006em;
+  color: var(--night-ink);
+}
+.dl-icon { width: 17px; height: 17px; flex: none; }
 .dl-arch { font-size: 11.5px; color: var(--night-muted); }
 .dl-fact {
   margin-top: 7px;
@@ -1364,11 +1785,17 @@ h1 {
   .top-in { transition: none; }
   /* the page becomes a still poster of the same composition */
   .gang .ent,
-  .crew-track .ent,
-  .crew-track,
+  .cast-pick .ent,
   .ent.is-pop,
   .ent .lid { animation: none; }
   .ent [data-part='eyes'] { transform: none; transition: none; }
+  .play-stage .ent:hover { transform: none; }
+  .conn-track { flex-wrap: wrap; width: auto; animation: none; padding: 0 var(--gut); }
+  .cube,
+  .vox-stack,
+  .vox-float .cube { animation: none; }
+  .play-scene { transform: none; transition: none; }
+  .conn-track li[aria-hidden='true'] { display: none; }
   .spark { display: none; }
 }
 
@@ -1438,6 +1865,16 @@ h1 {
   .gang { height: 172px; max-width: 100%; --k: .33; }
   .gang .ent { width: calc(var(--s, 76px) * .6); }
   .hero-facts { font-size: 9.5px; gap: 6px 16px; }
+  .play-in { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .play-stage { min-height: 290px; }
+  .play-stage .ent { width: 136px; }
+  .cast { margin-top: 40px; }
+  .cast-row { gap: 12px 8px; }
+  /* the gutters are 20 px here: one tower and one loose cube, down in the
+     section's bottom padding where nothing else lives */
+  .vox-b, .vox-c, .vox-e, .vox-f { display: none; }
+  .vox-a { left: 10%; top: auto; bottom: 38px; --w: 18px; }
+  .vox-d { left: auto; right: 14%; top: auto; bottom: 74px; --w: 10px; }
 }
 
 @media (max-width: 720px) {
