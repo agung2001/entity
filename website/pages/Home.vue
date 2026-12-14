@@ -1,31 +1,33 @@
+<script setup>
+import EntityMark from '../components/EntityMark.vue'
+</script>
+
 <template>
   <!-- ── hero ──────────────────────────────────────────────────────── -->
   <section class="hero" id="top">
     <div class="wrap hero-in">
-      <div class="hero-copy reveal">
-        <p class="eyebrow"><span class="pip"></span>Local-first agent workspace</p>
-        <h1>One calm place for everything you ask AI to do.</h1>
-        <p class="lede">
-          An assistant is a Markdown file. A workspace is a folder. A conversation is a
-          real <code>claude</code>, <code>codex</code>, <code>pi</code> or <code>gemini</code>
-          process — one of eight agent CLIs — on your own machine.
-        </p>
-        <div class="cta-row">
-          <a class="btn btn-accent btn-lg btn-stack" href="#download">
-            <span>Download for macOS</span>
-            <span class="btn-sub">Apple silicon · 118 MB</span>
-          </a>
-          <a class="btn btn-ghost btn-lg" href="#file">See it work</a>
-        </div>
-        <dl class="facts">
-          <div><dt>Harnesses</dt><dd>8 agent CLIs</dd></div>
-          <div><dt>Platforms</dt><dd>macOS · Windows · Linux</dd></div>
-          <div><dt>Licence</dt><dd>AGPL-3.0</dd></div>
-          <div><dt>Account</dt><dd>None needed</dd></div>
-        </dl>
+      <p class="eyebrow"><span class="pip"></span>Local-first agent workspace</p>
+      <div class="hero-crown"><EntityMark /></div>
+      <h1>One calm place for everything you ask AI to do.</h1>
+      <p class="lede">
+        An assistant is a Markdown file. A workspace is a folder. A conversation is a
+        real <code>claude</code>, <code>codex</code>, <code>pi</code> or <code>gemini</code>
+        process — one of eight agent CLIs — on your own machine.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-accent btn-lg btn-stack" href="#download">
+          <span>Download for macOS</span>
+          <span class="btn-sub">Apple silicon · 118 MB</span>
+        </a>
+        <a class="btn btn-ghost btn-lg" href="#file">See it work</a>
       </div>
-
-      <figure class="hero-shot reveal">
+      <ul class="hero-facts">
+        <li>8 agent CLIs</li>
+        <li>macOS · Windows · Linux</li>
+        <li>AGPL-3.0</li>
+        <li>No account needed</li>
+      </ul>
+      <figure class="hero-shot">
         <div class="frame">
           <div class="frame-bar">
             <span class="frame-dots" aria-hidden="true"><i></i><i></i><i></i></span>
