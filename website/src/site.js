@@ -1,6 +1,7 @@
 /* entity — website design script.
    Four small behaviours: theme, sticky-bar state, section spy, reveal.
-   No framework, no build step. */
+   No framework and no composables — one DOM script that reads the rendered
+   page, imported by `main.js` after the app mounts. */
 (function () {
   'use strict';
 

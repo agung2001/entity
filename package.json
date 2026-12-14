@@ -20,6 +20,8 @@
     "dev:desktop": "node scripts/dev-desktop.mjs",
     "design": "node scripts/serve-design.mjs",
     "website": "node scripts/serve-website.mjs",
+    "website:build": "vite build --config website/vite.config.js",
+    "website:dev": "vite --config website/vite.config.js",
     "build": "vite build",
     "preview": "vite preview",
     "clean:dev": "bash scripts/clean-dev.sh",

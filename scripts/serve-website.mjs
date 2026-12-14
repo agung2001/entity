@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Serve the marketing site — the one static page under `website/` — so a change can
- * be looked at in a browser without opening the file from disk.
+ * Serve the built marketing site — the Vite multi-page app under `website/`, with every
+ * page it builds — so a change can be looked at in a browser without opening the file
+ * from disk.
  *
+ *   npm run website:build             # write website/dist/
  *   npm run website                   # http://localhost:5185/
  *   npm run website -- --port 5299    # start looking at 5299
  *   npm run website -- --lan          # 0.0.0.0, for a phone on the same network
@@ -13,8 +15,8 @@
  *
  * The handler is `server/static.cjs` — the same one the server build serves `dist/`
  * with — so the MIME table, the traversal guard and the cache headers are not a second
- * copy here. Nothing outside `website/` is reachable: the root is that one directory,
- * so a page cannot ask for `../package.json` however it spells the path.
+ * copy here. Nothing outside `website/dist/` is reachable: the root is that one
+ * directory, so a page cannot ask for `../package.json` however it spells the path.
  */
 import http from 'node:http'
 import path from 'node:path'
@@ -22,7 +24,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const WEBSITE = path.join(ROOT, 'website')
+const WEBSITE = path.join(ROOT, 'website', 'dist')
 const { createStatic } = createRequire(import.meta.url)('../server/static.cjs')
 
 const args = process.argv.slice(2)
@@ -50,12 +52,14 @@ if (!Number.isInteger(PORT) || PORT <= 0 || PORT > 65535) {
   process.exit(1)
 }
 
-/* `spa: false` — one page and its assets, no router, so a path this folder does not
-   have is a 404 rather than the index again. */
+/* `spa: false` — one page per entry and its assets, no router, so a path this folder
+   does not have is a 404 rather than the index again. */
 const files = createStatic({ distDir: WEBSITE, spa: false })
 
 if (!files.hasBuild()) {
-  console.error(`[website] ${path.join('website', 'index.html')} is missing — nothing to serve.`)
+  console.error(
+    `[website] ${path.join('website', 'dist', 'index.html')} is missing — run \`npm run website:build\` first.`,
+  )
   process.exit(1)
 }
 
@@ -65,7 +69,7 @@ function handle(req, res) {
   res.statusCode = 404
   res.setHeader('content-type', 'text/plain; charset=utf-8')
   res.setHeader('cache-control', 'no-cache')
-  res.end(`no ${url.pathname} in website/\n`)
+  res.end(`no ${url.pathname} in website/dist/\n`)
 }
 
 /* The port is a preference, not a promise — the same rule `vite.config.js` states for
