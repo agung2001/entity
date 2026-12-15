@@ -43,11 +43,20 @@ const settled = (entry) => entry.state === 'published' || entry.state === 'disca
 const verb = (entry) =>
   busy.value === entry.id ? 'Posting…' : asked.value[entry.id] ? 'Publish anyway' : entry.state === 'failed' ? 'Retry' : 'Publish'
 
+function shapeOf(parts) {
+  const count = parts.length
+  if (count <= 1) return count === 1 ? '1 part' : ''
+  const standalone = parts.filter((part, index) => index === 0 || part.replyToPrevious === false).length
+  const replies = count - standalone
+  if (!replies) return `${count} parts, posted separately`
+  if (standalone === 1) return `${count} parts, each a reply to the one before`
+  return `${count} parts · ${standalone} standalone, ${replies} ${replies === 1 ? 'reply' : 'replies'}`
+}
+
 function facts(entry) {
-  const parts = entry.parts?.length || 0
   return [
     `as @${entry.account}`,
-    parts === 1 ? '1 part' : `${parts} parts, each a reply to the one before`,
+    shapeOf(entry.parts || []),
     entry.edited ? 'edited' : '',
     entry.refused?.why || '',
   ]
