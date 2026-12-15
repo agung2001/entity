@@ -311,6 +311,67 @@ async function channelsOf(token, { live = [], bound = [] } = {}) {
   })
 }
 
+/**
+ * The channels a sentence names, matched against the roster's own rows.
+ *
+ * A title can contain another title ("Avery Studio" sits inside "Avery Studio
+ * (SHELF)"), so the longest match is consumed before a shorter one is looked
+ * for. That way naming only the longer channel does not also read the shorter one,
+ * while a sentence naming both still finds both. No API call: the roster is the
+ * dashboard's cached read, and this is pure so the matching rule is testable.
+ */
+function channelsNamedIn(sentence, accounts = []) {
+  const text = String(sentence || '').toLowerCase()
+  if (!text.trim()) return []
+  const entries = []
+  const seen = new Set()
+  for (const account of Array.isArray(accounts) ? accounts : []) {
+    const localpart = String(account?.localpart || '')
+    for (const channel of account?.channels || []) {
+      const id = String(channel?.id || '')
+      if (!CHANNEL_ID.test(id)) continue
+      const key = `${localpart}:${id}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const title = String(channel?.title || '').trim()
+      const handle = String(channel?.handle || '').replace(/^@/, '').trim()
+      const row = { id, localpart, title: title || id }
+      const needles = [...new Set([title, handle, id].map((value) => value.toLowerCase()).filter((value) => value.length >= 2))]
+      for (const needle of needles) entries.push({ row, key, needle })
+    }
+  }
+  entries.sort((left, right) => right.needle.length - left.needle.length)
+  const consumed = new Array(text.length).fill(false)
+  const found = []
+  const foundKeys = new Set()
+  for (const { row, key, needle } of entries) {
+    if (foundKeys.has(key)) continue
+    let from = 0
+    let hit = -1
+    while (from <= text.length - needle.length) {
+      const at = text.indexOf(needle, from)
+      if (at < 0) break
+      let free = true
+      for (let index = at; index < at + needle.length; index += 1) {
+        if (consumed[index]) {
+          free = false
+          break
+        }
+      }
+      if (free) {
+        hit = at
+        break
+      }
+      from = at + 1
+    }
+    if (hit < 0) continue
+    for (let index = hit; index < hit + needle.length; index += 1) consumed[index] = true
+    found.push(row)
+    foundKeys.add(key)
+  }
+  return found
+}
+
 module.exports = {
   CHANNEL_ID,
   NOT_A_REFERENCE,
@@ -323,4 +384,5 @@ module.exports = {
   verifyRead,
   mergeChannels,
   channelsOf,
+  channelsNamedIn,
 }

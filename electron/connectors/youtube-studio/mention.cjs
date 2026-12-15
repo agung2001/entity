@@ -223,14 +223,20 @@ async function ytChannelChoices(localpart) {
 }
 
 /**
- * Every channel this account offers, and the one the mention named.
+ * Every channel this account offers, or the one the mention named.
  *
  * One Google login can manage several — a brand account, a network, a client's
  * channel — so the channel is a segment of its own, not a synonym for the account.
  * Recognition is by title, id, or a slug of the title, so `@…:avery:agung:summary`
  * finds "Agung Sundoro" without asking anyone to paste a `UC…` id.
+ *
+ * **With no channel named, every channel is returned** — not only the login's
+ * first one. Google enumerates the login's own channel first, so picking `items[0]`
+ * silently read the personal channel while the managed channels sitting beside it
+ * on the same account were never asked. A summary for an account with a personal
+ * channel and two managed ones is three reports, each with its own row budget.
  */
-async function ytChannel(account, token, wanted = '') {
+async function ytChannelsFor(account, token, wanted = '') {
   const items = await channelsOfAccount(account, token)
   if (!items.length) {
     throw new Error(
@@ -244,31 +250,7 @@ async function ytChannel(account, token, wanted = '') {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
   const describe = (item) => ({ id: item.id, title: item.title, slug: slug(item.title) })
-
-  let item = items[0]
-  if (wanted) {
-    const needle = String(wanted).toLowerCase()
-    const match = items.find(
-      (candidate) =>
-        String(candidate.id).toLowerCase() === needle ||
-        String(candidate.title || '').toLowerCase() === needle ||
-        String(candidate.handle || '').toLowerCase().replace(/^@/, '') === needle.replace(/^@/, '') ||
-        slug(candidate.title) === slug(wanted),
-    )
-    if (!match) {
-      /* Name what exists: a wrong channel is one character from the right one, and
-         "not found" alone would leave a person guessing. The way out is named too —
-         a channel this login manages but Google does not enumerate is *added*, not
-         guessed at. */
-      throw new Error(
-        `@youtube-studio: “${wanted}” is not a channel this account offers. It has: ${items
-          .map((candidate) => describe(candidate).slug)
-          .join(', ')}. Add one on the connector's Dashboard tab if the login manages a channel that is not listed.`,
-      )
-    }
-    item = match
-  }
-  return {
+  const shape = (item) => ({
     id: item.id,
     title: item.title || item.id,
     subscribers: item.subscribers,
@@ -276,7 +258,29 @@ async function ytChannel(account, token, wanted = '') {
     videos: item.videos,
     uploads: item.uploads || '',
     url: item.url,
+  })
+
+  if (!wanted) return items.map(shape)
+  const needle = String(wanted).toLowerCase()
+  const match = items.find(
+    (candidate) =>
+      String(candidate.id).toLowerCase() === needle ||
+      String(candidate.title || '').toLowerCase() === needle ||
+      String(candidate.handle || '').toLowerCase().replace(/^@/, '') === needle.replace(/^@/, '') ||
+      slug(candidate.title) === slug(wanted),
+  )
+  if (!match) {
+    /* Name what exists: a wrong channel is one character from the right one, and
+       "not found" alone would leave a person guessing. The way out is named too —
+       a channel this login manages but Google does not enumerate is *added*, not
+       guessed at. */
+    throw new Error(
+      `@youtube-studio: “${wanted}” is not a channel this account offers. It has: ${items
+        .map((candidate) => describe(candidate).slug)
+        .join(', ')}. Add one on the connector's Dashboard tab if the login manages a channel that is not listed.`,
+    )
   }
+  return [shape(match)]
 }
 
 /** Titles for a set of video ids, in one batch. */
@@ -702,7 +706,7 @@ async function ytRevenue(token, channel, days) {
  * like a fact about the account rather than a truncation. The share is the report's
  * own size, shrunk only when the accounts outnumber what the block can carry.
  *
- * `limit` stays per account: a picker preview asking for three rows still gets
+ * `limit` stays per channel: a picker preview asking for three rows still gets
  * three, and a report asking for twelve gets twelve each until the ceiling bites.
  */
 function studioShare(count, limit) {
@@ -714,21 +718,22 @@ function studioShare(count, limit) {
   return Math.max(1, Math.min(report, Math.floor(YT_STUDIO_ALL_ROWS / n)))
 }
 
-/** `@youtube-studio:<account>:<what> [<days>]` */
-async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
+/** `@youtube-studio:<account>[:<channel>]:<what> [<days>]` */
+async function resolveYoutubeStudio(ctx, segment, { limit, channels } = {}) {
   /* The caller may ask for fewer (a picker preview), never for more than the block
-     can print — and the budget is **per account**, because one account's summary is
-     one report. */
+     can print — and the budget is **per channel**, because one channel's summary is
+     one report. Resolve every account's channels first so the share is divided by
+     the reports that will actually be read, not by the number of logins: one login
+     with a personal channel and two managed ones is three reports. */
   const accounts = accountScope('youtube-studio', segment.account, 'youtube-studio')
-  const cap = studioShare(accounts.length, limit)
-  /* The block's own ceiling, not the caller's: summing the shares is how a read can
-     answer for every channel and still be bounded. */
-  const total = cap * accounts.length
+  const wantedChannels =
+    Array.isArray(channels) && channels.length ? new Set(channels.map((id) => String(id))) : null
   const intent = ytIntent(segment.query)
   const { what, days, id } = intent
   const picked = idScope(segment.query)
   const rows = []
   const skipped = []
+  const prepared = []
   for (const account of accounts) {
     let token
     try {
@@ -737,78 +742,102 @@ async function resolveYoutubeStudio(ctx, segment, { limit } = {}) {
       skipped.push(account.localpart)
       continue
     }
-    const channel = await ytChannel(account, token, intent.channel)
-    /* **The numbers belong to the grant that signed in as this channel.** A YouTube
-       token acts as one channel, so a brand account is read with its own consent and
-       a channel without one falls back to the account's grant (`accessToken` handles
-       that). Enumerating with the account token and reading with the channel token is
-       the difference between `403` and an answer. */
-    let channelToken = token
-    try {
-      channelToken = await accessToken('youtube-studio', account.localpart, channel.id)
-    } catch {
-      /* No grant of its own: the account token is what the read will try, and its
-         refusal is reported as the read's own gap. */
-    }
+    const offered = await ytChannelsFor(account, token, intent.channel)
+    const chosen = wantedChannels
+      ? offered.filter((channel) => wantedChannels.has(String(channel.id)))
+      : offered
+    if (!chosen.length) continue
+    prepared.push({ account, token, channels: chosen })
+  }
+  const channelCount = prepared.reduce((sum, entry) => sum + entry.channels.length, 0)
+  const cap = studioShare(channelCount, limit)
+  /* The block's own ceiling, not the caller's: summing the shares is how a read can
+     answer for every channel and still be bounded. */
+  const total = cap * channelCount
+  let full = false
+  for (const { account, token, channels: offered } of prepared) {
+    for (const channel of offered) {
+      if (full) break
+      /* **The numbers belong to the grant that signed in as this channel.** A YouTube
+         token acts as one channel, so a brand account is read with its own consent and
+         a channel without one falls back to the account's grant (`accessToken` handles
+         that). Enumerating with the account token and reading with the channel token is
+         the difference between `403` and an answer. */
+      let channelToken = token
+      try {
+        channelToken = await accessToken('youtube-studio', account.localpart, channel.id)
+      } catch {
+        /* No grant of its own: the account token is what the read will try, and its
+           refusal is reported as the read's own gap. */
+      }
 
-    /* Every intent answers from the channel's own data. An unknown word is an
-       error that lists the vocabulary, because a typo should not silently return
-       the overview and look like it understood. */
-    let batch = []
-    if (picked) {
-      for (const videoId of picked) {
-        batch.push(...(await ytVideo(channelToken, channel, videoId, days)))
-        if (batch.length >= cap) break
+      /* Every intent answers from the channel's own data. An unknown word is an
+         error that lists the vocabulary, because a typo should not silently return
+         the overview and look like it understood. */
+      let batch = []
+      if (picked) {
+        for (const videoId of picked) {
+          try {
+            batch.push(...(await ytVideo(channelToken, channel, videoId, days)))
+          } catch (error) {
+            /* A picked video belongs to one channel, not every channel this login
+               manages. When several are being read, a miss on one is not a miss on
+               all of them — but a single-channel read still reports the refusal. */
+            if (offered.length > 1 && /^No video /i.test(String(error?.message || ''))) continue
+            throw error
+          }
+          if (batch.length >= cap) break
+        }
+      } else if (what === 'summary' || what === 'overview') {
+        batch = await ytSummary(channelToken, channel, days)
+      } else if (what === 'traffic' || what === 'sources') {
+        batch = await ytTraffic(channelToken, channel, days)
+      } else if (what === 'subscribers' || what === 'audience') {
+        batch = await ytSubscribers(channelToken, channel, days)
+      } else if (what === 'comments') {
+        batch = await ytComments(channelToken, channel, cap)
+      } else if (what === 'unreplied' || what === 'reply' || what === 'replies') {
+        batch = await ytUnreplied(channelToken, channel, cap)
+      } else if (what === 'videos') {
+        batch = await ytVideos(channelToken, channel, cap)
+      } else if (what === 'video') {
+        batch = await ytVideo(channelToken, channel, id, days)
+      } else if (what === 'playlists') {
+        batch = await ytPlaylists(channelToken, channel)
+      } else if (what === 'revenue' || what === 'money') {
+        batch = await ytRevenue(channelToken, channel, days)
+      } else if (what === 'search') {
+        /* Reach inside this channel only: the channel is the scope, so a word can
+           never return someone else's video. */
+        const url = new URL(`${YT_DATA}/search`)
+        url.searchParams.set('part', 'snippet')
+        url.searchParams.set('channelId', channel.id)
+        url.searchParams.set('type', 'video')
+        url.searchParams.set('q', String(segment.query).replace(/^search\s*/i, ''))
+        url.searchParams.set('maxResults', String(cap))
+        const body = await get(url, channelToken, 'youtube-studio')
+        for (const item of body.items || []) {
+          batch.push({
+            id: item.id?.videoId || '',
+            account: channel.title,
+            label: item.snippet?.title || '(untitled)',
+            detail: [item.snippet?.channelTitle, String(item.snippet?.publishedAt || '').slice(0, 10)]
+              .filter(Boolean)
+              .join(' · '),
+            url: `https://studio.youtube.com/video/${item.id?.videoId}/edit`,
+          })
+        }
+      } else {
+        throw new Error(
+          `@youtube-studio:${account.localpart}:${what} is not something it reads. Try ${YT_STUDIO_WORDS.join(', ')}.`,
+        )
       }
-    } else if (what === 'summary' || what === 'overview') {
-      batch = await ytSummary(channelToken, channel, days)
-    } else if (what === 'traffic' || what === 'sources') {
-      batch = await ytTraffic(channelToken, channel, days)
-    } else if (what === 'subscribers' || what === 'audience') {
-      batch = await ytSubscribers(channelToken, channel, days)
-    } else if (what === 'comments') {
-      batch = await ytComments(channelToken, channel, cap)
-    } else if (what === 'unreplied' || what === 'reply' || what === 'replies') {
-      batch = await ytUnreplied(channelToken, channel, cap)
-    } else if (what === 'videos') {
-      batch = await ytVideos(channelToken, channel, cap)
-    } else if (what === 'video') {
-      batch = await ytVideo(channelToken, channel, id, days)
-    } else if (what === 'playlists') {
-      batch = await ytPlaylists(channelToken, channel)
-    } else if (what === 'revenue' || what === 'money') {
-      batch = await ytRevenue(channelToken, channel, days)
-    } else if (what === 'search') {
-      /* Reach inside this channel only: the channel is the scope, so a word can
-         never return someone else's video. */
-      const url = new URL(`${YT_DATA}/search`)
-      url.searchParams.set('part', 'snippet')
-      url.searchParams.set('channelId', channel.id)
-      url.searchParams.set('type', 'video')
-      url.searchParams.set('q', String(segment.query).replace(/^search\s*/i, ''))
-      url.searchParams.set('maxResults', String(cap))
-      const body = await get(url, channelToken, 'youtube-studio')
-      for (const item of body.items || []) {
-        batch.push({
-          id: item.id?.videoId || '',
-          account: channel.title,
-          label: item.snippet?.title || '(untitled)',
-          detail: [item.snippet?.channelTitle, String(item.snippet?.publishedAt || '').slice(0, 10)]
-            .filter(Boolean)
-            .join(' · '),
-          url: `https://studio.youtube.com/video/${item.id?.videoId}/edit`,
-        })
-      }
-    } else {
-      throw new Error(
-        `@youtube-studio:${account.localpart}:${what} is not something it reads. Try ${YT_STUDIO_WORDS.join(', ')}.`,
-      )
+      /* This channel's share is the whole report; anything past it belongs to the next
+         channel, so it is dropped here instead of in the total slice — cutting the
+         total is what left the last channel unread. */
+      rows.push(...batch.slice(0, cap))
+      if (rows.length >= total) full = true
     }
-    /* This account's share is the whole report; anything past it belongs to the next
-       account, so it is dropped here instead of in the total slice — cutting the
-       total is what left the last channel unread. */
-    rows.push(...batch.slice(0, cap))
-    if (rows.length >= total) break
   }
   segment.skipped = skipped
   return rows.slice(0, total)
@@ -821,7 +850,7 @@ module.exports = {
   YT_STUDIO_ROWS,
   YT_STUDIO_ALL_ROWS,
   YT_STUDIO_KEYWORDS,
-  /* the per-account budget, so the rule `all` broke is testable without a token */
+  /* the per-channel budget, so the rule `all` broke is testable without a token */
   studioShare,
   ytIsKeyword,
   ytChannelChoices,

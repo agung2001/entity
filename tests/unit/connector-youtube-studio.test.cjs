@@ -17,6 +17,7 @@ const {
   parseChannelRef,
   mergeChannels,
   channelRowOf,
+  channelsNamedIn,
 } = require('../../electron/connectors/youtube-studio/channels.cjs')
 
 /* ── what a person pasted ────────────────────────────────────────────── */
@@ -136,6 +137,29 @@ test('a stored binding with an id that is not id-shaped is dropped, not rendered
 })
 
 /* ── one channel, one shape ──────────────────────────────────────────── */
+
+test('a sentence naming a channel picks that channel, and both when both are named', () => {
+  const accounts = [
+    {
+      localpart: 'avery',
+      channels: [
+        { id: 'UCaverystudioaaaaaaaaaa', title: 'Avery Studio', handle: '@averystudio' },
+        { id: 'UCaveryshelfaaaaaaaaaaa', title: 'Avery Studio (SHELF)', handle: '@averystudio-shelf' },
+      ],
+    },
+  ]
+  /* The longer title contains the shorter one, so naming only the longer channel
+     must not also read the shorter one. */
+  assert.deepEqual(
+    channelsNamedIn('cek analytics channel Avery Studio (SHELF)', accounts).map((row) => row.id),
+    ['UCaveryshelfaaaaaaaaaaa'],
+  )
+  assert.deepEqual(
+    channelsNamedIn('bandingkan Avery Studio dan Avery Studio (SHELF)', accounts).map((row) => row.id),
+    ['UCaveryshelfaaaaaaaaaaa', 'UCaverystudioaaaaaaaaaa'],
+  )
+  assert.deepEqual(channelsNamedIn('cek analytics youtube channel', accounts), [])
+})
 
 test('channelRowOf is the single shape: uploads, counts and a Studio url', () => {
   const row = channelRowOf(item('UCI1uulkvet06Mm3wfpQvpLg', 'Agung'))

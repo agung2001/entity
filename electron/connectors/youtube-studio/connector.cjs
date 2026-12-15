@@ -14,43 +14,28 @@
  */
 
 /**
- * The channel a sentence names, with the account that may read it.
+ * The channels a sentence names, matched against the dashboard's own roster.
  *
  * "my channel SHELF" and "my channel" are different reads, and answering for whichever
  * channel happens to be first is right about the wrong channel — the worst kind of
- * wrong, because nothing looks broken. A channel title in the sentence picks the
- * *account* that signs in as it, which is the scope the resolver already understands
- * (`@youtube-studio:<account>:`); the title itself cannot be passed, because a title has
- * spaces and the mention grammar reads the first word before a colon as the channel.
+ * wrong, because nothing looks broken. Names are matched longest-first by
+ * `channelsNamedIn`, then passed to the resolver as channel ids: the resolver's
+ * optional channel segment accepts an id, while a title with spaces cannot be a
+ * mention segment.
  *
- * Titles are matched whole first (so "Avery Studio" is not read as "Avery Studio
- * (SHELF)"), then longest-first as a substring. Takes no API call: the roster is the
- * dashboard's own cached read.
+ * Takes no API call: the roster is the dashboard's own cached read.
  */
-async function channelIn(sentence) {
-  const text = String(sentence || '').toLowerCase().trim()
-  if (!text) return null
-  let accounts = []
+async function channelsIn(sentence) {
+  const text = String(sentence || '').trim()
+  if (!text) return []
   try {
-    accounts = (await require('./dashboard.cjs').roster()).accounts || []
+    const accounts = (await require('./dashboard.cjs').roster()).accounts || []
+    return require('./channels.cjs').channelsNamedIn(text, accounts)
   } catch {
     /* a roster that cannot be read names no channel; the read falls back to the
        connector's own default rather than guessing */
-    return null
+    return []
   }
-  const rows = []
-  for (const account of accounts) {
-    for (const channel of account.channels || []) {
-      if (channel?.title) rows.push({ title: String(channel.title), localpart: account.localpart })
-    }
-  }
-  const exact = rows.find((row) => row.title.toLowerCase() === text)
-  if (exact) return exact
-  return (
-    rows
-      .filter((row) => text.includes(row.title.toLowerCase()))
-      .sort((left, right) => right.title.length - left.title.length)[0] || null
-  )
 }
 
 module.exports = {
@@ -103,13 +88,16 @@ module.exports = {
          the summary is about. Without this the connector answers for whichever
          channel happens to be first, and the answer is right about the wrong
          channel — the worst kind of wrong. */
-      const named = await channelIn(sentence)
+      const named = await channelsIn(sentence)
       try {
         const rows = await mod.resolveYoutubeStudio(
           {},
-          { kind: 'youtube-studio', account: named?.localpart || 'all', query: 'summary' },
+          { kind: 'youtube-studio', account: 'all', query: 'summary' },
           /* a summary is the tiles plus a video list; more rows is noise in a prompt */
-          { limit: Math.min(12, mod.YT_STUDIO_ROWS || 12) },
+          {
+            limit: Math.min(12, mod.YT_STUDIO_ROWS || 12),
+            channels: named.map((channel) => channel.id),
+          },
         )
         const list = Array.isArray(rows) ? rows : []
         return list.length ? { rows: list, note: '' } : { rows: [], note: 'no channel is signed in' }

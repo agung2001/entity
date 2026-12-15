@@ -215,7 +215,7 @@ answered by it; teaching the app a new word is one line in that connector's fold
 | **Tailscale** | `tailscale`, `vpn`, `tailnet`, `mesin`, `tunnel` | “which machines are on the vpn”<br>“mesin mana yang online” |
 | **GitHub CLI** | `github`, `pull request`, `commit`, `merged`, `merge`, `prs` | “what merged this week”<br>“open pull requests on entity” |
 | **YouTrack** | `youtrack`, `issue`, `ticket`, `tiket`, `sprint`, `backlog`, `bug`, `isu` | “what's blocked in the sprint”<br>“tiket yang masih open” |
-| **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet` | “what sold this week”<br>“omzet bulan ini” |
+| **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet`, `product`, `products`, `produk`, `catalog`, `catalogue`, `katalog` | “what sold this week”<br>“omzet bulan ini”<br>“katalog produk lynk” |
 | **Google Trends** | `trend`, `trending`, `trendjacking`, `tren`, `viral`, `ramai` | “what's trending right now”<br>“cek tren hari ini” |
 
 **Three rules hold this together.**

@@ -41,15 +41,51 @@ module.exports = {
   account: false,
   dashboard: { call: 'connector.lynkDashboard', mode: 'oauth', kind: 'lynk' },
 
-  /* Sales, without `@lynk:` — the dashboard's own read, bounded. */
+  /* Sales and the product catalogue, without `@lynk:` — bounded rows built from the
+     dashboard read, never the raw page payload. */
   routing: {
-    words: ['lynk', 'sales', 'sold', 'penjualan', 'terjual', 'order', 'pesanan', 'revenue', 'omzet'],
-    why: 'the sentence asks about sales or orders',
+    words: [
+      'lynk',
+      'sales',
+      'sold',
+      'penjualan',
+      'terjual',
+      'order',
+      'pesanan',
+      'revenue',
+      'omzet',
+      'product',
+      'products',
+      'produk',
+      'catalog',
+      'catalogue',
+      'katalog',
+    ],
+    why: 'the sentence asks about sales, orders or the product catalogue',
     samples: [
       "what sold this week",
       "omzet bulan ini",
       "which product sold best",
+      "katalog produk lynk",
+      "produk apa saja yang dijual di toko",
     ],
+    read: async ({ workspace = '', sentence = '' } = {}) => {
+      try {
+        const report = await require('./dashboard.cjs').dashboard({
+          workspace,
+          id: 'lynk',
+          ...fields({ workspace, id: 'lynk' }),
+        })
+        return {
+          rows: require('./reading.cjs').rowsFor(report, sentence),
+          note: '',
+          readAt: String(report?.readAt || ''),
+          stale: report?.stale === true,
+        }
+      } catch (error) {
+        return { rows: [], note: String(error?.message || error) }
+      }
+    },
   },
 
   entry: {
@@ -58,13 +94,13 @@ module.exports = {
       oauth: true,
       website: 'https://lynk.id',
       summary:
-        'What the store sold, read from the Google Sheets in one Drive folder — one spreadsheet per product, one ` - Transactions` tab each.',
+        'What the store sold and which products it sells, read from the Google Sheets in one Drive folder — one spreadsheet per product, one ` - Transactions` tab each.',
       verify: null,
       work: {
         resolves:
-          'the store\u2019s sales, walked out of the spreadsheets in the Drive folder this workspace picked',
+          'the store\u2019s sales and product catalogue, walked out of the spreadsheets in the Drive folder this workspace picked',
         returns:
-          'revenue, orders, buyers and a product table, for a chosen window, plus the month-by-month series',
+          'revenue, orders, buyers, the full product catalogue with landing links, and a ranked product table with the month-by-month series',
         needs: 'a signed-in Google account with drive.readonly, and one Drive folder full of Lynk.id spreadsheets',
         page: 'connectors.json',
         how: [
@@ -74,6 +110,7 @@ module.exports = {
           'Free rows stay in the table with `Rp 0`, because a product that took 238 orders and no money is a real result. Free orders are counted as orders, never as revenue.',
           'Revenue is the sheet\u2019s own price column, summed in rupiah. Nothing is converted and no currency is guessed.',
           '`drive.readonly` is what lets the folder be listed and its children opened. A grant without it refuses the read rather than answering an empty table.',
+          'The catalogue is every spreadsheet in the folder, including products that have never sold; a question about products or `katalog` reads that list rather than only the products that made money.',
           'The answer is cached on this machine for six hours; re-reading is a button, not a side effect of visiting the tab.',
         ],
         samples: [],

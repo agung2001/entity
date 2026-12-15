@@ -649,7 +649,11 @@ function orderBucket(row) {
 function aggregate(value) {
   const readings = Array.isArray(value?.readings) ? value.readings : []
   const links = value?.links?.urls || {}
-  const landingOf = (id) => landing.landingUrl(links[String(id)]) || null
+  /* The hosts must travel with the lookup: `landingUrl()` refuses a URL when it
+     is not handed the allowlist, so omitting this turned every stored landing link
+     into `null` and the catalogue showed "no landing page" for all 70 products. */
+  const hosts = landing.landingHosts(value?.marketplaceUrl)
+  const landingOf = (id) => landing.landingUrl(links[String(id)], hosts) || null
 
   const products = new Map()
   const months = new Map()
@@ -947,6 +951,32 @@ function aggregate(value) {
     failed: Number(value?.failed) || 0,
   }
 
+  /* **Every spreadsheet is a product**, including one whose tab has no rows or only
+     cancelled rows. `products` ranks only what sold and `emptyProducts` names only
+     the files with no rows, so neither alone is the store's catalogue. This list is
+     what a model reads to pick a product to write about. */
+  const catalog = readings
+    .map((entry) => {
+      const product = products.get(entry.id) || {}
+      const orders = Number(product.orders) || 0
+      const revenue = Number(product.revenue) || 0
+      return {
+        key: entry.id,
+        name: entry.name,
+        orders,
+        revenue,
+        rows: Array.isArray(entry.rows) ? entry.rows.length : 0,
+        sheetUrl: landing.sheetUrl(entry.id),
+        landingUrl: landingOf(entry.id),
+      }
+    })
+    .sort(
+      (left, right) =>
+        right.orders - left.orders ||
+        right.revenue - left.revenue ||
+        left.name.localeCompare(right.name),
+    )
+
   return {
     /* The whole folder, never a slice of it: `days` is the caller's hint, and the
        renderer cuts its own window out of `days[]` and each product's `series`. */
@@ -994,6 +1024,7 @@ function aggregate(value) {
       .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)),
     seriesMonths,
     products: ranked,
+    catalog,
     buyers: {
       total: buyers.size,
       repeat,
