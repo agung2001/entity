@@ -109,6 +109,7 @@ const NEEDS = {
   'automations.dispatch': 'edit',
   'automations.reviewLoopSet': 'edit',
   'automations.reviewAct': 'edit',
+  'automations.reviewOpen': 'edit',
   'automations.editDraft': 'edit',
   'automations.publishDraft': 'edit',
   'automations.discardDraft': 'edit',

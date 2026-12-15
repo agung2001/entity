@@ -40,6 +40,7 @@ const path = require('node:path')
 const harnesses = require('../../harness-store.cjs')
 const { githubBinary } = require('./path.cjs')
 const config = require('./config.cjs')
+const account = require('./account.cjs')
 const { createStore } = require('../_read-cache.cjs')
 
 const WINDOW_DAYS = 90
@@ -232,10 +233,12 @@ const ROSTER_MS = 60_000
 let rosterHeld = null
 
 async function logins({ fresh = false } = {}) {
-  if (!fresh && rosterHeld && Date.now() - rosterHeld.at < ROSTER_MS) return rosterHeld.value
+  /* `entity` is the login Entity works as (ENTITY-112), read per call: it is one
+     small file, and a held roster must not answer with yesterday's choice. */
+  if (!fresh && rosterHeld && Date.now() - rosterHeld.at < ROSTER_MS) return { ...rosterHeld.value, entity: account.read() }
   const value = await probeLogins()
   rosterHeld = { at: Date.now(), value }
-  return value
+  return { ...value, entity: account.read() }
 }
 
 /** Drop the held roster — a binary was re-pointed or the active login switched. */
@@ -745,4 +748,17 @@ async function useActive({ login } = {}) {
   return { login: wanted, active: true, logins: after.logins }
 }
 
-module.exports = { CACHE_MS, CACHE_FILE, WINDOW_DAYS, binaryPath, dashboard, logins, setPath, useActive }
+/**
+ * Name the login Entity works as, or `''` for the machine's active login
+ * (ENTITY-112). Nothing about gh changes: the machine's active login stays active,
+ * and the choice is checked against what `gh auth status` reports right now.
+ */
+async function useForEntity({ login } = {}) {
+  const wanted = String(login || '').trim()
+  const roster = wanted ? await logins({ fresh: true }) : await logins()
+  if (wanted && !roster.binary.found) throw new Error("gh is not on this machine's PATH.")
+  account.save({ login: wanted, logins: roster.logins })
+  return { entity: account.read(), logins: roster.logins }
+}
+
+module.exports = { CACHE_MS, CACHE_FILE, WINDOW_DAYS, binaryPath, dashboard, logins, setPath, useActive, useForEntity }

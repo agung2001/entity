@@ -10,8 +10,13 @@
  *
  * Routes, the server board's own: `GET /api/health` (role `server`),
  * `POST /api/spawn {parent, repo}` → a job, `GET /api/spawn/:id` → the job with its
- * clusters. With a fake YouTrack origin (`fake-youtrack-server.cjs`), a job's
- * clusters are the issues that relate to its parent, two to a cluster, and every
+ * clusters, `GET /api/state` → the running clusters with the input dialog one of
+ * them is stopped on, `POST /api/terminals/:handle/answer {option}` → that dialog
+ * answered. With a fake YouTrack origin (`fake-youtrack-server.cjs`), a job's
+ * clusters are the issues that relate to its parent, two to a cluster, every second
+ * cluster has opened a pull request, and a cluster still running waits on a
+ * permission — the shape a person has to answer to unstick it. Nothing is written
+ * to disk.
  * second cluster has opened a pull request. Nothing is written to disk.
  */
 const http = require('node:http')
@@ -19,6 +24,18 @@ const http = require('node:http')
 const port = Number(process.argv[2]) || 18767
 const youtrack = process.argv[3] || ''
 const jobs = new Map()
+/* the one permission prompt this fake shows, and the answers it accepted */
+const prompt = {
+  terminal: 'term_29286b7a-481d-4981-bec9-43e52a02998e',
+  kind: 'permission',
+  title: 'Permission required',
+  detail: 'Access external directory /tmp',
+  patterns: ['/tmp/*'],
+  body: [],
+  options: ['Allow once', 'Allow always', 'Reject'],
+  nav: 'right',
+}
+const answers = []
 let nextId = 41
 
 async function issuesOf(parent) {
@@ -69,6 +86,38 @@ http
       const job = { id: (nextId += 1), parent: body.parent, repo: String(body.repo || ''), status: 'fetching' }
       jobs.set(job.id, job)
       return send(res, 201, job)
+    }
+    if (req.method === 'GET' && url.pathname === '/api/state') {
+      const inProgress = []
+      for (const job of jobs.values()) {
+        const read = await view(job)
+        for (const cluster of read.clusters) {
+          const running = cluster.status !== 'pr-opened'
+          inProgress.push({
+            repo: job.repo,
+            job: job.id,
+            name: cluster.name,
+            key: cluster.key,
+            kind: 'feature',
+            parent: job.parent,
+            issues: JSON.parse(cluster.issues || '[]'),
+            status: cluster.status,
+            sinceSec: 600,
+            worktree: { path: `/srv/orca/${String(job.parent).toLowerCase()}-${cluster.name}`, displayName: cluster.name, liveTerminals: 2, lastOutputAgeSec: running ? 900 : 10 },
+            idle: running,
+            waitingInput: running ? prompt : null,
+          })
+        }
+      }
+      return send(res, 200, { role: 'server', host: 'build-1', loop: { enabled: true }, prs: [], worktrees: [], inProgress })
+    }
+    const answered = /^\/api\/terminals\/([^\/]+)\/answer$/.exec(url.pathname)
+    if (req.method === 'POST' && answered) {
+      if (req.headers['x-orca-board'] !== '1') return send(res, 403, { error: 'missing X-Orca-Board header' })
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      if (body.option !== 'Allow once') return send(res, 404, { error: 'this terminal is not waiting for input on the board' })
+      answers.push({ terminal: answered[1], option: body.option })
+      return send(res, 200, { ok: true, option: body.option, index: 0 })
     }
     const match = /^\/api\/spawn\/(\d+)$/.exec(url.pathname)
     if (req.method === 'GET' && match) {

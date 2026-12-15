@@ -74,6 +74,39 @@ test('the runner writes which automation started the turn, and reads it back', (
   assert.equal(runner.read({ workspace: workspace.id, runId: 'r_owned' }).automation, 'aut_1')
 })
 
+test('a review round says so, and the record history draws only its own turns', async () => {
+  const { runsOfAutomation } = await load()
+  const record = { id: 'aut_1', entity: 'chief-of-staff', prompt: 'Be brief.' }
+  const history = [
+    { id: 'r_day1', entity: 'chief-of-staff', prompt: 'Be brief.', automation: 'aut_1', role: '' },
+    /* the review loop's round: same record id, reviewer entity, a role */
+    { id: 'r_review', entity: 'tester', prompt: 'Review pull request #59 …', automation: 'aut_1', role: 'review' },
+    { id: 'r_day2', entity: 'chief-of-staff', prompt: 'Be brief.', automation: 'aut_1', role: '' },
+  ]
+  /* two mornings, two rows: the round is the Review loop panel's, not a firing */
+  assert.deepEqual(runsOfAutomation(history, record).map((run) => run.id), ['r_day1', 'r_day2'])
+})
+
+test('a journal with no child behind it reads as canceled, the same way list reads it', () => {
+  const workspace = workspaces.create({ label: label() })
+  const dir = path.join(workspaces.workspaceDir(workspace.id), 'runs')
+  fs.mkdirSync(dir, { recursive: true })
+  /* a run that died with the hub: the state line says running, and there is no exit */
+  const state = {
+    runId: 'r_dead',
+    workspace: workspace.id,
+    seq: 1,
+    at: '2025-03-01T07:00:00.000Z',
+    kind: 'state',
+    data: { status: 'running', entity: 'chief-of-staff', harness: 'pi', dir: '/tmp', prompt: 'Be brief.', automation: 'aut_1', startedAt: '2025-03-01T07:00:00.000Z' },
+  }
+  fs.writeFileSync(path.join(dir, 'r_dead.jsonl'), JSON.stringify(state) + String.fromCharCode(10), 'utf8')
+  const runner = createRunner()
+  const read = runner.read({ workspace: workspace.id, runId: 'r_dead' })
+  assert.equal(read.status, 'canceled', 'the reader agrees with list, or the review loop waits on a dead round')
+  assert.equal(read.note, 'hub closed')
+  assert.equal(runner.list({ workspace: workspace.id }).find((row) => row.id === 'r_dead').status, 'canceled')
+})
 test('editing the prompt does not take the history away', async () => {
   const { runsOfAutomation } = await load()
   const history = [
@@ -131,16 +164,20 @@ test('a record with no id or no entity claims no runs', async () => {
   assert.deepEqual(runsOfAutomation(history, { id: 'aut_1', entity: '' }), [])
 })
 
-test('a review round run as the record’s reviewer is the record’s run (ENTITY-111)', async () => {
+test('a review round is not the record’s own turn (ENTITY-111)', async () => {
   const { runsOfAutomation } = await load()
   const history = [
-    { id: 'r_audit', entity: 'chief-of-staff', prompt: 'Audit.', automation: 'aut_1' },
-    { id: 'r_round', entity: 'code-reviewer', prompt: 'Review pull request #214 …', automation: 'aut_1' },
-    { id: 'r_other', entity: 'code-reviewer', prompt: 'Review pull request #9 …', automation: 'aut_2' },
+    { id: 'r_audit', entity: 'chief-of-staff', prompt: 'Audit.', automation: 'aut_1', role: '' },
+    { id: 'r_round', entity: 'code-reviewer', prompt: 'Review pull request #214 …', automation: 'aut_1', role: 'review' },
+    { id: 'r_other', entity: 'code-reviewer', prompt: 'Review pull request #9 …', automation: 'aut_2', role: 'review' },
     { id: 'r_chat', entity: 'code-reviewer', prompt: 'hello' },
   ]
   const record = { id: 'aut_1', entity: 'chief-of-staff', prompt: 'Audit.', dispatch: { kind: 'code', executor: { type: 'orca', reviewer: 'code-reviewer' } } }
-  assert.deepEqual(runsOfAutomation(history, record).map((run) => run.id), ['r_audit', 'r_round'])
-  const noReviewer = { ...record, dispatch: { kind: 'code', executor: { type: 'entity', entity: 'code-reviewer' } } }
-  assert.deepEqual(runsOfAutomation(history, noReviewer).map((run) => run.id), ['r_audit'], 'only the server executor’s reviewer')
+  /* one record, one row per firing: the round belongs to the Review loop panel, and
+     a reviewer's chat turn was never this record's either */
+  assert.deepEqual(runsOfAutomation(history, record).map((run) => run.id), ['r_audit'])
+  /* a round with no role on it — a log written before the field existed — is kept
+     only when it is this record's own entity */
+  const legacy = [{ id: 'r_legacy_round', entity: 'code-reviewer', prompt: 'Review pull request #214 …', automation: 'aut_1' }]
+  assert.deepEqual(runsOfAutomation(legacy, record).map((run) => run.id), [])
 })

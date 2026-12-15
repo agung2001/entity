@@ -14,12 +14,17 @@
  * The name reaches argv only after `HOST_RE` (no leading `-`, so it can never be
  * read as an option).
  *
- * Three calls, each a route the server board already serves:
+ * Five calls, each a route the server board already serves:
  *
  *   spawn   POST /api/spawn {parent, repo} → the job id (a running job for the same
  *           parent answers 409 with its id, which is the same answer)
  *   job     GET  /api/spawn/:id → status and clusters (name, issues, status, pr)
- *   health  GET  /api/health → role, host, version
+ *   state   GET /api/state → every running cluster, with the dialog one of them is
+ *           stopped on (`waitingInput`: terminal, title, detail, options)
+ *   answer  POST /api/terminals/:handle/answer {option} → the keys the board sends
+ *           for that dialog. Without it a spawner that asks for a permission waits
+ *           for ever: the agent is alive, the job says "running", and nothing moves.
+ *   health  GET /api/health → role, host, version
  *
  * Every POST carries `Content-Type: application/json` and `X-Orca-Board: 1` (the
  * board's CSRF check), and the `Host` is loopback (its DNS-rebinding guard).
@@ -32,6 +37,10 @@ const { spawn: spawnChild } = require('node:child_process')
 
 const BOARD_PORT = 17768
 const HOST_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/
+/* A terminal handle goes into a URL path, so it may not carry a slash or a dot-dot:
+   the same shape the board hands out (`term_29286b7a-481d-…`). */
+const HANDLE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/
+
 const TUNNEL_TIMEOUT_MS = 15_000
 const CALL_TIMEOUT_MS = 15_000
 
@@ -187,6 +196,79 @@ function createServerClient({ fetch: send = globalThis.fetch, tunnel = openTunne
     })
   }
 
+  /**
+   * The board's **revise loop** — the one switch that makes `orca:changes-requested`
+   * become work. A dispatch is the moment it must be on: the pull requests this
+   * dispatch opens come back as changes-requested, and a paused loop sits on them.
+   *
+   * Read first, resume only when it is off: `/api/loop/resume` records an event on
+   * every call, and one spawn per item would fill the board's log with "resumed".
+   * Never throws: a dispatch that filed its issues must not fail because a board's
+   * switch could not be read.
+   */
+  async function ensureLoop({ server }) {
+    try {
+      return await withBoard(server, async (base) => {
+        const state = await call(base, 'GET', '/state')
+        if (!state.ok || !state.body) return { enabled: null, resumed: false, detail: `the board answered ${state.status}` }
+        if (state.body.loop?.enabled === true) return { enabled: true, resumed: false, detail: 'the revise loop is already on' }
+        const answer = await call(base, 'POST', '/loop/resume', {})
+        if (!answer.ok) return { enabled: false, resumed: false, detail: `the board answered ${answer.status}${said(answer) ? ` — ${said(answer)}` : ''}` }
+        return { enabled: true, resumed: true, detail: 'the revise loop was paused — resumed for this dispatch' }
+      })
+    } catch (error) {
+      return { enabled: null, resumed: false, detail: String(error?.message || error).slice(0, 300) }
+    }
+  }
+
+  /**
+   * `GET /api/state` → the running clusters and the dialog any of them is stopped
+   * on. This is the only read that shows a permission prompt: `/api/spawn/:id`
+   * reports a cluster as running whether its agent is working or waiting.
+   */
+  async function state({ server }) {
+    return withBoard(server, async (base) => {
+      const answer = await call(base, 'GET', '/state')
+      if (!answer.ok || !answer.body) throw coded('orca-server', `the server board answered ${answer.status}${said(answer) ? ` — ${said(answer)}` : ''}`)
+      return {
+        loop: { enabled: answer.body.loop?.enabled === true },
+        running: (Array.isArray(answer.body.inProgress) ? answer.body.inProgress : []).map((job) => ({
+          job: String(job?.job ?? ''),
+          parent: String(job?.parent || ''),
+          name: String(job?.name || ''),
+          status: String(job?.status || ''),
+          idle: job?.idle === true,
+          worktree: String(job?.worktree?.path || ''),
+          waiting: waitingView(job?.waitingInput),
+        })),
+      }
+    })
+  }
+
+  /**
+   * `POST /api/terminals/:handle/answer {option}` → the board sends that option's
+   * keys into the agent's dialog. The option must be one the board listed: anything
+   * else is refused here, before it can become a keystroke in a live terminal.
+   */
+  async function answer({ server, terminal, option, options = [] }) {
+    const handle = String(terminal || '').trim()
+    if (!HANDLE_RE.test(handle)) {
+      throw coded('orca-server', `“${handle || '(empty)'}” is not a board terminal handle.`)
+    }
+    const choice = String(option || '').trim()
+    const allowed = (Array.isArray(options) ? options : []).map((row) => String(row))
+    if (!choice || (allowed.length && !allowed.includes(choice))) {
+      throw coded('orca-server', `“${choice}” is not one of the options this prompt offers${allowed.length ? ` (${allowed.join(' · ')})` : ''}.`)
+    }
+    return withBoard(server, async (base) => {
+      const reply = await call(base, 'POST', `/terminals/${handle}/answer`, { option: choice })
+      if (reply.status === 404) throw coded('orca-server', 'that terminal is not waiting for input any more — Refresh the panel')
+      if (reply.status === 409) throw coded('orca-server', 'an answer is already being sent to that terminal — wait a moment')
+      if (!reply.ok) throw coded('orca-server', `the server board answered ${reply.status}${said(reply) ? ` — ${said(reply)}` : ''}`)
+      return { ok: true, option: choice, terminal: handle }
+    })
+  }
+
   /** `GET /api/health` → `{ role, host, version }`. */
   async function health({ server }) {
     return withBoard(server, async (base) => {
@@ -196,7 +278,7 @@ function createServerClient({ fetch: send = globalThis.fetch, tunnel = openTunne
     })
   }
 
-  return { spawn, job, health, withBoard }
+  return { spawn, job, state, answer, health, ensureLoop, withBoard }
 }
 
 /** The parts of a job the Dispatches panel draws; a cluster's `issues` may arrive as JSON text. */
@@ -225,4 +307,21 @@ function jobView(body) {
   }
 }
 
-module.exports = { BOARD_PORT, HOST_RE, hostOf, openTunnel, createServerClient, jobView }
+/** The dialog a cluster is stopped on, as the panel draws it: four fields, no screen. */
+function waitingView(body) {
+  if (!body || typeof body !== 'object') return null
+  const terminal = String(body.terminal || '')
+  if (!HANDLE_RE.test(terminal)) return null
+  const options = (Array.isArray(body.options) ? body.options : []).map((row) => String(row || '').trim()).filter(Boolean)
+  return {
+    terminal,
+    kind: String(body.kind || 'input'),
+    title: String(body.title || 'Waiting for input').slice(0, 120),
+    detail: String(body.detail || '').slice(0, 300),
+    /* what the permission is about: these paths decide whether Entity may answer it */
+    patterns: (Array.isArray(body.patterns) ? body.patterns : []).map((row) => String(row || '').slice(0, 120)).slice(0, 8),
+    options: options.slice(0, 8),
+  }
+}
+
+module.exports = { BOARD_PORT, HOST_RE, HANDLE_RE, hostOf, openTunnel, createServerClient, jobView, waitingView }

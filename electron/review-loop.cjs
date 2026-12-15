@@ -44,12 +44,17 @@ const FILE = 'review-loop.json'
 const TICK_MS = 60_000
 const LOCAL_BOARD = 'http://127.0.0.1:17767'
 const MAX_PARALLEL = 5
+/* A merged or closed PR's review worktree is removed this long after it closed, as
+   the Orca board does — time to open it once more — and the PR is asked at most this
+   often while it waits (ENTITY-112). */
+const CLEANUP_AFTER_MS = 60 * 60_000
+const CLEANUP_CHECK_MS = 5 * 60_000
 const PANEL_ROWS = 15
 const { STATES, MAX_ROUNDS, STALE_MINUTES } = contract
 
 /* ── the review rule: what the reviewer run is told, on its instructions ── */
 
-function reviewRule({ repo, number, round, sha, base }) {
+function reviewRule({ repo, number, round, sha, base, prepared = null }) {
   return [
     `You are the reviewer of pull request #${number} in ${repo}, round ${round} of ${MAX_ROUNDS}, in a detached checkout of its head ${sha}.`,
     `The round's context is ${SCRATCH}/context.json: the title, the Test Plan, the issue ids, the changed files, and on round 2+ the previous review (its items and failed tests) and the last revision's answer to each item.`,
@@ -59,6 +64,7 @@ function reviewRule({ repo, number, round, sha, base }) {
     '- Verify before reporting: every failed test and every finding must be reproduced or confirmed against the real code. Drop what you cannot confirm.',
     '- Never print secrets; redact tokens, keys and passwords from notes and evidence.',
     '',
+    ...preparedLines(prepared),
     'Do this:',
     '1. Set up the app. `.orca/profile.json` in the repository wins; otherwise read package.json / Cargo.toml / pyproject.toml and run the install and build. If setup fails and cannot be fixed without touching tracked files, record setup.status "fail" with the error and go to step 5.',
     '2. Run every lint / typecheck / test command the project has. Record each as pass or fail with the first relevant error lines.',
@@ -68,6 +74,16 @@ function reviewRule({ repo, number, round, sha, base }) {
     `{"sha":"${sha}","profile":"web","setup":{"status":"pass","detail":""},"checks":[{"name":"lint","status":"pass","detail":""}],"tests":[{"id":"T1","scenario":"…","status":"pass","notes":"","evidence":"t1.png"}],"coverage":[{"issue":"ACME-1","status":"done","notes":""}],"findings":[{"severity":"P1","file":"src/a.ts","line":42,"title":"…","fix":"…"}],"summary":"One paragraph for the human."}`,
     `"sha" must be ${sha}. Entity reads this file after the run, decides the verdict by rule, posts the comment and moves the label — you do not.`,
   ].join('\n')
+}
+
+/** What Entity already did to the worktree before the run: the files it copied and the setup it ran. */
+function preparedLines(prepared) {
+  if (!prepared) return []
+  const lines = []
+  if (prepared.copied?.length) lines.push(`Entity copied these untracked files from the local checkout: ${prepared.copied.join(', ')}. Use them; never print their values.`)
+  if (prepared.setup?.status === 'pass') lines.push(`Entity already ran the setup command (${prepared.setup.detail}); its log is ${SCRATCH}/setup.log. Do not reinstall unless a check needs it.`)
+  if (prepared.setup?.status === 'fail') lines.push(`Entity ran the setup command and it failed (${prepared.setup.detail}); the log is ${SCRATCH}/setup.log. Try to fix it without touching tracked files; if you cannot, record setup.status "fail" with that error.`)
+  return lines.length ? [...lines, ''] : []
 }
 
 const promptOf = ({ repo, number, round, title }) =>
@@ -110,10 +126,45 @@ function createReviewLoop({
   const inflight = new Map()
   /* one writer per workspace file, one tick per workspace */
   const locks = new Map()
-  const ticking = new Set()
+  /* workspace → the ms its tick started. A guard that never expires is a latch: a
+     tick stuck on one dead HTTP call would hold the workspace until the app restarts. */
+  const ticking = new Map()
+  const TICK_STUCK_MS = 10 * 60_000
+  /* A review that nobody answered: the server's revise loop claims within a minute or
+     two, so ten minutes of silence is a stall, and a person must see it as one. */
+  const REVISE_GRACE_MS = 10 * 60_000
+  /* A round that cannot start (a worktree that will not prepare, a reviewer that will
+     not launch) is retried — three times, then a person owns it instead of a loop
+     retrying every minute for ever. */
+  const MAX_START_ATTEMPTS = 3
   /* the finishes heard and not yet written — `settled()` waits for them */
   const pending = new Set()
   let timer = null
+
+  /**
+   * A `orca:reviewing` claim is a lock **this machine wrote**, and the round it names
+   * is a run of this workspace. When that run is no longer running — the app was
+   * restarted, the hub closed, the process died — the claim can never be discharged,
+   * so it is free now instead of after the 120-minute stale window. A claim another
+   * loop wrote (the server's board, a laptop) has no `runId` here and is untouched.
+   */
+  function claimOrphaned(workspace, id) {
+    const line = readState(workspace).prs[id] || {}
+    if (!line.runId || line.stage !== STATES.reviewing) return false
+    try {
+      return runner.read({ workspace, runId: line.runId }).status !== 'running'
+    } catch {
+      return true
+    }
+  }
+
+  /** Hand a pull request to a person, with the sentence that says why. */
+  async function escalate(workspace, id, { repo, number } = {}, why) {
+    await github.setState(repo, number, STATES['needs-human']).catch(() => {})
+    await note(workspace, id, { stage: 'needs-human', runId: '', note: why })
+    log(`review ${id}: ${why}`)
+    return { status: 'skipped', note: why }
+  }
 
   const withLock = (workspace, work) => {
     const previous = locks.get(workspace) || Promise.resolve()
@@ -145,7 +196,17 @@ function createReviewLoop({
     for (const record of automations.read({ workspace }).automations) {
       const exec = record.dispatch?.executor
       if (record.dispatch?.kind !== 'code' || exec?.type !== 'orca' || !exec.repo || !exec.reviewer) continue
-      if (!out.has(exec.repo)) out.set(exec.repo, { reviewer: exec.reviewer, automation: record.id, automations: [] })
+      if (!out.has(exec.repo)) {
+        out.set(exec.repo, {
+          reviewer: exec.reviewer,
+          automation: record.id,
+          automations: [],
+          /* the person's checkout and how a worktree is made runnable (ENTITY-112) */
+          checkout: exec.checkout || '',
+          copy: exec.copy || '',
+          setup: exec.setup || '',
+        })
+      }
       out.get(exec.repo).automations.push(record.id)
     }
     return out
@@ -211,36 +272,103 @@ function createReviewLoop({
     if (label === STATES.revising && !force) return skip('a revision is still running on the server')
     if (!manual && ![STATES['needs-review'], STATES.reviewing].includes(label)) return skip(`labelled ${label || 'nothing'} — the loop takes needs-review only`)
     const nowSec = Math.floor(now() / 1000)
-    if (!force && contract.freshClaimAge(comments, 'review', label, STATES.reviewing, STALE_MINUTES, nowSec) !== null) {
+    if (
+      !force &&
+      contract.freshClaimAge(comments, 'review', label, STATES.reviewing, STALE_MINUTES, nowSec) !== null &&
+      !claimOrphaned(workspace, id)
+    ) {
       return skip('another reviewer holds a fresh claim')
     }
     const reviews = contract.markers(comments, 'review')
     const previous = reviews[reviews.length - 1]
     const sha = String(pr.head?.sha || '')
-    if (previous?.sha === sha && !force) return skip(`round ${previous.round} already reviewed ${sha.slice(0, 7)} — waiting for a revision`)
+    if (previous?.sha === sha && !force) {
+      /* A revision that answered on this same head — including one that *disputed* the
+         items and pushed nothing — is new information: the round 2+ rule is to evaluate
+         each answer, drop what is disputed or keep it with a counter-argument. Waiting
+         for a new commit instead left a disputed PR on `needs-review` with nothing able
+         to pick it up. Round 3 is the last, so a disagreement still bounded by the cap. */
+      const revisions = contract.markers(comments, 'revise')
+      const lastRevision = revisions[revisions.length - 1]
+      const answered =
+        lastRevision &&
+        String(lastRevision.sha || '') === sha &&
+        Number(lastRevision.round || 0) >= Number(previous.round || 0)
+      if (!answered) {
+        /* Nobody revised and nobody will: after the grace window this is a person's
+           pull request, not a loop's — otherwise it waited for ever with a label that
+           said "needs review" and a reviewer that refused to review. */
+        const reviewedAt = Date.parse(previous._created || '') || 0
+        const waited = reviewedAt ? now() - reviewedAt : 0
+        if (waited > REVISE_GRACE_MS) {
+          return escalate(
+            workspace,
+            id,
+            { repo, number },
+            `round ${previous.round} reviewed ${sha.slice(0, 7)} and no revision answered in ${Math.round(waited / 60_000)} min — handed to a person`,
+          )
+        }
+        return skip(`round ${previous.round} already reviewed ${sha.slice(0, 7)} — waiting for a revision`)
+      }
+    }
     const round = reviews.length + 1
+    /* a round that failed to start this many times is not going to start by retrying */
+    const lineNow = readState(workspace).prs[id] || {}
+    if (
+      !force &&
+      lineNow.stage === 'requeued' &&
+      String(lineNow.sha || '') === sha &&
+      Number(lineNow.attempts || 0) >= MAX_START_ATTEMPTS
+    ) {
+      return escalate(
+        workspace,
+        id,
+        { repo, number },
+        `round ${round} could not start after ${lineNow.attempts} attempts — ${lineNow.note || 'no reason recorded'}`,
+      )
+    }
+    /* The claim that is already there for this exact round and commit: a round that
+       died (the app restarted, the worktree could not be prepared, a reviewer that
+       never answered) is retried with the label set again, but the pull request does
+       not collect a second "round 1 started" comment for the same commit. */
+    const claims = contract.markers(comments, 'claim').filter((claim) => claim.role === 'review')
+    const lastClaim = claims[claims.length - 1]
+    const claimed = Boolean(lastClaim && Number(lastClaim.round) === round && String(lastClaim.sha || '') === sha)
 
     /* the claim: the label and the comment are the lock */
     try {
       await github.setState(repo, number, STATES.reviewing)
-      await github.comment(repo, number, contract.claimBody({ round, sha, at: nowSec }))
+      if (!claimed) await github.comment(repo, number, contract.claimBody({ round, sha, at: nowSec }))
     } catch (error) {
       return { status: 'failed', note: `the claim failed — ${String(error?.message || error)}` }
     }
     const release = async (why) => {
+      const line = readState(workspace).prs[id] || {}
+      const attempts = String(line.sha || '') === sha ? Number(line.attempts || 0) + 1 : 1
       await github.setState(repo, number, STATES['needs-review']).catch(() => {})
-      await note(workspace, id, { ...base, stage: 'requeued', runId: '', note: why })
+      await note(workspace, id, { ...base, stage: 'requeued', runId: '', sha, attempts, note: why })
       return { status: 'failed', note: why }
     }
 
     let tree
+    let prepared = { copied: [], setup: { status: 'none', detail: '' } }
     try {
-      tree = await worktrees.sync({ repo, number, key, expectSha: sha })
+      tree = await worktrees.sync({ repo, number, key, expectSha: sha, checkout: watch.checkout, base: pr.base?.ref || '' })
+      await note(workspace, id, { ...base, worktree: tree.path, orca: tree.orca === true, cleanup: null })
       const files = await github.files(repo, number)
       const context = contract.prContext({ repo, pr, comments, files })
       fs.writeFileSync(path.join(tree.path, SCRATCH, 'context.json'), `${JSON.stringify(context, null, 2)}\n`)
     } catch (error) {
       return release(`the worktree could not be prepared — ${String(error?.message || error)}`)
+    }
+    /* the untracked files and the setup the person's checkout has (ENTITY-112) */
+    if (worktrees.prepare && (watch.copy || watch.setup)) {
+      await note(workspace, id, { ...base, stage: 'reviewing', note: watch.setup ? `setting up — ${watch.setup}` : 'copying files' })
+      try {
+        prepared = await worktrees.prepare({ path: tree.path, source: tree.local ? tree.source : watch.checkout, copy: watch.copy, command: watch.setup })
+      } catch (error) {
+        prepared = { copied: [], setup: { status: 'fail', detail: String(error?.message || error).slice(0, 300) } }
+      }
     }
 
     let answer
@@ -249,8 +377,11 @@ function createReviewLoop({
         workspace,
         name: watch.reviewer,
         prompt: promptOf({ repo, number, round, title: pr.title }),
-        note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main' }),
+        note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main', prepared }),
         automation: watch.automation,
+        /* a review round is not the record's saved turn: the page's Runs list draws
+           the record's own runs, and the round lives on the Review loop row */
+        role: 'review',
         cwd: tree.path,
       })
     } catch (error) {
@@ -294,7 +425,7 @@ function createReviewLoop({
       log(`review ${id}: ${why}`)
     }
     if (!ok) return requeue(cause || 'the reviewer run failed')
-    const dir = worktrees.pathOf(repo, number, key)
+    const dir = line.worktree || worktrees.pathOf(repo, number, key)
     const { result, why } = readResult(dir)
     if (!result) return requeue(why)
     let head = ''
@@ -342,9 +473,21 @@ function createReviewLoop({
     const body = contract.renderComment({ round: roundNo, result, verdict, reason, items, ciFailing: ci.failing, ciPending: ci.pending, mergeState })
     try {
       await github.comment(repo, number, body)
-      await github.setState(repo, number, STATES[verdict])
     } catch (error) {
       return note(workspace, id, { stage: 'requeued', note: `the verdict could not be posted — ${String(error?.message || error)}` })
+    }
+    try {
+      await github.setState(repo, number, STATES[verdict])
+    } catch (error) {
+      /* the comment is on the pull request and the label is not: the tick moves it on
+         the next pass, instead of the claim window hiding it for two hours */
+      return note(workspace, id, {
+        stage: 'posting',
+        round: roundNo,
+        verdict,
+        items: items.length,
+        note: `${reason} — the label could not be moved: ${String(error?.message || error)}`,
+      })
     }
     await note(workspace, id, { stage: 'posted', round: roundNo, verdict, items: items.length, note: reason })
     log(`review ${id}: round ${roundNo} → ${verdict}`)
@@ -353,12 +496,14 @@ function createReviewLoop({
   /* ── the tick ──────────────────────────────────────────────────────── */
 
   async function tick(workspace) {
-    if (ticking.has(workspace)) return
-    ticking.add(workspace)
+    const since = ticking.get(workspace)
+    if (since && now() - since < TICK_STUCK_MS) return
+    if (since) log(`review loop ${workspace}: the previous tick has run ${Math.round((now() - since) / 60_000)} min — starting another`)
+    ticking.set(workspace, now())
     try {
       const state = readState(workspace)
       if (!state.enabled) return
-      const blocked = await otherLoop()
+      const blocked = (await otherLoop()) || (await orcaDown(workspace))
       if (blocked !== state.blocked) {
         await withLock(workspace, () => {
           const fresh = readState(workspace)
@@ -368,6 +513,9 @@ function createReviewLoop({
         changed(workspace)
       }
       if (blocked) return
+
+      /* a merged or closed PR's review worktree goes, as on the Orca board */
+      await cleanup(workspace)
 
       /* a round whose exit this process never heard (a restart) is read from its log */
       for (const [id, line] of Object.entries(state.prs)) {
@@ -380,6 +528,22 @@ function createReviewLoop({
         }
         if (run && run.status === 'running') continue
         await finishRound(workspace, id, { ok: run?.status === 'ok', cause: run ? `the reviewer run ended ${run.status}` : 'the reviewer run log is gone' })
+      }
+
+      /* a verdict whose comment landed and whose label did not: move it now, not in
+         two hours when the claim goes stale */
+      for (const [id, line] of Object.entries(readState(workspace).prs)) {
+        if (line.stage !== 'posting' || !line.verdict) continue
+        try {
+          await github.setState(line.repo, line.number, STATES[line.verdict])
+          await note(workspace, id, {
+            stage: 'posted',
+            note: String(line.note || '').replace(/ — the label could not be moved:.*$/, ''),
+          })
+          log(`review ${id}: the label moved to ${line.verdict}`)
+        } catch {
+          /* next tick */
+        }
       }
 
       const mine = [...inflight.values()].filter((row) => row.workspace === workspace).length
@@ -406,7 +570,10 @@ function createReviewLoop({
             if (state.prs[id]?.paused || [...inflight.values()].some((entry) => entry.id === id)) continue
             if (label === STATES.reviewing) {
               const comments = await github.comments(repo, row.number).catch(() => [])
-              if (contract.freshClaimAge(comments, 'review', label, label, STALE_MINUTES, nowSec) !== null) continue
+              const fresh =
+                contract.freshClaimAge(comments, 'review', label, label, STALE_MINUTES, nowSec) !== null &&
+                !claimOrphaned(workspace, id)
+              if (fresh) continue
             }
             candidates.push({ repo, number: row.number, updated: String(row.updated_at || '') })
           }
@@ -428,6 +595,55 @@ function createReviewLoop({
       log(`review loop ${workspace}: ${error?.message || error}`)
     } finally {
       ticking.delete(workspace)
+    }
+  }
+
+  /** Why the loop must wait for Orca, or '' — only a repository reviewed in Orca needs it. */
+  async function orcaDown(workspace) {
+    const inOrca = [...watched(workspace).values()].some((watch) => watch.checkout)
+    if (!inOrca || !worktrees.orcaReady) return ''
+    const up = await (worktrees.orcaStatus ? worktrees.orcaStatus() : Promise.resolve({ running: true }))
+    return up.running ? '' : 'Orca is not running — start the Orca app; Entity never starts it'
+  }
+
+  /**
+   * Remove the review worktree of every PR this loop touched that is now merged or
+   * closed, an hour after it closed: never with uncommitted work, through Orca for an
+   * Orca worktree, and recorded on the PR's line so the panel can say what happened.
+   */
+  async function cleanup(workspace) {
+    const state = readState(workspace)
+    for (const [id, line] of Object.entries(state.prs)) {
+      if (!line.worktree || line.paused || line.cleanup?.status === 'done' || line.cleanup?.status === 'gone') continue
+      if (line.stage === 'reviewing') continue
+      const checked = Date.parse(line.cleanup?.checkedAt || '') || 0
+      if (now() - checked < CLEANUP_CHECK_MS) continue
+      let pr
+      try {
+        pr = await github.pull(line.repo, line.number)
+      } catch {
+        continue
+      }
+      const stamp = { checkedAt: new Date(now()).toISOString() }
+      if (pr.state !== 'closed') {
+        await note(workspace, id, { cleanup: { ...(line.cleanup || {}), ...stamp, status: '' } })
+        continue
+      }
+      const closedAt = Date.parse(pr.merged_at || pr.closed_at || '') || now()
+      const how = pr.merged_at ? 'merged' : 'closed'
+      if (now() - closedAt < CLEANUP_AFTER_MS) {
+        await note(workspace, id, { cleanup: { ...stamp, status: 'pending', detail: `${how} — the worktree goes ${Math.ceil((closedAt + CLEANUP_AFTER_MS - now()) / 60_000)} min from now` } })
+        continue
+      }
+      let answer
+      try {
+        answer = await worktrees.removeAt({ path: line.worktree, orca: line.orca === true })
+      } catch (error) {
+        answer = { status: 'error', detail: String(error?.message || error).slice(0, 300) }
+      }
+      const word = answer.status === 'done' || answer.status === 'gone' ? `${how} — worktree removed` : answer.detail || answer.status
+      await note(workspace, id, { cleanup: { ...stamp, status: answer.status, detail: word }, note: answer.status === 'done' ? word : line.note })
+      log(`review ${id}: cleanup ${answer.status}${answer.detail ? ` — ${answer.detail}` : ''}`)
     }
   }
 
@@ -456,10 +672,18 @@ function createReviewLoop({
     if (timer || process.env.ENTITY_REVIEW_LOOP === 'off') return
     const schedule = () => {
       timer = setTimeout(async () => {
-        for (const row of workspaces.list()) {
-          if (readState(row.id).enabled) await tick(row.id)
-        }
+        /* The next tick is booked **before** this one does any work. A tick awaits
+           GitHub, Orca, a worktree prepare and a reviewer that may never answer; when
+           the reschedule sat after that await, one hung tick stopped the clock for
+           ever — the panel showed a live loop that had not looked at anything since. */
         schedule()
+        for (const row of workspaces.list()) {
+          try {
+            if (readState(row.id).enabled) await tick(row.id)
+          } catch (error) {
+            log(`review loop ${row.id}: ${error?.message || error}`)
+          }
+        }
       }, TICK_MS * (0.9 + Math.random() * 0.2))
       timer.unref?.()
     }
@@ -474,8 +698,8 @@ function createReviewLoop({
 
   /**
    * `automations.reviewLoop { workspace, automation }` — the panel: the switch, why it
-   * is blocked, and one row per PR of this automation's repository whose orca-meta
-   * names a parent it filed (all of the repository's orca PRs when it filed none yet).
+   * is blocked, and one row per PR this loop has a line for or whose orca-meta names a
+   * parent it filed (all of the repository's orca PRs when it filed none yet).
    */
   async function status({ workspace, automation } = {}) {
     const state = readState(workspace)
@@ -502,7 +726,21 @@ function createReviewLoop({
     const parents = parentsOf(workspace, record.id)
     try {
       const pulls = (await github.openPulls(out.repo)).filter((pr) => contract.currentState(pr))
-      const mine = pulls.filter((pr) => !parents.size || parents.has(contract.readMeta(pr.body).parent)).slice(0, PANEL_ROWS)
+      /* Which pull requests this panel draws. A PR the loop already has a line for is
+         ours by definition — its body needs no `orca-meta`: a PR the server's spawner
+         opened from an issue carries only the review template, and filtering on the
+         meta's parent made a round that was plainly running invisible. Otherwise the
+         parent the PR names decides, and a repository whose parents this automation
+         filed none of yet shows all of its orca PRs. */
+      const mine = pulls
+        .filter((pr) => {
+          const id = prId(out.repo, pr.number)
+          if (state.prs[id]) return true
+          if (!parents.size) return true
+          const parent = contract.readMeta(pr.body || '').parent
+          return Boolean(parent) && parents.has(parent)
+        })
+        .slice(0, PANEL_ROWS)
       for (const pr of mine) {
         const id = prId(out.repo, pr.number)
         const line = state.prs[id] || {}
@@ -530,6 +768,9 @@ function createReviewLoop({
           running: [...inflight.values()].some((row) => row.id === id),
           paused: line.paused === true,
           updated: String(pr.updated_at || ''),
+          /* the worktree a person can open to test the same head by hand */
+          worktree: line.worktree && fs.existsSync(line.worktree) ? line.worktree : worktreeOf(out.repo, pr.number, contract.prKey(pr)),
+          orca: line.orca === true,
         })
       }
       out.readAt = new Date(now()).toISOString()
@@ -592,10 +833,43 @@ function createReviewLoop({
    * The review half of Properties → Dispatch's Check: GitHub can be written as the
    * signed-in login, and no other review loop answers on this machine.
    */
-  async function readiness({ workspace, automation, repo: given } = {}) {
+  /** A PR's review worktree, when one exists on this machine; '' otherwise. */
+  function worktreeOf(repo, number, key) {
+    try {
+      const dir = worktrees.pathOf(repo, number, key)
+      return fs.existsSync(path.join(dir, '.git')) ? dir : ''
+    } catch {
+      return ''
+    }
+  }
+
+  /** The worktree of one PR the panel lists, for Open worktree — refused unless it is one of Entity's. */
+  function openable({ workspace, repo, number, key } = {}) {
+    if (!watched(workspace).has(String(repo || ''))) throw refusal(`${repo} is not reviewed by any automation in this workspace.`, 'invalid')
+    const line = readState(workspace).prs[prId(String(repo), Number(number))] || {}
+    const dir = line.worktree && fs.existsSync(line.worktree) ? line.worktree : worktreeOf(String(repo), Number(number), String(key || ''))
+    const ours = dir && (worktrees.reviewable ? worktrees.reviewable(dir) : worktrees.owns(dir))
+    if (!ours) throw refusal('This pull request has no review worktree on this machine yet — it is made on its first round.', 'not_found')
+    return dir
+  }
+
+  async function readiness({ workspace, automation, repo: given, checkout: givenCheckout } = {}) {
     const record = automations.read({ workspace }).automations.find((row) => row.id === String(automation || ''))
     const repo = String(given ?? record?.dispatch?.executor?.repo ?? '')
+    const checkout = String(givenCheckout ?? record?.dispatch?.executor?.checkout ?? '').trim()
     const rows = []
+    /* the person's checkout: review worktrees are made from it (ENTITY-112) */
+    if (checkout && repo && worktrees.localClone) {
+      try {
+        const top = await worktrees.localClone(repo, checkout)
+        if (worktrees.orcaReady) await worktrees.orcaReady(top)
+        rows.push({ id: 'checkout', ok: true, label: 'Local repository', detail: `${top} · in Orca · origin ${repo} — review worktrees are Orca worktrees of it` })
+      } catch (error) {
+        rows.push({ id: 'checkout', ok: false, label: 'Local repository', detail: String(error?.message || error).slice(0, 200) })
+      }
+    } else if (repo) {
+      rows.push({ id: 'checkout', ok: false, label: 'Local repository', detail: 'none picked — pick the Orca repository of this project, so reviews run in Orca worktrees with your .env' })
+    }
     if (!repo) rows.push({ id: 'github', ok: false, label: 'GitHub', detail: 'name the repository first' })
     else {
       try {
@@ -608,7 +882,17 @@ function createReviewLoop({
           detail: can ? `as ${user?.login || 'the signed-in login'} · can label and comment on ${repo}` : `${user?.login || 'this login'} cannot label ${repo} — it needs triage or write access`,
         })
       } catch (error) {
-        rows.push({ id: 'github', ok: false, label: 'GitHub', detail: String(error?.message || error).slice(0, 200) })
+        /* A private repository answers 404 to a login that cannot see it: name the
+           login and the one place to pick another (ENTITY-112). */
+        const login = error?.status === 404 ? (await github.user().catch(() => null))?.login : ''
+        rows.push({
+          id: 'github',
+          ok: false,
+          label: 'GitHub',
+          detail: login
+            ? `${login} cannot see ${repo} — pick a login that can in Connectors → GitHub CLI → Use for Entity`
+            : String(error?.message || error).slice(0, 200),
+        })
       }
     }
     const other = await otherLoop()
@@ -621,7 +905,7 @@ function createReviewLoop({
     return { rows }
   }
 
-  return { start, stop, tick, status, set, act, readiness, onRunEvent, settled, startRound, finishRound }
+  return { start, stop, tick, status, set, act, readiness, openable, cleanup, onRunEvent, settled, startRound, finishRound }
 }
 
 module.exports = { createReviewLoop, reviewRule, FILE, TICK_MS }

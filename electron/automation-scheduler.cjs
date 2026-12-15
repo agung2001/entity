@@ -64,6 +64,10 @@ function createScheduler({
   intervalMs = INTERVAL_MS,
   /* True only in the shared server process (`server/index.cjs` builds the call
      table with `host: true`). A shared record fires here and nowhere else. */
+  /* One more thing per workspace per pass: whatever else has a clock that is not
+     the record's own. Dispatch uses it to answer a `/tmp` permission on the
+     server's agents, which would otherwise hold a cluster until someone looked. */
+  onWorkspace = () => {},
   host = false,
 } = {}) {
   let timer = null
@@ -150,6 +154,12 @@ function createScheduler({
       try {
         const lib = await loadFiring()
         for (const item of workspaces.list()) {
+          try {
+            await onWorkspace(item.id)
+          } catch (error) {
+            /* a hook that fails is not the clock's failure */
+            log(`scheduler hook ${item.id}: ${error?.message || error}`)
+          }
           let records
           try {
             records = automations.read({ workspace: item.id }).automations

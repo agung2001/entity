@@ -261,12 +261,29 @@ export const runItems = (id, runIds, workspace = hub.workspace) =>
 export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
 
 /** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` and `repo` are the unsaved fields. */
-export const dispatchReadiness = (id, { server, repo }, workspace = hub.workspace) =>
-  call('automations.dispatchReadiness', { workspace, automation: id, server, repo })
+export const dispatchReadiness = (id, { server, repo, checkout }, workspace = hub.workspace) =>
+  call('automations.dispatchReadiness', { workspace, automation: id, server, repo, checkout })
 
 /* ── the review loop (ENTITY-111) ─────────────────────────────────────
    GitHub, git and the reviewer's runs are the main process's; the page asks for
    the panel and sends a switch or one PR's action. */
+
+/** Local repository choices: `{ running, detail, repos: [{ path, name, slug }] }` from Orca. */
+export const orcaRepos = () => call('automations.orcaRepos')
+
+/**
+ * GitHub repository choices for a server agent: Orca's repositories on that ssh
+ * host, `{ running, detail, repos: [{ path, name, slug }], skipped }`, read over
+ * ssh. `ask` skips the half-minute cache (the dialog's *Ask again*).
+ */
+export const serverRepos = (server, { ask = false } = {}) => call('automations.serverRepos', { server, ask })
+
+/**
+ * The tracker's projects for the *Issues go to* picker: `[{ key, name }]`, read
+ * from YouTrack with this workspace's connector. A tracker with no server or no
+ * token refuses with its own sentence, which the sheet prints.
+ */
+export const trackerProjects = (workspace = hub.workspace) => call('automations.trackerProjects', { workspace })
 
 /** The panel: `{ enabled, maxParallel, blocked, reviewer, rows, rounds, error }`. */
 export const reviewLoop = (id, workspace = hub.workspace) => call('automations.reviewLoop', { workspace, automation: id })
@@ -279,9 +296,30 @@ export const setReviewLoop = (id, patch, workspace = hub.workspace) =>
 export const reviewAct = (id, { repo, number, action }, workspace = hub.workspace) =>
   call('automations.reviewAct', { workspace, automation: id, repo, number, action })
 
-/** File the picked items; answers the run's dispatch entry — the receipt. */
-export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace) =>
-  call('automations.dispatch', { workspace, automation: id, runId, itemIds })
+/** Open a PR's review worktree in VS Code (or the file manager, `action: 'folder'`). */
+export const reviewOpen = (id, { repo, number, key, action = 'editor' }, workspace = hub.workspace) =>
+  call('automations.reviewOpen', { workspace, automation: id, repo, number, key, action })
+
+/**
+ * File the picked items; `through` decides whether the executor starts in the same
+ * write. `undefined` is the one click that does both, `false` is *File issues only*
+ * (the executor waits for a second click), `true` starts it. A second write files
+ * nothing twice — the main process skips every line `dispatches.json` already has.
+ */
+export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace, { through } = {}) =>
+  call('automations.dispatch', {
+    workspace,
+    automation: id,
+    runId,
+    itemIds,
+    ...(through === undefined ? {} : { through }),
+  })
+
+/** Answer the input dialog an Orca agent is stopped on — a permission prompt on the
+    server has no other way in, and an unanswered one holds its cluster for ever.
+    `terminal` and `option` are the board's own strings, read from the panel. */
+export const answerBoardPrompt = (id, { dispatch, terminal, option }, workspace = hub.workspace) =>
+  call('automations.boardAnswer', { workspace, automation: id, dispatch, terminal, option })
 
 /** The Dispatches panel; `refresh` reads the issues' State back from YouTrack. */
 export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.workspace) =>

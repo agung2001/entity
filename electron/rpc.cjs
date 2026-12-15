@@ -223,12 +223,6 @@ function createRpc({
       reviewLoop?.onRunEvent(event)
     },
   })
-  /* Automations fire here, in the process that owns the runner — the desktop
-     app, the dev server and the shared server all build this table, so all three
-     tick. One clock per process: `start` retires the previous table's scheduler,
-     and every timer is unref'd. `ENTITY_SCHEDULER=off` turns it off. */
-  scheduler = createScheduler({ runner, emit, host, log: (line) => console.log(`[entity] ${line}`) })
-  scheduler.start()
   /* the shared run's summary and the KPI values, written by the process that ran it */
   sharedRuns = createSharedRuns({ runner, emit, host, log: (line) => console.log(`[entity] ${line}`) })
   /* Deleting a run asks the runner whether it is still going and reads its log
@@ -237,6 +231,23 @@ function createRpc({
   /* Dispatch reads a run's report and writes YouTrack issues, then hands them to
      an executor through the same runner — so it is built beside it too. */
   dispatcher = createDispatcher({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+
+  /* Automations fire here, in the process that owns the runner — the desktop
+     app, the dev server and the shared server all build this table, so all three
+     tick. One clock per process: `start` retires the previous table scheduler,
+     and every timer is unref'd. `ENTITY_SCHEDULER=off` turns it off. The same
+     minute pass answers a `/tmp` permission on a server agent: a temp directory
+     is not a secret, and nothing else in Entity looks at a dispatch without a
+     click. Every other prompt stays a person's, drawn in the panel. */
+  scheduler = createScheduler({
+    runner,
+    emit,
+    host,
+    onWorkspace: (workspace) => dispatcher.sweepBoard({ workspace }),
+    log: (line) => console.log(`[entity] ${line}`),
+  })
+  scheduler.start()
+
   /* The Outbox reads a run's post and is the automations' only door to
      the Threads connector's publish — a button, or the record's auto setting. */
   outbox = createOutbox({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
@@ -721,10 +732,40 @@ function createRpc({
       return { rows: [...server.rows, ...review.rows] }
     },
     'automations.reviewLoop': (args) => reviewLoop.status(args),
+    /* Local repository choices: the repositories registered in Orca, and whether it
+       runs — review worktrees are Orca worktrees of the one picked (ENTITY-112). */
+    'automations.orcaRepos': () => require('./review-orca.cjs').createOrcaCli().projects(),
+    /* The tracker's projects, for the *Issues go to* picker: read from YouTrack
+       through the dispatcher's own client, never typed (ENTITY-105). */
+    'automations.trackerProjects': (args = {}) => dispatcher.projects({ workspace: args.workspace }),
+    /* GitHub repository choices for a server agent: Orca's repositories on the
+       picked host, read over ssh — the field is a picker, never a typed
+       `owner/name` (ENTITY-112). `ask: true` is the dialog's *Ask again*. */
+    'automations.serverRepos': (args = {}) =>
+      require('./review-orca.cjs').remoteProjects({ server: args.server, ask: args.ask === true }),
     'automations.reviewLoopSet': automationCall('automations.reviewLoopSet', (args) => reviewLoop.set(args)),
     'automations.reviewAct': automationCall('automations.reviewAct', (args) => reviewLoop.act(args)),
+    /* Open a PR's review worktree in VS Code, to test the same head by hand
+       (ENTITY-112). Only a worktree Entity made; the path never comes from the page. */
+    'automations.reviewOpen': automationCall('automations.reviewOpen', async (args = {}) => {
+      const dir = reviewLoop.openable(args)
+      if (args.action === 'folder') {
+        if (!openPath) throw new Error('This build cannot open a folder.')
+        await openPath(dir)
+        return { path: dir, opened: 'folder' }
+      }
+      if (!openInEditor) throw new Error('This build cannot open an editor.')
+      /* its own window: the worktree is a second checkout of the same repository, and
+         replacing the window the person has open would take their project away */
+      await openInEditor(dir, { newWindow: true })
+      return { path: dir, opened: 'editor' }
+    }),
     'automations.dispatch': automationCall('automations.dispatch', (args) => dispatcher.dispatch(args)),
     'automations.dispatches': (args) => dispatcher.dispatches(args),
+    /* Answer the input dialog an Orca agent is stopped on — a permission prompt on
+       the server has no other way in, and a job that waits for ever says nothing
+       about why. The terminal and the option are the ones the board listed. */
+    'automations.boardAnswer': automationCall('automations.boardAnswer', (args) => dispatcher.boardAnswer(args)),
     /* Post to Threads (ENTITY-107). `postAccounts` is the dialog's picker (which
        accounts can publish, and why the others cannot); `outbox` is the panel and
        the run rows; the three writes are a person's buttons. Publishing reaches

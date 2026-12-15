@@ -26,6 +26,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const orcaPath = require('./connectors/orca/path.cjs')
 const githubPath = require('./connectors/github/path.cjs')
+const githubAccount = require('./connectors/github/account.cjs')
 
 const SKILL = fs
   .readFileSync(path.join(__dirname, 'platform-skill.md'), 'utf8')
@@ -186,6 +187,15 @@ function env({ record, entity, remote = false } = {}) {
     const key = process.platform === 'win32' ? 'Path' : 'PATH'
     const inherited = process.env[key] || process.env.PATH || ''
     if (dirs.length) out[key] = [...dirs, inherited].filter(Boolean).join(path.delimiter)
+    /* The GitHub login Entity works as (ENTITY-112): the harness's own `gh` and
+       `git push` act as it while the machine's active login stays. Soft here, unlike
+       the review loop: a chat turn that never touches GitHub must not fail because
+       a login's key is missing, so the turn goes on with the machine's login. */
+    try {
+      Object.assign(out, githubAccount.env())
+    } catch {
+      /* the review loop and Check name the problem; a turn is not the place */
+    }
   }
   return out
 }

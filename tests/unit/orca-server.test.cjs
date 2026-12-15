@@ -10,7 +10,7 @@ const { EventEmitter } = require('node:events')
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { hostOf, openTunnel, createServerClient, jobView } = require('../../electron/orca-server.cjs')
+const { hostOf, openTunnel, createServerClient, jobView, waitingView } = require('../../electron/orca-server.cjs')
 
 /** A child process that is a listener on the forwarded port, until it is killed. */
 function upTunnel(calls) {
@@ -112,3 +112,59 @@ test('jobView keeps what the panel draws and drops what is not an issue key', ()
   assert.deepEqual(view.clusters[1].issues, [])
   assert.equal(view.clusters[1].pr, null)
 })
+test('state reads the dialog a cluster is stopped on, and nothing else', async () => {
+  const client = createServerClient({
+    origin: 'http://board.test',
+    fetch: async () => new Response(JSON.stringify({
+      loop: { enabled: true },
+      inProgress: [
+        { job: 2, parent: 'DEMO-172', name: 'build', status: 'running', idle: true, worktree: { path: '/srv/w' },
+          waitingInput: { terminal: 'term_29286b7a-1', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', options: ['Allow once', 'Allow always', 'Reject'] } },
+        { job: 1, parent: 'DEMO-166', name: 'dev', status: 'running', waitingInput: null, waiting: 'not a dialog' },
+      ],
+    }), { status: 200 }),
+  })
+  const state = await client.state({ server: 'build-1' })
+  assert.equal(state.loop.enabled, true)
+  assert.deepEqual(state.running[0].waiting, { terminal: 'term_29286b7a-1', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', patterns: [], options: ['Allow once', 'Allow always', 'Reject'] })
+  assert.equal(state.running[1].waiting, null)
+})
+
+test('an answer is one POST with the option, and the board’s refusals are sentences', async () => {
+  const seen = []
+  let status = 200
+  const client = createServerClient({
+    origin: 'http://board.test',
+    fetch: async (url, init) => {
+      seen.push({ url: String(url), method: init.method, headers: init.headers, body: init.body })
+      return new Response(status === 200 ? '{"ok":true,"option":"Allow once","index":0}' : JSON.stringify({ error: status === 404 ? 'this terminal is not waiting for input on the board' : 'an answer is already being sent to this terminal' }), { status })
+    },
+  })
+  assert.deepEqual(await client.answer({ server: 'build-1', terminal: 'term_29286b7a-1', option: 'Allow once', options: ['Allow once', 'Reject'] }), { ok: true, option: 'Allow once', terminal: 'term_29286b7a-1' })
+  assert.equal(seen[0].url, 'http://board.test/api/terminals/term_29286b7a-1/answer')
+  assert.equal(seen[0].method, 'POST')
+  assert.equal(seen[0].headers['X-Orca-Board'], '1')
+  assert.deepEqual(JSON.parse(seen[0].body), { option: 'Allow once' })
+
+  status = 404
+  await assert.rejects(client.answer({ server: 'build-1', terminal: 'term_29286b7a-1', option: 'Allow once' }), /not waiting for input any more/)
+  status = 409
+  await assert.rejects(client.answer({ server: 'build-1', terminal: 'term_29286b7a-1', option: 'Allow once' }), /already being sent/)
+})
+
+test('the terminal and the option are checked before anything is sent', async () => {
+  let calls = 0
+  const client = createServerClient({ origin: 'http://board.test', fetch: async () => (calls += 1, new Response('{}', { status: 200 })) })
+  await assert.rejects(client.answer({ server: 'build-1', terminal: '../etc/passwd', option: 'Allow once' }), /not a board terminal handle/)
+  await assert.rejects(client.answer({ server: 'build-1', terminal: 'term_1', option: 'rm -rf', options: ['Allow once'] }), /is not one of the options/)
+  await assert.rejects(client.answer({ server: 'build-1', terminal: 'term_1', option: '' }), /is not one of the options/)
+  assert.equal(calls, 0, 'a refused answer never reaches the board')
+})
+
+test('waitingView drops a prompt without a usable terminal', () => {
+  assert.equal(waitingView(null), null)
+  assert.equal(waitingView({ title: 'x', options: ['yes'] }), null)
+  assert.equal(waitingView({ terminal: 'a/b', options: ['yes'] }), null)
+  assert.deepEqual(waitingView({ terminal: 'term_1' }), { terminal: 'term_1', kind: 'input', title: 'Waiting for input', detail: '', patterns: [], options: [] })
+})
+

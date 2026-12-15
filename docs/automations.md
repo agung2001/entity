@@ -1,4 +1,13 @@
-[← README](../README.md)
+[**A dispatch turns the server's revise loop on.** Job, cluster and revise are three
+different halves of orca-board: `POST /api/spawn` starts the work, but
+`orca:changes-requested` becomes another round only while the board's **revise loop** is
+enabled — and that switch ships **off**. So every dispatch to the server executor reads
+`GET /api/state` first and calls `POST /api/loop/resume` only when the loop is off, on
+whichever host was picked (any ssh host from `~/.ssh/config`); the result is recorded
+on the run's executor line (`loop: { enabled, resumed, detail }`) and never fails the
+dispatch. Without it a reviewed pull request sat in `orca:changes-requested` for hours.
+
+← README](../README.md)
 
 # Automations
 
@@ -72,7 +81,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
 | `kpis` | `[]` until Properties → KPI targets adds one, then `[{ key, label, unit, target, direction, setBy, setAt }]` with `direction` `up` or `down` — see [KPI check](#kpi-check). A file without it loads unchanged |
 | `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
-| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project, parentProject }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged |
+| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged, and one written before `parentProject` was dropped still loads: that key is read and ignored |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
@@ -259,9 +268,11 @@ stays (the runs it already started).
 | `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
 | `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back, and the server's job for the server executor |
 | `automations.dispatchReadiness` | `{ workspace, automation, server?, repo? }` → `{ rows: [{ id, ok, label, detail }] }` — can the server executor be reached: the ssh host, the server board, GitHub as the signed-in login, and no other review loop on this machine |
-| `automations.reviewLoop` | `{ workspace, automation }` → `{ enabled, maxParallel, blocked, reviewer, repo, rows, rounds, error, readAt }` — the Review loop panel: one row per PR of this automation's parents, and each review run's outcome |
+| `automations.reviewLoop` | `{ workspace, automation }` → `{ enabled, maxParallel, blocked, reviewer, repo, rows, rounds, error, readAt }` — the Review loop panel: one row per PR this loop has a line for (or whose `orca-meta` names a parent it filed), and each review run's outcome. Its own line is enough: a PR the server's spawner opened from an issue carries no `orca-meta`, and filtering on that made a running round invisible |
 | `automations.reviewLoopSet` | `{ workspace, automation, enabled?, maxParallel? }` — the workspace's switch (edit right) |
 | `automations.reviewAct` | `{ workspace, automation, repo, number, action }` — `review` · `rereview` · `unlock` · `pause` · `resume` on one PR (edit right) |
+| `automations.reviewOpen` | `{ workspace, automation, repo, number, key, action? }` — opens the PR's review worktree in VS Code (`folder`: the file manager); only a worktree the loop made or marked (edit right) |
+| `automations.orcaRepos` | `{}` → `{ running, detail, repos: [{ id, name, path, slug }] }` — the Local repository picker: Orca's repositories and the GitHub `owner/name` of each origin |
 | `automations.postAccounts` | `{ workspace }` → `{ accounts: [{ account, canPost, why }] }` — the connected Threads accounts, and why one cannot post |
 | `automations.outbox` | `{ workspace, automation, runIds }` → `{ drafts, runs: { [runId]: { state, posts, part, count, line, why, draft } }, cap }` — the Outbox panel and the run rows (`draft` · `over` · `unreadable` · `none`). A read never publishes |
 | `automations.editDraft` | `{ workspace, automation, runId, texts }` → the entry. Every part through `check()` again; refused once any part reached Threads |
@@ -298,7 +309,7 @@ flowchart LR
   I -->|"≥ 1 item"| D["Dispatch N<br/>(run row)"]
   I -->|"0 items"| E["0 items"]
   I -->|"does not parse"| U["unreadable · l.12"]
-  D --> Y["YouTrack: parent in DEMO<br/>+ issues in ACME, relates to"]
+  D --> Y["YouTrack: parent + issues in ACME<br/>sub-issues relate to it"]
   Y --> X{"executor"}
   X -->|"none"| N["issues wait for a person"]
   X -->|"entity"| EN["one run per item,<br/>queued per entity"]
@@ -306,6 +317,13 @@ flowchart LR
 ```
 
 ### When Dispatch appears
+
+On the record's page, Dispatch is **its own panel**, not four rows inside Properties:
+*Properties* is what the turn does — entity, model, machine, Output, trigger — and
+*Dispatch* is where the items a report names go afterwards (kind, tracker, executor,
+auto). One panel per question, so reading what an automation does does not mean walking
+past the tracker it files into; the panel's head says what a click still needs
+(`2 to fill`, `ready to dispatch`), read from the same `dispatchGaps` the write refuses on.
 
 1. **Output says it.** The third option, *Write a report with work items*
    (`output: 'items'`), adds `ITEMS_RULE` to the run's instructions through the same
@@ -341,7 +359,9 @@ string ends the element, as a browser would — the rule asks for `</script>`.
 
 A separate fact from whether Dispatch appears: it only decides where the items go.
 **Properties → Dispatch** reads five signals in the main process
-(`automations.detect`, `electron/automation-detect.cjs`) and prints them as facts:
+(`automations.detect`, `electron/automation-detect.cjs`) and prints **the ones that
+answered** as facts — a signal that found nothing is not printed, because a list of
+dashes reads as a list of failures:
 
 | # | signal | how |
 | --- | --- | --- |
@@ -360,23 +380,40 @@ dispatch uses. A suggestion that differs from the stored answer is said, not app
 ### The settings, and the dialog
 
 Set once in Properties → Dispatch and read back by the dialog as facts with
-*Change in Properties*: kind, **tracker project** (the issues) and **parent project**
-(the parent), executor, and the **default pick** — Critical–Medium for code,
-High–Medium for general. No board, sprint or project key is a constant in the code;
-the keys are the record's.
+*Change in Properties*: kind, **tracker project** (one picker over the workspace's
+YouTrack projects, `automations.trackerProjects` — a key is never typed), executor,
+and the **default pick** — Critical–Medium for code, High–Medium for general. No
+board, sprint or project key is a constant in the code; the project is the record's.
+
+**One project, not two.** The parent issue of a report is filed in the same project
+as the items, by the backend, on the first click: the person picks where the work
+goes and nothing else, and every sub-issue is related to that parent by key. There is
+no *parent project* field and no gap for it — a record written before the change keeps
+the key it stored, and dispatch ignores it.
 
 The **Dispatch dialog** ticks the default pick, lists every item (priority · id ·
 title · kind · location), and says in one sentence what the click writes —
-`Creates 1 parent in DEMO + 9 issues in ACME, then starts 9 runs on writer, one at a
-time.` After the click it is the **receipt**: one line per write (`DEMO-1`,
-`ACME-14`, `run on writer · queued`, `job #12`), a failed line names its cause, and
+`Creates 1 parent in ACME + 9 issues in ACME.` After the click it is the **receipt**:
+one line per write (`DEMO-1`, `ACME-14`), a failed line names its cause, and
 **Retry failed lines** writes only those.
+
+**A manual click files and stops.** The issues are written, the executor is not
+started, and the receipt says so (*The issues are filed. Nothing runs until you say
+so.*) with **Start the agents** / **Start the runs** as its primary verb — the same
+write with the same ids, so nothing is filed twice and the spawn happens once. Come
+back to the same run later: the row still says `Dispatch N` with `N filed`, and the
+receipt offers the start again. One click in the dialog, one click to start, and never
+a server bill nobody asked for.
+
+*Go through to the executor* is the **auto** half of the same flag: `through` `false`
+stops at YouTrack, `true` starts, and it applies only to a dispatch nobody clicked
+(`auto.through`). Nothing a person clicks goes through on their behalf.
 
 ### What is written
 
 | step | REST call | notes |
 | --- | --- | --- |
-| the parent | `POST /api/issues` in the parent project | `<automation name> — <run date>`; one per report, created once |
+| the parent | `POST /api/issues` in the chosen project | `<automation name> — <run date>`; one per report, created once, never in a second project |
 | each item | `POST /api/issues` in the tracker project | summary = title; description = description + **Acceptance** + location + where it came from |
 | the link | `POST /api/commands` `relates to <parent>` | the shape orca-board reads |
 | the priority | `POST /api/commands` `Priority <value>` | critical → Critical, high → Major, medium → Normal, low/info → Minor. Best-effort: a tracker whose Priority holds other names keeps the issue, and the line says `priority not set` |
@@ -409,8 +446,9 @@ lands, so a refusal or a crash halfway leaves a file that says which lines exist
 | `entity` | one run per filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait | **Run** — `queued · running · ok · failed` |
 | `orca` — *Server agents · Entity review* (code only, **off by default**) | one `POST /api/spawn` per parent to the server's orca-board, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`, through an ssh tunnel Entity opens for the call (`ssh -N -L 127.0.0.1:<free port>:127.0.0.1:17768 <server>`) and closes after. `server` is an ssh host from `~/.ssh/config`; `reviewer` is the entity whose runs review the pull requests (ENTITY-111). A server that does not answer is a line with ssh's own sentence: *build-1 could not be reached over ssh — …* | **Server** — the item's cluster and its state (`checkout · pr-opened`), and **PR** — `#214`, both read back by Refresh (`GET /api/spawn/:id`) |
 
-The server's orca-board clusters the issues itself (`autoSpawn`). Nothing of
-orca-board runs on this machine: no local board, no hub, no Orca app. **Check** in
+The server's orca-board clusters the issues itself (`autoSpawn`). No orca-board runs
+on this machine — Entity is its local half (below); the Orca app is needed only for
+the review worktrees of a picked **Local repository**. **Check** in
 Properties → Dispatch (`automations.dispatchReadiness { workspace, automation, server? }`)
 opens the tunnel, asks `GET /api/health`, and answers one row per fact — the ssh host
 answers, and what answers is a *server* board. `ENTITY_ORCA_BOARD_ORIGIN` points
@@ -418,10 +456,47 @@ every call at one origin and skips ssh, for the fake board in tests and the demo
 automation's run (it carries no `automation` id), so it never lands in Runs and never
 auto-dispatches.
 
+#### The permission prompt a server agent stops on
+
+A spawner can stop and ask — *Permission required · Access external directory
+`/tmp`* — and `GET /api/spawn/:id` still calls its cluster `running`, so the job
+table alone cannot tell a working agent from one that will wait for ever. Refresh
+therefore reads `GET /api/state` too (one call per server, beside the job read),
+keeps the cluster's `waitingInput` as `executor.waiting { terminal, kind, title,
+detail, options }`, and the Dispatches panel draws it above that report's rows:
+the title, the detail, and **one button per option** the board listed (`Allow once`
+· `Allow always` · `Reject`).
+
+The button is `automations.boardAnswer { workspace, automation, dispatch, terminal,
+option }` → `POST /api/terminals/:handle/answer { option }` through the same ssh
+tunnel. The terminal and the option are the strings from that stored prompt, never
+from the page: a terminal that does not match the prompt on screen is refused
+(*that prompt is no longer the one on screen — Refresh the panel*), a choice that
+is not one of the listed options is refused before anything is sent, a prompt that
+is gone answers `404` (*not waiting for input any more*) and one already being
+answered `409` (*an answer is already being sent*). An answer clears `waiting` and
+records `answered`/`answeredAt`; the next Refresh reads the board's own opinion.
+When the state read itself fails, the panel says *the input dialog could not be
+read* with the board's sentence rather than pretending the agent is working.
+
+**A `/tmp` permission is answered for you.** A suite that makes a temp directory
+per spec stops an agent at every `mkdtemp`, and a temp file is not a secret, so a
+permission whose every `patterns` entry is under `/tmp/` is answered
+automatically — *Allow always*, so it does not come back — by two callers: the
+panel's Refresh, and the automation scheduler's minute pass
+(`dispatcher.sweepBoard`, wired as the scheduler's `onWorkspace` hook), which is
+the only clock that looks at a dispatch without a click. The panel then shows
+*answered automatically · Allow always · /tmp/\**. A permission that names any
+other path — or no path at all — is **never** answered unclicked: it stays a strip
+with its buttons, because that is the one moment a person must look before a
+keystroke lands in a live terminal. `safeOption` in
+`electron/automation-dispatch.cjs` is the whole rule.
+
+
 ### Auto dispatch
 
 **Properties → Dispatch → Dispatch automatically after each run** — drawn disabled
-until kind, tracker project, parent project, executor and default pick are answered,
+until kind, tracker project, executor and default pick are answered,
 with the missing fact named. It is the same write minus the click, heard in the main
 process on the run's exit (`dispatcher.onRunEvent`, fed every runner event beside the
 scheduler), so it follows `Run now`, a catch-up and a clock firing alike:
@@ -434,22 +509,29 @@ scheduler), so it follows `Run now`, a catch-up and a clock firing alike:
 - **a cap, then a person**: more fresh items than the cap (default **10**) writes
   nothing and the row says `Dispatch 23 · 23 over the auto limit of 10`;
 - **never on an unreadable block**;
-- **YouTrack only** by default; *Go through to the executor* is a second opt-in;
+- **YouTrack only** by default; *Go through to the executor* is a second opt-in, and
+  it governs auto dispatch alone — a person's own dispatch always stops at YouTrack;
 - the row says `auto-dispatched 8 · 2 already filed`, or `auto-dispatch failed ·
   Retry` — a failure is never retried on its own and never blocks the next run.
 
 ### The Dispatches panel
 
-Read-only, on the record page under Runs: one row per dispatched item — `Item ·
-Title · YouTrack · Run | Server`. It draws `dispatches.json` on open (no network);
-**Refresh** is the one read that asks YouTrack for each issue's State
-(`GET /api/issues?query=issue id: …`).
+Read-only, on the record page under Runs: **one block per dispatched report**, newest
+first — its date, its `Parent` (a link to the issue) and its item count, then the
+items as `Item · Title · YouTrack · Run | Server`. The newest report is open and the
+older ones are behind *Show N older reports*, because a daily automation files a report
+a day and a flat table grew without end; nothing is deleted, nothing is reordered. Each
+YouTrack key — the parent's and every item's — is a link built from the tracker's own
+origin, which the main process puts on the payload (`tracker.base`), never a host the
+window guessed. It draws `dispatches.json` on open (no network); **Refresh** is the one
+read that asks YouTrack for each issue's State (`GET /api/issues?query=issue id: …`).
 
 ### The review loop — Entity reviews the server's pull requests
 
 The server's orca-board clusters, implements and revises; every pull request it opens
-waits in `orca:needs-review` for a reviewer. Entity is that reviewer (ENTITY-111): no
-local board, no Orca app, no Python on this machine. The two sides never call each
+waits in `orca:needs-review` for a reviewer. Entity is that reviewer (ENTITY-111) — the
+local orca-board's job, done by Entity, so no board process and no Python run on this
+machine. The two sides never call each
 other: they meet on GitHub through the `orca:*` labels and the comment markers, and
 `electron/orca-contract.cjs` writes them byte for byte as the Orca scripts do — the
 test compares it with their own output (`tests/fixtures/orca-contract.json`).
@@ -473,8 +555,9 @@ loop panel). While on, every minute (±10%, never overlapping):
 | --- | --- | --- |
 | candidates | open PRs labelled `orca:needs-review`, plus `orca:reviewing` whose claim is older than 120 minutes, in every repository a record on the server executor names — oldest change first, at most **1** round at a time (up to 5) | `electron/review-loop.cjs` |
 | claim | `orca:reviewing` (every other `orca:*` label removed first) and the claim comment `🔎 Orca review round R started on …` with its `orca-claim` marker | `review-github.cjs` — `gh api`, never a token |
-| worktree | Entity's own clone (`gh repo clone`, once) under `~/.entity/review/<owner__name>/repo`, and a detached worktree per PR at `pull/<N>/head`, reused across rounds; the previous round's output is archived first | `review-worktree.cjs` |
-| run | one ordinary run of the record's **reviewer** entity, in that worktree, with the review rule on its instructions and the round's context in `.entity-review/context.json`. It is one of the automation's runs, so the transcript, cost and duration are in Runs | `runner.start({ cwd })` — accepted only inside `~/.entity/review/` |
+| worktree | with a **Local repository** (ENTITY-112): an **Orca worktree** of that checkout, as the Orca scripts make one — found by name (`<key>`, or `<key>-review` when `<key>` is the PR's own implementation worktree on a branch) or created with `orca worktree create --repo path:<checkout> --name <key> --no-parent --setup skip`, forced onto `pull/<N>/head` detached, marked `.entity-review/.role = review`, shown in Orca as `#N key`. Without one: Entity's own clone (`gh repo clone`, once) under `~/.entity/review/<owner__name>/repo` and a detached worktree there. Either way reused across rounds, the previous round's output archived first | `review-worktree.cjs`, `review-orca.cjs` |
+| prepare | the record's **Copy into each review** files (untracked only, `.env*` by default; a tracked file is never overwritten) copied from the checkout, then its **Setup command** (`npm ci`) run in the worktree, the log in `.entity-review/setup.log`; the reviewer is told both, and a failed setup is its `setup.status: fail` | `review-worktree.cjs` `prepare` |
+| run | one ordinary run of the record's **reviewer** entity, in that worktree, with the review rule on its instructions and the round's context in `.entity-review/context.json`. It carries the record's id **and `role: 'review'`**, so the record's Runs list stays one row per *firing* — the round is drawn on its Review loop row, where **Open run** reads the transcript | `runner.start({ cwd, role })` — `cwd` accepted only inside `~/.entity/review/` |
 | verdict | on the run's exit Entity reads `result.json`, CI (check runs + statuses) and mergeability, builds the blocking items and decides: setup failed or round 3 still failing → `needs-human`; a blocking item → `changes-requested`; only manual tests left → `needs-human`; otherwise `merge-ready`. The comment and the label are Entity's | `orca-contract.cjs` |
 
 **A round that cannot be trusted posts nothing** and puts the PR back to
@@ -484,9 +567,62 @@ stopped. A reviewer that **changed tracked files** gets `needs-human` — the
 worktree is detached, so nothing was ever pushed. A draft, a closed PR and a video
 PR are skipped.
 
+**Archiving the previous round never blocks a round.** Before a new round the previous
+round's output in `.entity-review/` is moved into `.entity-review/archive/<sha>-<time>/`.
+On Windows that rename is `EPERM` while another process holds a directory open — a VS
+Code window on the worktree, an indexer, a terminal in `baseline/` — and it used to end
+the round *before* the reviewer started, which read as *Review now* doing nothing. Now a
+file is moved or copied, a directory that cannot be moved is emptied and left, and the
+round runs.
+
+**Orca must be running** for a record with a Local repository: `orca status` is asked
+each tick, and while it does not answer the loop waits and the panel says *Orca is not
+running* — Entity never starts it. **Local repository** in Properties → Dispatch is a
+picker over `orca repo list` (`automations.orcaRepos`) — **every** git repository
+registered in Orca on this machine, with the GitHub `owner/name` its origin names as
+the row's note, because the list is Orca's and not the automation's. The one matching
+the picked GitHub repository is suggested, and picked by itself when it is the only
+match; while Orca does not answer the field carries an *Orca not running* tag and an
+*Ask again*.
+
+**Neither server field is typed.** **Server** is a picker over the same `~/.ssh/config`
+hosts the Machines page lists (`ssh.hosts`) — a host name is never free text, so it
+cannot be read by `ssh` as an option. **GitHub repository** is `orca repo list --json`
+run on that host (`automations.serverRepos`, one `ssh`, `orca status` first), its
+`gitRemoteIdentity.remoteUrl` turned into `owner/name`; the list is sorted, a
+repository with no GitHub origin is counted rather than offered, and a read is cached
+for 30 s with *Ask again* as the way past it. An Orca that is not running **there** is
+the same shape of answer as here — `{ running: false, detail, repos: [] }` with Orca's
+(or ssh's) own sentence — never an empty list that reads as "there are none".
+
+**Cleanup**, as on the Orca board: a PR this loop reviewed that is merged or closed has
+its review worktree removed an hour after it closed — never while it has uncommitted
+work, through `orca terminal close --all` and `orca worktree rm` for an Orca worktree
+(waiting while Orca is down, never `rm -rf` behind its back). The PR's line in
+`review-loop.json` records `cleanup { status, detail }` (`pending`, `done`,
+`blocked · uncommitted work`, `waiting`). **Open worktree** on a Review loop row
+opens the PR's worktree in VS Code **in a window of its own** (`automations.reviewOpen`),
+never over the checkout you already have open, so the same head can be tested by hand
+beside your own work.
+
 **Two loops would claim the same PR.** When orca-board's own laptop loop answers on
 `127.0.0.1:17767` with its loop on, this one waits and the panel says why; Check in
 Properties → Dispatch says so too.
+
+**Which GitHub login does the work.** By default, the machine's active `gh` login.
+**Properties → Dispatch → GitHub account** (server executor) or **Connectors → GitHub
+CLI → Use for Entity** — the same machine-wide choice, shown even in a workspace that
+never installed the connector — names another one (ENTITY-112,
+`~/.entity/gh-account.json`, `{ schema: 1, login }`) without `gh auth switch`: each
+`gh` and `git` spawn Entity makes for its work — the loop's `gh api`, the clone and
+fetches, Check, `@github:`, and a local run's or chat turn's harness — gets that
+login's key from `gh auth token --hostname github.com --user <login>` as `GH_TOKEN`,
+and git gets `gh auth git-credential` for github.com through `GIT_CONFIG_COUNT`. The
+key is held in memory for five minutes and never written anywhere; a terminal on the
+same machine keeps answering as the active login. A named login whose key `gh`
+cannot hand over fails the loop and Check with that sentence rather than doing the
+work as somebody else; a chat turn goes on with the machine's login. The GitHub
+dashboard still reads the active login.
 
 `<ws>/review-loop.json` is this machine's: the switch, the limit, and one line per PR
 it touched (round, run, note, verdict). The stage of a PR is always its label on
@@ -496,7 +632,10 @@ server build; `ENTITY_REVIEW_LOOP=off` turns it off. For tests and the demo,
 and `ENTITY_REVIEW_GIT_URL` (with `{repo}`) clones from a local repository.
 
 **The Review loop panel** (on a record whose Dispatch is the server executor): one
-row per PR whose `orca-meta` names a parent this automation filed — `#N key`, the
+row per PR this loop has a line for — or whose `orca-meta` names a parent this
+automation filed, which covers a PR nobody has reviewed yet. A server-spawned PR has
+no `orca-meta` in its body, so the local line is the fact that keeps a running round
+on the panel — `#N key`, the
 last note, the stage chip, the round `R/3`, and one action: *Review now* (needs
 review), *Open run* (reviewing here), *Unlock* (a claim held elsewhere), *Re-review*
 (needs human), *Open PR* (otherwise). A round's run row says what it posted

@@ -153,15 +153,15 @@ test('one parent per report, one issue per picked item, each relates to the pare
   assert.equal(read.runs.r_1.dispatch, null)
 
   const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
-  assert.equal(receipt.parent.key, 'DEMO-1', 'the parent lands in the parent project')
+  assert.equal(receipt.parent.key, 'ACME-1', 'the parent is filed in the chosen project, parentProject or not')
   assert.match(receipt.parent.title, /^Code audit — \d{4}-\d{2}-\d{2}$/)
-  assert.deepEqual(receipt.items.map((line) => line.key), ['ACME-1', 'ACME-2'], 'items land in the tracker project')
+  assert.deepEqual(receipt.items.map((line) => line.key), ['ACME-2', 'ACME-3'], 'items land in the same project')
   assert.ok(receipt.items.every((line) => line.linked && !line.error))
-  assert.deepEqual(youtrack.issues.get('ACME-1').links, ['DEMO-1'])
-  assert.equal(youtrack.issues.get('ACME-1').priority, 'Critical', 'critical → Critical')
-  assert.equal(youtrack.issues.get('ACME-2').priority, 'Major', 'high → Major')
-  assert.match(youtrack.issues.get('ACME-1').description, /\*\*Acceptance\*\*\nThe total matches the receipt\./)
-  assert.ok(!youtrack.issues.has('ACME-3'), 'an unpicked item is not filed')
+  assert.deepEqual(youtrack.issues.get('ACME-2').links, ['ACME-1'], 'each sub-issue relates to the parent')
+  assert.equal(youtrack.issues.get('ACME-2').priority, 'Critical', 'critical → Critical')
+  assert.equal(youtrack.issues.get('ACME-3').priority, 'Major', 'high → Major')
+  assert.match(youtrack.issues.get('ACME-2').description, /\*\*Acceptance\*\*\nThe total matches the receipt\./)
+  assert.ok(!youtrack.issues.has('ACME-4'), 'an unpicked item is not filed')
   assert.ok(!JSON.stringify(youtrack.requests.map((r) => r.body)).includes('tutorial-video'))
   assert.equal(stored(workspace).dispatches.length, 1)
 })
@@ -173,36 +173,36 @@ test('a retry never duplicates, and a failed line retries alone', async (t) => {
   /* the second item's create fails once: the other two are written */
   youtrack.failing.create = 0
   const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
-  assert.equal(first.items[0].key, 'ACME-1')
+  assert.equal(first.items[0].key, 'ACME-2')
   youtrack.failing.create = 1
   const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'] })
   const byId = Object.fromEntries(second.items.map((line) => [line.id, line]))
-  assert.equal(byId['F-1'].key, 'ACME-1', 'the line already written is not written again')
+  assert.equal(byId['F-1'].key, 'ACME-2', 'the line already written is not written again')
   assert.equal(byId['F-2'].key, '')
   assert.match(byId['F-2'].error, /YouTrack answered 500 — the tracker is down/)
-  assert.equal(byId['F-3'].key, 'ACME-2')
-  assert.equal(second.parent.key, 'DEMO-1', 'the parent is reused, not created again')
+  assert.equal(byId['F-3'].key, 'ACME-3')
+  assert.equal(second.parent.key, 'ACME-1', 'the parent is reused, not created again')
 
   const creates = () => youtrack.requests.filter((r) => r.method === 'POST' && r.path === '/api/issues').length
   const before = creates()
   const third = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'] })
   assert.equal(creates() - before, 1, 'the retry writes only the failed line')
-  assert.equal(third.items.find((line) => line.id === 'F-2').key, 'ACME-3')
+  assert.equal(third.items.find((line) => line.id === 'F-2').key, 'ACME-4')
   assert.ok(third.items.every((line) => line.key && !line.error))
-  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('DEMO')).length, 1, 'one parent, ever')
+  assert.equal([...youtrack.issues.values()].filter((issue) => /^Code audit — /.test(issue.summary)).length, 1, 'one parent, ever')
 })
 
 test('a link that fails keeps the issue and retries only the link', async (t) => {
   const { workspace, youtrack, dispatcher } = setup(t, { fail: { relate: 1 } })
   writeRun(workspace, 'r_1', [item('F-1')])
   const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
-  assert.equal(first.items[0].key, 'ACME-1')
+  assert.equal(first.items[0].key, 'ACME-2')
   assert.equal(first.items[0].linked, false)
-  assert.match(first.items[0].error, /filed ACME-1, but the link to DEMO-1 failed/)
+  assert.match(first.items[0].error, /filed ACME-2, but the link to ACME-1 failed/)
   const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
-  assert.equal(second.items[0].key, 'ACME-1', 'no second issue for a failed link')
+  assert.equal(second.items[0].key, 'ACME-2', 'no second issue for a failed link')
   assert.equal(second.items[0].linked, true)
-  assert.deepEqual(youtrack.issues.get('ACME-1').links, ['DEMO-1'])
+  assert.deepEqual(youtrack.issues.get('ACME-2').links, ['ACME-1'])
 })
 
 test('a parent that fails writes no item, and the retry starts from the parent', async (t) => {
@@ -213,8 +213,8 @@ test('a parent that fails writes no item, and the retry starts from the parent',
   assert.match(first.parent.error, /500/)
   assert.equal(youtrack.issues.size, 0)
   const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
-  assert.equal(second.parent.key, 'DEMO-1')
-  assert.equal(second.items[0].key, 'ACME-1')
+  assert.equal(second.parent.key, 'ACME-1')
+  assert.equal(second.items[0].key, 'ACME-2')
 })
 
 test('settings refuse before anything is written, naming what is missing', async (t) => {
@@ -222,7 +222,7 @@ test('settings refuse before anything is written, naming what is missing', async
   writeRun(workspace, 'r_1', [item('F-1')])
   await assert.rejects(
     dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] }),
-    (error) => error.code === 'invalid' && /confirm Code or General/.test(error.message) && /parent project/.test(error.message) && /Nothing was written/.test(error.message),
+    (error) => error.code === 'invalid' && /confirm Code or General/.test(error.message) && /choose the default pick/.test(error.message) && /Nothing was written/.test(error.message),
   )
   assert.equal(youtrack.requests.length, 0)
 })
@@ -275,9 +275,10 @@ test('auto dispatch never files the same work twice across runs', async (t) => {
   assert.equal(entry.auto.state, 'done')
   assert.equal(entry.auto.filed, 1)
   assert.equal(entry.auto.already, 2)
-  assert.equal(entry.items.find((line) => line.id === 'G-1').already, 'ACME-1')
-  assert.equal(entry.items.find((line) => line.id === 'F-2').already, 'ACME-2')
-  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('ACME')).length, 3)
+  assert.equal(entry.items.find((line) => line.id === 'G-1').already, 'ACME-2')
+  assert.equal(entry.items.find((line) => line.id === 'F-2').already, 'ACME-3')
+  /* two parents and three issues: the same work was filed once, the new one once */
+  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('ACME')).length, 5)
   assert.equal(fingerprintOf(item('A', 'high', { title: ' fix  THIS ', location: 'a.js:1' }), 'code'), fingerprintOf(item('B', 'low', { title: 'fix this', location: 'a.js:1' }), 'code'))
 })
 
@@ -285,8 +286,8 @@ test('a resolved issue does not hold back the next run’s finding', async (t) =
   const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
   writeRun(workspace, 'r_mon', [item('F-1')], { minutesAgo: 20 })
   await dispatcher.autoDispatch(workspace, 'r_mon')
-  youtrack.issues.get('ACME-1').resolved = 1765000000000
-  youtrack.issues.get('ACME-1').state = 'Fixed'
+  youtrack.issues.get('ACME-2').resolved = 1765000000000
+  youtrack.issues.get('ACME-2').state = 'Fixed'
   const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
   assert.equal(panel.dispatches[0].items[0].state, 'Fixed')
   assert.equal(panel.dispatches[0].items[0].resolved, true)
@@ -320,12 +321,14 @@ test('a failed auto dispatch is recorded, not retried; the click settles it', as
   youtrack.failing.create = 0
   const retried = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: entry.auto.picked })
   assert.equal(retried.auto.state, 'done')
-  assert.equal(retried.items[0].key, 'ACME-1')
+  assert.equal(retried.items[0].key, 'ACME-2')
 })
 
 test('auto dispatch waits until every fact a click would ask is answered', () => {
-  const gaps = automations.dispatchGaps(automations.dispatchOf({ kind: 'code', tracker: { project: 'ACME' }, auto: { enabled: true } }))
-  assert.deepEqual(gaps, ['name the parent project'])
+  const gaps = automations.dispatchGaps(automations.dispatchOf({ kind: 'code', tracker: {}, auto: { enabled: true } }))
+  assert.deepEqual(gaps, ['pick the project the issues go to'])
+  /* one project: the parent is filed there by the backend, so it is not a second answer */
+  assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ kind: 'code', tracker: { project: 'ACME' }, auto: { enabled: true } })), [])
   assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ kind: 'general', tracker: { project: 'ACME', parentProject: 'DEMO' }, executor: { type: 'entity' } })), ['pick the entity that runs the items'])
 })
 
@@ -335,7 +338,7 @@ test('the settings live on the record: an old file loads unchanged, a new one ro
   assert.equal(automations.read({ workspace }).automations[0].dispatch, null, 'a record without dispatch loads unchanged')
   await assert.rejects(
     async () => automations.update({ workspace, id: 'aut_audit1', patch: { dispatch: { kind: 'code', auto: { enabled: true } } } }),
-    (error) => error.code === 'invalid' && /name the tracker project/.test(error.message),
+    (error) => error.code === 'invalid' && /pick the project the issues go to/.test(error.message),
   )
   await assert.rejects(
     async () => automations.update({ workspace, id: 'aut_audit1', patch: { dispatch: { kind: 'general', executor: { type: 'orca' } } } }),
@@ -360,7 +363,7 @@ test('the entity executor queues one run per item, one at a time per entity', as
   const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
   assert.equal(runner.started.length, 1, 'the second item waits for the first')
   assert.equal(runner.started[0].name, 'blake')
-  assert.match(runner.started[0].prompt, /^ACME-1: Fix F-1\n/)
+  assert.match(runner.started[0].prompt, /^ACME-2: Fix F-1\n/)
   assert.deepEqual(receipt.items.map((line) => line.executor.state), ['running', 'queued'])
 
   /* the first run exits: its line settles and the next starts */
@@ -376,6 +379,60 @@ test('the entity executor queues one run per item, one at a time per entity', as
   assert.equal(runner.started.length, 2)
 })
 
+test('a manual dispatch files the issues, and starting the executor turns the revise loop on', async (t) => {
+  const calls = []
+  /* the board's revise loop starts paused: without resuming it, a changes-requested PR
+     waits for hours, which is the bug this covers */
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    calls.push({ method: init.method, path })
+    if (path === '/api/state') return new Response(JSON.stringify({ loop: { enabled: false } }), { status: 200 })
+    if (path === '/api/loop/resume') return new Response(JSON.stringify({ enabled: true }), { status: 200 })
+    if (init.method === 'POST') return new Response(JSON.stringify({ id: 7, status: 'fetching' }), { status: 201 })
+    return new Response(JSON.stringify({ id: 7, status: 'running', clusters: [] }), { status: 200 })
+  }
+  const spawns = () => calls.filter((call) => call.method === 'POST' && call.path === '/api/spawn')
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+
+  /* step one: the issues, and nothing else — not even the board */
+  const filed = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
+  assert.ok(filed.items.every((line) => line.key && line.linked), 'the issues and their links are written')
+  assert.equal(filed.executor, null, 'nothing was spawned')
+  assert.equal(calls.length, 0, 'filing issues does not touch the server')
+  const writes = youtrack.requests.filter((request) => request.method === 'POST').length
+
+  /* step two: the same items, the same write, and now the executor */
+  const started = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: true })
+  assert.equal(started.executor.state, 'spawned')
+  assert.equal(spawns().length, 1, 'one spawn for the parent')
+  assert.equal(calls.filter((call) => call.path === '/api/loop/resume').length, 1, 'the paused loop is resumed once')
+  assert.deepEqual(started.executor.loop, {
+    enabled: true,
+    resumed: true,
+    detail: 'the revise loop was paused — resumed for this dispatch',
+  })
+  assert.equal(youtrack.requests.filter((request) => request.method === 'POST').length, writes, 'the second click files nothing again')
+  assert.deepEqual(started.items.map((line) => line.key), filed.items.map((line) => line.key))
+})
+
+test('a board whose revise loop is already on is not told to resume again', async (t) => {
+  const calls = []
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    calls.push({ method: init.method, path })
+    if (path === '/api/state') return new Response(JSON.stringify({ loop: { enabled: true } }), { status: 200 })
+    if (path === '/api/loop/resume') return new Response(JSON.stringify({ enabled: true }), { status: 200 })
+    return new Response(JSON.stringify({ id: 9, status: 'fetching' }), { status: 201 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const started = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: true })
+  assert.equal(calls.filter((call) => call.path === '/api/loop/resume').length, 0, 'the board is not written to when nothing is off')
+  assert.deepEqual(started.executor.loop, { enabled: true, resumed: false, detail: 'the revise loop is already on' })
+})
 test('the server executor is one POST per parent to the server board, and an unreachable server says so', async (t) => {
   const posts = []
   let up = false
@@ -391,8 +448,8 @@ test('the server executor is one POST per parent to the server board, and an unr
           id: 12,
           status: 'running',
           clusters: [
-            { name: 'checkout', issues: '["ACME-1"]', status: 'pr-opened', pr: 214 },
-            { name: 'cart', issues: ['ACME-2'], status: 'running', pr: null },
+            { name: 'checkout', issues: '["ACME-2"]', status: 'pr-opened', pr: 214 },
+            { name: 'cart', issues: ['ACME-3'], status: 'running', pr: null },
           ],
         }),
         { status: 200 },
@@ -416,7 +473,7 @@ test('the server executor is one POST per parent to the server board, and an unr
   assert.equal(posts[0].url, 'http://board.test/api/spawn')
   assert.equal(posts[0].headers['X-Orca-Board'], '1')
   assert.equal(posts[0].headers['Content-Type'], 'application/json')
-  assert.deepEqual(posts[0].body, { parent: 'DEMO-1', repo: 'acme/storefront' })
+  assert.deepEqual(posts[0].body, { parent: 'ACME-1', repo: 'acme/storefront' })
   await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'] })
   assert.equal(posts.length, 1, 'a spawned parent is not spawned again')
 
@@ -424,8 +481,133 @@ test('the server executor is one POST per parent to the server board, and an unr
   const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
   const exec = panel.dispatches[0].executor
   assert.equal(exec.jobStatus, 'running')
-  assert.deepEqual(exec.clusters.map((c) => [c.name, c.issues, c.pr]), [['checkout', ['ACME-1'], 214], ['cart', ['ACME-2'], null]])
+  assert.deepEqual(exec.clusters.map((c) => [c.name, c.issues, c.pr]), [['checkout', ['ACME-2'], 214], ['cart', ['ACME-3'], null]])
   assert.equal(exec.readError, '')
+})
+
+test('Refresh reads the permission prompt a cluster is stopped on, and the answer clears it', async (t) => {
+  const waiting = {
+    terminal: 'term_29286b7a-1',
+    kind: 'permission',
+    title: 'Permission required',
+    detail: 'Access external directory /tmp',
+    patterns: [],
+    options: ['Allow once', 'Allow always', 'Reject'],
+  }
+  const posted = []
+  let stopped = waiting
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (init.method === 'POST' && path === '/api/spawn') return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    if (path === '/api/spawn/12') {
+      return new Response(JSON.stringify({ id: 12, status: 'running', clusters: [{ name: 'cart', issues: '["ACME-2"]', status: 'running', pr: null }] }), { status: 200 })
+    }
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({
+        loop: { enabled: true },
+        inProgress: [
+          { job: 12, parent: 'ACME-1', name: 'cart', status: 'running', idle: true, worktree: { path: '/srv/w' }, waitingInput: stopped },
+          { job: 11, parent: 'ACME-0', name: 'other', status: 'running', waitingInput: null },
+        ],
+      }), { status: 200 })
+    }
+    const answer = /^\/api\/terminals\/([^/]+)\/answer$/.exec(path)
+    if (init.method === 'POST' && answer) {
+      posted.push({ terminal: answer[1], body: JSON.parse(init.body), headers: init.headers })
+      stopped = null
+      return new Response('{"ok":true,"option":"Allow once","index":0}', { status: 200 })
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  const entry = panel.dispatches[0]
+  assert.deepEqual(entry.executor.waiting, waiting, 'the panel gets the board’s own strings')
+  assert.equal(entry.executor.jobStatus, 'running', 'a job still says running while it waits')
+
+  /* a page may not pick a terminal or an option of its own */
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: 'term_other', option: 'Allow once' }),
+    /no longer the one on screen/,
+  )
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'rm -rf' }),
+    /is not one of the options/,
+  )
+  assert.equal(posted.length, 0, 'a refused answer never reaches the board')
+
+  const answered = await dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'Allow once' })
+  assert.equal(answered.executor.waiting, null, 'the prompt is gone from the panel')
+  assert.equal(answered.executor.answered, 'Allow once')
+  assert.deepEqual(posted, [{ terminal: waiting.terminal, body: { option: 'Allow once' }, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Orca-Board': '1' } }])
+
+  /* answering a prompt that is gone is refused, not sent again */
+  await assert.rejects(
+    dispatcher.boardAnswer({ workspace, automation: 'aut_audit1', dispatch: entry.id, terminal: waiting.terminal, option: 'Allow once' }),
+    /not waiting for input/,
+  )
+  assert.equal(posted.length, 1)
+})
+
+test('a permission confined to /tmp is answered automatically, any other waits for a person', async (t) => {
+  const answers = []
+  const prompt = (over) => ({
+    terminal: 'term_29286b7a-1',
+    kind: 'permission',
+    title: 'Permission required',
+    detail: 'Access external directory /tmp',
+    patterns: ['/tmp/*'],
+    options: ['Allow once', 'Allow always', 'Reject'],
+    ...over,
+  })
+  let waiting = prompt({})
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (init.method === 'POST' && path === '/api/spawn') return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    if (path === '/api/spawn/12') {
+      return new Response(JSON.stringify({ id: 12, status: 'running', clusters: [{ name: 'cart', issues: '["ACME-2"]', status: 'running', pr: null }] }), { status: 200 })
+    }
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({ loop: { enabled: true }, inProgress: [{ job: 12, parent: 'ACME-1', name: 'cart', status: 'running', waitingInput: waiting }] }), { status: 200 })
+    }
+    const hit = /^\/api\/terminals\/([^/]+)\/answer$/.exec(path)
+    if (init.method === 'POST' && hit) {
+      const body = JSON.parse(init.body)
+      answers.push(body.option)
+      if (waiting && waiting.patterns?.[0] === '/tmp/*') return new Response('{"ok":true}', { status: 200 })
+      return new Response('{"error":"boom"}', { status: 500 })
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+
+  /* the clock's own pass answers it, with "always", before anyone opens the page */
+  const swept = await dispatcher.sweepBoard({ workspace })
+  assert.equal(swept.answered, 1)
+  assert.deepEqual(answers, ['Allow always'], 'a temp directory is answered once and for ever')
+  const afterSweep = JSON.parse(fs.readFileSync(path.join(workspaces.workspaceDir(workspace), FILE), 'utf8')).dispatches[0]
+  assert.equal(afterSweep.executor.waiting, null)
+  assert.equal(afterSweep.executor.autoAnswered.option, 'Allow always')
+  assert.deepEqual(afterSweep.executor.autoAnswered.paths, ['/tmp/*'])
+
+  /* a prompt that is not about /tmp stays a person's: the panel draws its buttons */
+  waiting = prompt({ detail: 'Access external directory /srv/secrets', patterns: ['/srv/secrets/*'] })
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1', refresh: true })
+  assert.equal(panel.dispatches[0].executor.waiting.terminal, 'term_29286b7a-1', 'the dialog is still on screen')
+  assert.equal(panel.dispatches[0].executor.autoAnswered, undefined, 'nothing was answered for it')
+  assert.deepEqual(answers, ['Allow always'], 'a secret path is never answered unclicked')
+
+  /* a permission with no paths named is a person's too */
+  waiting = prompt({ detail: 'Run a command', patterns: [] })
+  await dispatcher.sweepBoard({ workspace })
+  assert.deepEqual(answers, ['Allow always'])
 })
 
 test('readiness says which half answers: the ssh host, then the server board', async (t) => {
@@ -454,6 +636,15 @@ test('readiness says which half answers: the ssh host, then the server board', a
   assert.deepEqual(wrong.rows.map((row) => [row.id, row.ok]), [['ssh', true], ['board', false]])
 })
 
+test('the Dispatches panel carries the tracker origin a key becomes a link from', async (t) => {
+  const { workspace, dispatcher } = setup(t)
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  const panel = await dispatcher.dispatches({ workspace, automation: 'aut_audit1' })
+  assert.equal(panel.tracker.base, 'https://tracker.example.test', 'the origin the write used, never a host the window guessed')
+  assert.equal(panel.dispatches[0].parent.key, 'ACME-1')
+  assert.equal(panel.dispatches[0].items[0].key, 'ACME-2')
+})
 test('the server executor needs a server, a repository and a reviewer before it can act', () => {
   const base = { kind: 'code', tracker: { project: 'ACME', parentProject: 'DEMO' }, pick: ['high'] }
   assert.deepEqual(automations.dispatchGaps(automations.dispatchOf({ ...base, executor: { type: 'orca' } })), [
@@ -479,6 +670,20 @@ test('auto stops at YouTrack unless through-to-executor is opted in', async (t) 
   assert.equal(runner.started.length, 0, 'YouTrack only is the default')
 })
 
+test('the project picker reads the tracker it will write to', async (t) => {
+  const { workspace, dispatcher } = setup(t)
+  /* the sheet's *Issues go to* options: the keys the token can write to, sorted */
+  assert.deepEqual(await dispatcher.projects({ workspace }), [
+    { key: 'ACME', name: 'ACME' },
+    { key: 'DEMO', name: 'DEMO' },
+  ])
+})
+
+test('a workspace with no YouTrack server says so when the picker asks', async (t) => {
+  const workspace = fresh(t)
+  const dispatcher = createDispatcher({ tracker: trackerOf })
+  await assert.rejects(() => dispatcher.projects({ workspace }), /mcp.json/)
+})
 test('the tracker comes from mcp.json, and the token never rides on an error', async (t) => {
   const workspace = fresh(t)
   assert.throws(() => trackerOf(workspace), (error) => error.code === 'youtrack-missing')

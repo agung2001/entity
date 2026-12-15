@@ -123,6 +123,20 @@ function createClient({ base, headers, fetch: send = globalThis.fetch } = {}) {
     return String(hit.id)
   }
 
+  /**
+   * The projects this token can write to, `[{ key, name }]`, sorted by key: the
+   * options of Properties → Dispatch's *Issues go to* picker. Read, so a tracker
+   * that refuses is said here with its own sentence instead of being a typed key
+   * that fails at dispatch.
+   */
+  async function projects() {
+    const rows = await request('GET', '/api/admin/projects', { query: { fields: 'id,shortName,name', $top: '500' } })
+    return (Array.isArray(rows) ? rows : [])
+      .map((row) => ({ key: String(row?.shortName || '').toUpperCase(), name: String(row?.name || row?.shortName || '') }))
+      .filter((row) => /^[A-Z][A-Z0-9_]{0,19}$/.test(row.key))
+      .sort((a, b) => a.key.localeCompare(b.key))
+  }
+
   /** One issue. Answers its readable key (`ACME-12`). */
   async function createIssue({ project, summary, description }) {
     const id = await projectId(project)
@@ -172,7 +186,7 @@ function createClient({ base, headers, fetch: send = globalThis.fetch } = {}) {
     return out
   }
 
-  return { createIssue, command, relate, prioritise, readStates }
+  return { createIssue, command, relate, prioritise, readStates, projects }
 }
 
 module.exports = { PRIORITY, trackerOf, createClient, saidOf }

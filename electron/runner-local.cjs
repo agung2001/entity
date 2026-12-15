@@ -197,6 +197,52 @@ function baseChatInvocation(harness, instructions, prompt, model = '', options =
   }
 }
 
+/* Windows caps a child's command line at 32767 characters. A long entity
+   brief used to travel inline in `--append-system-prompt`, so a large entity
+   (or a workspace context) failed at `spawn` with ENAMETOOLONG before the
+   harness ever started. `pi` resolves that flag as a file path when the value
+   names an existing file (`resolvePromptInput`), so on Windows a brief that
+   would not fit is written beside the run's other temporary files and handed
+   over by path. The budget leaves room for the interpreter, script path and the
+   other flags `planSpawn` adds to the real command line. */
+const WINDOWS_COMMAND_BUDGET = 24_000
+
+function externaliseBrief(spec, { harness = '', dir = '', platform = process.platform } = {}) {
+  if (platform !== 'win32' || harness !== 'pi' || !spec?.argv) return ''
+  const at = spec.argv.indexOf('--append-system-prompt')
+  if (at < 0 || at + 1 >= spec.argv.length) return ''
+  const brief = String(spec.argv[at + 1] || '')
+  if (!brief.trim()) return ''
+  const total = spec.argv.reduce(
+    (sum, arg) => sum + String(arg).length + 1,
+    String(spec.cmd || '').length,
+  )
+  if (total <= WINDOWS_COMMAND_BUDGET) return ''
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(
+      dir,
+      `.prompt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.md`,
+    )
+    fs.writeFileSync(file, brief, { encoding: 'utf8', mode: 0o600 })
+    spec.argv[at + 1] = file
+    return file
+  } catch {
+    /* Keep the inline argument if the scratch file cannot be written; a short
+       brief still spawns, and a long one fails the same way it did before. */
+    return ''
+  }
+}
+
+function removeTemporaryFile(file) {
+  if (!file) return
+  try {
+    fs.rmSync(file, { force: true })
+  } catch {
+    /* it is already gone, or a cleanup failure must not fail the turn */
+  }
+}
+
 function newRunId() {
   return `r_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -276,6 +322,10 @@ function readRunFile(record, file, isActive) {
     prompt: meta.prompt || '',
     /* which automation started this turn; '' for a turn a person started */
     automation: meta.automation || '',
+    /* what that turn was for: 'review' (a pull-request round) or '' (the record's
+       own saved turn). The record's Runs list draws only its own turns, so a
+       review round cannot make the history look longer than the days it ran. */
+    role: meta.role || '',
     skill: meta.skill || null,
     status,
     startedAt: meta.startedAt || null,
@@ -290,12 +340,18 @@ function readRunFile(record, file, isActive) {
   }
 }
 
-/** A review worktree, or a refusal: two levels under `<ENTITY_HOME>/review`, existing, not the clone. */
+/**
+ * A review worktree, or a refusal: two levels under `<ENTITY_HOME>/review`, existing,
+ * not the clone — or an Orca worktree the review loop marked as a review checkout
+ * (`.entity-review/.role`, ENTITY-112). `cwd` only ever comes from the main process.
+ */
 function reviewDir(value) {
   const root = path.join(workspaces.ROOT, 'review')
   const dir = path.resolve(String(value))
   const rel = path.relative(root, dir)
   const parts = rel.split(path.sep)
+  const orcaReview = fs.existsSync(path.join(dir, '.git')) && require('./review-worktree.cjs').isReviewWorktree(dir)
+  if (orcaReview) return dir
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || parts.length !== 2 || parts[1] === 'repo' || !fs.existsSync(dir)) {
     throw new Error('A run can start only in its entity’s directory or in one of Entity’s review worktrees.')
   }
@@ -356,6 +412,7 @@ function createRunner({ emit = () => {} } = {}) {
     flush(run, 'stdout')
     flush(run, 'stderr')
     run.mcp?.cleanup()
+    removeTemporaryFile(run.promptFile)
     active.delete(run.runId)
     const key = `${run.workspace}/${run.entity}`
     if (locks.get(key) === run.runId) locks.delete(key)
@@ -383,6 +440,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (error) publish(run, 'state', { status: 'error', error, endedAt })
     publish(run, 'exit', { code, ms, endedAt, canceled, stoppedBy })
     run.mcp?.cleanup()
+    removeTemporaryFile(run.promptFile)
     run.status = status
     run.exitCode = code
     run.endedAt = endedAt
@@ -391,7 +449,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '', cwd = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '', role = '', cwd = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -453,6 +511,9 @@ function createRunner({ emit = () => {} } = {}) {
          editable, so matching on it erased the log the moment someone fixed a
          typo in it. */
       automation: String(automation || ''),
+      /* what this turn is for: 'review' for a pull-request round, '' for the
+         record's own saved turn — the Runs list draws only the latter */
+      role: String(role || ''),
       mcp: null,
       file: path.join(runsDir(workspace), `${runId}.jsonl`),
       startedMs: Date.now(),
@@ -484,6 +545,10 @@ function createRunner({ emit = () => {} } = {}) {
        that override is the only field of the turn this feature is allowed to move. */
     const spec = invocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)
     spec.cmd = harnesses.binary(entity.harness) || spec.cmd
+    run.promptFile = externaliseBrief(spec, {
+      harness: entity.harness,
+      dir: path.join(record.path, 'runs'),
+    })
     locks.set(key, runId)
     active.set(runId, run)
 
@@ -496,6 +561,7 @@ function createRunner({ emit = () => {} } = {}) {
          resolved to */
       prompt: String(prompt),
       automation: run.automation,
+      role: run.role || '',
       mentions: mentioned.mentions,
       skill: applied.ref
         ? {
@@ -678,6 +744,16 @@ function createRunner({ emit = () => {} } = {}) {
         })
       }
     }
+    /* A journal that still says `running` with no child in this process died with the
+       hub — the same reading `list` makes. Without it one reader said `running` and
+       another said `canceled` for the same file, and the review loop believed a dead
+       round was alive: it waited out the whole claim window instead of re-queueing. */
+    let note = ''
+    if (status === 'running' && !active.has(id)) {
+      status = 'canceled'
+      note = 'hub closed'
+    }
+
     return {
       runId: id,
       workspace: record.id,
@@ -687,9 +763,11 @@ function createRunner({ emit = () => {} } = {}) {
       prompt: meta.prompt || '',
       /* the automation this turn belongs to, so the page can find it again */
       automation: meta.automation || '',
+      role: meta.role || '',
       skill: meta.skill || null,
       mentions: meta.mentions || [],
       status,
+      note,
       startedAt: meta.startedAt || '',
       endedAt: exit?.endedAt || '',
       exitCode: exit?.code ?? null,
@@ -764,6 +842,7 @@ module.exports = {
   createRunner,
   invocation,
   chatInvocation,
+  externaliseBrief,
   /* The one rule about a signalled exit, exported because it is the rule the
      whole page's word `stopped` rests on and it can be pinned without a spawn. */
   endedAs,

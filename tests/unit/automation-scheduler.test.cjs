@@ -105,6 +105,30 @@ test('an on-time occurrence starts once, through the Run now call, and never twi
   assert.equal(runner.starts.length, 1, 'the occurrence is answered for')
 })
 
+test('the hook runs once per workspace per pass, and a hook that throws is not the clock’s failure', async (t) => {
+  const workspace = fresh(t)
+  seed(workspace, [record({ output: 'artifact' })])
+  const seen = []
+  let thrown = false
+  const scheduler = createScheduler({
+    runner: fakeRunner(),
+    now: at('2026-03-04T07:00:20.000Z'),
+    onWorkspace: async (id) => {
+      seen.push(id)
+      if (!thrown) {
+        thrown = true
+        throw new Error('the board is down')
+      }
+    },
+  })
+
+  const results = await scheduler.tick()
+  assert.ok(seen.includes(workspace), 'the workspace is handed to the hook once')
+  assert.equal(seen.filter((id) => id === workspace).length, 1, 'and not twice')
+  assert.equal(results.filter((row) => row.workspace === workspace && row.outcome === 'started').length, 1, 'the record still fires after the hook fails')
+  assert.doesNotMatch(String(scheduler.status().lastError), /the board is down/, 'a hook failure is logged, not stored as the clock’s error')
+})
+
 test('a run_only record carries no note, and a paused or webhook record never fires', async (t) => {
   const workspace = fresh(t)
   seed(workspace, [

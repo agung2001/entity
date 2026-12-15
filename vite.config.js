@@ -90,23 +90,29 @@ function runToExit(cmd, args) {
   })
 }
 
-async function openInEditor(target) {
+/**
+ * Open a folder (or file) in VS Code. `newWindow` matters when the target is a
+ * *second checkout of the same repository* — a review worktree beside the person's
+ * own: reusing the window would replace the project they are working in.
+ */
+async function openInEditor(target, { newWindow = false } = {}) {
+  const flag = newWindow ? '--new-window' : '--reuse-window'
   const candidates = []
   if (process.platform === 'win32') {
     const local = process.env.LOCALAPPDATA || ''
-    candidates.push(['code.cmd', ['--reuse-window', target]])
+    candidates.push(['code.cmd', [flag, target]])
     if (local) {
       candidates.push([
         path.join(local, 'Programs', 'Microsoft VS Code', 'Code.exe'),
-        ['--reuse-window', target],
+        [flag, target],
       ])
     }
   } else if (process.platform === 'darwin') {
-    candidates.push(['code', ['--reuse-window', target]])
+    candidates.push(['code', [flag, target]])
     candidates.push(['open', ['-a', 'Visual Studio Code', target]])
   } else {
-    candidates.push(['code', ['--reuse-window', target]])
-    candidates.push(['code-insiders', ['--reuse-window', target]])
+    candidates.push(['code', [flag, target]])
+    candidates.push(['code-insiders', [flag, target]])
   }
 
   for (const [cmd, args] of candidates) {
