@@ -18,6 +18,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
+const projects = require('./project-store.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
 const skillRef = require('./skill-ref.cjs')
@@ -739,6 +740,10 @@ function normaliseThread(raw, record) {
     archived: Boolean(raw.archived),
     ...(raw.archivedAt && raw.archived ? { archivedAt: String(raw.archivedAt) } : {}),
     tags: normaliseTags(raw.tags),
+    /* a thread under a project reads that project's brief, context and memory */
+    ...(typeof raw.project === 'string' && raw.project.trim()
+      ? { project: raw.project.trim() }
+      : {}),
     ...(spawned ? { spawnedFrom: spawned } : {}),
     /* A team is fixed at creation, so a read copies it verbatim: an old thread
        whose file no longer passes today's rules must still open. */
@@ -763,6 +768,7 @@ function metadataOf(thread) {
     tags: thread.tags,
     dir: thread.dir,
     attachmentsEnabled: thread.attachmentsEnabled,
+    project: thread.project || '',
   }
 }
 
@@ -793,6 +799,10 @@ function saveTurn(record, thread, baseline) {
     if (current.dir !== baseline.dir) thread.dir = current.dir
     if (current.attachmentsEnabled !== baseline.attachmentsEnabled) {
       thread.attachmentsEnabled = current.attachmentsEnabled
+    }
+    if (String(current.project || '') !== String(baseline.project || '')) {
+      if (current.project) thread.project = current.project
+      else delete thread.project
     }
   }
   return writeThread(record, thread)
@@ -1207,6 +1217,7 @@ function summarise(thread) {
     /* The row needs the base directory: reopening a thread restores its project
        skills and `@file:` scope from this summary. */
     dir: thread.dir || '',
+    ...(thread.project ? { project: thread.project } : {}),
     title: thread.title || titleOf(thread),
     pinned: Boolean(thread.pinned),
     archived: Boolean(thread.archived),
@@ -1549,6 +1560,7 @@ function spawnMentionSession(record, parent, mention) {  if (!mention || mention
     pinned: false,
     tags: [],
     spawnedFrom: { workspace: record.id, id: parent.id },
+    ...(parent.project ? { project: parent.project } : {}),
     createdAt: startedAt,
     updatedAt: endedAt,
     messages: [
@@ -1615,6 +1627,7 @@ function createSession({ workspace, parentId, entity, harness, model = '', title
     tags: [],
     spawnedFrom: { workspace: record.id, id: parent.id },
     ...(memberOfOf(memberOf) ? { memberOf: memberOfOf(memberOf) } : {}),
+    ...(parent.project ? { project: parent.project } : {}),
     createdAt: now(),
     updatedAt: now(),
     messages: [],
@@ -1623,9 +1636,13 @@ function createSession({ workspace, parentId, entity, harness, model = '', title
   return thread
 }
 
-function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, emit = () => {} }) {
+function create({ workspace, entity, project = '', machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, emit = () => {} }) {
   const record = workspaces.open(workspace)
   const agent = checkEntity(workspace, entity)
+  const projectName = String(project || '').trim()
+  if (projectName && !projects.read(workspace, projectName)) {
+    throw new Error(`No project called "${projectName}" in this workspace.`)
+  }
   const chosenHarness = checkHarness(harness, agent)
   const chosenMachine = checkMachine(record, machine, chosenHarness)
   const baseDir = checkBaseDir(dir, chosenMachine)
@@ -1643,6 +1660,7 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     model: String(model || '').trim(),
     ...(baseDir ? { dir: baseDir } : {}),
     attachmentsEnabled: Boolean(attachmentsEnabled),
+    ...(projectName ? { project: projectName } : {}),
     user: currentUser() || threadOwner(null, record),
     title: '',
     pinned: false,
@@ -1734,7 +1752,7 @@ async function askExisting({ workspace, id, emit = () => {} }) {
  * The model is the exception: the harness and its session stay the same, and
  * the next turn simply runs with a different model.
  */
-function update({ workspace, id, entity, machine, harness, model, dir, attachmentsEnabled }) {
+function update({ workspace, id, entity, project, machine, harness, model, dir, attachmentsEnabled }) {
   const record = workspaces.open(workspace)
   const thread = readThread(record, id)
   if (!thread || !canAccess(thread)) throw new Error('That thread no longer exists.')
@@ -1744,6 +1762,7 @@ function update({ workspace, id, entity, machine, harness, model, dir, attachmen
       (entity && entity !== thread.entity) ||
       (machine && machine !== thread.machine) ||
       (harness && harness !== thread.harness) ||
+      (project !== undefined && (project || '') !== (thread.project || '')) ||
       (dir !== undefined && dir !== (thread.dir || ''))
     if (moved) {
       throw new Error(
@@ -1763,6 +1782,14 @@ function update({ workspace, id, entity, machine, harness, model, dir, attachmen
     const baseDir = checkBaseDir(dir, thread.machine)
     if (baseDir) thread.dir = baseDir
     else delete thread.dir
+  }
+  if (project !== undefined) {
+    const nextProject = String(project || '').trim()
+    if (nextProject && !projects.read(workspace, nextProject)) {
+      throw new Error(`No project called "${nextProject}" in this workspace.`)
+    }
+    if (nextProject) thread.project = nextProject
+    else delete thread.project
   }
   if (model !== undefined) thread.model = String(model || '').trim()
   if (typeof attachmentsEnabled === 'boolean') thread.attachmentsEnabled = attachmentsEnabled
@@ -3091,6 +3118,7 @@ async function runHarness(
            off for this entity. `memory-store.block` owns both rules, and never
            throws: memory is notes, and a turn without them still works. */
         memory: memoryStore.block(record, entity),
+        project: thread.project ? projects.block(thread.workspace, thread.project) : '',
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
@@ -3774,6 +3802,7 @@ async function send({
           machine: thread.machine,
           localOnly: thread.machine !== 'local',
           threadId: thread.id,
+          project: thread.project || '',
           /* What the message is *for*, when a pattern cannot say. One classifier
              call, the same harness that is about to answer the turn, decides
              between "several parallel runs" and "answer directly"; the plan it
@@ -4235,6 +4264,39 @@ function cancel({ workspace, id } = {}) {
   return { canceled: true }
 }
 
+/**
+ * A deleted project stops owning threads: each thread keeps its conversation and
+ * loses only the project link, so the history stays whole.
+ */
+function clearProject({ workspace, project } = {}) {
+  const record = workspaces.open(workspace)
+  const name = String(project || '').trim()
+  if (!name) return { cleared: 0 }
+  let files = []
+  try {
+    files = fs.readdirSync(chatsDir(record)).filter((file) => file.endsWith('.json') && !file.startsWith('.'))
+  } catch {
+    return { cleared: 0 }
+  }
+  let cleared = 0
+  for (const file of files) {
+    const full = path.join(chatsDir(record), file)
+    try {
+      const raw = JSON.parse(fs.readFileSync(full, 'utf8'))
+      if (raw?.project !== name) continue
+      delete raw.project
+      const tmp = `${full}.${process.pid}.tmp`
+      fs.writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, 'utf8')
+      fs.renameSync(tmp, full)
+      forgetWindows(record.id, String(raw.id || ''))
+      cleared += 1
+    } catch {
+      /* an unreadable thread is left untouched; it is not ours to rewrite */
+    }
+  }
+  return { cleared }
+}
+
 module.exports = {
   setIdentityResolver,
   list,
@@ -4249,6 +4311,7 @@ module.exports = {
   create,
   askExisting,
   update,
+  clearProject,
   rename,
   pin,
   archive,

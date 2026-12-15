@@ -6,7 +6,7 @@ import ChatHistoryRail from '@/components/ChatHistoryRail.vue'
 import EntityRailPanel from '@/components/EntityRailPanel.vue'
 import MachineIcon from '@/components/MachineIcon.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
-import { activeSummaryCount, hub } from '@/stores/hub'
+import { activeSummaryCount, ago, hub } from '@/stores/hub'
 import { fleet, loadFleet } from '@/stores/fleet'
 import { artifacts } from '@/stores/artifacts'
 import { shortcutLabel } from '@/lib/shortcuts'
@@ -15,6 +15,7 @@ import { call } from '@/composables/localBridge'
 import { matchesQuery } from '@/composables/search'
 import { commandLine, definitionOf, poolEntries, transportOf } from '@/lib/mcp'
 import { workspaces } from '@/stores/workspaces'
+import { projects } from '@/stores/projects'
 
 /**
  * The second tier. It belongs to the section in the URL, not to the whole app:
@@ -111,6 +112,28 @@ const section = computed(() => {
      them: the page is the same directory drawn wider, so the rail must not turn
      into some other section — the machines it used to fall through to — just
      because the route is the roster rather than a file. */
+  if (name === 'projects') {
+    return {
+      id: 'projects',
+      title: 'Projects',
+      count: projects.items.length,
+      to: { name: 'projects', params: { workspace: hub.workspace } },
+    }
+  }
+  if (name === 'project') {
+    const wanted = String(route.params.name || '')
+    const project = projects.items.find((item) => item.name === wanted)
+    const count = (hub.chat.summaries || []).filter(
+      (thread) => thread.project === wanted && !thread.spawnedFrom,
+    ).length
+    return {
+      id: 'project',
+      title: project ? `${project.emoji || '📁'} ${project.name}` : wanted,
+      count,
+      back: 'projects',
+      project: wanted,
+    }
+  }
   if (name === 'entity' || name === 'entities') return entitiesTitle()
   /* The shelf page keeps the shelf list: it is the same shelf, drawn as works
      instead of rows, and the rail beside it must not turn into some other
@@ -346,6 +369,10 @@ function openSection() {
 
 function goBack() {
   const to = section.value?.back
+  if (to === 'projects') {
+    router.push({ name: 'projects', params: { workspace: hub.workspace } })
+    return
+  }
   if (to === 'machines') {
     router.push({ name: 'machines', params: { workspace: hub.workspace } })
     return
@@ -366,7 +393,16 @@ function goBack() {
   router.push('/workspaces')
 }
 
+const projectThreads = computed(() => {
+  const wanted = section.value?.id === 'project' ? section.value.project : ''
+  if (!wanted) return []
+  return (hub.chat.summaries || [])
+    .filter((thread) => thread.project === wanted && !thread.spawnedFrom)
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+})
+
 const backLabel = computed(() => {
+  if (section.value?.back === 'projects') return 'Back to projects'
   if (section.value?.back === 'machines') return 'Back to machines'
   if (section.value?.back === 'skills') return 'Back to skills'
   if (section.value?.back === 'connectors') return 'Back to connectors'
@@ -465,6 +501,47 @@ const backLabel = computed(() => {
 
     <div v-if="section.id === 'chat'" class="rail-t2-body rail-t2-body--chat">
       <ChatHistoryRail ref="history" headless />
+    </div>
+
+    <div v-else-if="section.id === 'projects'" class="rail-t2-body">
+      <p v-if="!projects.items.length" class="rail-t2-empty">No projects yet.</p>
+      <router-link
+        v-for="item in projects.items"
+        :key="item.name"
+        class="rail-t2-row"
+        :to="{ name: 'project', params: { workspace: hub.workspace, name: item.name } }"
+        :aria-current="route.name === 'project' && route.params.name === item.name ? 'page' : undefined"
+      >
+        <span class="rail-t2-ic proj-rail-emoji">{{ item.emoji || '📁' }}</span>
+        <span class="t">
+          <b>{{ item.name }}</b>
+          <span class="m">{{ item.status }} · {{ item.entity || 'no default entity' }}</span>
+        </span>
+      </router-link>
+    </div>
+
+    <div v-else-if="section.id === 'project'" class="rail-t2-body">
+      <p v-if="!projectThreads.length" class="rail-t2-empty">
+        No threads under this project yet.
+      </p>
+      <button
+        v-for="item in projectThreads"
+        :key="item.id"
+        class="rail-t2-row"
+        type="button"
+        :aria-current="route.name === 'chat' && route.query.thread === item.id ? 'page' : undefined"
+        @click="router.push({ name: 'chat', params: { workspace: hub.workspace }, query: { thread: item.id } })"
+      >
+        <span class="rail-t2-ic">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+            <path d="M2.2 3.6h11.6v7.2H8l-3.2 2.4v-2.4H2.2z" />
+          </svg>
+        </span>
+        <span class="t">
+          <b>{{ item.title || item.preview || `New thread · ${item.entity}` }}</b>
+          <span class="m">{{ item.entity }} · {{ ago(item.updatedAt) }}</span>
+        </span>
+      </button>
     </div>
 
     <div v-else-if="section.id === 'entities'" class="rail-t2-body">

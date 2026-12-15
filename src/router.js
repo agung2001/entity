@@ -11,6 +11,8 @@ const WelcomeView = () => import('@/views/WelcomeView.vue')
 const HubLayout = () => import('@/layouts/HubLayout.vue')
 const OverviewView = () => import('@/views/OverviewView.vue')
 const ChatView = () => import('@/views/ChatView.vue')
+const ProjectsView = () => import('@/views/ProjectsView.vue')
+const ProjectView = () => import('@/views/ProjectView.vue')
 const EntitiesView = () => import('@/views/EntitiesView.vue')
 const EntityDetailView = () => import('@/views/EntityDetailView.vue')
 const SkillsView = () => import('@/views/SkillsView.vue')
@@ -296,6 +298,18 @@ const router = createRouter({
           name: 'news-item',
           component: NewsItemView,
           meta: { crumb: 'news', title: 'News · entity', rail: false },
+        },
+        {
+          path: ':workspace/projects',
+          name: 'projects',
+          component: ProjectsView,
+          meta: { crumb: 'projects', title: 'Projects · entity' },
+        },
+        {
+          path: ':workspace/projects/:name',
+          name: 'project',
+          component: ProjectView,
+          meta: { crumb: 'projects', title: 'Project · entity' },
         },
         {
           /* The index is a sibling **above** the detail route: `:name` would

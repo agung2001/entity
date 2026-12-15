@@ -480,6 +480,8 @@ function recordOf(raw) {
     id,
     name,
     entity: text(raw.entity, 200),
+    /* the project this run keeps current, if any; '' is a workspace-level run */
+    project: text(raw.project, 120),
     prompt: text(raw.prompt, 20_000),
     output: OUTPUTS.includes(String(raw.output)) ? String(raw.output) : 'run_only',
     icon: iconOf(raw.icon),
@@ -940,6 +942,7 @@ function create({ workspace, automation, probes, actor = null } = {}) {
     id,
     name,
     entity,
+    project: text(automation?.project, 120),
     prompt,
     output,
     icon: iconOf(automation?.icon),
@@ -1005,6 +1008,7 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     if (!entity) throw refusal('An automation needs an entity to run as.', 'invalid')
     record.entity = entity
   }
+  if (patch?.project !== undefined) record.project = text(patch.project, 120)
   if (patch?.prompt !== undefined) {
     const prompt = text(patch.prompt, 20_000)
     if (!prompt) throw refusal('An automation needs a prompt.', 'invalid')
@@ -1324,6 +1328,22 @@ function summaries({ workspace, id } = {}) {
   return readSummaries(workspace, safeId(id))
 }
 
+/** A deleted project stops owning automations: the record stays, the link goes. */
+function clearProject({ workspace, project } = {}) {
+  const name = text(project, 120)
+  if (!name) return { cleared: 0 }
+  const records = readRecords(workspace)
+  let cleared = 0
+  const next = records.map((record) => {
+    if (record.project !== name) return record
+    cleared += 1
+    const { project: _dropped, ...rest } = record
+    return rest
+  })
+  if (cleared) writeRecords(workspace, next)
+  return { cleared }
+}
+
 module.exports = {
   FILE,
   TOKEN_FILE,
@@ -1352,6 +1372,7 @@ module.exports = {
   read,
   create,
   update,
+  clearProject,
   remove,
   setStatus,
   rotate,

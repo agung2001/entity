@@ -1,0 +1,159 @@
+/* Projects: the index reuses the Entities roster (entities-page.css) and the
+   project page reuses the entity page (directory.css). Only the pieces that are
+   the project's own — emoji identity, current artifact preview, memory input —
+   live here. */
+
+.proj-emoji-tile {
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-h5);
+  line-height: 1;
+}
+
+.project-hero-emoji {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  flex: none;
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--hero, var(--accent)) 42%, var(--border));
+  border-radius: var(--r-lg);
+  font-family: inherit;
+  font-size: var(--fs-h1);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--bg) 70%, transparent);
+  transition: border-color 0.12s ease, transform 0.12s ease;
+}
+.project-hero-emoji:hover,
+.project-hero-emoji[aria-expanded='true'] {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.project-page-drawer {
+  margin: 0 0 20px;
+}
+
+.project-identity {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.project-identity .fld > label {
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.project-emoji-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.project-emoji-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  cursor: pointer;
+}
+.project-emoji-btn:hover,
+.project-emoji-btn[aria-expanded='true'] {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+.project-emoji-glyph {
+  font-size: var(--fs-h6);
+  line-height: 1;
+}
+
+.project-dialog .hint-line {
+  display: block;
+  margin-top: 5px;
+  font-size: var(--fs-label);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.project-dialog .project-brief {
+  min-height: 96px;
+  resize: vertical;
+}
+.project-dialog .mk-finder {
+  margin-top: 10px;
+  max-height: 240px;
+  overflow: auto;
+}
+.project-dialog .mk-find input[type='text'] {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: none;
+  height: auto;
+  padding: 0;
+}
+
+.proj-current-frame {
+  overflow: hidden;
+  max-height: 620px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+}
+.proj-current-frame .artifact-preview {
+  height: 560px;
+}
+
+.proj-mem-add {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.proj-mem-add .acct-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.proj-run-ico {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  font-size: var(--fs-h6);
+  line-height: 1;
+}
+
+.project-missing {
+  margin: 40px auto;
+  max-width: 520px;
+}
+
+@media (max-width: 700px) {
+  .project-identity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .proj-current-frame .artifact-preview {
+    height: 380px;
+  }
+}
+.proj-rail-emoji {
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-h6);
+  line-height: 1;
+}

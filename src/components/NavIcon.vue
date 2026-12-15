@@ -17,6 +17,11 @@ defineProps({ name: { type: String, default: 'pulse' } })
     <circle cx="8" cy="5.4" r="2.9" />
     <path d="M2.6 14c.5-2.6 2.7-4.2 5.4-4.2s4.9 1.6 5.4 4.2" />
   </svg>
+  <svg v-else-if="name === 'project'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+    <path d="M2.2 4.4h4.2l1.4 1.7h6v6.3H2.2z" />
+    <path d="M2.2 4.4V3h4.2l1.4 1.4" />
+    <path d="M5.4 9.8h5.2M5.4 11.6h3.2" />
+  </svg>
   <svg v-else-if="name === 'star'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
     <path d="M8 1.8l1.9 4.1 4.3.5-3.2 3 .9 4.3L8 11.5 4.1 13.7l.9-4.3-3.2-3 4.3-.5z" />
   </svg>

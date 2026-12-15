@@ -40,6 +40,7 @@
  */
 const workspaces = require('./workspace-store.cjs')
 const automations = require('./automations-store.cjs')
+const projectStore = require('./project-store.cjs')
 const localData = require('./local-data.cjs')
 
 const INTERVAL_MS = 30_000
@@ -90,6 +91,14 @@ function createScheduler({
     const occurrence = owed.at.toISOString()
     const base = { id: record.id, name: record.name, occurrence, late: owed.late }
 
+    let projectRule = ''
+    if (record.project) {
+      const project = projectStore.read(workspace, record.project)
+      if (!project || project.status !== 'active') return 'waiting'
+      projectRule = projectStore.artifactRule(workspace, record.project)
+    }
+    const note = lib.noteFor(record, projectRule)
+
     const live = runner.activeFor({ workspace, automation: record.id })
     if (live) {
       automations.fired({
@@ -112,8 +121,9 @@ function createScheduler({
         name: record.entity,
         prompt: record.prompt,
         model: record.model || '',
-        note: lib.noteFor(record),
+        note,
         automation: record.id,
+        ...(record.project ? { project: record.project } : {}),
       })
     } catch (error) {
       const reason = String(error?.message || error).slice(0, 300)
@@ -174,6 +184,17 @@ function createScheduler({
                five members must not be five runs, and two clocks owning one
                occurrence is a double run waiting for a race. */
             if (record.scope === 'shared' && !host) continue
+            /* A paused or archived project stops its recurring runs; the record
+               stays active so resuming the project resumes its clock. */
+            if (record.project) {
+              let project = null
+              try {
+                project = projectStore.read(item.id, record.project)
+              } catch {
+                project = null
+              }
+              if (!project || project.status !== 'active') continue
+            }
             /* `blocked` is the renderer's derivation from its probes; here the
                probe is asked directly, and only for a record that is due */
             const owed = lib.owedFiring({ ...record, blocked: false }, at)

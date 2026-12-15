@@ -586,12 +586,16 @@ export const metricsRule = (kpis = []) =>
  * because both call this and nothing else composes it. A shared record that writes
  * is also told where its page goes: the shared shelf, in its own folder.
  */
-export const noteFor = (record) => {
+export const noteFor = (record, projectRule = '') => {
   const shared = record?.scope === 'shared' && record?.output && record.output !== 'run_only'
-  const artifact = shared ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}` : ARTIFACT_RULE
+  const artifact = projectRule
+    ? String(projectRule)
+    : shared
+      ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}`
+      : ARTIFACT_RULE
   if (record?.output === 'artifact') return artifact
   if (record?.output === 'items') return `${artifact}\n\n${ITEMS_RULE}`
   if (record?.output === 'post') return `${artifact}\n\n${POST_RULE}`
   if (record?.output === 'kpi') return `${artifact}\n\n${metricsRule(record?.kpis)}`
-  return ''
+  return projectRule ? String(projectRule) : ''
 }

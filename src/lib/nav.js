@@ -2,6 +2,7 @@ import { artifacts } from '@/stores/artifacts'
 import { automationCount } from '@/stores/automations'
 import { openGoalCount, openTaskCount } from '@/stores/goals'
 import { hub, liveSummaries } from '@/stores/hub'
+import { projects } from '@/stores/projects'
 
 /**
  * Three groups, in the order a day runs: the room you are in, the work with a
@@ -30,6 +31,14 @@ export const NAV = [
   { name: 'overview', view: 'overview', label: 'Overview', icon: 'grid', group: 'work' },
   { name: 'chat', view: 'chat', label: 'Chat', icon: 'chat', group: 'work', count: () => liveSummaries().length },
   { name: 'entities', view: 'entities', label: 'Entities', icon: 'agent', group: 'work', count: () => hub.agents.length },
+  {
+    name: 'projects',
+    view: 'projects',
+    label: 'Projects',
+    icon: 'project',
+    group: 'work',
+    count: () => projects.items.filter((project) => project.status === 'active').length,
+  },
   {
     panel: 'artifacts',
     view: 'artifacts',
@@ -141,6 +150,7 @@ export function isActive(item, route) {
      closed, the entry is current on the index and on one entity's page. */
   if (panelOpen) return item.panel ? hub.rail[item.panel] : false
   if (item.name === 'entities') return route.name === 'entities' || route.name === 'entity'
+  if (item.name === 'projects') return route.name === 'projects' || route.name === 'project'
   /* A trend's own page is still News: the row it was opened from stays current,
      so leaving the child does not look like leaving the destination. */
   if (item.name === 'news') return route.name === 'news' || route.name === 'news-item'

@@ -13,6 +13,7 @@ import { loadEntities } from '@/stores/entities'
 import { loadRuns, resetRuns, runs } from '@/stores/runs'
 import { loadArtifacts, resetArtifacts } from '@/stores/artifacts'
 import { loadGoals, resetGoals } from '@/stores/goals'
+import { loadProjects, resetProjects } from '@/stores/projects'
 
 const WORKSPACE_KEY = 'entity.workspace'
 
@@ -76,6 +77,7 @@ export async function loadScope(id) {
     call('workspace.skills', { id }).catch(() => []),
     call('workspace.mcp', { id }).catch(() => ({ schema: 1, servers: {}, disabled: {}, names: [], disabledNames: [], strict: true })),
     loadEntities(id),
+    loadProjects(id),
     loadRuns(id),
     loadArtifacts(id),
     /* The rail's Goals count is a count of open goals, and the rail paints
@@ -207,6 +209,7 @@ export async function loadWorkspaces() {
       resetRuns()
       resetArtifacts()
       resetGoals()
+      resetProjects()
       applyScope({})
       persist('')
       return items

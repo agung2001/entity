@@ -214,7 +214,7 @@ const filteredThreads = computed(() =>
       }
       if (!inRange(thread)) return false
       return matchesQuery(
-        `${titleOf(thread)} ${thread.preview || ''} ${thread.entity || ''} ${(thread.tags || []).join(' ')}`,
+        `${titleOf(thread)} ${thread.preview || ''} ${thread.entity || ''} ${thread.project || ''} ${(thread.tags || []).join(' ')}`,
         query.value,
       )
     })

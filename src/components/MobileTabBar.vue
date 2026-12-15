@@ -13,12 +13,13 @@
  * its cell to Tasks).
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import { hub } from '@/stores/hub'
 import { isActive as isActiveNav, linkFor, navGroups } from '@/lib/nav'
 
 const route = useRoute()
+const router = useRouter()
 const track = ref(null)
 const groups = computed(() => navGroups())
 
@@ -41,6 +42,17 @@ function onTab(item, event) {
 }
 
 function openPanel(item) {
+  /* On a page with no second tier there is no drawer to open: the tap lands on
+     the section's own page, with the URL — not a flag — deciding what is current. */
+  if (route.meta.rail === false) {
+    hub.rail.entities = false
+    hub.rail.artifacts = false
+    hub.rail.drawer = false
+    if (item.panel === 'artifacts') {
+      router.push({ name: 'artifacts', params: { workspace: hub.workspace } })
+    }
+    return
+  }
   hub.rail.entities = item.panel === 'entities'
   hub.rail.artifacts = item.panel === 'artifacts'
   hub.rail.drawer = true

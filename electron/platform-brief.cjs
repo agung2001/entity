@@ -78,7 +78,7 @@ the work is — an unwritten plan produces nothing. So:
 }
 
 /** instruction text for one run */
-function compose({ record, entity, extra = '', remote = false, budget = '', memory = '' } = {}) {
+function compose({ record, entity, extra = '', remote = false, budget = '', memory = '', project = '' } = {}) {
   const parts = [remote ? REMOTE_SKILL : SKILL]
   /* a turn's deadline is a platform constraint, so it precedes the workspace's own
      rules: an entity may narrow it, but it may not hide it */
@@ -86,6 +86,11 @@ function compose({ record, entity, extra = '', remote = false, budget = '', memo
   if (clock) parts.push(clock)
   const context = String(record?.context || '').trim()
   if (context) parts.push(`## Workspace context\n\n${context}`)
+  /* The project's own brief, context and memory sit between the workspace's
+     scope-wide rules and the entity's persona: a project narrows the workspace
+     for every thread under it, without outranking the workspace itself. */
+  const projectNotes = String(project || '').trim()
+  if (projectNotes) parts.push(projectNotes)
   /* The entity's own notes. This function stays pure — the caller reads the
      index with `memory-store.loaded()` and hands the block in — because `compose`
      is called from five places and a filesystem read here would run on paths that

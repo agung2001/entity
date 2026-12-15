@@ -12,6 +12,7 @@ const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
@@ -449,7 +450,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '', role = '', cwd = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '', role = '', cwd = '', project = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -476,6 +477,7 @@ function createRunner({ emit = () => {} } = {}) {
     const mentioned = await mentionRef.rewrite(record, applied.text, {
       entity,
       machine: 'local',
+      project: project || '',
       deps: {
         threads: {
           list: () => chats.list({ workspace }),
@@ -533,6 +535,7 @@ function createRunner({ emit = () => {} } = {}) {
         record,
         entity,
         memory: memoryStore.block(record, entity),
+        project: project ? projectStore.block(workspace, project) : '',
         extra: artifacts.brief(workspace),
       }),
       /* the caller's own sentence — an automation's output rule rides here, on the

@@ -54,6 +54,7 @@ const threadMetadata = require('./thread-metadata.cjs')
 const usage = require('./usage.cjs')
 const learning = require('./learn.cjs')
 const memoryTidy = require('./memory-tidy.cjs')
+const projectStore = require('./project-store.cjs')
 const suggestions = require('./suggest.cjs')
 const enhancement = require('./enhance.cjs')
 const backups = require('./backup-store.cjs')
@@ -1159,6 +1160,17 @@ function createRpc({
     },
     'link.open': ({ url } = {}) => threadMetadata.openLink(url, openExternal),
 
+    /* projects: one folder under <ws>/projects holding a brief, context, memory
+       and the current artifact. Every thread under a project reads that folder. */
+    'project.list': ({ workspace }) => projectStore.list(workspace),
+    'project.read': ({ workspace, name }) => projectStore.read(workspace, name),
+    'project.create': (args) => projectStore.create(args),
+    'project.write': (args) => projectStore.write(args),
+    'project.status': (args) => projectStore.setStatus(args),
+    'project.remove': (args) => projectStore.remove(args),
+    'project.memoryAdd': (args) => projectStore.addMemory(args),
+    'project.memoryForget': (args) => projectStore.forgetMemory(args),
+
     /* entity files */
     'entity.list': ({ workspace }) => entities.list(workspace),
     'entity.read': ({ workspace, name }) => entities.read(workspace, name),
@@ -1423,7 +1435,33 @@ function createRpc({
 
     /* runs */
     /* `cwd` is the review loop's own (ENTITY-111); a window never chooses where a run starts */
-    'run.start': (args = {}) => runner.start({ ...args, cwd: '' }),
+    'run.start': async (args = {}) => {
+      let record = null
+      let project = ''
+      if (args.automation) {
+        try {
+          record = automationsStore
+            .read({ workspace: args.workspace })
+            .automations.find((entry) => entry.id === String(args.automation)) || null
+          project = record?.project || ''
+        } catch {
+          project = ''
+        }
+      }
+      if (project) {
+        const found = projectStore.read(args.workspace, project)
+        if (!found) throw new Error(`No project called "${project}" in this workspace.`)
+        if (found.status !== 'active') {
+          throw new Error(`The project "${project}" is ${found.status} — resume it before running its automations.`)
+        }
+      }
+      let note = args.note || ''
+      if (project && record) {
+        const lib = await import('./automation-firing.mjs')
+        note = lib.noteFor(record, projectStore.artifactRule(args.workspace, project))
+      }
+      return runner.start({ ...args, note, project, cwd: '' })
+    },
     'run.cancel': (args) => runner.cancel(args),
     'run.list': (args) => runner.list(args),
     'run.latest': (args) => runner.latest(args),

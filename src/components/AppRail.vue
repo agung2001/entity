@@ -164,6 +164,18 @@ function openRailPanel(panel) {
 }
 
 function onPanelClick(item) {
+  /* A page without a second tier (news, goals, tasks, automations, skills) has
+     no shelf to open beside it: the click is a navigation to the section's own
+     page, never a flag that paints nothing and folds a tier nobody drew. */
+  if (route.meta.rail === false) {
+    hub.rail.entities = false
+    hub.rail.artifacts = false
+    expandRail()
+    if (item.panel === 'artifacts') {
+      router.push({ name: 'artifacts', params: { workspace: hub.workspace } })
+    }
+    return
+  }
   if (isActive(item)) toggleRail()
   else openRailPanel(item.panel)
 }
@@ -257,6 +269,8 @@ const SECTION_TITLES = {
   /* all four goals routes carry `crumb: 'goals'`, so the detail and create
      steps land here too */
   goals: 'Goals',
+  projects: 'Projects',
+  project: 'Projects',
   /* all three automations routes carry `crumb: 'automations'`, so the month and
      one automation's page land here too */
   automations: 'Automations',

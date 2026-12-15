@@ -8,6 +8,7 @@ import { markFor, moodGlyph } from '@/composables/entityMark'
 import { call } from '@/composables/localBridge'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { agentById, createThread, hub } from '@/stores/hub'
+import { projects } from '@/stores/projects'
 import { harnesses, loadHarnesses, loadModels, modelHints, pickableHarnesses } from '@/stores/harnesses'
 import { fleet, loadFleet, machineChoices } from '@/stores/fleet'
 import { scanMachine } from '@/stores/workspaces'
@@ -28,7 +29,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'created'])
 
-const form = reactive({ entity: '', machine: 'local', harness: 'claude', model: '', dir: '', message: '' })
+const form = reactive({ entity: '', project: '', machine: 'local', harness: 'claude', model: '', dir: '', message: '' })
 const startKey = shortcutLabel('start-thread')
 /* One digit per field: the dialog is four choices and a button, and reaching for
    the mouse to make any of them is the slow part. All four come from the
@@ -132,6 +133,18 @@ const entityOptions = computed(() =>
     glyph: moodGlyph(markFor(hub.workspace, item.id, item.mark).mood),
   })),
 )
+/* A thread under a project reads its brief, context and memory on every turn.
+   '' is an ordinary workspace thread, and stays the default. */
+const projectOptions = computed(() => [
+  { id: '', label: 'No project', meta: 'workspace thread' },
+  ...projects.items
+    .filter((project) => project.status !== 'archived')
+    .map((project) => ({
+      id: project.name,
+      label: `${project.emoji || '📁'} ${project.name}`,
+      meta: project.status === 'active' ? 'project' : project.status,
+    })),
+])
 const harnessOptions = computed(() => {
   if (!remote.value) {
     return pickableHarnesses.value.map((item) => ({
@@ -213,6 +226,9 @@ function reset() {
      when this workspace still has it. Otherwise the first entity is. */
   const known = (id) => Boolean(id && agentById(id))
   form.entity = [defaults.entity, last.entity].find(known) || hub.agents[0]?.id || ''
+  form.project = projects.items.some((project) => project.name === defaults.project)
+    ? defaults.project
+    : ''
   const wantedMachine = defaults.machine || last.machine || machines.value[0]?.id || 'local'
   form.machine = machines.value.some((entry) => entry.id === wantedMachine)
     ? wantedMachine
@@ -456,6 +472,7 @@ async function submit() {
   try {
     const thread = await createThread({
       entity: form.entity,
+      project: form.project,
       machine: form.machine,
       harness: form.harness,
       model: form.model.trim(),
@@ -533,6 +550,21 @@ async function submit() {
           :disabled="busy"
           @update:model-value="form.entity = $event"
         />
+      </div>
+
+      <div class="fld">
+        <span class="lbl">Project <em class="opt">optional</em></span>
+        <PickMenu
+          class="field-select"
+          head="Project"
+          :options="projectOptions"
+          :model-value="form.project"
+          :disabled="busy"
+          @update:model-value="form.project = $event"
+        />
+        <p v-if="form.project" class="mnote">
+          This thread reads {{ form.project }}'s brief, context and memory on every turn.
+        </p>
       </div>
 
       <div class="fld">

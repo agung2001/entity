@@ -1217,6 +1217,7 @@ export async function createThread(overrides = {}) {
   const thread = await call('chat.create', {
     workspace: hub.workspace,
     entity,
+    ...(String(overrides.project || '').trim() ? { project: String(overrides.project).trim() } : {}),
     machine,
     harness,
     model,

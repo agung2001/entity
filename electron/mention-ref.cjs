@@ -35,6 +35,7 @@ const { tilde } = require('./frontmatter.cjs')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const mcpTools = require('./mcp-tools.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
@@ -1210,7 +1211,7 @@ function spawnParse(spec, dir, { record, entity, mcp, onChild = null, job = '' }
   })
 }
 
-async function runEntity(record, mentioned, job, { onChild = null } = {}) {
+async function runEntity(record, mentioned, job, { onChild = null, onQueued = null, onStart = null, project = '' } = {}) {
   if (!job) throw new Error(`@${mentioned.name} needs a job after the name.`)
   /* required here, not at the top: `runner-local` owns this module's entry
      points, and a load-time cycle would hand it an empty object */
@@ -1230,6 +1231,7 @@ async function runEntity(record, mentioned, job, { onChild = null } = {}) {
       record,
       entity: mentioned,
       memory: memoryStore.block(record, mentioned),
+      project: project ? projectStore.block(record.id, project) : '',
       extra:
         'You were mentioned inside another entity\'s chat and are answering one job for it. ' +
         'Complete only that job. Do not ask questions; report what you changed and what you verified.',
@@ -2331,6 +2333,7 @@ async function resolveOne(ctx, segment) {
             onChild: ctx.onChild,
             onQueued,
             onStart,
+            ...(ctx.project ? { project: ctx.project } : {}),
           }),
       })
       if (queued.dropped) {
@@ -3153,6 +3156,8 @@ async function rewrite(
     localOnly = false,
     /* the conversation this turn belongs to: `@thread:<this one>` is a no-op */
     threadId = '',
+    /* a project thread hands its brief, context and memory to every delegated run too */
+    project = '',
     deps = {},
     onProgress = null,
     onChild = null,
@@ -3308,6 +3313,7 @@ async function rewrite(
     entity,
     /* the conversation this turn belongs to: `@thread:<this one>` is a no-op */
     threadId: String(threadId || ''),
+    project: String(project || ''),
     deps: { ...defaultDeps, ...deps },
     notes: [],
     errors: [],

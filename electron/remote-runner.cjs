@@ -17,6 +17,7 @@ const { execFile } = require('node:child_process')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const localData = require('./local-data.cjs')
 const skillRef = require('./skill-ref.cjs')
 const platform = require('./platform-brief.cjs')
@@ -575,6 +576,7 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
       entity,
       remote: true,
       memory: memoryStore.block(record, entity),
+      project: thread.project ? projectStore.block(record.id, thread.project) : '',
       extra: [connectorNote, mcpNote].filter(Boolean).join('\n\n'),
     })
     const { script, promptText } = buildScript({

@@ -45,6 +45,7 @@ import { autoSentence } from '@/lib/outbox'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
+import { projects } from '@/stores/projects'
 
 const props = defineProps({
   workspace: { type: String, default: '' },
@@ -80,6 +81,7 @@ const onlyEntity = () => ((hub.agents || []).length === 1 ? String(hub.agents[0]
 const form = reactive({
   name: seed?.name || '',
   entity: seed?.entity || onlyEntity(),
+  project: seed?.project || '',
   prompt: seed?.prompt || '',
   output: seed?.output || 'run_only',
   catchUp: seed?.catchUp !== false,
@@ -284,6 +286,21 @@ function applySample(picked) {
 /** The composer offers *this* entity's skills and its mentions, so it needs the
     row, not a name. An entity still unpicked gets `{}` and an empty `/` menu. */
 const agent = computed(() => hub.agents.find((entry) => entry.name === form.entity) || {})
+/* A run linked to a project reads that project's brief, context and memory and
+   overwrites its current artifact at the fixed path instead of creating a dated one. */
+const projectOptions = computed(() => [
+  { id: '', label: 'No project', meta: 'workspace run' },
+  ...(projects.items || []).map((project) => ({
+    id: project.name,
+    label: `${project.emoji || '📁'} ${project.name}`,
+    meta: project.status,
+  })),
+])
+const projectRule = computed(() => {
+  if (!form.project) return ''
+  const project = (projects.items || []).find((entry) => entry.name === form.project)
+  return `Reads ${project ? `${project.emoji} ${project.name}` : form.project}'s brief, context and memory; writes ${form.project}/current.html.`
+})
 
 function validate() {
   errors.name = !name.value
@@ -334,6 +351,7 @@ const dirty = computed(() => {
     return (
       name.value !== seed.name ||
       form.entity !== seed.entity ||
+      form.project !== (seed.project || '') ||
       form.prompt !== seed.prompt ||
       form.output !== seed.output ||
       form.post.account !== (seed.post?.account || '') ||
@@ -383,6 +401,7 @@ async function submit() {
     const payload = {
       name: name.value,
       entity: form.entity,
+      project: form.project,
       prompt: form.prompt,
       output: form.output,
       scope: form.scope,
@@ -649,6 +668,21 @@ onMounted(() =>
           <span v-if="touched && errors.entity" class="err">{{ errors.entity }}</span>
           <span v-else class="hint">
             The turn runs in this entity's own directory, with its own instructions.
+          </span>
+        </div>
+
+        <div class="fld">
+          <label>Project <em class="opt">optional</em></label>
+          <PickMenu
+            v-model="form.project"
+            class="field-select"
+            head="Project"
+            :options="projectOptions"
+            :disabled="busy"
+          />
+          <span class="hint">
+            <template v-if="projectRule">{{ projectRule }}</template>
+            <template v-else>Link the run to a project it keeps current.</template>
           </span>
         </div>
 
