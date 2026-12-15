@@ -32,9 +32,16 @@ const mondayOf = (date) => addDays(date, -((date.getDay() + 6) % 7))
 
 const range = computed(() => (String(route.query.range || '') === 'month' ? 'month' : 'week'))
 
+const validDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return null
+  const [year, month, day] = String(value).split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+  return date
+}
+
 const weekStart = computed(() => {
-  const asked = String(route.query.week || '')
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? parseDate(asked) : now
+  const date = validDate(route.query.week) || now
   return keyOf(mondayOf(date))
 })
 

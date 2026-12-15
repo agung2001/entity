@@ -2882,6 +2882,23 @@
   gap: 0;
   min-height: 0;
 }
+.amr-editrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.amr-editrow .btn {
+  flex: none;
+}
+.amr-editrow .amr-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .amr-sec {
   display: flex;
   flex-direction: column;

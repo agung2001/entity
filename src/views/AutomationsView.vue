@@ -277,6 +277,9 @@ const dayKey = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 const groups = computed(() => {
+  if (sort.value === 'name') {
+    return shown.value.length ? [{ key: 'name', next: '', label: 'By name', rows: shown.value }] : []
+  }
   const map = new Map()
   for (const row of shown.value) {
     const next = nextFiringOf(row)

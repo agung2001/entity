@@ -12,7 +12,7 @@
  * never saves it: Apply only sets the draft, so the prompt stays dirty until the
  * page's own Save.
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import {
@@ -26,8 +26,10 @@ import {
   timeZoneName,
 } from '@/lib/schedule'
 import { promptDiff } from '@/lib/promptDiff'
-import { entityChoices, rightsOf } from '@/stores/automations'
+import { entityChoices, loadPostAccounts, rightsOf } from '@/stores/automations'
 import { machineChoices } from '@/stores/fleet'
+import { harnesses, loadModels } from '@/stores/harnesses'
+import { hub } from '@/stores/hub'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -37,7 +39,7 @@ const props = defineProps({
   save: { type: Function, required: true },
   width: { type: Number, default: 372 },
 })
-const emit = defineEmits(['update:promptDraft', 'update:width'])
+const emit = defineEmits(['update:promptDraft', 'update:width', 'edit'])
 
 const tab = ref('configure')
 const busy = ref(false)
@@ -71,6 +73,46 @@ const machineValue = computed(() => (props.automation?.machine ? props.automatio
 const machines = computed(() => machineChoices.value.map((entry) => ({ id: entry.remote ? entry.id : 'local', label: entry.label })))
 const shared = computed(() => props.automation?.scope === 'shared')
 const can = computed(() => rightsOf(props.automation))
+
+const harness = computed(() => hub.agents.find((agent) => agent.name === props.automation?.entity)?.harness || '')
+const modelChoices = computed(() => harnesses.models[harness.value]?.models || [])
+watch(
+  harness,
+  (id) => {
+    if (id) loadModels(id).catch(() => {})
+  },
+  { immediate: true },
+)
+
+const postAccounts = ref(null)
+const postError = ref('')
+const postLoaded = ref(false)
+const usablePostAccounts = computed(() => (postAccounts.value || []).filter((row) => row.canPost))
+const postAccount = computed(() => props.automation?.post?.account || '')
+const postMode = computed(() => (props.automation?.post?.mode === 'auto' ? 'auto' : 'review'))
+async function loadPostAccountList() {
+  if (postLoaded.value) return
+  try {
+    postAccounts.value = (await loadPostAccounts(props.workspace))?.accounts || []
+    postError.value = ''
+  } catch (problem) {
+    postAccounts.value = []
+    postError.value = problem?.message || 'The Threads accounts could not be read.'
+  } finally {
+    postLoaded.value = true
+  }
+}
+onMounted(() => {
+  loadPostAccountList().catch(() => {})
+})
+watch(
+  () => props.workspace,
+  () => {
+    postLoaded.value = false
+    postAccounts.value = null
+    loadPostAccountList().catch(() => {})
+  },
+)
 
 const createdLine = computed(() => {
   const who = props.automation?.createdBy || 'a member'
@@ -129,7 +171,33 @@ function toggleEvent(eventName) {
 
 const setCatchUp = (on) => apply({ catchUp: on }, 'Catch-up saved')
 const setWindow = (event) => apply({ catchUpWindow: Number(event.target.value) }, 'Catch-up window saved')
-const setOutput = (value) => apply({ output: value }, 'Output saved')
+const setModel = (event) => apply({ model: String(event.target.value || '') }, 'Model saved')
+
+async function setOutput(value) {
+  if (value !== 'post') return apply({ output: value }, 'Output saved')
+  await loadPostAccountList()
+  if (!usablePostAccounts.value.length) {
+    error.value = 'Add a Threads account on the Threads connector page first — nothing was changed.'
+    return
+  }
+  const account = usablePostAccounts.value.some((row) => row.account === postAccount.value)
+    ? postAccount.value
+    : usablePostAccounts.value[0].account
+  return apply({ output: 'post', post: { account, mode: postMode.value } }, 'Output saved')
+}
+
+async function setPost(patch) {
+  if (!usablePostAccounts.value.length) {
+    error.value = 'Add a Threads account on the Threads connector page first — nothing was changed.'
+    return
+  }
+  const account = patch.account !== undefined ? patch.account : postAccount.value || usablePostAccounts.value[0].account
+  if (!account) {
+    error.value = 'Pick a Threads account to post as — nothing was changed.'
+    return
+  }
+  return apply({ post: { account, mode: patch.mode || postMode.value } }, 'Post saved')
+}
 const setScope = (value) => apply({ scope: value }, 'Audience saved')
 const setEntity = (event) => apply({ entity: String(event.target.value || '') }, 'Entity saved')
 const setMachine = (event) => {
@@ -274,6 +342,12 @@ watch(
         <p v-if="locked" class="amr-note">
           {{ automation.status === 'archived' ? 'Archived — restore it to edit.' : 'A workspace automation — its owner or an admin edits it.' }}
         </p>
+        <div class="amr-editrow">
+          <button class="btn btn-sm amr-edit" type="button" :disabled="locked" @click="emit('edit')">
+            Edit details…
+          </button>
+          <span class="amr-meta">Name, icon, timezone, trigger kind and Post method.</span>
+        </div>
 
         <section class="amr-sec">
           <h3>Trigger</h3>
@@ -401,6 +475,54 @@ watch(
         </section>
 
         <section class="amr-sec">
+          <h3>Post</h3>
+          <div v-if="postError" class="amr-meta">{{ postError }}</div>
+          <div class="amr-row">
+            <label class="amr-lab" for="amr-post-account">Account</label>
+            <select
+              id="amr-post-account"
+              class="amr-input"
+              :value="postAccount"
+              :disabled="locked || busy || !usablePostAccounts.length"
+              @change="setPost({ account: $event.target.value })"
+            >
+              <option value="">no account picked</option>
+              <option
+                v-for="row in postAccounts || []"
+                :key="row.account"
+                :value="row.account"
+                :disabled="!row.canPost"
+              >
+                {{ row.account }}{{ row.canPost ? '' : ' · cannot post' }}
+              </option>
+            </select>
+          </div>
+          <p v-if="postAccounts && !usablePostAccounts.length" class="amr-meta">
+            No Threads account on this machine yet — add one on the Threads connector page.
+          </p>
+          <div class="amr-opts" role="group" aria-label="Post mode">
+            <button
+              type="button"
+              class="amr-opt"
+              :aria-pressed="postMode === 'review' ? 'true' : 'false'"
+              :disabled="locked || busy || !usablePostAccounts.length"
+              @click="setPost({ mode: 'review' })"
+            >
+              Review first
+            </button>
+            <button
+              type="button"
+              class="amr-opt"
+              :aria-pressed="postMode === 'auto' ? 'true' : 'false'"
+              :disabled="locked || busy || !usablePostAccounts.length"
+              @click="setPost({ mode: 'auto' })"
+            >
+              Publishes automatically
+            </button>
+          </div>
+        </section>
+
+        <section class="amr-sec">
           <h3>Who it is for</h3>
           <div class="amr-opts" role="group" aria-label="Who it is for">
             <button
@@ -443,6 +565,26 @@ watch(
               </option>
             </select>
           </div>
+        </section>
+
+        <section class="amr-sec">
+          <h3>Model</h3>
+          <div class="amr-row">
+            <label class="amr-lab" for="amr-model">Runs with</label>
+            <input
+              id="amr-model"
+              class="amr-input"
+              list="amr-model-list"
+              :value="automation.model || ''"
+              placeholder="the entity's own"
+              :disabled="locked || busy"
+              @change="setModel"
+            />
+            <datalist id="amr-model-list">
+              <option v-for="model in modelChoices" :key="model" :value="model"></option>
+            </datalist>
+          </div>
+          <p class="amr-meta">Empty means the entity's own model.</p>
         </section>
 
         <section class="amr-sec">

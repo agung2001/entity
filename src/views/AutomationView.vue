@@ -1315,6 +1315,7 @@ onMounted(() => {
       :locked="locked"
       :prompt-draft="promptDraft"
       :save="saveField"
+      @edit="editing = true"
       @update:prompt-draft="promptDraft = $event"
     />
 
