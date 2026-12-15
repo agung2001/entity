@@ -197,6 +197,52 @@ function baseChatInvocation(harness, instructions, prompt, model = '', options =
   }
 }
 
+/* Windows caps a child's command line at 32767 characters. A long entity
+   brief used to travel inline in `--append-system-prompt`, so a large entity
+   (or a workspace context) failed at `spawn` with ENAMETOOLONG before the
+   harness ever started. `pi` resolves that flag as a file path when the value
+   names an existing file (`resolvePromptInput`), so on Windows a brief that
+   would not fit is written beside the run's other temporary files and handed
+   over by path. The budget leaves room for the interpreter, script path and the
+   other flags `planSpawn` adds to the real command line. */
+const WINDOWS_COMMAND_BUDGET = 24_000
+
+function externaliseBrief(spec, { harness = '', dir = '', platform = process.platform } = {}) {
+  if (platform !== 'win32' || harness !== 'pi' || !spec?.argv) return ''
+  const at = spec.argv.indexOf('--append-system-prompt')
+  if (at < 0 || at + 1 >= spec.argv.length) return ''
+  const brief = String(spec.argv[at + 1] || '')
+  if (!brief.trim()) return ''
+  const total = spec.argv.reduce(
+    (sum, arg) => sum + String(arg).length + 1,
+    String(spec.cmd || '').length,
+  )
+  if (total <= WINDOWS_COMMAND_BUDGET) return ''
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(
+      dir,
+      `.prompt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.md`,
+    )
+    fs.writeFileSync(file, brief, { encoding: 'utf8', mode: 0o600 })
+    spec.argv[at + 1] = file
+    return file
+  } catch {
+    /* Keep the inline argument if the scratch file cannot be written; a short
+       brief still spawns, and a long one fails the same way it did before. */
+    return ''
+  }
+}
+
+function removeTemporaryFile(file) {
+  if (!file) return
+  try {
+    fs.rmSync(file, { force: true })
+  } catch {
+    /* it is already gone, or a cleanup failure must not fail the turn */
+  }
+}
+
 function newRunId() {
   return `r_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -366,6 +412,7 @@ function createRunner({ emit = () => {} } = {}) {
     flush(run, 'stdout')
     flush(run, 'stderr')
     run.mcp?.cleanup()
+    removeTemporaryFile(run.promptFile)
     active.delete(run.runId)
     const key = `${run.workspace}/${run.entity}`
     if (locks.get(key) === run.runId) locks.delete(key)
@@ -393,6 +440,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (error) publish(run, 'state', { status: 'error', error, endedAt })
     publish(run, 'exit', { code, ms, endedAt, canceled, stoppedBy })
     run.mcp?.cleanup()
+    removeTemporaryFile(run.promptFile)
     run.status = status
     run.exitCode = code
     run.endedAt = endedAt
@@ -497,6 +545,10 @@ function createRunner({ emit = () => {} } = {}) {
        that override is the only field of the turn this feature is allowed to move. */
     const spec = invocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)
     spec.cmd = harnesses.binary(entity.harness) || spec.cmd
+    run.promptFile = externaliseBrief(spec, {
+      harness: entity.harness,
+      dir: path.join(record.path, 'runs'),
+    })
     locks.set(key, runId)
     active.set(runId, run)
 
@@ -790,6 +842,7 @@ module.exports = {
   createRunner,
   invocation,
   chatInvocation,
+  externaliseBrief,
   /* The one rule about a signalled exit, exported because it is the rule the
      whole page's word `stopped` rests on and it can be pinned without a spawn. */
   endedAs,

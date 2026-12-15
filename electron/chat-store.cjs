@@ -27,7 +27,7 @@ const attachmentRef = require('./attachment-ref.cjs')
 const connectorStore = require('./connector-store.cjs')
 const remoteRunner = require('./remote-runner.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
-const { chatInvocation } = require('./runner-local.cjs')
+const { chatInvocation, externaliseBrief } = require('./runner-local.cjs')
 const artifacts = require('./artifact-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const auth = require('./auth-store.cjs')
@@ -3023,6 +3023,7 @@ async function runHarness(
        says whether this turn continued a session or started one. */
     let session = null
     let resumed = false
+    let promptFile = ''
     /* The workspace's MCP pool — all of it, for every turn. Read from disk on
        every turn, so an edit in $EDITOR lands on the next message and a shared
        server is never a copy of a secret. `only` is an attachment the person
@@ -3113,6 +3114,13 @@ async function runHarness(
         },
       )
       spec.cmd = harnesses.binary(thread.harness) || spec.cmd
+      /* Windows cannot carry a >32K command line, and a large entity brief rides
+         on `--append-system-prompt`. pi accepts a path there (see
+         `externaliseBrief`); a new session is the common case that sends it. */
+      promptFile = externaliseBrief(spec, {
+        harness: thread.harness,
+        dir: record ? path.join(record.path, 'runs') : os.tmpdir(),
+      })
       /* Written before the child starts: what this session was told, so the next
          turn can tell whether the brief moved. A session the child fails to
          create is not resumed next time (the lookup is by file), so an early note
@@ -3166,6 +3174,11 @@ async function runHarness(
       })
     } catch (error) {
       mcp.cleanup?.()
+      try {
+        if (promptFile) fs.rmSync(promptFile, { force: true })
+      } catch {
+        /* a temp brief is disposable */
+      }
       resolve({
         ok: false,
         error: String(error?.message || error),
@@ -3246,6 +3259,11 @@ async function runHarness(
       /* the config file is a secret; it outlives the process only if this line
          is skipped, which is why it is here and not in a finally */
       mcp.cleanup?.()
+      try {
+        if (promptFile) fs.rmSync(promptFile, { force: true })
+      } catch {
+        /* a temp brief is disposable */
+      }
       if (inFlight.get(thread.id) === child) inFlight.delete(thread.id)
       const canceled = canceling.delete(thread.id)
       const parsed = parser.finish()
