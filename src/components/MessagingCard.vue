@@ -336,7 +336,7 @@ function send() {
         <span v-if="over" class="msg-over"> · {{ overWords }}</span>
       </p>
       <div class="cxn-acts">
-        <button class="btn btn-sm btn-ink" type="button" :disabled="Boolean(busy) || !selected || !count" @click="send">
+        <button class="btn btn-sm btn-ink" type="button" :disabled="Boolean(busy) || !selected || !count || over" @click="send">
           {{ busy === 'send' ? 'Sending…' : 'Send' }}
         </button>
       </div>

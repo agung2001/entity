@@ -856,6 +856,11 @@ function authorizeCall(user, fn, args = {}) {
   /* `platform.call` is the agent-facing call table: the workspace is one level
      down, in its own argument object. */
   let id = args.workspace || args.id
+  /* These two name a thread in `id`, never a workspace; only the explicit
+     workspace argument may be opened as one. */
+  if (fn === 'chat.messageProposals' || fn === 'chat.messageDismiss') {
+    id = args.workspace || ''
+  }
   if (fn === 'platform.call' && args.args && typeof args.args === 'object') {
     id = args.args.workspace || args.args.id || id
   }
@@ -864,7 +869,27 @@ function authorizeCall(user, fn, args = {}) {
   if (fn === 'entity.write' && args.entity && typeof args.entity === 'object') {
     id = args.entity.workspace || id
   }
-  if (!id && (fn.startsWith('entity.') || fn.startsWith('chat.') || fn.startsWith('artifact.'))) {
+  /* A proposed message's workspace lives on the pending proposal, not in the
+     arguments of an older client. Resolve it so membership is always checked
+     against the workspace the send would actually write to. */
+  if (fn === 'message.sendProposal' && !args.workspace && args.threadId && args.proposal) {
+    try {
+      const held = require('../electron/message-proposals.cjs').take(
+        String(args.threadId || ''),
+        String(args.proposal || ''),
+      )
+      id = held?.workspace || id
+    } catch {
+      /* an unreadable proposal is refused by the handler, not trusted here */
+    }
+  }
+  if (
+    !id &&
+    (fn.startsWith('entity.') ||
+      fn.startsWith('chat.') ||
+      fn.startsWith('artifact.') ||
+      fn.startsWith('message.'))
+  ) {
     /* these always name a workspace; a missing one is a bug, not a bypass */
     const error = new Error('That call needs a workspace you are a member of.')
     error.status = 403

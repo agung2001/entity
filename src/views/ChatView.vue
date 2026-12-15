@@ -1239,7 +1239,7 @@ async function loadMessageProposals() {
   }
   const token = ++pendingMessagesToken
   try {
-    const rows = await call('chat.messageProposals', { id })
+    const rows = await call('chat.messageProposals', { id, workspace: hub.workspace })
     if (token !== pendingMessagesToken) return
     pendingMessages.value = Array.isArray(rows) ? rows : []
   } catch {
@@ -1999,6 +1999,7 @@ watch(
                 :key="held.id"
                 class="cp-threads-card"
                 :thread-id="thread?.id || ''"
+                :workspace="hub.workspace"
                 :proposal="held"
                 @sent="(answer) => sentMessage(answer, held)"
                 @dismissed="dismissedMessage"

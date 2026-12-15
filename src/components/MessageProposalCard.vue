@@ -10,6 +10,7 @@ import { toast } from '@/stores/hub'
 
 const props = defineProps({
   threadId: { type: String, required: true },
+  workspace: { type: String, default: '' },
   proposal: { type: Object, required: true },
 })
 const emit = defineEmits(['sent', 'dismissed'])
@@ -41,6 +42,7 @@ async function send() {
     const answer = await call('message.sendProposal', {
       threadId: props.threadId,
       proposal: props.proposal.id,
+      workspace: props.workspace,
     })
     if (!answer?.ok) {
       error.value = answer?.error || 'The message was not sent.'
@@ -58,7 +60,7 @@ async function send() {
 async function dismiss() {
   if (sending.value) return
   try {
-    await call('chat.messageDismiss', { id: props.threadId, proposal: props.proposal.id })
+    await call('chat.messageDismiss', { id: props.threadId, proposal: props.proposal.id, workspace: props.workspace })
   } catch {
     /* a card that could not be dismissed still goes away here: the store sweeps it */
   }

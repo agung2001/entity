@@ -1040,13 +1040,17 @@ function brief(workspace) {
      open the real file instead of answering that it has no access. Read-only
      awareness; writing rules stay below. */
   let files = []
+  let total = 0
   try {
-    files = list({ workspace: record.id }).items.slice(0, 60)
+    const listed = list({ workspace: record.id })
+    total = Number(listed.count) || listed.items.length
+    files = listed.items.slice(0, 60)
   } catch {
     files = []
+    total = 0
   }
   const index = files.length
-    ? `Workspace files you can read (${files.length <= 60 ? files.length : '60+'} on the shelves): ${files
+    ? `Workspace files you can read (${total}${total > files.length ? '+' : ''} on the shelves): ${files
         .map((item) => `${item.id} → ${absolute(record, item.id)}`)
         .join(', ')}.`
     : ''

@@ -76,7 +76,11 @@ test('Discord destination stores a 0600 credential and shows only the last four 
     assert.equal(dest.hint, `…${WEBHOOK.slice(-4)}`)
     assert.equal(JSON.stringify(list).includes(WEBHOOK), false, 'the page never gets the whole credential')
     const vault = tokens.CONFIG
-    assert.equal(fs.statSync(vault).mode & 0o777, 0o600)
+    /* NTFS does not report POSIX permission bits; the POSIX guard is the repo's
+       established rule for 0600 assertions. */
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(vault).mode & 0o777, 0o600)
+    }
 
     globalThis.fetch = async () => jsonResponse(404, { code: 10015, message: 'Unknown Webhook' })
     const tested = await core.testDestination({ workspace: ws, connector: 'discord', id: dest.id })

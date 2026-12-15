@@ -387,10 +387,32 @@ function createRpc({
         text,
         source,
       }),
-    'chat.messageProposals': ({ id } = {}) => messageProposals.listFor(String(id || '')),
-    'chat.messageDismiss': ({ id, proposal } = {}) => ({
-      dismissed: messageProposals.drop(String(id || ''), String(proposal || '')),
-    }),
+    'chat.messageProposals': ({ id, workspace } = {}) => {
+      const threadId = String(id || '')
+      if (workspace) {
+        const ws = String(workspace)
+        if (!chats.read({ workspace: ws, id: threadId })) {
+          throw new Error('That thread is not in this workspace.')
+        }
+        return messageProposals.listFor(threadId).filter((held) => !held.workspace || held.workspace === ws)
+      }
+      return messageProposals.listFor(threadId)
+    },
+    'chat.messageDismiss': ({ id, proposal, workspace } = {}) => {
+      const threadId = String(id || '')
+      const proposalId = String(proposal || '')
+      if (workspace) {
+        const ws = String(workspace)
+        if (!chats.read({ workspace: ws, id: threadId })) {
+          throw new Error('That thread is not in this workspace.')
+        }
+        const held = messageProposals.listFor(threadId).find((row) => row.id === proposalId)
+        if (held && held.workspace && held.workspace !== ws) {
+          throw new Error('That message draft belongs to another workspace.')
+        }
+      }
+      return { dismissed: messageProposals.drop(threadId, proposalId) }
+    },
     /* One send verb for both write-only message connectors, with a destination
        list and a receipt. Every door calls these; none of them mentions a connector
        module path. */
@@ -403,13 +425,23 @@ function createRpc({
     'message.saveTelegramToken': (args = {}) => messageCore.saveTelegramToken(args),
     'message.send': (args = {}) => messageCore.send(args),
     'message.retry': (args = {}) => messageCore.retryReceipt(args),
-    'message.sendProposal': async ({ threadId, proposal } = {}) => {
+    'message.sendProposal': async ({ threadId, proposal, workspace } = {}) => {
+      const callerWorkspace = String(workspace || '')
+      if (!callerWorkspace) {
+        throw new Error('A workspace is required to send a proposed message.')
+      }
       const pending = messageProposals.take(String(threadId || ''), String(proposal || ''))
       if (!pending) {
         throw new Error('That message draft is no longer waiting — propose it again.')
       }
+      if (String(pending.workspace || '') !== callerWorkspace) {
+        throw new Error('That message draft belongs to another workspace.')
+      }
+      if (!chats.read({ workspace: callerWorkspace, id: String(threadId || '') })) {
+        throw new Error('That thread is not in this workspace.')
+      }
       const answer = await messageCore.send({
-        workspace: pending.workspace,
+        workspace: callerWorkspace,
         connector: pending.connector,
         destination: pending.destination,
         text: pending.text,
