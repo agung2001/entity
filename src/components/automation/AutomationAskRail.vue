@@ -54,14 +54,23 @@ const outputs = computed(() => {
 })
 
 const schedule = computed(() => props.automation?.trigger?.kind !== 'webhook')
+const interval = computed(() => props.automation?.trigger?.time?.kind === 'every')
+const intervalHours = computed(() => {
+  const hours = Number(props.automation?.trigger?.time?.hours)
+  return Number.isFinite(hours) && hours >= 1 ? hours : 1
+})
 const selectedDays = computed(() => {
+  if (interval.value) return []
   const days = props.automation?.trigger?.days
   if (days?.kind === 'weekly') return days.daysOfWeek || []
   if (days?.kind === 'every') return WEEKDAYS.map((day) => day.n)
   return []
 })
 const once = computed(() => props.automation?.trigger?.days?.kind === 'once')
-const timeValue = computed(() => props.automation?.trigger?.time?.time || '07:00')
+const timeValue = computed(() => {
+  if (interval.value) return ''
+  return props.automation?.trigger?.time?.time || '07:00'
+})
 const events = computed(() => props.automation?.trigger?.events || [])
 const catchUpOn = computed(() => props.automation?.catchUp !== false)
 const catchUpWindow = computed(() => {
@@ -137,7 +146,18 @@ function saveTrigger(next, message = 'Trigger saved') {
   return apply({ trigger: next }, message)
 }
 
+function setInterval(event) {
+  const value = Math.round(Number(event.target.value))
+  if (!Number.isFinite(value) || value < 1 || value > 24) return
+  const trigger = props.automation.trigger || {}
+  return saveTrigger(
+    { ...trigger, kind: 'schedule', time: { kind: 'every', hours: value }, days: trigger.days || { kind: 'every' } },
+    'Interval saved',
+  )
+}
+
 function setTime(event) {
+  if (interval.value) return
   const value = String(event.target.value || '')
   if (!/^\d{2}:\d{2}$/.test(value)) return
   if (once.value) return saveTrigger({ ...props.automation.trigger, time: { kind: 'at', time: value } }, 'Time saved')
@@ -145,7 +165,7 @@ function setTime(event) {
 }
 
 function toggleDay(day) {
-  if (once.value) return
+  if (interval.value || once.value) return
   const set = new Set(selectedDays.value)
   if (set.has(day)) set.delete(day)
   else set.add(day)
@@ -351,7 +371,25 @@ watch(
 
         <section class="amr-sec">
           <h3>Trigger</h3>
-          <template v-if="schedule">
+          <template v-if="schedule && interval">
+            <div class="amr-row">
+              <label class="amr-lab" for="amr-interval">Every</label>
+              <input
+                id="amr-interval"
+                class="amr-input"
+                type="number"
+                min="1"
+                max="24"
+                step="1"
+                :value="intervalHours"
+                :disabled="locked || busy"
+                @change="setInterval"
+              />
+              <span class="amr-meta">hours</span>
+            </div>
+            <p class="amr-meta">{{ previewSentence(automation.trigger) }}</p>
+          </template>
+          <template v-else-if="schedule">
             <div class="amr-row">
               <label class="amr-lab" for="amr-time">Time</label>
               <input
