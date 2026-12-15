@@ -21,14 +21,15 @@ const REFUSED = {
   duplicate: 'refused · duplicate',
   cap: 'waiting for review · over the daily cap',
   account: 'waiting for review · the account cannot post',
+  destination: 'waiting for review · the destination cannot be used',
   run: 'waiting for review · the run failed',
 }
 
 /** What one Outbox entry is, in the words its row and its card print. */
 export function draftWord(entry) {
   if (!entry) return ''
-  if (entry.state === 'published') return 'posted'
-  if (entry.state === 'publishing') return 'posting…'
+  if (entry.state === 'published') return entry.kind === 'message' ? 'sent' : 'posted'
+  if (entry.state === 'publishing') return entry.kind === 'message' ? 'sending…' : 'posting…'
   if (entry.state === 'discarded') return 'discarded'
   if (entry.state === 'failed') return `failed · ${entry.error || 'Threads refused it'}`
   const word = REFUSED[entry.refused?.reason] || 'waiting for review'
@@ -42,6 +43,16 @@ export function draftWord(entry) {
 export function postCell(read) {
   if (!read) return { kind: '' }
   if (read.state === 'over') {
+    if (read.kind === 'message') {
+      const label = Number(read.part) > 1
+        ? `over · part ${read.part} · ${read.count} / ${read.limit}`
+        : `over · ${read.count} / ${read.limit}`
+      return {
+        kind: 'over',
+        label,
+        title: read.why || 'A part is over the destination’s limit, so nothing was put in the Outbox.',
+      }
+    }
     return {
       kind: 'over',
       label: `over · part ${read.part} · ${read.count}/${read.limit}`,
@@ -68,4 +79,10 @@ export function postCell(read) {
 export function autoSentence(account, cap = AUTO_POST_CAP) {
   const who = account ? `@${account}` : 'the account above'
   return `Posts as ${who} with no review after each run that finishes ok — never a text this automation posted in the last 7 days, and at most ${cap} automatic posts a day from ${who}; anything else waits in the Outbox.`
+}
+
+/** The one sentence an automation's *Send automatically* checkbox shows. */
+export function autoMessageSentence(destination, connector = '') {
+  const label = connector ? `${connector === 'discord' ? 'Discord' : 'Telegram'} ${destination || ''}`.trim() : destination || 'the destination above'
+  return `Sends to ${label} with no review after each run that finishes ok; a failed part stops the chain, and anything else waits in the Outbox.`
 }

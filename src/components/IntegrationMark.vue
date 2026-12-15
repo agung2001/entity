@@ -449,6 +449,32 @@ defineProps({
        ground is the brand's own pale plate and its ink the dot's red, because the row's
        tile is the only place the two appear together. -->
   <svg
+    v-else-if="name === 'discord'"
+    class="int-mark-svg int-mark-mono"
+    :width="size"
+    :height="size"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <title>Discord</title>
+    <path d="M20.32 4.37A19.8 19.8 0 0 0 15.45 2.9a13.6 13.6 0 0 0-.61 1.27 18.4 18.4 0 0 0-5.68 0A13.6 13.6 0 0 0 8.54 2.9 19.7 19.7 0 0 0 3.67 4.38C.62 8.92-.18 13.35.22 17.72a19.9 19.9 0 0 0 6.08 3.08c.49-.67.92-1.38 1.29-2.12a12.8 12.8 0 0 1-2.03-.98c.17-.13.34-.27.5-.4a14.2 14.2 0 0 0 12 0c.16.14.33.27.5.4-.65.39-1.33.72-2.04.98.37.74.8 1.45 1.29 2.12a19.8 19.8 0 0 0 6.08-3.08c.47-5.06-.8-9.45-3.57-13.35ZM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.43s.95-2.43 2.16-2.43c1.22 0 2.18 1.1 2.16 2.43 0 1.34-.95 2.43-2.16 2.43Zm7.96 0c-1.18 0-2.15-1.09-2.15-2.43s.95-2.43 2.15-2.43c1.22 0 2.18 1.1 2.16 2.43 0 1.34-.94 2.43-2.16 2.43Z" />
+  </svg>
+
+  <svg
+    v-else-if="name === 'telegram'"
+    class="int-mark-svg int-mark-mono"
+    :width="size"
+    :height="size"
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+  >
+    <title>Telegram</title>
+    <path d="M23.9 1.6a1 1 0 0 0-1.05-.2L1.3 10.5a1 1 0 0 0 .06 1.87l5.4 1.7 2.06 6.6a1 1 0 0 0 1.63.44l2.96-2.78 5.3 3.88a1 1 0 0 0 1.57-.6l4.2-19a1 1 0 0 0-.58-1.02ZM9.5 14.1l9.3-6.9-7.6 7.8-.3 3.2-1.4-4.1Z" />
+  </svg>
+
+  <svg
     v-else-if="name === 'rsshub'"
     class="int-mark-svg int-mark-mono"
     :width="size"

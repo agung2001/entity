@@ -993,6 +993,18 @@ function aggregate(value) {
       }))
       .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)),
     seriesMonths,
+    /* The full product catalogue — every spreadsheet in the folder, sold or not.
+       `products` below is the ranked leaderboard (sold rows only), which is the
+       right shape for a chart but drops a product with no orders; a question about
+       "our products" or the Katalog Produk needs the list itself. */
+    catalog: readings
+      .map((entry) => ({
+        key: entry.id,
+        name: entry.name,
+        sheetUrl: landing.sheetUrl(entry.id),
+        landingUrl: landingOf(entry.id),
+      }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name))),
     products: ranked,
     buyers: {
       total: buyers.size,

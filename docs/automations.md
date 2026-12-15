@@ -761,6 +761,26 @@ with `ENTITY_THREADS_ORIGIN=http://127.0.0.1:18766`, paste any token on the Thre
 connector page, and posts land there (`GET /__posts` lists them; `POST
 /__fail?publish=1` fails the next publish after its container exists).
 
+## Send a message
+
+An automation whose Output is **Send a message** writes a message for one Discord
+channel or Telegram chat into its HTML page:
+
+```html
+<script type="application/json" id="entity-message">
+  {"schema":1,"parts":[{"text":"…"}]}
+</script>
+```
+
+The reader checks every part against the destination's limit — Discord 2000
+characters (an over-long part is `over · 2140 / 2000`, never cut), Telegram 4096
+(with a single longer text split into ordered parts, at most five) — and puts a
+valid draft in the Outbox with its destination. **Send** is a button; **Send
+automatically** is an explicit opt-in that defaults off, and the Outbox header
+states the mode. A send is recorded in `<ws>/outbox.json` with the destination;
+a part that has an id is never sent again, and a failing part stops the chain so
+later parts stay unsent until Retry.
+
 ## Shared automations
 
 An automation can belong to the workspace, not only to one person on one machine

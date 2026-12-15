@@ -53,8 +53,8 @@ page below.
 
 The catalog is the one list of what the app ships, and every surface reads it: the
 Built-in pane, the add sheet's cards and the composer's mention menu are three doors on
-one table. Entity ships twenty-two — `gmail`, `google-drive`, `google-calendar`, `youtube`,
-`youtube-studio`, `x`, `habitify`, `threads`, `fitbit` and `lynk` account-bearing
+one table. Entity ships twenty-four — `discord`, `telegram`, `gmail`, `google-drive`, `google-calendar`, `youtube`,
+`youtube-studio`, `x`, `habitify`, `threads`, `fitbit` and `lynk` account-bearing, `discord` and `telegram` write-only with a destination credential on this machine
 (`habitify` reads through its provider's remote MCP server, and signs in with a client it
 registers itself; `threads’` token is pasted rather than consented); `orca`, `youtrack` and
 `github` the three the composer offered before connectors existed (`youtrack` is an `mcp`
@@ -215,7 +215,7 @@ answered by it; teaching the app a new word is one line in that connector's fold
 | **Tailscale** | `tailscale`, `vpn`, `tailnet`, `mesin`, `tunnel` | “which machines are on the vpn”<br>“mesin mana yang online” |
 | **GitHub CLI** | `github`, `pull request`, `commit`, `merged`, `merge`, `prs` | “what merged this week”<br>“open pull requests on entity” |
 | **YouTrack** | `youtrack`, `issue`, `ticket`, `tiket`, `sprint`, `backlog`, `bug`, `isu` | “what's blocked in the sprint”<br>“tiket yang masih open” |
-| **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet` | “what sold this week”<br>“omzet bulan ini” |
+| **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet`, `product`, `products`, `produk`, `katalog`, `catalog`, `catalogue` | “what sold this week”<br>“omzet bulan ini” |
 | **Google Trends** | `trend`, `trending`, `trendjacking`, `tren`, `viral`, `ramai` | “what's trending right now”<br>“cek tren hari ini” |
 
 **Three rules hold this together.**
@@ -236,6 +236,34 @@ does not give a turn a way out: a chat turn with no base directory of its own wo
 scratch one, and the instructions say that a read which is missing is named, not hunted for on
 disk. A receipt on every turn (`execution.connectors`, `execution.explored`) says which
 connectors answered and whether anything outside the turn's directory was touched.
+
+## Write-only message connectors: Discord and Telegram
+
+Two connectors send a message and read nothing. Neither has an `@` form or a
+routing vocabulary: a message speaks to a room, so every door **proposes first**
+and sends only on a press.
+
+- **Discord** — one webhook per channel. Each destination has its own `0600`
+  webhook credential in `connector-tokens.json` on this machine; the page shows
+  only its last four characters. Adding or replacing a URL refuses a host outside
+  `discord(app).com/api/webhooks/` before any request. Testing is a GET of the
+  webhook and posts nothing; a deleted webhook renders `gone · 404 · deleted`
+  with Replace and no Remove. A part is at most 2000 characters: 2140 is refused
+  as `over · 2140 / 2000`, never cut.
+- **Telegram** — one bot token, verified with `getMe` before it is saved (`0600`,
+  last-four hint), plus chats added through `getChat`. A chat that never started
+  the bot renders `cannot reach · 403 · blocked` and cannot be selected. A text
+  over 4096 characters is split into ordered parts of at most 4096 (a
+  9000-character message becomes three parts); at most five parts are sent and a
+  failed part stops the chain before the next.
+
+Every send uses one verb and writes a receipt in `<ws>/outbox.json` naming the
+destination, with each part's own id so Retry never re-sends a part that has one.
+The three doors are the **connector page** (destinations + Send), an automation's
+**Output → Send a message** (drafts wait in the Outbox; *Send automatically*
+defaults off and the Outbox header states the mode), and a **chat proposal card**.
+The workspace's own catalogue files are listed in every turn's brief so a question
+about e.g. the Katalog Produk can open the real file on the shelf.
 
 ## One page per connector
 

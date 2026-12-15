@@ -566,18 +566,25 @@ watch(
    what each run's page carries (draft · over · unreadable) and the Outbox entries.
    The page never reads a post block and never publishes on its own — Publish and
    Retry are the Outbox panel's buttons. */
-const postMode = computed(() => record.value?.output === 'post')
+const postMode = computed(() => record.value?.output === 'post' || record.value?.output === 'message')
+const messageMode = computed(() => record.value?.output === 'message')
 const outboxRead = ref({ drafts: [], runs: {}, error: '' })
 const outboxPanel = ref(null)
 const postCellOf = (run) => (postMode.value ? postCell(outboxRead.value.runs?.[run.id]) : { kind: '' })
 const postFact = computed(() => {
+  if (messageMode.value) {
+    const message = record.value?.message
+    if (!message?.destination) return 'no destination picked'
+    const name = message.connector === 'telegram' ? 'Telegram' : 'Discord'
+    return `${name} · ${message.destination} · ${message.mode === 'auto' ? 'sends automatically' : 'review first'}`
+  }
   const post = record.value?.post
   if (!post?.account) return 'no account picked'
   return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
 })
 
 async function loadPosts() {
-  if (!record.value || !(postMode.value || record.value.post)) {
+  if (!record.value || !(postMode.value || record.value.post || record.value.message)) {
     outboxRead.value = { drafts: [], runs: {}, error: '' }
     return
   }
@@ -984,7 +991,7 @@ onMounted(() => {
                           v-if="postCellOf(run).retry"
                           class="run-art"
                           type="button"
-                          title="Retry the post — a container Threads already holds is published, never created twice"
+                          :title="messageMode ? 'Retry the message — a part with an id is never sent again' : 'Retry the post — a container Threads already holds is published, never created twice'"
                           @click.stop="retryPost(run)"
                         >
                           <span>Retry</span>
@@ -1222,14 +1229,18 @@ onMounted(() => {
                     </dd>
                   </div>
                   <div v-if="postMode" class="prop">
-                    <dt>Post</dt>
+                    <dt>{{ messageMode ? 'Message' : 'Post' }}</dt>
                     <dd>
                       <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
                         {{ postFact }}
                         <span class="prop-sub">{{
-                          record.post?.mode === 'auto'
-                            ? `no review · never a repeat from 7 days · at most ${AUTO_POST_CAP} a day`
-                            : 'drafts wait in the Outbox · Publish is a button'
+                          messageMode
+                            ? (record.message?.mode === 'auto'
+                                ? 'no review · a failed part stops the chain · the destination must still answer'
+                                : 'drafts wait in the Outbox · Send is a button')
+                            : record.post?.mode === 'auto'
+                              ? `no review · never a repeat from 7 days · at most ${AUTO_POST_CAP} a day`
+                              : 'drafts wait in the Outbox · Publish is a button'
                         }}</span>
                       </button>
                     </dd>

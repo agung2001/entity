@@ -43,12 +43,13 @@ module.exports = {
 
   /* Sales, without `@lynk:` — the dashboard's own read, bounded. */
   routing: {
-    words: ['lynk', 'sales', 'sold', 'penjualan', 'terjual', 'order', 'pesanan', 'revenue', 'omzet'],
+    words: ['lynk', 'sales', 'sold', 'penjualan', 'terjual', 'order', 'pesanan', 'revenue', 'omzet', 'product', 'products', 'produk', 'katalog', 'catalog', 'catalogue'],
     why: 'the sentence asks about sales or orders',
     samples: [
       "what sold this week",
       "omzet bulan ini",
       "which product sold best",
+      "write an article about one of our products",
     ],
   },
 

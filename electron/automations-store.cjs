@@ -33,7 +33,7 @@ const FILE = 'automations.json'
    every list read and into every log line that prints one. */
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
-const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'kpi']
+const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'message', 'kpi']
 /*
  * Who a record is for (ENTITY-108). `personal` is every record written before the
  * field existed, and it stays exactly where it always was: a row in
@@ -384,6 +384,28 @@ function postOf(raw) {
   return { account, mode: POST_MODES.includes(String(raw.mode)) ? String(raw.mode) : 'review' }
 }
 
+/*
+ * Send a message: which Discord channel or Telegram chat a run's message goes to,
+ * and whether a person presses Send first. `review` is the default and the only
+ * answer a record without the field has; `auto` is an explicit opt-in on the
+ * record ("Send automatically"). The destination's credential stays on the
+ * connector's page; this is a name and a connector, never a secret.
+ */
+function messageOf(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const connector = String(raw.connector || '').trim().toLowerCase()
+  const destination = text(raw.destination, 120)
+  if (!['discord', 'telegram'].includes(connector) || !destination) return null
+  return {
+    connector,
+    destination,
+    mode: ['review', 'auto'].includes(String(raw.mode)) ? String(raw.mode) : 'review',
+  }
+}
+
+const MESSAGE_DESTINATION_FIX =
+  'Send a message needs a destination — add one on the Discord or Telegram connector page, then pick it here.'
+
 const scopeOf = (value) => (SCOPES.includes(String(value)) ? String(value) : 'personal')
 
 /**
@@ -494,6 +516,8 @@ function recordOf(raw) {
     dispatch: dispatchOf(raw.dispatch),
     /* `null` unless the Output is (or was) Post to Threads; a file without it loads unchanged */
     post: postOf(raw.post),
+    /* `null` unless the Output is (or was) Send a message */
+    message: messageOf(raw.message),
     /* who it is for; a row written before the field existed is personal (ENTITY-108) */
     scope: scopeOf(raw.scope),
     owner: ownerOf(raw.owner),
@@ -931,6 +955,8 @@ function create({ workspace, automation, probes, actor = null } = {}) {
   const output = OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
   const post = postOf(automation?.post)
   if (output === 'post' && !post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  const message = messageOf(automation?.message)
+  if (output === 'message' && !message) throw refusal(MESSAGE_DESTINATION_FIX, 'invalid')
   const scope = scopeOf(automation?.scope)
   const by = ownerOf(actor) || ownerOf({ name: automation?.createdBy })
   const kpis = stampKpis(kpisOf(automation?.kpis, { strict: true }), [], by)
@@ -953,6 +979,7 @@ function create({ workspace, automation, probes, actor = null } = {}) {
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     dispatch: null,
     post,
+    message,
     scope,
     /* the account the main process saw make it — what a shared record's edit and
        token rights compare against, never a name the window sent */
@@ -1020,6 +1047,11 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     record.post = postOf(patch.post)
   }
   if (record.output === 'post' && !record.post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  if (patch?.message !== undefined) {
+    if (patch.message !== null && !messageOf(patch.message)) throw refusal(MESSAGE_DESTINATION_FIX, 'invalid')
+    record.message = messageOf(patch.message)
+  }
+  if (record.output === 'message' && !record.message) throw refusal(MESSAGE_DESTINATION_FIX, 'invalid')
   if (patch?.kpis !== undefined) {
     record.kpis = stampKpis(kpisOf(patch.kpis, { strict: true }), record.kpis || [], by)
   }
@@ -1347,6 +1379,8 @@ module.exports = {
   dispatchGaps,
   POST_MODES,
   postOf,
+  messageOf,
+  MESSAGE_DESTINATION_FIX,
   defaultPick,
   WEBHOOK_EVENTS,
   read,

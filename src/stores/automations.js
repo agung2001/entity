@@ -334,6 +334,9 @@ export const loadDispatches = (id, { refresh = false } = {}, workspace = hub.wor
 /** The connected Threads accounts, each with whether it can publish and why not. */
 export const loadPostAccounts = (workspace = hub.workspace) => call('automations.postAccounts', { workspace })
 
+/** Every Discord/Telegram destination in this workspace, plus which connector needs a credential first. */
+export const loadMessageDestinations = (workspace = hub.workspace) => call('message.destinations', { workspace })
+
 /** The Outbox and what each run's page carries: `{ drafts, runs: { [runId]: { state, draft, … } }, cap }`. */
 export const loadOutbox = (id, runIds, workspace = hub.workspace) =>
   call('automations.outbox', { workspace, automation: id, runIds })

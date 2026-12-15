@@ -44,6 +44,8 @@ const workspaces = require('./workspace-store.cjs')
 const automations = require('./automations-store.cjs')
 const artifactsStore = require('./artifact-store.cjs')
 const { postOfRun, checkParts } = require('./automation-post.cjs')
+const { messageOfRun } = require('./automation-message.cjs')
+const defaultMessage = require('./message-core.cjs')
 
 const FILE = 'outbox.json'
 /* automatic posts per account in 24 hours; past it, the draft waits for a person */
@@ -122,6 +124,8 @@ function createOutbox({
   /* the one write, injected so the unit pack never reaches a network */
   publisher = require('./connectors/threads/publish.cjs'),
   accounts = postAccounts,
+  /* the message connectors' one send verb, injectable for the same reason */
+  message = defaultMessage,
   emit = () => {},
   log = () => {},
   now = () => Date.now(),
@@ -230,6 +234,37 @@ function createOutbox({
     })
   }
 
+  /** A Send a message run's draft, written once — the same entry whichever reader finds it first. */
+  function ensureMessageDraft(workspace, record, run, found) {
+    const id = `${record.id}:${run.runId || run.id}`
+    const existing = entryOf(workspace, id)
+    if (existing) return existing
+    const dest = message.findDestination(workspace, record.message.connector, record.message.destination)
+    return saveEntry(workspace, {
+      id,
+      kind: 'message',
+      connector: record.message.connector,
+      destination: record.message.destination,
+      destinationName: dest?.name || record.message.destination,
+      automation: record.id,
+      runId: run.runId || run.id,
+      runStartedAt: String(run.startedAt || ''),
+      account: '',
+      artifact: found.artifact || '',
+      createdAt: iso(),
+      updatedAt: '',
+      state: 'waiting',
+      parts: found.parts.map((text) => ({ text, id: '', url: '', containerId: '', postedAt: '', error: '' })),
+      edited: false,
+      refused: null,
+      auto: null,
+      error: '',
+      by: '',
+      publishedAt: '',
+      discardedAt: '',
+    })
+  }
+
   /** A `publishing` entry no process is publishing died with a process: say so. */
   function settleInterrupted(workspace, entry) {
     if (entry.state !== 'publishing' || inFlight.has(entry.id)) return false
@@ -291,6 +326,38 @@ function createOutbox({
       entry.state = 'publishing'
       entry.error = ''
       saveEntry(workspace, entry)
+      if (entry.kind === 'message') {
+        for (const [index, part] of entry.parts.entries()) {
+          if (part.id) continue
+          try {
+            const sent = await message.deliverPart({
+              workspace,
+              connector: entry.connector,
+              destination: entry.destination,
+              text: part.text,
+            })
+            part.id = String(sent?.id || '')
+            part.url = String(sent?.url || '')
+            part.postedAt = iso()
+            part.error = ''
+            saveEntry(workspace, entry)
+          } catch (problem) {
+            const said = String(problem?.message || problem).slice(0, 300)
+            part.error = said
+            entry.state = 'failed'
+            entry.error = entry.parts.length > 1 ? `part ${index + 1}: ${said}` : said
+            entry.by = by
+            saveEntry(workspace, entry)
+            return entry
+          }
+        }
+        entry.state = 'published'
+        entry.publishedAt = iso()
+        entry.by = by
+        entry.error = ''
+        saveEntry(workspace, entry)
+        return entry
+      }
       for (const [index, part] of entry.parts.entries()) {
         if (part.id) continue
         const replyTo = index ? entry.parts[index - 1].id : ''
@@ -339,6 +406,7 @@ function createOutbox({
     const record = recordOf(workspace, automation)
     const ids = [...new Set((Array.isArray(runIds) ? runIds : []).map(String))].slice(0, MAX_RUNS)
     const posting = record.output === 'post' && Boolean(record.post)
+    const messaging = record.output === 'message' && Boolean(record.message)
     const shelf = ids.length ? artifactsStore.list({ workspace }).items : []
     const runs = {}
     for (const id of ids) {
@@ -353,12 +421,16 @@ function createOutbox({
         continue
       }
       const key = `${record.id}:${run.runId}`
-      const found = await postOfRun({ workspace, run, shelf })
+      const found = messaging
+        ? await messageOfRun({ workspace, run, shelf, connector: record.message.connector })
+        : await postOfRun({ workspace, run, shelf })
       let entry = entryOf(workspace, key)
-      if (!entry && posting && found.state === 'draft') {
-        entry = await withLock(key, async () => ensureDraft(workspace, record, run, found))
+      if (!entry && found.state === 'draft' && (posting || messaging)) {
+        entry = await withLock(key, async () =>
+          messaging ? ensureMessageDraft(workspace, record, run, found) : ensureDraft(workspace, record, run, found),
+        )
       }
-      runs[id] = { ...found, draft: entry ? entry.id : null }
+      runs[id] = { ...found, ...(messaging ? { kind: 'message' } : {}), draft: entry ? entry.id : null }
     }
     const newest = newestStart(workspace, record.id)
     const drafts = readFile(workspace).drafts.filter((row) => row.automation === record.id)
@@ -393,7 +465,10 @@ function createOutbox({
       if (entry.parts.some((part) => part.id || part.containerId)) {
         throw refusal('Part of this draft already reached Threads — edit it there, or Retry what is left.', 'invalid')
       }
-      const parts = checkParts(texts)
+      const parts =
+        entry.kind === 'message' || record.output === 'message'
+          ? message.checkParts(record.message.connector, texts)
+          : checkParts(texts)
       entry.parts = parts.map((text) => ({ text, id: '', url: '', containerId: '', postedAt: '', error: '' }))
       entry.edited = true
       entry.refused = null
@@ -420,11 +495,14 @@ function createOutbox({
       if (entry.state === 'published') throw refusal('That draft is already posted.', 'invalid')
       if (entry.state === 'discarded') throw refusal('That draft was discarded.', 'invalid')
       if (entry.state === 'publishing') throw refusal('That draft is being posted right now.', 'invalid')
-      const problem = accountProblem(workspace, entry.account)
-      if (problem) throw refusal(`${problem}.`, 'account')
+      const isMessage = entry.kind === 'message'
+      const problem = isMessage
+        ? message.destinationProblem(workspace, entry.connector, entry.destination)
+        : accountProblem(workspace, entry.account)
+      if (problem) throw refusal(`${problem}.`, isMessage ? 'destination' : 'account')
       const warnings = []
       if (staleOf(entry, newestStart(workspace, record.id))) warnings.push('this draft is stale — the automation has run again since')
-      const duplicate = duplicateOf(workspace, entry)
+      const duplicate = isMessage ? null : duplicateOf(workspace, entry)
       if (duplicate) {
         warnings.push(`part ${duplicate.part} repeats a post this automation published ${String(duplicate.at).slice(0, 10)}`)
       }
@@ -460,6 +538,38 @@ function createOutbox({
   /* ── the automatic path ─────────────────────────────────────────── */
 
   /**
+   * One run of a *Send a message* automation: read its block, put a valid draft in
+   * the Outbox and, only when the record says `mode: 'auto'` ("Send automatically"),
+   * deliver it through the same publishEntry. Review is the default.
+   */
+  async function autoMessageRun(workspace, record, run) {
+    const found = await messageOfRun({ workspace, run, connector: record.message.connector })
+    if (found.state !== 'draft') return null
+    const id = `${record.id}:${run.runId}`
+    const entry = await withLock(id, async () => {
+      const draft = ensureMessageDraft(workspace, record, run, found)
+      if (record.message.mode !== 'auto' || draft.state !== 'waiting' || draft.auto) return draft
+      const refuse = (reason, why) => {
+        draft.auto = { at: iso(), state: 'refused', reason, why }
+        draft.refused = { reason, why }
+        return saveEntry(workspace, draft)
+      }
+      if (run.status !== 'ok') return refuse('run', 'the run did not finish ok, so its message waits for a person')
+      const problem = message.destinationProblem(workspace, draft.connector, draft.destination)
+      if (problem) return refuse('destination', problem)
+      draft.auto = { at: iso(), state: 'sending', reason: '', why: '' }
+      saveEntry(workspace, draft)
+      const runSend = publishEntry
+      await runSend(workspace, draft, 'auto')
+      draft.auto = { ...draft.auto, state: draft.state === 'published' ? 'sent' : 'failed' }
+      return saveEntry(workspace, draft)
+    })
+    changed(workspace, { id: record.id, runId: run.runId })
+    log(`automation ${workspace}/${record.id}: message ${entry.auto?.state || entry.state}${entry.refused ? ` · ${entry.refused.reason}` : ''}`)
+    return entry
+  }
+
+  /**
    * After a run of a *Post to Threads* automation settles: its draft goes to the
    * Outbox, and — **only when the record says `mode: 'auto'`** — it is published
    * through the same `publishEntry`, unless a guard sends it back to wait with its
@@ -480,6 +590,7 @@ function createOutbox({
     } catch {
       return null
     }
+    if (record.output === 'message' && record.message) return autoMessageRun(workspace, record, run)
     if (record.output !== 'post' || !record.post) return null
     /* an unreadable or over-long block never reaches the Outbox; the row says why */
     const found = await postOfRun({ workspace, run })

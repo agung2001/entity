@@ -25,6 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import webhook from '../electron/message-webhook.cjs'
 
 /* Discord's own limits. Exceeding one is a 400 and the whole broadcast is lost,
    so the payload is trimmed here instead of hoping the notes stay short. */
@@ -40,7 +41,6 @@ const LIMIT = {
 const COLOR = 0xf8b956 // tokens.css `--accent`, so the card matches the app
 
 const USER_AGENT = 'entity-release-broadcast'
-const MAX_ATTEMPTS = 4
 
 /** Cut `text` to `max` characters, preferring a line break over a mid-word cut. */
 export function truncate(text, max) {
@@ -57,32 +57,7 @@ export function bareVersion(tag) {
   return String(tag ?? '').trim().replace(/^v/i, '')
 }
 
-/** Strip the webhook's query string before it can reach a log line. */
-function safeUrl(url) {
-  try {
-    const parsed = new URL(url)
-    return `${parsed.origin}${parsed.pathname}`
-  } catch {
-    return '(unparseable webhook URL)'
-  }
-}
-
-export function assertWebhook(url) {
-  let parsed
-  try {
-    parsed = new URL(String(url))
-  } catch {
-    throw new Error('DISCORD_WEBHOOK_URL is not a URL')
-  }
-  if (parsed.protocol !== 'https:') throw new Error('DISCORD_WEBHOOK_URL must be https')
-  if (!/(^|\.)discord(app)?\.com$/.test(parsed.hostname)) {
-    throw new Error(`DISCORD_WEBHOOK_URL is not a discord.com host (${parsed.hostname})`)
-  }
-  if (!parsed.pathname.startsWith('/api/webhooks/')) {
-    throw new Error('DISCORD_WEBHOOK_URL is not a webhook path')
-  }
-  return parsed.toString()
-}
+export const assertWebhook = webhook.assertWebhook
 
 /**
  * The embed for one release. Pure, so `tests/unit/discord-broadcast.test.cjs`
@@ -167,40 +142,15 @@ export async function fetchReleaseBody({ tag, repo, token, serverUrl = 'https://
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-
 /**
- * One webhook POST, with the retries Discord actually asks for: 429 carries a
- * `retry_after` in seconds, 5xx is worth another try, everything else 4xx is our
- * own mistake and retrying only wastes the rate limit.
+ * One webhook POST, reusing the app's single Discord sender so the release
+ * broadcast and the Discord connector cannot disagree about retries or hosts.
  */
-async function send(webhookUrl, payload) {
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
-      body: JSON.stringify(payload),
-    })
-
-    if (response.ok) {
-      console.log(`broadcast sent to ${safeUrl(webhookUrl)}`)
-      return
-    }
-
-    const text = await response.text().catch(() => '')
-    const retryable = response.status === 429 || response.status >= 500
-    if (!retryable || attempt === MAX_ATTEMPTS) {
-      throw new Error(`Discord refused the payload: ${response.status} ${response.statusText} ${text}`.trim())
-    }
-
-    let waitMs = attempt * 2000
-    if (response.status === 429) {
-      const retryAfter = Number(response.headers.get('retry-after')) || Number((JSON.parse(text || '{}').retry_after ?? 0))
-      if (retryAfter > 0) waitMs = Math.ceil(retryAfter * 1000)
-    }
-    console.warn(`attempt ${attempt} failed (${response.status}); retrying in ${waitMs}ms`)
-    await sleep(waitMs)
-  }
+export async function send(webhookUrl, payload) {
+  return webhook.send(webhookUrl, payload, {
+    userAgent: USER_AGENT,
+    log: (line) => console.log(`broadcast ${line}`),
+  })
 }
 
 function arg(name) {

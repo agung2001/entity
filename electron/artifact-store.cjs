@@ -1035,6 +1035,21 @@ function rootPath({ workspace } = {}) {
 function brief(workspace) {
   const record = workspaces.open(workspace)
   const dir = ensurePersonal(record)
+  /* The workspace's own documents are on the shelf, not in a hidden place: list
+     them here so a question about "the Katalog Produk" or "our price list" can
+     open the real file instead of answering that it has no access. Read-only
+     awareness; writing rules stay below. */
+  let files = []
+  try {
+    files = list({ workspace: record.id }).items.slice(0, 60)
+  } catch {
+    files = []
+  }
+  const index = files.length
+    ? `Workspace files you can read (${files.length <= 60 ? files.length : '60+'} on the shelves): ${files
+        .map((item) => `${item.id} → ${absolute(record, item.id)}`)
+        .join(', ')}.`
+    : ''
   return [
     `Your personal artifacts live in ${dir}.`,
     'When you create a document, image, or screenshot for the user, save it inside that directory — not in /tmp, the workspace root, or a chat message.',
@@ -1043,9 +1058,11 @@ function brief(workspace) {
        this brief is one half of. Name the difference rather than assuming a
        harness reads "personal" as a path it must construct. */
     `The directory beside it, ${path.join(record.path, DIRNAME)}, is the workspace's SHARED shelf: never write there. A file only belongs there when the person shares it themselves.`,
+    'Before saying you cannot access something the workspace keeps — a product catalogue, a price list, a brief — read the matching file listed here.',
+    index,
     'Files in your directory stay on this machine and are not synced until the person shares them.',
     'Use a filename without spaces (dashes are fine), and in your reply refer to it as artifact://<relative-path> so the chat can show it inline.',
-  ].join(' ')
+  ].filter(Boolean).join(' ')
 }
 
 module.exports = {

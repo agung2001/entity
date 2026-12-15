@@ -94,6 +94,28 @@ function save_(name, value) {
   return statusOf(name)
 }
 
+/**
+ * Write one named secret after its caller already verified it upstream. Discord's
+ * destinations each hold their own webhook URL, so the vault is keyed per
+ * destination (`discord:<id>`) as well as per connector (`telegram`). The same
+ * 0600 file and the same last-four hint contract apply.
+ */
+function setSecret(name, value) {
+  const key = text(name, 80)
+  if (!key) throw new Error('Which credential should be stored?')
+  return save_(key, String(value ?? '').trim())
+}
+
+/** Read one named secret for the main process only. */
+function secretFor(name) {
+  return text(read().tokens[text(name, 80)]?.token, 2000) || ''
+}
+
+/** Remove one named secret from the vault. */
+function forgetSecret(name) {
+  return forget(name)
+}
+
 /** The token itself, for a resolver. Main-process only: no call-table entry returns it. */
 function tokenFor(connector) {
   return text(read().tokens[text(connector, 60)]?.token) || ''
@@ -142,4 +164,17 @@ function forget(connector) {
   return statusOf(name)
 }
 
-module.exports = { CONFIG, FILE, SCHEMA, read, statusOf, test, save, tokenFor, forget }
+module.exports = {
+  CONFIG,
+  FILE,
+  SCHEMA,
+  read,
+  statusOf,
+  test,
+  save,
+  tokenFor,
+  forget,
+  setSecret,
+  secretFor,
+  forgetSecret,
+}

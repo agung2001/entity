@@ -283,6 +283,14 @@ a.ct-who:hover .ct-name {
   --mk-ground: #0a0a0a;
   --mk-ink: #fff;
 }
+.ct-mk[data-mk='discord'] {
+  --mk-ground: #5865f2;
+  --mk-ink: #fff;
+}
+.ct-mk[data-mk='telegram'] {
+  --mk-ground: #229ed9;
+  --mk-ink: #fff;
+}
 .ct-mk[data-mk='reddit'] {
   --mk-ground: #ff4500;
   --mk-ink: #fff;

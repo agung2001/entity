@@ -48,6 +48,8 @@ const FOLDERS = [
   'youtube-studio',
   'x',
   'threads',
+  'discord',
+  'telegram',
   'clockify',
   'habitify',
   'fitbit',

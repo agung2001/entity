@@ -6075,3 +6075,104 @@ tr:hover .threads-reply,
   font-size: var(--fs-micro);
   color: var(--muted);
 }
+
+
+/* ── Discord / Telegram destination card ───────────────────────────────── */
+.msg-dests {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.msg-dest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.msg-dest-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.msg-word {
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+}
+.msg-dest[data-status='gone'] .msg-word,
+.msg-dest[data-status='cannot reach'] .msg-word {
+  color: var(--danger, #c0392b);
+}
+.msg-hint {
+  font-size: var(--fs-meta);
+  color: var(--ink-3);
+}
+.msg-dest-acts,
+.msg-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.msg-inline .input {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.msg-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.msg-form h3 {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}
+.msg-pick {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+}
+.msg-pick select {
+  font: inherit;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+.msg-meta {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+}
+.msg-over {
+  color: var(--danger, #c0392b);
+  font-weight: 600;
+}
+.msg-receipt {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+}
+.msg-receipt ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--fs-label);
+  color: var(--ink-2);
+}

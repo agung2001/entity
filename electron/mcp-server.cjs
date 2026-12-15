@@ -27,6 +27,7 @@ const chats = require('./chat-store.cjs')
 const artifacts = require('./artifact-store.cjs')
 const teamStore = require('./team-store.cjs')
 const threadsProposals = require('./threads-proposals.cjs')
+const messageProposals = require('./message-proposals.cjs')
 
 const CONFIG_FILE = path.join(workspaces.ROOT, 'mcp-server.json')
 const DEFAULT_PORT = 4781
@@ -283,6 +284,32 @@ const TOOL_DEFS = [
     title: 'Read your pending Threads drafts',
     description:
       'The drafts you proposed on this thread that the person has not sent or dismissed yet, with their ids.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'message_propose',
+    title: 'Propose a Discord or Telegram message',
+    description:
+      'Offer a message for one configured Discord channel or Telegram chat as a card the person can send. This sends nothing: the message goes out only when they press Send on the card. Use it when asked to send to Discord or Telegram — never claim it is sent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        connector: { type: 'string', enum: ['discord', 'telegram'], description: 'Which message connector.' },
+        destination: { type: 'string', description: 'The destination id or name configured on that connector page.' },
+        text: { type: 'string', description: 'The message text, as it should appear.' },
+        source: { type: 'string', description: 'Where these words came from, e.g. "drafted from the release notes".' },
+      },
+      required: ['connector', 'destination', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'message_proposals',
+    title: 'Read your pending message drafts',
+    description:
+      'The Discord and Telegram messages you proposed on this thread that the person has not sent or dismissed yet, with their ids and destinations.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -792,6 +819,41 @@ async function callTool(name, args = {}, ctx = {}) {
         proposals: threadsProposals.listFor(threadId).map((held) => ({
           id: held.id,
           characters: [...held.text].length,
+          text: held.text,
+          source: held.source,
+        })),
+      }
+    }
+
+    case 'message_propose': {
+      const threadId = String(ctx?.team || '')
+      if (!threadId) {
+        throw new Error('A message proposal is made inside a conversation, and this request names none.')
+      }
+      const proposal = messageProposals.propose({
+        threadId,
+        workspace: String(ctx?.ws || ''),
+        connector: args.connector,
+        destination: args.destination,
+        text: args.text,
+        source: args.source,
+      })
+      return {
+        ok: true,
+        proposal: { id: proposal.id, connector: proposal.connector, destination: proposal.destinationName },
+        note: 'Proposed. It appears as a card the person can send; nothing has been sent to Discord or Telegram.',
+      }
+    }
+
+    case 'message_proposals': {
+      const threadId = String(ctx?.team || '')
+      if (!threadId) return { proposals: [] }
+      return {
+        proposals: messageProposals.listFor(threadId).map((held) => ({
+          id: held.id,
+          connector: held.connector,
+          destination: held.destination,
+          destinationName: held.destinationName,
           text: held.text,
           source: held.source,
         })),

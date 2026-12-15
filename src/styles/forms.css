@@ -915,3 +915,20 @@
 .thread-body {
   overflow: visible;
 }
+
+/* A single checkbox line in an automation dialog (Send automatically). */
+.check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.check-line input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+.check-line b {
+  color: var(--ink);
+}

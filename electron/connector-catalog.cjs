@@ -197,6 +197,14 @@ const CATALOG = {
      Its workspace id, IANA timezone and member map are **workspace** state, kept on
      the row's `fields` in `connectors.json`: none of them is a secret, and a report
      computed in the wrong zone is the bug the week math exists to avoid. */
+  /* ── two write-only message connectors ─────────────────────────────────
+     Discord keeps one webhook per channel (each its own 0600 credential);
+     Telegram keeps one bot token and a destination list of chats. Neither
+     offers an `@` form or routing vocabulary: a message speaks to a room, so
+     it is proposed and then sent by a press. */
+  discord: CONNECTORS.discord,
+  telegram: CONNECTORS.telegram,
+
   clockify: CONNECTORS.clockify,
 
   /* ── the second paste-once key, for a different reason ───────────────────

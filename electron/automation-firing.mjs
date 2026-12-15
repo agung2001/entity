@@ -526,6 +526,21 @@ export const POST_RULE = [
   `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the post itself, at most 500 characters counted as a reader counts them (an emoji is one), line breaks kept; a chain is several entries, each posted as a reply to the one before, at most ${POST_PARTS_MAX}. Write \`<\\/script>\` for a literal closing tag inside a text.`,
 ].join('\n')
 
+/* How many parts one message may chain — the same ceiling the reader holds. */
+export const MESSAGE_PARTS_MAX = 5
+
+/**
+ * What an automation whose Output is *Send a message* is told on top of the
+ * artifact rule. The run writes the words; Entity sends them only after a person
+ * presses Send in the Outbox, or on its own only when the record says *Send
+ * automatically*. Never a mention, never a tool.
+ */
+export const MESSAGE_RULE = [
+  'This run writes a message for Discord or Telegram. Do **not** send it yourself — Entity sends it from the Outbox. Write a short HTML page as described above that says why this message, and put **one** block inside its HTML, exactly like this:',
+  '<script type="application/json" id="entity-message">{"schema":1,"parts":[{"text":"…"}]}</script>',
+  `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is one message part as it should appear, line breaks kept; a chain is at most ${MESSAGE_PARTS_MAX} entries, each a separate message in order. Respect the destination's own limit — Discord 2000 characters per part, Telegram 4096 (a longer Telegram text is split into ordered parts); never cut a part to fit, write a shorter one. Write \`<\\/script>\` for a literal closing tag inside a text.`,
+].join('\n')
+
 /**
  * A shared automation's folder on the shared shelf (ENTITY-108):
  * `automations/<slug>` under `<ws>/artifacts/`. The slug is the record's name,
@@ -592,6 +607,7 @@ export const noteFor = (record) => {
   if (record?.output === 'artifact') return artifact
   if (record?.output === 'items') return `${artifact}\n\n${ITEMS_RULE}`
   if (record?.output === 'post') return `${artifact}\n\n${POST_RULE}`
+  if (record?.output === 'message') return `${artifact}\n\n${MESSAGE_RULE}`
   if (record?.output === 'kpi') return `${artifact}\n\n${metricsRule(record?.kpis)}`
   return ''
 }

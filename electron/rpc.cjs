@@ -40,6 +40,8 @@ const goalDraft = require('./goal-draft.cjs')
 const accountStore = require('./oauth-accounts.cjs')
 const oauthSecrets = require('./oauth-secrets.cjs')
 const connectorTokens = require('./connector-tokens.cjs')
+const messageCore = require('./message-core.cjs')
+const messageProposals = require('./message-proposals.cjs')
 const connectorRegistry = require('./connectors/registry.cjs')
 const turnTimeout = require('./turn-timeout-store.cjs')
 const machineScan = require('./machine-scan.cjs')
@@ -374,6 +376,48 @@ function createRpc({
     'chat.threadsDismiss': ({ id, proposal } = {}) => ({
       dismissed: require('./threads-proposals.cjs').drop(String(id || ''), String(proposal || '')),
     }),
+    /* The message proposal door: Discord and Telegram drafts are staged here and
+       sent only by the card's own call, never by a read. */
+    'chat.messageStage': ({ id, connector, destination, text, source, workspace } = {}) =>
+      messageProposals.propose({
+        threadId: String(id || ''),
+        workspace: String(workspace || ''),
+        connector,
+        destination,
+        text,
+        source,
+      }),
+    'chat.messageProposals': ({ id } = {}) => messageProposals.listFor(String(id || '')),
+    'chat.messageDismiss': ({ id, proposal } = {}) => ({
+      dismissed: messageProposals.drop(String(id || ''), String(proposal || '')),
+    }),
+    /* One send verb for both write-only message connectors, with a destination
+       list and a receipt. Every door calls these; none of them mentions a connector
+       module path. */
+    'message.destinations': (args = {}) => messageCore.destinations(args),
+    'message.receipts': (args = {}) => ({ receipts: messageCore.receipts(args) }),
+    'message.addDestination': (args = {}) => messageCore.addDestination(args),
+    'message.replaceDestination': (args = {}) => messageCore.replaceDestination(args),
+    'message.removeDestination': (args = {}) => messageCore.removeDestination(args),
+    'message.testDestination': (args = {}) => messageCore.testDestination(args),
+    'message.saveTelegramToken': (args = {}) => messageCore.saveTelegramToken(args),
+    'message.send': (args = {}) => messageCore.send(args),
+    'message.retry': (args = {}) => messageCore.retryReceipt(args),
+    'message.sendProposal': async ({ threadId, proposal } = {}) => {
+      const pending = messageProposals.take(String(threadId || ''), String(proposal || ''))
+      if (!pending) {
+        throw new Error('That message draft is no longer waiting — propose it again.')
+      }
+      const answer = await messageCore.send({
+        workspace: pending.workspace,
+        connector: pending.connector,
+        destination: pending.destination,
+        text: pending.text,
+        by: 'person',
+      })
+      if (answer?.ok) messageProposals.drop(String(threadId || ''), String(proposal || ''))
+      return answer
+    },
     /* Every connector's own calls, from the registry: one entry per call name, so
        this table never learns a connector's module path and a connector cannot be
        registered in one place and forgotten in another. The functions require their

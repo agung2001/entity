@@ -24,6 +24,7 @@ import { ask } from '@/connectors/ask/useAsk'
 import LynkReportCard from '@/connectors/lynk/ReportCard.vue'
 import TailscalePanel from '@/connectors/tailscale/TailscalePanel.vue'
 import BinaryPathCard from '@/connectors/parts/BinaryPathCard.vue'
+import MessagingCard from '@/components/MessagingCard.vue'
 import {
   answerGate,
   dashboardHint as hintFor,
@@ -161,6 +162,10 @@ const binaryRow = computed(() => {
    the page that was supposed to hold it. A missing binding is not a compile error in
    a template; it is an invisible feature. */
 const isLynk = computed(() => id.value === 'lynk')
+/* Discord and Telegram are write-only message connectors; their destination card
+   owns both the credential and the send door, so the generic token card stands
+   down for them. */
+const isMessaging = computed(() => id.value === 'discord' || id.value === 'telegram')
 /* The panel's own read, published upward. The hero states the same three facts the
    cards below it do, and a second `tailscale status --json` would let the two
    disagree. `null` means "still reading" — never a zero (`DESIGN.md` §3). */
@@ -275,6 +280,7 @@ const credentialWhere = computed(() => {
   if (entry.kind === 'mcp') return 'in mcp.json — the definition travels with the workspace, a token in it does not'
   if (entry.kind === 'cli') return "in the CLI's own store on this machine — Entity never holds it"
   if (entry.oauth) return 'on this machine, as a credential you grant per account; never in the workspace'
+  if (isMessaging.value) return entry.id === 'discord' ? 'on this machine, one 0600 webhook credential per destination; never in the workspace' : 'on this machine, one 0600 bot token, plus the chat list; never in the workspace'
   if (entry.credential === 'token') return 'on this machine, as one API key you paste once; never in the workspace'
   /* A `rest` row with neither: the service answers an address, so there is nothing
      to hold and nowhere to hold it. */
@@ -1133,6 +1139,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                 <template v-if="row.kind === 'mcp'">an MCP server — a definition in this workspace's <code class="mono">mcp.json</code></template>
                 <template v-else-if="row.kind === 'cli'">a command-line tool already on this machine</template>
                 <template v-else-if="row.oauth">a REST service you add one account at a time</template>
+                <template v-else-if="isMessaging">a write-only message connector reached with a destination credential on this machine</template>
                 <template v-else-if="row.credential === 'token'">a REST service reached with one API key you paste once</template>
                 <template v-else-if="isEndpoint">a REST service that answers an address — no credential at all</template>
                 <template v-else>a REST service</template>
@@ -1173,6 +1180,11 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                is the thing a person came to change; the grant is already done by the
                time they get here. -->
           <LynkReportCard v-if="isLynk && !notInstalled" :label="row.label" />
+
+          <!-- Discord and Telegram: destinations, their 0600 credentials and the
+               propose-then-Send door. Owned by the connector page, never a second
+               credential form. -->
+          <MessagingCard v-if="isMessaging && !notInstalled" :connector="id" :workspace="hub.workspace" />
 
           <!-- Where the CLI's binary is, for the machine whose install the automatic
                search cannot find. It sits above the sign-in card because the path is
@@ -1345,7 +1357,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </dl>
           </section>
 
-          <section v-else-if="!isTailscale && !isOAuth && (!notInstalled || isCli)" class="cxn-card">
+          <section v-else-if="!isTailscale && !isOAuth && !isMessaging && (!notInstalled || isCli)" class="cxn-card">
             <h2>{{ isEndpoint ? 'Endpoint' : isCli ? 'Sign-in' : isTokenKey ? 'API key' : 'Endpoint and token' }}</h2>
             <!-- A credentialless `rest` row: no token field, no sign-in, no verify
                  command — there is no credential, so every control the generic card

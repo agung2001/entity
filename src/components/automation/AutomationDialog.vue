@@ -40,8 +40,8 @@ import {
   timeZoneName,
   WEEKDAYS,
 } from '@/lib/schedule'
-import { automations, entityChoices, loadPostAccounts } from '@/stores/automations'
-import { autoSentence } from '@/lib/outbox'
+import { automations, entityChoices, loadMessageDestinations, loadPostAccounts } from '@/stores/automations'
+import { autoMessageSentence, autoSentence } from '@/lib/outbox'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
@@ -99,6 +99,13 @@ const form = reactive({
   /* Post to Threads (ENTITY-107): the account it posts as, and whether a person
      reviews each draft first. Review is the default; auto is a choice made here. */
   post: { account: seed?.post?.account || '', mode: seed?.post?.mode === 'auto' ? 'auto' : 'review' },
+  /* Send a message (Discord/Telegram): destination + review first by default.
+     "Send automatically" is an explicit opt-in, never the default. */
+  message: {
+    connector: seed?.message?.connector || 'discord',
+    destination: seed?.message?.destination || '',
+    mode: seed?.message?.mode === 'auto' ? 'auto' : 'review',
+  },
   /* Who it is for (ENTITY-108): just me, or the workspace. A new record starts
      personal, so nothing changes for anybody who never picks; a sample that is a
      team's job (the KPI check) starts as the workspace's. */
@@ -207,6 +214,50 @@ const postReady = computed(
     (editing.value && postAccounts.value === null && form.post.account === seed?.post?.account),
 )
 
+/* The Discord/Telegram destinations, read when the Output first becomes a
+   message. A destination that is gone/blocked is drawn with its reason and is not
+   selectable; no destination still lets Save reach the main process, whose refusal
+   names the fix. */
+const messageChoices = ref(null)
+const messageChoicesError = ref('')
+watch(
+  () => form.output,
+  async (output) => {
+    if (output !== 'message' || messageChoices.value) return
+    try {
+      messageChoices.value = await loadMessageDestinations(props.workspace)
+      messageChoicesError.value = ''
+    } catch (problem) {
+      messageChoices.value = { connectors: [], destinations: [] }
+      messageChoicesError.value = problem?.message || 'The message destinations could not be read.'
+    }
+    const list = messageChoices.value?.connectors || []
+    const current = list.find((entry) => entry.connector === form.message.connector) || list[0]
+    if (current) form.message.connector = current.connector
+    const usable = (messageChoices.value?.destinations || []).filter(
+      (row) => row.connector === form.message.connector && row.selectable,
+    )
+    if (!form.message.destination && usable.length === 1) form.message.destination = usable[0].id
+  },
+  { immediate: true },
+)
+const messageConnector = computed(() => {
+  const list = messageChoices.value?.connectors || []
+  return list.find((entry) => entry.connector === form.message.connector) || { connector: form.message.connector, label: form.message.connector === 'telegram' ? 'Telegram' : 'Discord', destinations: [] }
+})
+const messageDestinations = computed(() => messageConnector.value?.destinations || [])
+const pickedMessageDestination = computed(
+  () => messageDestinations.value.find((row) => row.id === form.message.destination) || null,
+)
+const messageReady = computed(() => {
+  if (form.output !== 'message') return true
+  /* Let Save reach the main process when nothing is picked: its refusal names the
+     exact fix ("add one on the Discord or Telegram connector page"). */
+  if (!form.message.destination) return true
+  if (!messageChoices.value) return editing.value && seed?.message?.destination === form.message.destination
+  return Boolean(pickedMessageDestination.value?.selectable)
+})
+
 const nameOk = computed(() => Boolean(name.value) && name.value.length <= NAME_MAX && !duplicate.value)
 const complete = computed(
   () =>
@@ -214,6 +265,7 @@ const complete = computed(
     Boolean(form.entity) &&
     Boolean(form.prompt.trim()) &&
     postReady.value &&
+    messageReady.value &&
     (form.kind === 'webhook' || canFire(scheduleTrigger.value)),
 )
 
@@ -338,6 +390,9 @@ const dirty = computed(() => {
       form.output !== seed.output ||
       form.post.account !== (seed.post?.account || '') ||
       form.post.mode !== (seed.post?.mode || 'review') ||
+      form.message.connector !== (seed.message?.connector || 'discord') ||
+      form.message.destination !== (seed.message?.destination || '') ||
+      form.message.mode !== (seed.message?.mode || 'review') ||
       form.scope !== (seed.scope === 'shared' ? 'shared' : 'personal') ||
       form.icon !== seed.icon ||
       form.model !== (seed.model || '') ||
@@ -388,6 +443,9 @@ async function submit() {
       scope: form.scope,
       /* kept when the Output moves away, so switching back restores the account */
       ...(form.post.account ? { post: { account: form.post.account, mode: form.post.mode } } : {}),
+      ...(form.output === 'message' || form.message.destination
+        ? { message: { connector: form.message.connector, destination: form.message.destination, mode: form.message.mode } }
+        : {}),
       catchUp: form.catchUp,
       catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
@@ -833,6 +891,22 @@ onMounted(() =>
               class="radio"
               type="button"
               role="radio"
+              :aria-checked="form.output === 'message' ? 'true' : 'false'"
+              @click="form.output = 'message'"
+            >
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Send a message</b>
+                <span>
+                  The run writes the message for a Discord channel or Telegram chat; Entity checks every part and
+                  sends it only from the Outbox — or on its own when you tick Send automatically.
+                </span>
+              </span>
+            </button>
+            <button
+              class="radio"
+              type="button"
+              role="radio"
               :aria-checked="form.output === 'kpi' ? 'true' : 'false'"
               @click="form.output = 'kpi'"
             >
@@ -912,6 +986,77 @@ onMounted(() =>
               <path d="M8 6.6v2.6M8 10.9v.1" />
             </svg>
             <p><b>No review.</b> {{ autoSentence(form.post.account) }}</p>
+          </div>
+        </div>
+
+        <!-- Send a message: connector, destination and who presses Send. A blocked
+             destination is drawn with its reason and cannot be selected. -->
+        <div v-if="form.output === 'message'" class="fld">
+          <label>Send to</label>
+          <p v-if="messageChoices === null" class="under-card">Reading the Discord and Telegram destinations…</p>
+          <p v-else-if="messageChoicesError" class="under-card">{{ messageChoicesError }}</p>
+          <template v-else>
+            <div class="radios" role="radiogroup" aria-label="Message connector">
+              <button
+                v-for="entry in messageChoices.connectors || []"
+                :key="entry.connector"
+                class="radio"
+                type="button"
+                role="radio"
+                :aria-checked="form.message.connector === entry.connector ? 'true' : 'false'"
+                @click="form.message.connector = entry.connector; form.message.destination = ''"
+              >
+                <span class="dot" aria-hidden="true"></span>
+                <span class="tx">
+                  <b>{{ entry.label }}</b>
+                  <span>
+                    {{ entry.connector === 'discord'
+                      ? 'One webhook per channel'
+                      : entry.credential?.configured ? `Bot token ${entry.credential.hint}` : 'Needs a bot token on the connector page' }}
+                  </span>
+                </span>
+              </button>
+            </div>
+            <p v-if="!messageDestinations.length" class="under-card">
+              No {{ messageConnector.label }} destination yet — add one on the {{ messageConnector.label }} connector page,
+              then come back. Save stays refused until a destination is picked.
+            </p>
+            <div v-else class="radios" role="radiogroup" aria-label="Message destination">
+              <button
+                v-for="row in messageDestinations"
+                :key="row.id"
+                class="radio"
+                type="button"
+                role="radio"
+                :disabled="!row.selectable"
+                :aria-checked="form.message.destination === row.id ? 'true' : 'false'"
+                @click="form.message.destination = row.id"
+              >
+                <span class="dot" aria-hidden="true"></span>
+                <span class="tx">
+                  <b>{{ row.name }}</b>
+                  <span>{{ row.selectable ? row.word : `${row.word} — cannot be selected` }}</span>
+                </span>
+              </button>
+            </div>
+          </template>
+        </div>
+        <div v-if="form.output === 'message'" class="fld">
+          <label>Before it sends</label>
+          <label class="check-line">
+            <input
+              type="checkbox"
+              :checked="form.message.mode === 'auto'"
+              @change="form.message.mode = $event.target.checked ? 'auto' : 'review'"
+            />
+            <span><b>Send automatically</b> — off by default. Each draft waits in the Outbox; tick this only to send right after a run that finishes ok.</span>
+          </label>
+          <div v-if="form.message.mode === 'auto'" class="cx-said">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+              <path d="M8 2.2l5.6 10H2.4z" />
+              <path d="M8 6.6v2.6M8 10.9v.1" />
+            </svg>
+            <p><b>No review.</b> {{ autoMessageSentence(pickedMessageDestination?.name || 'the destination above', form.message.connector) }}</p>
           </div>
         </div>
 

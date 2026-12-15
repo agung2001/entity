@@ -36,15 +36,46 @@ const asked = ref({})
 const busy = ref('')
 const editing = ref(null)
 
+const isMessage = computed(() => props.automation?.output === 'message')
+const messageConnector = computed(() => (props.automation?.message?.connector === 'telegram' ? 'Telegram' : 'Discord'))
 const shown = computed(() => props.drafts.slice(0, 10))
 const open = computed(() => props.drafts.filter((entry) => ['waiting', 'failed', 'publishing'].includes(entry.state)).length)
-const mode = computed(() => (props.automation?.post?.mode === 'auto' ? 'publishes automatically' : 'review first'))
+const mode = computed(() => {
+  if (isMessage.value) return props.automation?.message?.mode === 'auto' ? 'sends automatically' : 'review first'
+  return props.automation?.post?.mode === 'auto' ? 'publishes automatically' : 'review first'
+})
+const partLimit = computed(() =>
+  isMessage.value ? (props.automation?.message?.connector === 'telegram' ? 4096 : 2000) : TEXT_MAX,
+)
+const headerFact = computed(() => {
+  if (isMessage.value) {
+    const name = props.automation?.message?.destination || 'no destination'
+    return `${messageConnector.value} · ${name}`
+  }
+  return props.automation?.post?.account ? `@${props.automation.post.account}` : 'no account'
+})
 const settled = (entry) => entry.state === 'published' || entry.state === 'discarded'
 const verb = (entry) =>
-  busy.value === entry.id ? 'Posting…' : asked.value[entry.id] ? 'Publish anyway' : entry.state === 'failed' ? 'Retry' : 'Publish'
+  busy.value === entry.id
+    ? isMessage.value ? 'Sending…' : 'Posting…'
+    : asked.value[entry.id]
+      ? 'Send anyway'
+      : entry.state === 'failed'
+        ? 'Retry'
+        : isMessage.value ? 'Send' : 'Publish'
 
 function facts(entry) {
   const parts = entry.parts?.length || 0
+  if (isMessage.value || entry.kind === 'message') {
+    return [
+      entry.destinationName ? `to ${entry.destinationName}` : '',
+      parts === 1 ? '1 part' : `${parts} parts, in order`,
+      entry.edited ? 'edited' : '',
+      entry.refused?.why || '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
   return [
     `as @${entry.account}`,
     parts === 1 ? '1 part' : `${parts} parts, each a reply to the one before`,
@@ -62,10 +93,13 @@ async function publish(entry) {
   try {
     const answer = await publishDraft(props.automation.id, entry.runId, { confirm: Boolean(asked.value[entry.id]) }, props.workspace)
     asked.value = { ...asked.value, [entry.id]: '' }
-    if (answer?.state === 'published') toast(`Posted as @${answer.account}`)
-    else if (answer?.state === 'failed') toast(`Not posted — ${answer.error}`)
+    if (answer?.state === 'published') {
+      toast(isMessage.value ? `Sent to ${answer.destinationName || answer.destination}` : `Posted as @${answer.account}`)
+    } else if (answer?.state === 'failed') {
+      toast(`${isMessage.value ? 'Not sent' : 'Not posted'} — ${answer.error}`)
+    }
   } catch (problem) {
-    if (problem?.code === 'confirm' || /Publish again to post it anyway/.test(String(problem?.message))) {
+    if (problem?.code === 'confirm' || /(Publish|Send) again to (post|send) it anyway/.test(String(problem?.message))) {
       asked.value = { ...asked.value, [entry.id]: String(problem.message) }
     } else {
       toast(problem?.message || 'The draft was not posted.')
@@ -81,7 +115,7 @@ async function discard(entry) {
   busy.value = entry.id
   try {
     await discardDraft(props.automation.id, entry.runId, props.workspace)
-    toast('Draft discarded — nothing was posted')
+    toast(isMessage.value ? 'Draft discarded — nothing was sent' : 'Draft discarded — nothing was posted')
   } catch (problem) {
     toast(problem?.message || 'The draft was not discarded.')
   } finally {
@@ -94,7 +128,7 @@ function onEdited() {
   const id = editing.value?.id
   editing.value = null
   if (id) asked.value = { ...asked.value, [id]: '' }
-  toast('Draft saved — read it back, then Publish')
+  toast(isMessage.value ? 'Draft saved — read it back, then Send' : 'Draft saved — read it back, then Publish')
   emit('changed')
 }
 
@@ -110,7 +144,7 @@ defineExpose({ retry })
   <section class="panel">
     <div class="panel-h">
       <span class="t">Outbox</span>
-      <span class="sm">{{ automation?.post?.account ? `@${automation.post.account}` : 'no account' }} · {{ mode }} · {{ open }} open</span>
+      <span class="sm">{{ headerFact }} · {{ mode }} · {{ open }} open</span>
     </div>
     <div class="panel-b">
       <div v-if="error" class="errbar" role="status">
@@ -120,7 +154,8 @@ defineExpose({ retry })
         </div>
       </div>
       <p v-if="!shown.length" class="ctx-note">
-        Nothing is waiting. A run that writes its post into its page puts a draft here — checked part by part before it is shown.
+        <template v-if="isMessage">Nothing is waiting. A run that writes its message into its page puts a draft here — checked part by part before it is shown; {{ mode }}.</template>
+        <template v-else>Nothing is waiting. A run that writes its post into its page puts a draft here — checked part by part before it is shown.</template>
       </p>
       <div v-for="entry in shown" :key="entry.id" class="trgrow">
         <div class="b">
@@ -129,7 +164,7 @@ defineExpose({ retry })
           <template v-for="(part, index) in entry.parts" :key="index">
             <blockquote class="prompt-retry-quote">{{ part.text }}</blockquote>
             <span>
-              part {{ index + 1 }} · {{ partLength(part.text) }} / {{ TEXT_MAX }}
+              part {{ index + 1 }} · {{ partLength(part.text) }} / {{ partLimit }}
               <template v-if="part.id"> · posted</template>
               <template v-else-if="part.containerId"> · container kept for Retry</template>
               <template v-if="part.error"> · {{ part.error }}</template>

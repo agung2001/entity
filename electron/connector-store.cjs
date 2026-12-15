@@ -837,6 +837,35 @@ const folderIdOf = (value) => {
   return /^[A-Za-z0-9_-]+$/.test(id) ? id : ''
 }
 
+/* Destinations are the non-secret half of a write-only message connector: a
+   Discord channel's label, a Telegram chat's id and the last reachability fact.
+   Their credentials stay in `connector-tokens.json` on this machine, never here. */
+function destinationOf(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = text(raw.id, 80)
+  const name = text(raw.name, 120)
+  if (!id || !name) return null
+  const handle = text(raw.handle, 160)
+  const status = text(raw.status, 40) || 'unchecked'
+  const code = text(raw.code, 16)
+  const detail = text(raw.detail, 80)
+  const checkedAt = Number.isFinite(Date.parse(String(raw.checkedAt || ''))) ? String(raw.checkedAt) : ''
+  return { id, name, ...(handle ? { handle } : {}), status, ...(code ? { code } : {}), ...(detail ? { detail } : {}), checkedAt }
+}
+
+function destinationsOf(raw) {
+  const list = Array.isArray(raw) ? raw : []
+  const out = []
+  const seen = new Set()
+  for (const entry of list.slice(0, 100)) {
+    const dest = destinationOf(entry)
+    if (!dest || seen.has(dest.id)) continue
+    seen.add(dest.id)
+    out.push(dest)
+  }
+  return out
+}
+
 function fieldsOf({ workspace, id } = {}) {
   const record = workspaces.open(workspace)
   const name = text(id, 60)
@@ -851,6 +880,7 @@ function fieldsOf({ workspace, id } = {}) {
     }
   }
   return {
+    destinations: destinationsOf(raw.destinations),
     workspaceId: text(raw.workspaceId, FIELD_LIMITS.workspaceId),
     timezone: text(raw.timezone, FIELD_LIMITS.timezone),
     members,
@@ -932,6 +962,12 @@ function setFields({ workspace, id, fields } = {}) {
       throw new Error(`“${raw}” is not a URL, so it was not saved.`)
     }
     next.marketplaceUrl = raw
+  }
+  if (incoming.destinations !== undefined) {
+    if (!Array.isArray(incoming.destinations)) {
+      throw new Error('Destinations must be a list, so nothing was saved.')
+    }
+    next.destinations = destinationsOf(incoming.destinations)
   }
   index.rows = {
     ...index.rows,
@@ -1034,6 +1070,8 @@ module.exports = {
   writeIndex,
   fieldsOf,
   setFields,
+  destinationOf,
+  destinationsOf,
   itemLimitOf,
   DEFAULT_ITEM_LIMIT,
   ITEM_LIMIT_MAX,
