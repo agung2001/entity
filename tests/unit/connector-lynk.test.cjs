@@ -92,3 +92,58 @@ test('a free row is an order worth Rp 0, and the folder is the cache key', async
     miss,
   )
 })
+
+test('the chat catalogue lists every spreadsheet, sold or not, with its landing link', () => {
+  const value = {
+    marketplaceUrl: 'https://shop.example.test/marketplace.json',
+    links: {
+      ok: true,
+      at: '2026-03-04T00:00:00.000Z',
+      urls: {
+        s1: 'https://lynk.id/avery/sticker-pack',
+        s2: 'https://lynk.id/avery/free-sampler',
+        s3: 'https://lynk.id/avery/cancelled-only',
+      },
+    },
+    failed: 0,
+    readings: [
+      {
+        id: 's1',
+        name: 'Sticker Pack',
+        tab: 'Sticker Pack - Transactions',
+        reason: '',
+        rows: [
+          { day: '2026-03-02', total: 75_000, qty: 1, title: 'Sticker Pack', variant: '', status: 'SUCCESS', buyer: 'ada@example.test', name: 'Ada', list: 75_000, voucher: 0, fees: { affiliate: 0, notif: 0, convenience: 0 }, ref: 'REF-1' },
+        ],
+      },
+      { id: 's2', name: 'Free Sampler', tab: '', reason: 'no tab', rows: [] },
+      {
+        id: 's3',
+        name: 'Cancelled Only',
+        tab: 'Cancelled Only - Transactions',
+        reason: '',
+        rows: [
+          { day: '2026-03-03', total: 0, qty: 1, title: 'Cancelled Only', variant: '', status: 'CANCELLED', buyer: 'blake@example.test', name: 'Blake', list: 0, voucher: 0, fees: { affiliate: 0, notif: 0, convenience: 0 }, ref: null },
+        ],
+      },
+    ],
+  }
+  const report = lynk.aggregate(value)
+  assert.equal(report.catalog.length, 3)
+  assert.equal(report.catalog.find((entry) => entry.name === 'Cancelled Only').orders, 0)
+  assert.equal(
+    report.catalog.find((entry) => entry.name === 'Sticker Pack').landingUrl,
+    'https://lynk.id/avery/sticker-pack',
+  )
+
+  const reading = require('../../electron/connectors/lynk/reading.cjs')
+  const rows = reading.rowsFor(report, 'katalog produk')
+  assert.deepEqual(rows[0].catalog, { products: 3, withOrders: 1, noOrders: 2 })
+  assert.ok(rows.some((row) => row.name === 'Cancelled Only' && row.orders === 0))
+  assert.match(JSON.stringify(rows), /https:\/\/lynk\.id\/avery\/sticker-pack/)
+
+  /* A sales question gets the totals and months, not the whole catalogue. */
+  const sales = reading.rowsFor(report, 'berapa penjualan bulan ini')
+  assert.equal(sales[0].totals.revenue, 75_000)
+  assert.equal(sales.some((row) => row.catalog), false)
+})
