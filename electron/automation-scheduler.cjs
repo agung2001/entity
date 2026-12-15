@@ -41,6 +41,9 @@
 const workspaces = require('./workspace-store.cjs')
 const automations = require('./automations-store.cjs')
 const localData = require('./local-data.cjs')
+const { MACHINE_NAME } = require('./frontmatter.cjs')
+
+const hostKey = (value) => String(value || '').trim().toLowerCase().replace(/\.local$/i, '')
 
 const INTERVAL_MS = 30_000
 /* the immediate check: soon after the call table exists, not inside its constructor */
@@ -69,6 +72,12 @@ function createScheduler({
      server's agents, which would otherwise hold a cluster until someone looked. */
   onWorkspace = () => {},
   host = false,
+  /* Does this workspace have a shared server to fire its shared records? In the
+     shared server's own process `host` answers it; on a laptop the call table
+     checks whether the workspace has a connected remote server. Without one, a
+     shared record fires only on the machine its owner named (`runnerMachine`). */
+  hasServer = () => false,
+  localMachine = () => MACHINE_NAME,
 } = {}) {
   let timer = null
   let bootTimer = null
@@ -138,6 +147,7 @@ function createScheduler({
       firing: { occurrence, at: startedAt, outcome: 'started', runId: answer.runId },
       /* the same start stamp `Run now` writes, settled by the run's exit below */
       lastRun: { runId: answer.runId, at: startedAt, ok: true, ms: 0, caughtUpFrom },
+      where: host ? 'server' : 'member',
     })
     state.fired += 1
     log(`automation ${workspace}/${record.id}: ${occurrence} started ${answer.runId}${owed.late ? ' (caught up)' : ''}`)
@@ -169,11 +179,21 @@ function createScheduler({
           }
           const probes = new Map()
           for (const record of records) {
-            /* One runner for a shared record (ENTITY-108): the shared server. A
-               member's laptop reads the same synced record and never fires it —
-               five members must not be five runs, and two clocks owning one
-               occurrence is a double run waiting for a race. */
-            if (record.scope === 'shared' && !host) continue
+            /* One runner for a shared record (ENTITY-108): the shared server
+               when the workspace has one. A member's laptop reads the same synced
+               record and never fires it then — five members must not be five
+               runs. When there is no shared server, only the one machine the
+               owner named (`runnerMachine`) fires it, never every member's
+               laptop; with no machine named it does not fire at all. */
+            if (record.scope === 'shared') {
+              const serverRuns = host || Boolean(hasServer(item.id))
+              if (serverRuns) {
+                if (!host) continue
+              } else {
+                const named = hostKey(record.runnerMachine)
+                if (!named || named !== hostKey(localMachine())) continue
+              }
+            }
             /* `blocked` is the renderer's derivation from its probes; here the
                probe is asked directly, and only for a record that is due */
             const owed = lib.owedFiring({ ...record, blocked: false }, at)

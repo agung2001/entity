@@ -156,6 +156,30 @@ test('review first: a valid draft waits, Publish posts the chain in order, and t
   assert.equal(publisher.calls.length, 2, 'a second press posts nothing')
 })
 
+test('review first: a part with replyToPrevious false posts on its own, not as a reply', async (t) => {
+  const { workspace, outbox, publisher } = setup(t)
+  writeRun(workspace, 'r_parts', undefined, {
+    json: JSON.stringify({
+      schema: 1,
+      posts: [
+        { text: 'One.' },
+        { text: 'Two — on its own.', replyToPrevious: false },
+        { text: 'Three — a reply to two.' },
+      ],
+    }),
+  })
+  await outbox.autoPublish(workspace, 'r_parts')
+  const posted = await outbox.publishDraft({ workspace, ...ask, runId: 'r_parts' })
+  assert.deepEqual(
+    publisher.calls.map((call) => [call.text, call.replyTo]),
+    [
+      ['One.', ''],
+      ['Two — on its own.', ''],
+      ['Three — a reply to two.', posted.parts[1].id],
+    ],
+  )
+})
+
 test('publish automatically: a valid run posts once, without a click, on the run exit', async (t) => {
   const { workspace, outbox, publisher, events } = setup(t, { mode: 'auto' })
   writeRun(workspace, 'r_auto', ['Launch day — the notes are up.'])

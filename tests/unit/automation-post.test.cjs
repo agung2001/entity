@@ -51,6 +51,33 @@ test('a block that does not parse or check is unreadable, with its line and why'
   assert.match(parsePost(page('{}', 'id="entity-post"')).why, /not type="application\/json"/)
 })
 
+test('a part can opt out of replying to the part before it', () => {
+  const read = parsePost(
+    page(
+      JSON.stringify({
+        schema: 1,
+        posts: [
+          { text: 'Part one.' },
+          { text: 'Part two — a reply.', replyToPrevious: true },
+          { text: 'Part three — standalone.', replyToPrevious: false },
+        ],
+      }),
+    ),
+  )
+  assert.equal(read.state, 'draft')
+  assert.deepEqual(
+    read.posts.map((post) => [post.text, post.replyToPrevious]),
+    [
+      ['Part one.', false],
+      ['Part two — a reply.', true],
+      ['Part three — standalone.', false],
+    ],
+  )
+  const invalid = parsePost(page(JSON.stringify({ schema: 1, posts: [{ text: 'One.' }, { text: 'Two.', replyToPrevious: 'no' }] })))
+  assert.equal(invalid.state, 'unreadable')
+  assert.match(invalid.why, /part 2 replyToPrevious is not true or false/)
+})
+
 test('an edit goes through check() again and names the part it refused', () => {
   assert.deepEqual(checkParts(['one ', 'two']), ['one', 'two'])
   assert.throws(() => checkParts(['ok', 'y'.repeat(501)]), /Part 2: That post is 501 characters/)

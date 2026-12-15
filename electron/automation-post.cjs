@@ -70,8 +70,15 @@ function parsePost(html) {
     const part = index + 1
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return unreadable(startLine, `part ${part} is not an object`)
     if (typeof entry.text !== 'string') return unreadable(startLine, `part ${part} has no text`)
+    if (entry.replyToPrevious !== undefined && typeof entry.replyToPrevious !== 'boolean') {
+      return unreadable(startLine, `part ${part} replyToPrevious is not true or false`)
+    }
     try {
-      posts.push({ text: check({ text: entry.text }) })
+      posts.push({
+        text: check({ text: entry.text }),
+        /* the first part has nothing to reply to; a later one chains unless told not to */
+        replyToPrevious: index > 0 && entry.replyToPrevious !== false,
+      })
     } catch (problem) {
       if (problem?.code === 'threads-too-long') {
         return { state: 'over', part, count: lengthOf(bodyOf({ text: entry.text })), limit: TEXT_MAX, why: problem.message }

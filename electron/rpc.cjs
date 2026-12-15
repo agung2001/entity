@@ -47,7 +47,7 @@ const remoteRunner = require('./remote-runner.cjs')
 const platform = require('./platform-core.cjs')
 const pendingClones = require('./pending-clone.cjs')
 const pendingWrites = require('./pending-write.cjs')
-const { tilde } = require('./frontmatter.cjs')
+const { tilde, MACHINE_NAME } = require('./frontmatter.cjs')
 const audit = require('./platform-audit.cjs')
 const remoteSync = require('./remote-sync.cjs')
 const threadMetadata = require('./thread-metadata.cjs')
@@ -239,10 +239,21 @@ function createRpc({
      minute pass answers a `/tmp` permission on a server agent: a temp directory
      is not a secret, and nothing else in Entity looks at a dispatch without a
      click. Every other prompt stays a person's, drawn in the panel. */
+  /* a shared record fires on the shared server: here when this process is it,
+     else only when this workspace has a connection to one */
+  const sharedServerConnected = (workspace) => {
+    if (host) return true
+    try {
+      return remoteSync.status({ id: workspace }).connected === true
+    } catch {
+      return false
+    }
+  }
   scheduler = createScheduler({
     runner,
     emit,
     host,
+    hasServer: sharedServerConnected,
     onWorkspace: (workspace) => dispatcher.sweepBoard({ workspace }),
     log: (line) => console.log(`[entity] ${line}`),
   })
@@ -322,16 +333,6 @@ function createRpc({
     }
     return automationAccess.actorOf(record, remoteEmail ? { ...(user || {}), email: remoteEmail } : user, { host })
   }
-  /* a shared record fires on the shared server: here when this process is it,
-     else only when this workspace has a connection to one */
-  const sharedServerConnected = (workspace) => {
-    if (host) return true
-    try {
-      return remoteSync.status({ id: workspace }).connected === true
-    } catch {
-      return false
-    }
-  }
   /**
    * One automation verb: refuse what this account may not do on a shared record,
    * before anything is written, then answer with the list decorated with what the
@@ -350,7 +351,12 @@ function createRpc({
     }
     const answer = await run(args, actor)
     if (!answer || !Array.isArray(answer.automations)) return answer
-    return automationAccess.decorate(answer, { actor, host, connected: sharedServerConnected(args.workspace) })
+    return automationAccess.decorate(answer, {
+      actor,
+      host,
+      connected: sharedServerConnected(args.workspace),
+      machine: MACHINE_NAME,
+    })
   }
 
   const handlers = {

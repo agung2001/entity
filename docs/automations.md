@@ -86,6 +86,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `trigger` | the reason — see below |
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
 | `machine` | `''` is this machine, an alias is the user's own ssh host |
+| `runnerMachine` | `''` by default; for a shared record, the hostname of the one machine its owner names to fire it when the workspace has **no shared server** |
 | `model` | `''` means the entity's own model; this only ever overrides one |
 | `lastRun` | `{ at, ok, ms, runId, exit, canceled, stoppedBy, caughtUpFrom }` — stamped when a run starts, settled by its exit line |
 | `lastFiring` | `{ occurrence, at, outcome, reason, runId }` — the scheduler's receipt: the scheduled instant it last acted on and what it did (`started` · `skipped` · `failed`). `null` until the clock first acts; a file without it loads unchanged |
@@ -193,12 +194,14 @@ for `Run now`. The window hears `automations-changed` on the event stream and re
 | the entity is busy with another turn, or a bound machine does not answer its probe | a **wait**, not a refusal: nothing is written and the next tick inside the window runs it |
 | the runner refuses the start (no such entity, a disabled harness) | recorded `lastFiring: failed` with the runner's own words, and not retried every tick |
 
-**One runner for a shared record.** The clock skips every `scope: 'shared'` record unless
-it runs in the shared server's process (`server/index.cjs` builds the call table with
-`host: true`, and the scheduler is created with it). A member's laptop reads the same
-synced record and never fires it — five members are not five runs — and its page says
-`fires on the shared server`, or `no shared server — this record does not fire` when the
-workspace has no connection to one. See [Shared automations](#shared-automations).
+**One runner for a shared record.** The clock fires every `scope: 'shared'` record in
+the shared server's process (`server/index.cjs` builds the call table with `host: true`,
+and the scheduler is created with it). A member's laptop connected to that server reads
+the same synced record and never fires it — five members are not five runs — and its page
+says `fires on the shared server`. When the workspace has **no** shared server, only the
+one machine the owner names (`runnerMachine`, matched by hostname) fires it; every other
+laptop declines, and with no machine named the record does not fire at all. See
+[Shared automations](#shared-automations).
 
 A fired occurrence is never fired again: the record's `lastRun.at` and
 `lastFiring.occurrence` mark everything before them as answered, so a second tick, a
@@ -679,8 +682,10 @@ automatically*. `noteFor` adds `POST_RULE` after the artifact rule:
 ```
 
 inside a short HTML page that says *why this post* (the sources, the angle). Several
-entries are a **chain**: part 2 is posted as a reply to part 1, at most **5** parts. The
-rule tells the run not to post — it has nothing to post with.
+entries are a **chain**: part 2 is posted as a reply to part 1, at most **5** parts. An
+entry may set `"replyToPrevious": false` to post on its own instead of replying to the
+entry before it (omitted, or `true`, it chains; the first part has nothing to reply to).
+The rule tells the run not to post — it has nothing to post with.
 
 ### The reader
 
@@ -692,14 +697,14 @@ the work items: the run's HTML files, newest first) and runs **every part throug
 | --- | --- |
 | a valid block | the Outbox outcome below |
 | a part over 500 characters | `over · part 2 · 612/500` — refused with the count, never cut |
-| a block that does not parse or check (an empty part, more than 5, schema ≠ 1) | `unreadable · l.12`, the why on hover |
+| a block that does not parse or check (an empty part, more than 5, schema ≠ 1, a non-boolean `replyToPrevious`) | `unreadable · l.12`, the why on hover |
 | no block, no page, a run still going | nothing |
 
 ### The Outbox — `<ws>/outbox.json`
 
 `{ schema: 1, drafts: [...] }`, one entry per run, `id: "<automation>:<runId>"`:
 `account`, `state` (`waiting` · `publishing` · `published` · `failed` · `discarded`),
-`parts [{ text, id, url, containerId, postedAt, error }]`, `refused { reason, why }`,
+`parts [{ text, replyToPrevious, id, url, containerId, postedAt, error }]`, `refused { reason, why }`,
 `auto`, `edited`, `by`. The entry is written when the run's exit is heard (or, after a
 restart, on the next read — and then it waits for a person whatever the mode says).
 The record page draws it as the **Outbox** panel under Runs.
@@ -771,7 +776,7 @@ workspace shows its four consequences as facts before the click:
 | | personal (*Just me*) | shared (*The workspace*) |
 | --- | --- | --- |
 | the record | a row in `<ws>/automations.json`, on this machine | its own file, `<ws>/automations/<id>.json`, carried by remote sync beside `entities/` |
-| fires on | this machine's clock | **the shared server only**. No shared server → the record does not fire, and says so |
+| fires on | this machine's clock | **the shared server when there is one**; with no shared server, only the one machine the owner names (`runnerMachine`) fires it, and with none named it does not fire |
 | output | the personal shelf (the artifacts brief) | the shared shelf, `artifacts/automations/<slug>/…`, claimed at the run's exit so it syncs |
 | runs panel | this machine's run logs | the run logs this machine holds, plus a **summary** per run from the team — never a transcript |
 | who edits | whoever opens the app | the owner and workspace owners/admins; any member reads it and runs it; the webhook token stays the owner's |
@@ -816,12 +821,15 @@ that minted it, and only its owner can `Copy` or `Rotate` it.
 
 ### The one runner
 
-Decided by the product owner: **a shared automation needs a shared server**, and a shared
-run uses **the runner's** credentials — the harness, model login and connectors of the
-process that runs it. The scheduler fires a shared record only in the shared server's
-process; everywhere else it is skipped. Idempotence is the clock's own (`lastFiring`):
-the server is the only owner of the occurrence, its receipt is the synced `firing.json`,
-and a restart or a second tick reads it and starts nothing.
+A shared run uses **the runner's** credentials — the harness, model login and connectors of
+the process that runs it. The runner is **the shared server when the workspace has one**:
+the scheduler fires shared records in the shared server's process, and every connected
+member's laptop skips them. When there is no shared server, the owner names **one**
+machine in `runnerMachine` (the dialog's *If there is no shared server, fire on*); only the
+laptop whose hostname matches that field fires the record, so it is never every member's
+laptop, and a record with no named machine waits for a server instead. Idempotence is the
+clock's own (`lastFiring`): the one runner stamps the synced `firing.json`, and a restart
+or a second tick reads it and starts nothing.
 
 `Run now` belongs to every member: on a laptop it runs **there**, with that member's own
 credentials, writes to the shared shelf, and leaves a summary that names who ran it. On
@@ -1067,11 +1075,11 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | switching a record from schedule to webhook | works — the token is written with the switch |
 | a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
 | *Who it is for* — a shared record, synced beside `entities/`, the Workspace mark, the *Everyone · Mine · Workspace* filter | works (ENTITY-108) |
-| a shared record firing once for the team | works — only the shared server's clock fires it; a laptop says `fires on the shared server`, or `no shared server — this record does not fire` |
+| a shared record firing once for the team | works — the shared server's clock fires it when the workspace has one; with no shared server, only the machine the owner names (`runnerMachine`) fires it, and every other laptop declines |
 | a shared run's output on the shared shelf, and its summary for every member | works — `artifacts/automations/<slug>/`, claimed at the run's exit; one summary per run, synced |
 | edit/run/token rights on a shared record | works — owner + admins edit, every member reads and runs, the owner alone holds the token; refused in the call table and on the server's sync route |
 | Output *KPI check*: targets in Properties, the metrics rule, the deterministic reader, the KPIs panel with trend and status | works |
-| a shared automation firing on a named member machine when there is no server | **not implemented** — decided: a shared record needs a shared server |
+| a shared automation firing on a named machine when there is no shared server | works — `runnerMachine` names the one machine; the scheduler fires only where its hostname matches |
 | telling a member a shared run finished or a KPI turned off track | not implemented (ENTITY-101 #9) |
 | an off-track KPI becoming a Dispatch item | not implemented — a follow-up |
 

@@ -1213,6 +1213,14 @@ onMounted(() => {
                       </button>
                     </dd>
                   </div>
+                  <div v-if="shared" class="prop">
+                    <dt>Fallback runner</dt>
+                    <dd class="mono">
+                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
+                        {{ record.runnerMachine || 'none — needs a shared server' }}
+                      </button>
+                    </dd>
+                  </div>
                   <div class="prop">
                     <dt>Output</dt>
                     <dd>

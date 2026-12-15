@@ -24,6 +24,7 @@
 const ROLES = ['owner', 'admin', 'member']
 
 const lower = (value) => String(value || '').trim().toLowerCase()
+const hostKey = (value) => lower(value).replace(/\.local$/i, '')
 
 /**
  * The account's role in one workspace: `owner` · `admin` · `member`, or '' for an
@@ -146,11 +147,15 @@ function guard(fn, args, { records = [], actor } = {}) {
  * and where each one fires. `host` is this process being the shared server;
  * `connected` is this workspace having a shared server connection on this machine.
  */
-function decorate(answer, { actor, host = false, connected = false } = {}) {
+function decorate(answer, { actor, host = false, connected = false, machine = '' } = {}) {
   const firesOn = (record) => {
     if (!shared(record)) return 'here'
     if (host) return 'here'
-    return connected ? 'server' : 'nowhere'
+    if (connected) return 'server'
+    /* no shared server: only the machine the owner named fires it */
+    const named = hostKey(record.runnerMachine)
+    if (!named) return 'nowhere'
+    return named === hostKey(machine) ? 'here' : 'named'
   }
   return {
     ...answer,

@@ -523,7 +523,7 @@ export const POST_PARTS_MAX = 5
 export const POST_RULE = [
   'This run writes a Threads post. Do **not** post it yourself — Entity publishes it. Write a short HTML page as described above that says why this post (the sources, the angle), and put **one** block inside its HTML, exactly like this:',
   '<script type="application/json" id="entity-post">{"schema":1,"posts":[{"text":"…"}]}</script>',
-  `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the post itself, at most 500 characters counted as a reader counts them (an emoji is one), line breaks kept; a chain is several entries, each posted as a reply to the one before, at most ${POST_PARTS_MAX}. Write \`<\\/script>\` for a literal closing tag inside a text.`,
+  `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the post itself, at most 500 characters counted as a reader counts them (an emoji is one), line breaks kept; a chain is several entries, each posted as a reply to the one before, at most ${POST_PARTS_MAX}. Set \`"replyToPrevious":false\` on an entry to start a separate post instead of replying to the entry before it (omit it, or set \`true\`, to chain). Write \`<\\/script>\` for a literal closing tag inside a text.`,
 ].join('\n')
 
 /**

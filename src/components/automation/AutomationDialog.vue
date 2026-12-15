@@ -103,6 +103,8 @@ const form = reactive({
      personal, so nothing changes for anybody who never picks; a sample that is a
      team's job (the KPI check) starts as the workspace's. */
   scope: seed?.scope === 'shared' ? 'shared' : 'personal',
+  /* The fallback runner when the workspace has no shared server (ENTITY-134). */
+  runnerMachine: seed?.runnerMachine || '',
   /* A KPI check sample carries example targets; they are written with the record
      on Create and edited afterwards in the KPI targets panel. */
   kpis: !props?.automation && Array.isArray(seed?.kpis) ? seed.kpis.map((kpi) => ({ ...kpi })) : [],
@@ -118,7 +120,9 @@ const sharedFacts = computed(() => [
       ? 'this shared server — one run per firing'
       : automations.sharedServer?.connected
         ? 'the shared server — never a member’s laptop'
-        : 'the shared server — none yet, so it will not fire',
+        : form.runnerMachine.trim()
+          ? `no shared server yet — ${form.runnerMachine.trim()} fires it`
+          : 'the shared server — none yet, so name a fallback machine or it will not fire',
   },
   { k: 'Output', v: 'the shared shelf, artifacts/automations/<name>/' },
   { k: 'Members', v: 'read and Run now; you and admins edit; the token stays yours' },
@@ -339,6 +343,7 @@ const dirty = computed(() => {
       form.post.account !== (seed.post?.account || '') ||
       form.post.mode !== (seed.post?.mode || 'review') ||
       form.scope !== (seed.scope === 'shared' ? 'shared' : 'personal') ||
+      form.runnerMachine.trim() !== (seed.runnerMachine || '') ||
       form.icon !== seed.icon ||
       form.model !== (seed.model || '') ||
       form.machine !== (seed.machine || 'local') ||
@@ -386,6 +391,7 @@ async function submit() {
       prompt: form.prompt,
       output: form.output,
       scope: form.scope,
+      ...(form.scope === 'shared' ? { runnerMachine: form.runnerMachine.trim() } : {}),
       /* kept when the Output moves away, so switching back restores the account */
       ...(form.post.account ? { post: { account: form.post.account, mode: form.post.mode } } : {}),
       catchUp: form.catchUp,
@@ -766,6 +772,22 @@ onMounted(() =>
               <span>{{ fact.v }}</span>
             </li>
           </ul>
+          <div v-if="form.scope === 'shared'" class="fld">
+            <label for="automation-runner-machine">If there is no shared server, fire on</label>
+            <input
+              id="automation-runner-machine"
+              v-model="form.runnerMachine"
+              class="acct-input"
+              type="text"
+              autocomplete="off"
+              maxlength="200"
+              placeholder="a machine hostname — for example build-1"
+            />
+            <span class="hint">
+              One machine the owner names, by hostname. Never every member’s laptop; leave empty and a shared
+              record waits for a shared server instead.
+            </span>
+          </div>
         </div>
 
         <div class="fld">

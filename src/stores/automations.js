@@ -367,8 +367,14 @@ export const rightsOf = (record) => record?.can || { read: true, run: true, edit
  */
 export function firesOnWords(record) {
   if (!isShared(record)) return ''
-  if (record.firesOn === 'here') return 'fires here — this is the shared server'
+  if (record.firesOn === 'here') {
+    if (record.runnerMachine && !automations.sharedServer?.here) {
+      return `fires here — the named runner (${record.runnerMachine})`
+    }
+    return 'fires here — this is the shared server'
+  }
   if (record.firesOn === 'server') return 'fires on the shared server'
+  if (record.firesOn === 'named') return `fires on ${record.runnerMachine} — the machine its owner named`
   return 'no shared server — this record does not fire'
 }
 

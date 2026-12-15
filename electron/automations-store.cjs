@@ -387,6 +387,22 @@ function postOf(raw) {
 const scopeOf = (value) => (SCOPES.includes(String(value)) ? String(value) : 'personal')
 
 /**
+ * The fallback runner a shared record names (ENTITY-108/ENTITY-134): the one
+ * machine that fires it when the workspace has no shared server. A hostname —
+ * never a path or a command — compared case-insensitively with the machine's
+ * own name, with a trailing `.local` folded away.
+ */
+function runnerMachineOf(value, { strict = false } = {}) {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  if (raw.length > 200 || !/^[^\s/\\]+$/.test(raw)) {
+    if (strict) throw refusal('The fallback machine needs to be a host name, not a path or a command.', 'invalid')
+    return ''
+  }
+  return raw
+}
+
+/**
  * Who owns a record, as the main process saw them when it was written — never a
  * name the window sent. `createdBy` stays the display name it always was; this is
  * what a shared record's permissions compare against (`automation-access.cjs`).
@@ -487,6 +503,8 @@ function recordOf(raw) {
     status: STATUSES.includes(String(raw.status)) ? String(raw.status) : 'active',
     /* '' is this machine; an alias is the user's own ssh host. */
     machine: text(raw.machine, 120),
+    /* the one machine that fires a shared record when there is no shared server */
+    runnerMachine: runnerMachineOf(raw.runnerMachine),
     model: text(raw.model, 120),
     catchUp: catchUpOf(raw.catchUp),
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
@@ -946,6 +964,7 @@ function create({ workspace, automation, probes, actor = null } = {}) {
     trigger,
     status: 'active',
     machine: text(automation?.machine, 120),
+    runnerMachine: runnerMachineOf(automation?.runnerMachine, { strict: true }),
     /* '' means "the entity's own model", which is the honest default: the harness
        and the model belong to the entity, and an automation only overrides the one. */
     model: text(automation?.model, 120),
@@ -1039,6 +1058,9 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     record.scope = next
   }
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
+  if (patch?.runnerMachine !== undefined) {
+    record.runnerMachine = runnerMachineOf(patch.runnerMachine, { strict: true })
+  }
   if (patch?.dispatch !== undefined) {
     const next = patch.dispatch === null ? null : dispatchOf({ ...(record.dispatch || {}), ...patch.dispatch })
     if (next?.auto.enabled && dispatchGaps(next).length) {
@@ -1253,7 +1275,7 @@ function ran({ workspace, id, lastRun, probes, by = null, where = 'member' } = {
  * run — that run's start stamp, in the same write, so no reader can see a firing
  * without its run or a run without its firing.
  */
-function fired({ workspace, id, firing, lastRun, probes } = {}) {
+function fired({ workspace, id, firing, lastRun, where = 'server', probes } = {}) {
   const entry = lastFiringOf({ at: new Date().toISOString(), ...firing })
   if (!entry) throw refusal('A firing needs the occurrence it answers.', 'invalid')
   const run = lastRun ? lastRunOf({ at: new Date().toISOString(), ok: true, ms: 0, ...lastRun }) : null
@@ -1264,7 +1286,12 @@ function fired({ workspace, id, firing, lastRun, probes } = {}) {
        a firing never rewrites the definition an owner may be editing */
     writeSynced(sharedPaths(workspace, record.id).firing, { schema: 1, lastFiring: entry })
     if (run?.runId) {
-      writeSummary({ workspace, id: record.id, runId: run.runId, patch: { ...run, state: 'running', where: 'server' } })
+      writeSummary({
+        workspace,
+        id: record.id,
+        runId: run.runId,
+        patch: { ...run, state: 'running', where: where === 'server' ? 'server' : 'member' },
+      })
     }
     return read({ workspace, probes })
   }
@@ -1334,6 +1361,7 @@ module.exports = {
   STATUSES,
   OUTPUTS,
   scopeOf,
+  runnerMachineOf,
   kpisOf,
   ownerOf,
   summaryOf,

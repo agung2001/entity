@@ -219,7 +219,15 @@ function createOutbox({
       createdAt: iso(),
       updatedAt: '',
       state: 'waiting',
-      parts: found.posts.map((post) => ({ text: post.text, id: '', url: '', containerId: '', postedAt: '', error: '' })),
+      parts: found.posts.map((post, index) => ({
+        text: post.text,
+        replyToPrevious: index > 0 && post.replyToPrevious !== false,
+        id: '',
+        url: '',
+        containerId: '',
+        postedAt: '',
+        error: '',
+      })),
       edited: false,
       refused: null,
       auto: null,
@@ -293,7 +301,9 @@ function createOutbox({
       saveEntry(workspace, entry)
       for (const [index, part] of entry.parts.entries()) {
         if (part.id) continue
-        const replyTo = index ? entry.parts[index - 1].id : ''
+        /* a chain links each part to the one before unless it opted out; an
+           older stored entry has no field, so it keeps the chained meaning */
+        const replyTo = index && part.replyToPrevious !== false ? entry.parts[index - 1].id : ''
         try {
           const posted = part.containerId
             ? await publisher.publishContainer({ account: entry.account, creationId: part.containerId })
@@ -394,7 +404,15 @@ function createOutbox({
         throw refusal('Part of this draft already reached Threads — edit it there, or Retry what is left.', 'invalid')
       }
       const parts = checkParts(texts)
-      entry.parts = parts.map((text) => ({ text, id: '', url: '', containerId: '', postedAt: '', error: '' }))
+      entry.parts = parts.map((text, index) => ({
+        text,
+        replyToPrevious: index > 0 && (entry.parts[index]?.replyToPrevious ?? true),
+        id: '',
+        url: '',
+        containerId: '',
+        postedAt: '',
+        error: '',
+      }))
       entry.edited = true
       entry.refused = null
       entry.state = 'waiting'
