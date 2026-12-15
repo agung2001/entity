@@ -1749,7 +1749,7 @@ test('a page\u2019s main verb in the top bar is the primary button', () => {
   assert.match(bar, /\.tasks-band \.ent-tool/, 'the band keeps the toolbar grammar')
 })
 
-test('the automations pages wear the goals roster band', () => {
+test('the automations pages: rail and list, and the calendar as its own page', () => {
   const list = fs.readFileSync(path.join(SRC, 'views', 'AutomationsView.vue'), 'utf8')
   const month = fs.readFileSync(path.join(SRC, 'views', 'AutomationsCalendarView.vue'), 'utf8')
   const subnav = fs.readFileSync(
@@ -1758,66 +1758,47 @@ test('the automations pages wear the goals roster band', () => {
   )
   const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
 
-  /* The list and the month are the roster band with no scene behind them; the
-     record page keeps its own bar and panels, because a record is a detail page. */
-  for (const [name, source] of [['list', list], ['month', month]]) {
-    assert.match(source, /class="ent-band automations-page automations-band/, `${name} is on the roster band`)
-    assert.doesNotMatch(source, /<GoalBackdrop/, `${name} draws no backdrop`)
-    assert.match(source, /class="ent-hero"/, `${name} has the cabinet`)
-    assert.match(source, /class="ent-strip"/, `${name} states its facts as keys`)
-    assert.match(source, /<AutomationsSubnav>/, `${name} keeps the second tier`)
-  }
+  assert.match(list, /class="ent-band automations-page automations-band"/, 'the list is on the roster band')
+  assert.match(list, /class="automations-filter-rail"/, 'the list has its sticky filter rail')
+  assert.match(list, /class="automations-main"/, 'and one list column')
   assert.match(list, /id="inventory-search"/, 'the list carries its one filter')
-  assert.match(list, /class="ent-seg"/, 'with the status segments')
+  assert.match(list, /class="alist-bar"/, 'the search filter bar')
   assert.match(list, /class="alist"/, 'and the table')
-  assert.match(styles, /\.automations-band \.alist \{[\s\S]{0,120}border-radius/, 'the list is one box')
-  assert.match(styles, /\.automations-band \.arows \{[\s\S]{0,160}max-height:/, 'bounded by the band')
-  assert.match(subnav, /link\('automations-calendar'\)/, 'the month is a tab, not a second nav in the head')
-  assert.match(subnav, /\$slots\.actions/, 'the bar offers the page actions')
-  assert.match(month, /@click="go\(stamp\(now\)\)"[\s\S]{0,30}Today/, 'Today sits in the bar')
-  assert.match(month, /<AutomationsCalendar/, 'the month page mounts the shared calendar')
+  assert.match(styles, /\.view\.detail-view\.automations-list-view > \.ent-band[\s\S]{0,120}1440px/, 'the band is widened for this route')
+  assert.match(month, /class="cal-shell automations-page automations-band"/, 'the calendar is the page')
+  assert.match(month, /<AutomationsCalendar/, 'the calendar page mounts the shared range surface')
+  assert.match(subnav, /link\('automations-calendar'\)/, 'the calendar is a tab, not a second nav in the head')
+  assert.match(subnav, /Calendar/, 'the tab reads Calendar')
+  assert.doesNotMatch(subnav, />\s*Month\s*</, 'Month is only a range, not the tab')
+  assert.match(month, /setRange\('week'\)/, 'Week is a range')
+  assert.match(month, /setRange\('month'\)/, 'Month is the second range')
 })
 
-test("an automation's page reads like its entity's, and enhances its prompt in place", () => {
+test("an automation's page: countdown hero and an always-on Configure + Ask rail", () => {
   const view = fs.readFileSync(path.join(SRC, 'views', 'AutomationView.vue'), 'utf8')
-  const dialog = fs.readFileSync(path.join(SRC, 'components', 'PromptEnhanceDialog.vue'), 'utf8')
+  const rail = fs.readFileSync(
+    path.join(SRC, 'components', 'automation', 'AutomationAskRail.vue'),
+    'utf8',
+  )
   const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
-  const sheet = fs.readFileSync(path.join(SRC, 'styles', 'prompt-enhance.css'), 'utf8')
 
-  /* The hero is the entity page's band, so it carries the entity page's level
-     block — the badge, its track and two counts. A hero that copies the band but
-     not the level is the person's "no lvl indicator". */
-  assert.match(view, /class="entp-xp automation-xp"/, 'the hero carries the level block')
-  assert.match(view, /class="entp-lv"/, 'with the LV badge')
-  assert.match(view, /class="entp-xp-track"[\s\S]{0,120}role="progressbar"/, 'and the XP track')
-  assert.match(view, /const experience = computed\(/, 'the level is derived, never stored')
-  assert.match(view, /runCount\.value \* 20/, "a run is this page's chapter, the way a conversation is the entity's")
-
-  /* One Enhance, on the field it rewrites: the dialog the composer uses, in its
-     two-step mode. Nothing here starts a turn. */
-  assert.match(view, /class="btn btn-sm automation-enh"/, 'the prompt panel offers Enhance')
-  assert.match(view, /<PromptEnhanceDialog[\s\S]{0,260}from="automation"/, 'it reuses the enhance dialog')
-  assert.match(view, /@apply="onEnhanced"/, 'the answer replaces the field')
-  assert.match(view, /function onEnhanced/, 'and is applied, not saved behind the person')
-  assert.match(dialog, /props\.from === 'automation'/, 'the dialog has that mode')
-  assert.match(dialog, /<PickMenu[\s\S]{0,300}icons="entity"/, 'step 1 picks the entity that rewrites')
-  assert.match(dialog, /<SlashComposer/, 'step 1 is the app composer, so / and @ describe the change')
-  assert.match(dialog, /promptDiff\(draft\.value/, 'step 2 is the difference, not a list to read')
-  assert.match(dialog, /v-if="twoStep && !done" class="enhguide"/, 'the guidance belongs to step 1 only')
-  assert.match(dialog, /v-else-if="!twoStep" class="enhadv"/, 'the composer keeps its Advanced disclosure')
-  assert.match(sheet, /\.enhdlg\[data-mode='automation'\]/, 'the diff gets its own width')
-  /* the confirmation is the app's own two-column table, not a second diff */
-  assert.match(dialog, /class="dw-diff"/, 'the diff reuses the shared table')
-  assert.match(dialog, /dw-cell" :data-kind="pair\.leftKind"/, 'left of the pair is the previous prompt')
-  assert.match(dialog, /dw-cell" :data-kind="pair\.rightKind"/, 'right of it is the enhanced one')
-  assert.doesNotMatch(dialog, /class="enhdiff-row"/, 'no second diff markup rides along')
-  assert.match(sheet, /\.enhdiff \.dw-diff/, 'the sheet only sizes the shared table for a dialog')
-  assert.match(sheet, /grid-template-columns: 1fr;/, 'a phone stacks the two columns')
-  assert.match(styles, /\.automations-page \.panel-h \.pact/, 'the prompt\'s verb sits with its metadata')
-
-  /* the run level counts this automation's own turns, not the workspace's */
-  assert.match(view, /allRuns\.value\.slice\(0, 8\)/, 'the log still shows the last eight')
-  assert.match(view, /run\.status === 'canceled'/, 'a stopped run is counted as stopped')
+  assert.match(view, /class="entp-xp automation-xp automation-countdown"/, 'the hero carries the countdown block')
+  assert.match(view, /previousFiring\(/, 'the track is the elapsed fraction of the interval')
+  assert.match(view, /:data-ask="'1'"/, 'the page root is always asking')
+  assert.match(view, /<AutomationAskRail/, 'the connector page rail is mounted')
+  assert.doesNotMatch(view, /PromptEnhanceDialog/, 'the Enhance dialog is retired')
+  assert.doesNotMatch(view, /automation-enh/, 'no Enhance button remains')
+  assert.doesNotMatch(view, /class="[^"]*prompt-b/, 'the dead prompt-b class is gone')
+  assert.match(rail, /id="ask-rail"/, 'the connector rail id')
+  assert.match(rail, /class="ar-head"/, 'the rail head')
+  assert.match(rail, /class="ar-body amr-body"/, 'the rail body')
+  assert.match(rail, /class="ar-foot amr-foot"/, 'the rail foot')
+  assert.match(rail, /class="ar-resize"/, 'the rail resize edge')
+  assert.match(rail, />\s*Configure\s*</, 'Configure tab')
+  assert.match(rail, />\s*Ask\s*</, 'Ask tab')
+  assert.match(rail, /Apply to prompt/, 'Apply to prompt leaves the draft dirty')
+  assert.match(styles, /\.automations-page \.panel-b \{[\s\S]{0,40}padding: 0/, 'panel bodies are flush')
+  assert.match(styles, /\.run-del \{[\s\S]{0,60}opacity: 0/, 'the run Delete is hidden at rest')
 })
 
 test('the backlog is searchable and names the entity', () => {

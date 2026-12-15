@@ -42,7 +42,7 @@ test.describe('automations', () => {
 
     /* Use case 01 — the empty state is the first lesson, and it offers all six. */
     await expect(page.locator('.blank h3')).toHaveText(EMPTY)
-    await expect(page.locator('.cxns .cxn')).toHaveCount(6)
+    await expect(page.locator('.cxns .cxn')).toHaveCount(10)
 
     await page.locator('.cxn', { hasText: 'Morning brief' }).click()
 
@@ -67,7 +67,7 @@ test.describe('automations', () => {
     await expect(row(page, 'Morning brief').locator('.c-agent')).toContainText('chief-of-staff')
     await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('Weekdays')
     await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('07:00')
-    await expect(row(page, 'Morning brief').locator('.c-st')).toContainText('Active')
+    await expect(row(page, 'Morning brief')).toContainText('Active')
 
     /* And the record on disk is the one the screen drew — not a second idea of it. */
     const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
@@ -85,10 +85,9 @@ test.describe('automations', () => {
     })
 
     /* Use case 03's shape — the month is the list transposed, not a second store. */
-    await page.getByRole('link', { name: 'Month' }).click()
-    /* At 1440 the month is the grid (`.cev`); `.aev` is the agenda it collapses
-       into below 720, which is not on this screen. */
-    const chip = page.locator('.cev', { hasText: 'Morning brief' }).first()
+    await page.getByRole('link', { name: 'Calendar' }).click()
+    /* At 1440 the calendar is the week time grid (`.cal-card`). */
+    const chip = page.locator('.cal-card', { hasText: 'Morning brief' }).first()
     await expect(chip).toBeVisible({ timeout: 20_000 })
     await expect(chip).toHaveAttribute('title', /^07:00/)
   })
@@ -110,16 +109,12 @@ test.describe('automations', () => {
     await expect(row(page, 'Stale entity sweep').locator('.c-last')).toContainText('never ran')
     await row(page, 'Stale entity sweep').click()
 
-    /* The record page's panels: the sentence, the derived firings, the log. */
-    await expect(page.locator('.panel-h .t', { hasText: 'Triggers' })).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.panel', { hasText: 'Triggers' }).locator('.trgrow').first()).toContainText(
-      'Runs every day at 18:00.',
-    )
-    /* The panel asks for three and the model answers three: a daily clock has
-       firings to spare, a weekly one may not. */
-    const firings = page.locator('.panel', { hasText: 'Next firings' }).locator('.trgrow')
-    await expect(firings).toHaveCount(3)
-    await expect(firings.first()).toContainText('18:00')
+    /* The record page's hero countdown and its always-on Configure rail. */
+    await expect(page.locator('.automation-xp')).toContainText('IN', { timeout: 20_000 })
+    await expect(page.locator('.automation-xp')).toContainText('18:00')
+    await expect(page.locator('#ask-rail')).toBeVisible()
+    await expect(page.locator('#ask-rail .amr-tab', { hasText: 'Configure' })).toBeVisible()
+    await expect(page.locator('#ask-rail')).toContainText('Runs every day at 18:00.')
 
     /* The one turn path a schedule would use. The stub harness answers, so this is
        a real spawn and a real run file — not a mocked click. */
@@ -170,14 +165,14 @@ test.describe('automations', () => {
     const menu = (name) => page.getByRole('button', { name: `Actions for ${name}` })
     await menu('Pull request triage').click()
     await page.getByRole('menuitem', { name: 'Pause' }).click()
-    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Paused')
+    await expect(row(page, 'Pull request triage')).toContainText('Paused')
     const paused = (await callRpc(p, 'automations.read', { workspace: p.workspace })).automations[0]
     expect(paused.trigger.kind).toBe('webhook')
     expect(paused.trigger.events).toEqual(['pull_request.opened'])
 
     await menu('Pull request triage').click()
     await page.getByRole('menuitem', { name: 'Resume' }).click()
-    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Active')
+    await expect(row(page, 'Pull request triage')).toContainText('Active')
 
     /* Delete asks on the record's own words, then removes the record and the token
        a sender still holds. */

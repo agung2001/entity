@@ -1,6 +1,6 @@
 <script setup>
 /**
- * The Automations sub-nav — the list and the month.
+ * The Automations sub-nav — the list and the calendar.
  *
  * Two pages of one destination, so the month is a page and not a tab of the
  * list: the rail keeps one cell, and this strip is the second tier the shell does
@@ -32,7 +32,7 @@ const total = computed(() => statusCounts().all)
       :to="link('automations-calendar')"
       :aria-current="at === 'automations-calendar' ? 'page' : undefined"
     >
-      Month
+      Calendar
     </router-link>
     <template v-if="$slots.actions">
       <span class="spacer"></span>

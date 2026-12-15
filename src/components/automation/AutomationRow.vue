@@ -144,7 +144,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     <AutomationIcon :icon="automation.icon" />
     <span class="nm">
       <b :title="automation.name">{{ automation.name }}</b>
-      <span><span v-if="shared" class="tag" data-st="shared" title="A workspace automation — the whole team sees it">Workspace</span> {{ subtitle }}</span>
+      <span><span v-if="shared" class="arow-ws" title="A workspace automation — the whole team sees it">Workspace</span> {{ subtitle }}</span>
     </span>
     <span class="c-agent">
       <span class="ent">
@@ -161,15 +161,15 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
           <circle cx="8" cy="8" r="5.6" />
           <path d="M8 4.9V8l2.2 1.6" />
         </svg>
-        <span class="t">
-          <b>{{ line.when }}</b> {{ line.time }}<em v-if="line.detail"> · {{ line.detail }}</em>
+        <span class="t" :title="line.detail ? `${line.when} ${line.time} · ${line.detail}` : undefined">
+          <b>{{ line.when }}</b> {{ line.time }}
+          <em class="trg-st" :class="{ 'is-ok': status === 'active' }"> · {{ statusWord }}</em>
         </span>
       </span>
       <!-- Under 820 px the last-run column is gone, and it is the column that says
            why. Same words, one line lower. -->
       <span v-if="cause" class="trg-late">{{ last.detail }}</span>
     </span>
-    <span class="c-st"><span class="tag" :data-st="status">{{ statusWord }}</span></span>
     <span class="c-last">
       <span class="when">{{ last.when }}<em :class="{ 'is-late': last.late, 'is-caught': last.caught }">{{ last.detail }}</em></span>
     </span>
