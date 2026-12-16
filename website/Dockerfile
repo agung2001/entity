@@ -36,6 +36,7 @@ COPY src/components/IntegrationMark.vue ./src/components/IntegrationMark.vue
 COPY src/assets/connectors/maka.png ./src/assets/connectors/maka.png
 COPY src/assets/connectors/habitify.png ./src/assets/connectors/habitify.png
 COPY src/assets/connectors/orca.png ./src/assets/connectors/orca.png
+COPY src/assets/connectors/treg.svg ./src/assets/connectors/treg.svg
 
 # `docker compose run --rm site-build` (or `npm run website:publish`) renders the
 # posts into the mounted `website/dist`, which nginx then serves.

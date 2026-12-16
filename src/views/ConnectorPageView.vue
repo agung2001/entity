@@ -14,7 +14,11 @@ import { call } from '@/composables/localBridge'
 import { github } from '@/connectors/github/useGithub'
 import { dropLynkAnswer } from '@/connectors/lynk/useLynk'
 import { openFolderPicker } from '@/connectors/lynk/useReportCard'
-import { afterKeySaved, tokenScope } from '@/connectors/clockify/useClockify'
+import { afterKeySaved } from '@/connectors/clockify/useClockify'
+import { tokenScope } from '@/connectors/tokenScope'
+import TregOrgCard from '@/connectors/treg/TregOrgCard.vue'
+import TregConnectionsCard from '@/connectors/treg/TregConnectionsCard.vue'
+import { readTreg } from '@/connectors/treg/useTreg'
 import { habitify, readDashboard as readHabitifyDashboard } from '@/connectors/habitify/useHabitify'
 import ClockifyWorkspaceCard from '@/connectors/clockify/WorkspaceCard.vue'
 import ConnectorDashboardPane from '@/connectors/ConnectorDashboardPane.vue'
@@ -347,6 +351,7 @@ const fields = computed(() => {
 async function load() {
   if (!connectors.loaded || connectors.workspace !== hub.workspace) await loadConnectors()
   draft.value = { host: row.value?.statusDetail || '', token: '' }
+  if (id.value === 'treg') await readTreg()
 }
 
 /* ── the tabs ────────────────────────────────────────────────────────
@@ -714,7 +719,7 @@ async function runTest() {
         token: draft.value.token,
         ...tokenScope(id.value),
       })
-      notice.value = answer?.detail || 'The service accepted this key.'
+      notice.value = `${answer?.detail || 'The service accepted this key.'} Not saved yet — press Save to keep it on this machine.`
       facts.value = []
       await readStoredKey()
       return
@@ -764,12 +769,15 @@ async function saveKey() {
       ...tokenScope(id.value),
     })
     draft.value = { ...draft.value, token: '' }
+    /* Re-read the roster so the page's own status/Definition rail shows the
+       verified key instead of its pre-save state. */
+    await loadConnectors()
     await readStoredKey()
     /* A key is half of a gate for the one connector that has a second half, so the
        connector re-reads its own state here: the workspace it reads, and the list the
        Overview card draws. */
     await afterKeySaved()
-    notice.value = 'Key saved on this machine — it is written 0600 and never leaves it.'
+    notice.value = 'Key verified and saved on this machine — it is written 0600 and never leaves it.'
   } catch (problem) {
     error.value = String(problem?.message || problem)
   } finally {
@@ -793,6 +801,7 @@ async function install() {
   notice.value = ''
   try {
     await installConnector(id.value)
+    if (id.value === 'treg') await readTreg()
     notice.value = `${row.value?.label || id.value} installed. ${
       isEndpoint.value ? 'It needs no credential, so its mention works now.' : 'Its credential is the next step.'
     }`
@@ -1325,6 +1334,8 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
           <!-- The shipped `github` row is the one cli connector whose credential
                is gh's own: there is nothing here to sign in to, so the card says
                how the app asks instead of offering a form that could only fail. -->
+          <TregOrgCard v-if="id === 'treg' && !notInstalled" />
+
           <section v-if="isGithubCli" class="cxn-card">
             <div class="cxn-card-head">
               <h2>How Entity asks</h2>
@@ -1452,6 +1463,13 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
               </div>
             </div>
           </section>
+
+          <!-- Treg's own Connections list, driven from Entity: the provider
+               directory and the team's connected accounts/keys. -->
+          <TregConnectionsCard
+            v-if="id === 'treg' && !notInstalled"
+            :configured="storedKey.configured"
+          />
 
           <!-- Clockify's one control, in Clockify's own component: the key on this
                machine, the workspaces it can see and which one this workspace reads

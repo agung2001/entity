@@ -2,6 +2,7 @@
 import makaMark from '@/assets/connectors/maka.png'
 import habitifyMark from '@/assets/connectors/habitify.png'
 import orcaMark from '@/assets/connectors/orca.png'
+import tregMark from '@/assets/connectors/treg.svg'
 
 /**
  * The shipped marks, at the row's 22 px.
@@ -31,6 +32,9 @@ import orcaMark from '@/assets/connectors/orca.png'
  * `thesvg.org` — one path, `currentColor`, muted by the row like GitHub's. A
  * generic terminal tile on two different built-ins read as "connector nobody
  * ships", which is the one thing a built-in must never look like.
+ *
+ * Treg wears its official mark from https://treg.to/favicon.svg, bundled beside
+ * the other image marks so the row works offline.
  *
  * Chrome DevTools wears Chrome's own mono mark for the same reason: the row drives
  * the browser the person already has open, and a terminal tile beside a label that
@@ -69,6 +73,17 @@ defineProps({
     v-else-if="name === 'habitify'"
     class="int-mark-img"
     :src="habitifyMark"
+    :width="size"
+    :height="size"
+    alt=""
+    aria-hidden="true"
+    decoding="async"
+  />
+
+  <img
+    v-else-if="name === 'treg'"
+    class="int-mark-img"
+    :src="tregMark"
     :width="size"
     :height="size"
     alt=""

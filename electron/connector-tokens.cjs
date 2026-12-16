@@ -116,20 +116,28 @@ function verifierFor(connector) {
 }
 
 /** The save-time check, on its own: never writes, only asks the service. */
-async function test({ connector, token, workspaceId } = {}) {
+async function test({ connector, token, workspaceId, org } = {}) {
   const name = text(connector, 60)
   const value = text(token) || tokenFor(name)
   if (!value) throw new Error('Paste an API key first — there is none on this machine to check.')
-  await verifierFor(name)({ token: value, workspaceId: text(workspaceId, 60) })
-  return { ok: true, connector: name, detail: 'The service accepted this key for that workspace.' }
+  await verifierFor(name)({
+    token: value,
+    workspaceId: text(workspaceId, 60),
+    org: text(org, 80),
+  })
+  return { ok: true, connector: name, detail: 'The service accepted this key.' }
 }
 
 /** Verify, then write. A key that failed is never stored. */
-async function save({ connector, token, workspaceId } = {}) {
+async function save({ connector, token, workspaceId, org } = {}) {
   const name = text(connector, 60)
   const value = text(token)
   if (!value) throw new Error('A token is required.')
-  await verifierFor(name)({ token: value, workspaceId: text(workspaceId, 60) })
+  await verifierFor(name)({
+    token: value,
+    workspaceId: text(workspaceId, 60),
+    org: text(org, 80),
+  })
   return save_(name, value)
 }
 

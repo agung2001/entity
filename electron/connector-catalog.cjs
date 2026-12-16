@@ -206,6 +206,12 @@ const CATALOG = {
      library is only worth attaching if `@pexels:` can hand an agent a picture. */
   pexels: CONNECTORS.pexels,
 
+  /* ── one key for a catalog of metered tools ───────────────────────────────
+     Treg is the second paste-once token whose mention is a search first:
+     `@treg:<query>` reads the catalog for free, and a paid call needs an
+     explicit tool id and a visible cost cap. No dashboard tab. */
+  treg: CONNECTORS.treg,
+
   /* ── a report made of a Drive folder, with no mention behind it ──────────
      Lynk.id ships no resolver on purpose. It is a **report**, not a lookup: the
      answer is one table computed from up to a hundred spreadsheets, and its only
@@ -299,7 +305,7 @@ const CATALOG = {
 const RESOLVERS = new Set([
   'orca', 'github', 'youtrack', 'maka',
   'gmail', 'drive', 'calendar', 'youtube', 'youtube-studio', 'x', 'threads',
-  'clockify', 'habitify', 'fitbit', 'opendesign', 'thesvg', 'inspo', 'pexels',
+  'clockify', 'habitify', 'fitbit', 'opendesign', 'thesvg', 'inspo', 'pexels', 'treg',
   /* arXiv is `rest` with no credential at all, and it still resolves a mention:
      `RESOLVERS` is about the parser, not about where a secret lives. */
   'arxiv',

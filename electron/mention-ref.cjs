@@ -571,6 +571,13 @@ function parseMention(raw) {
     }
   }
 
+  /* `@treg:<query>` is a free catalog search; `@treg:<tool-id> key=value` is one
+     explicit metered call. The resolver decides which from the first word, so the
+     grammar keeps the whole first line and only trims it. */
+  if (head === 'treg') {
+    return { kind: 'treg', query: whole.split('\n')[0].trim(), local }
+  }
+
   /* `@thesvg:[ui[:<look>:]|url:]<query>` — two readers, and a first word that is not
      one of them is part of the query. The resolver splits the optional look word off
      the query, because only it knows the six looks. */
@@ -808,6 +815,7 @@ function tokenOf(segment) {
   if (segment.kind === 'pexels') {
     return `${at}pexels:${segment.target ? `${segment.target}:` : ''}${segment.query}`
   }
+  if (segment.kind === 'treg') return `${at}treg:${segment.query}`
   if (segment.kind === 'thesvg') {
     return `${at}thesvg:${segment.target ? `${segment.target}:` : ''}${segment.query}`
   }
@@ -1579,6 +1587,22 @@ async function fetchPage(ctx, kind, fields, limit, offset) {
     /* Two reader words and no request: the composer asks on nearly every keystroke,
        and 200 requests an hour is the key's whole budget. */
     const preview = connectorRegistry.previewFor('pexels')
+    if (!preview) return { items: [], more: false }
+    const rows = await preview(fields, { limit: offset + limit + 1 })
+    return {
+      items: rows.slice(offset, offset + limit).map((row) => ({
+        insert: row.mention,
+        label: row.label,
+        detail: row.detail,
+      })),
+      more: rows.length > offset + limit,
+    }
+  }
+
+  if (kind === 'treg') {
+    /* Free catalog search only — the preview never touches `/call/`. A typed call
+       returns no suggestions; its price guard is reported on send. */
+    const preview = connectorRegistry.previewFor('treg')
     if (!preview) return { items: [], more: false }
     const rows = await preview(fields, { limit: offset + limit + 1 })
     return {
@@ -2533,6 +2557,22 @@ async function resolveOne(ctx, segment) {
       })
       segment.mention = { kind: 'pexels', raw: segment.raw, token: tokenOf(segment), items, note: '' }
       if (!items.length) ctx.notes.push(`${tokenOf(segment)} found no photo`)
+      return
+    }
+
+    if (segment.kind === 'treg') {
+      /* Search is free; an explicit tool id with key=value is the only paid path,
+         guarded by a visible price cap inside the resolver. */
+      const resolve = connectorRegistry.resolverFor('treg')
+      const items = await resolve(ctx, segment, {
+        limit: ctx.rowLimit || connectorRegistry.rowCeiling('treg', MAX_PER_SOURCE),
+      })
+      segment.mention = { kind: 'treg', raw: segment.raw, token: tokenOf(segment), items, note: '' }
+      if (!items.length) {
+        const said = `no tool in the Treg catalog for “${segment.query}”`
+        ctx.notes.push(said)
+        segment.mention.note = said
+      }
       return
     }
 

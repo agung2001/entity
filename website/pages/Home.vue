@@ -356,7 +356,7 @@ never salesy.
             </div>
             <div class="card-b">
               <h3>Connectors <code>@gmail:</code></h3>
-              <p>Twenty services in one roster. Each row states its scope and whether its credential still works.</p>
+              <p>Twenty-three services in one roster. Each row states its scope and whether its credential still works.</p>
             </div>
           </article>
           <article class="card">
