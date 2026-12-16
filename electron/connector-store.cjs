@@ -353,6 +353,12 @@ function list({ workspace } = {}) {
          for an endpoint and a key because the row still said `oauth: false`. */
       const shipped = catalog.entryOf(id)
       const oauth = shipped ? shipped.oauth === true : entry.oauth === true
+      const credential = shipped?.credential || ''
+      /* A pasted key is verified by `connector.token.save` before it reaches
+         the 0600 vault, so a stored one is a connected row — not a CLI waiting
+         for a self-report command it will never have. */
+      const tokenState =
+        credential === 'token' ? require('./connector-tokens.cjs').statusOf(id) : null
       return {
       id,
       label: entry.label || id,
@@ -381,7 +387,7 @@ function list({ workspace } = {}) {
          `token` for a paste-once API key. Without it an *installed* row and the
          catalog row it came from disagreed about which verbs the page offers:
          the row that can actually save a key was the one that could not name it. */
-      credential: shipped?.credential || '',
+      credential,
       /* A declared self-report is what makes it answerable at all. */
       binary: entry.binary || '',
       verify: entry.verify || null,
@@ -390,15 +396,20 @@ function list({ workspace } = {}) {
          reason the Built-in pane carries it. */
       provider: shipped?.provider || '',
       tier: entry.tier || '',
-      status: 'not probed',
+      status: tokenState ? (tokenState.configured ? 'connected' : 'not probed') : 'not probed',
       /* An account-bearing row has no self-report to declare; its status line is
          the account count, which the renderer fills from the account store. A
-         token row says which check it runs, or that it has none. */
+         token row was checked before it was saved, so it says that instead of
+         pretending to need a CLI verify command. */
       statusDetail: oauth
         ? 'no account connected'
-        : entry.verify
-          ? `${entry.binary || id} ${entry.verify.argv.join(' ')}`
-          : 'no verify command',
+        : tokenState
+          ? tokenState.configured
+            ? `API key verified on save · ${tokenState.hint}`
+            : 'no API key saved yet — Test connection verifies before saving'
+          : entry.verify
+            ? `${entry.binary || id} ${entry.verify.argv.join(' ')}`
+            : 'no verify command',
       managed: true,
       unmanaged: false,
       editable: true,
@@ -779,6 +790,8 @@ function setTier({ workspace, id, tier } = {}) {
 const FIELD_LIMITS = {
   workspaceId: 60,
   timezone: 60,
+  /* A Treg team slug for a personal token, sent as `X-Treg-Org`. */
+  org: 80,
   /* Drive ids are base64url-ish: letters, digits, `-` and `_`, no spaces. */
   folderId: 120,
   folderName: 120,
@@ -853,6 +866,7 @@ function fieldsOf({ workspace, id } = {}) {
   return {
     workspaceId: text(raw.workspaceId, FIELD_LIMITS.workspaceId),
     timezone: text(raw.timezone, FIELD_LIMITS.timezone),
+    org: text(raw.org, FIELD_LIMITS.org),
     members,
     /* A folder id that is not shaped like one is dropped here rather than refused:
        `fieldsOf` answers a page, and a page that cannot read its own folder should
@@ -894,6 +908,13 @@ function setFields({ workspace, id, fields } = {}) {
       }
     }
     next.timezone = zone
+  }
+  if (incoming.org !== undefined) {
+    const org = text(incoming.org, FIELD_LIMITS.org)
+    if (org && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(org)) {
+      throw new Error('A Treg team slug is letters, digits, “-” and “_” only, so it was not saved.')
+    }
+    next.org = org
   }
   if (incoming.members !== undefined) {
     const members = {}

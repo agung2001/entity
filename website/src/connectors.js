@@ -96,6 +96,12 @@ export const CONNECTORS = [
     summary: "Free photos and video clips, as files an agent can use.",
   },
   {
+    id: 'treg',
+    label: "Treg",
+    mention: 'treg',
+    summary: "One API key for 4,400+ agent tools — search the catalog free, call a tool metered.",
+  },
+  {
     id: 'tailscale',
     label: "Tailscale",
     mention: '',

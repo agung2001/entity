@@ -284,10 +284,10 @@ lives beside it, of which a page only ever learns the last four characters. **Ev
 connector's page reads before you install it**: the pitch, the mention it answers and
 where its credential would live.
 
-Entity ships twenty-two: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
+Entity ships twenty-three: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
 `youtube`, `youtube-studio`, `x`, `habitify`, `threads`, `fitbit`, `lynk`), six MCP
 servers (`youtrack`, `maka`, `open-design`, `thesvg`, `inspo`, `chrome-devtools`), three CLI rows (`orca`,
-`github`, `tailscale`), two services with one pasted key (`clockify`, `pexels`) and
+`github`, `tailscale`), three services with one pasted key (`clockify`, `pexels`, `treg`) and
 `arxiv`. Two rows answer no `@` form on purpose — Tailscale authenticates nothing and
 reads this machine's daemon, and Chrome DevTools drives the Chrome this machine already
 has open. Two more ship a server Entity does not host at all: `thesvg` and `inspo` are
@@ -307,6 +307,7 @@ for nothing. Feeds are not connectors either: a URL has no credential, so a sour
   <a href="https://maka.agungsundoro.com"><kbd><img src="docs/assets/connectors/maka.svg" alt="" width="16" valign="middle" /> Maka · <code>@maka:</code></kbd></a> &nbsp;
   <a href="https://clockify.me"><kbd><img src="docs/assets/connectors/clockify.svg" alt="" width="16" valign="middle" /> Clockify · <code>@clockify:</code></kbd></a> &nbsp;
   <a href="https://www.pexels.com"><kbd><img src="docs/assets/connectors/pexels.svg" alt="" width="16" valign="middle" /> Pexels · <code>@pexels:</code></kbd></a> &nbsp;
+  <a href="https://treg.to"><kbd><img src="docs/assets/connectors/treg.svg" alt="" width="16" valign="middle" /> Treg · <code>@treg:</code></kbd></a> &nbsp;
   <a href="https://habitify.me"><kbd><img src="docs/assets/connectors/habitify.svg" alt="" width="16" valign="middle" /> Habitify · <code>@habitify:</code></kbd></a> &nbsp;
   <a href="https://open-design.ai/"><kbd><img src="docs/assets/connectors/open-design.svg" alt="" width="16" valign="middle" /> Open Design · <code>@opendesign:</code></kbd></a> &nbsp;
   <a href="https://thesvg.org"><kbd><img src="docs/assets/connectors/thesvg.svg" alt="" width="16" valign="middle" /> theSVG · <code>@thesvg:</code></kbd></a> &nbsp;
@@ -316,7 +317,7 @@ for nothing. Feeds are not connectors either: a URL has no credential, so a sour
 </p>
 
 Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `threads`,
-`lynk` and `arxiv`. Eighteen of the twenty-two have a page of their own —
+`lynk` and `arxiv`. Nineteen of the twenty-three have a page of their own —
 [Orca](docs/connectors/orca.md), [GitHub](docs/connectors/github.md),
 [YouTrack](docs/connectors/youtrack.md), [Maka](docs/connectors/maka.md),
 [Open Design](docs/connectors/open-design.md), [theSVG](docs/connectors/thesvg.md),
@@ -324,7 +325,7 @@ Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `thr
 [Drive](docs/connectors/google-drive.md), [YouTube](docs/connectors/youtube.md),
 [YouTube Studio](docs/connectors/youtube-studio.md),
 [Habitify](docs/connectors/habitify.md), [Clockify](docs/connectors/clockify.md),
-[Pexels](docs/connectors/pexels.md), [Threads](docs/connectors/threads.md),
+[Pexels](docs/connectors/pexels.md), [Treg](docs/connectors/treg.md), [Threads](docs/connectors/threads.md),
 [X](docs/connectors/x.md), [Tailscale](docs/connectors/tailscale.md) and
 [Chrome DevTools](docs/connectors/chrome-devtools.md) — with the detail page, what it
 reaches and the mention it answers.

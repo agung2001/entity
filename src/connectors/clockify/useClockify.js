@@ -90,18 +90,6 @@ export async function readSpaces() {
   }
 }
 
-/**
- * The scope a token check needs, for the two token verbs a connector page runs.
- *
- * Clockify's `verify()` reads its reports *inside* one workspace, so the key it is
- * handed is proved against that workspace. Every other connector answers `{}` — the
- * page spreads this into the call instead of asking who it is talking to, so the one
- * connector with an extra parameter does not leave an `if` in the router.
- */
-export function tokenScope(connectorId) {
-  return connectorId === 'clockify' && clockify.workspaceId ? { workspaceId: clockify.workspaceId } : {}
-}
-
 /** After a key was written: the gate's key half, then the workspaces that key can
     see. Both are Clockify's own reads, so they are re-read here rather than by the
     page that happened to save the key. */

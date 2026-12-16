@@ -53,7 +53,7 @@ page below.
 
 The catalog is the one list of what the app ships, and every surface reads it: the
 Built-in pane, the add sheet's cards and the composer's mention menu are three doors on
-one table. Entity ships twenty-two — `gmail`, `google-drive`, `google-calendar`, `youtube`,
+one table. Entity ships twenty-three — `gmail`, `google-drive`, `google-calendar`, `youtube`,
 `youtube-studio`, `x`, `habitify`, `threads`, `fitbit` and `lynk` account-bearing
 (`habitify` reads through its provider's remote MCP server, and signs in with a client it
 registers itself; `threads’` token is pasted rather than consented); `orca`, `youtrack` and
@@ -62,9 +62,9 @@ row, the other two are `cli` rows); `maka` and `open-design`, the MCP-backed one
 `open-design` launches from the workspace's own `skills/` directory, so its definition
 travels; `thesvg` and `inspo`, two public MCP servers with **nothing to paste** — each
 carries the service's own published `npx` command as its `server`, so installing writes a
-definition and asks for no credential at all; `clockify` and `pexels`, whose credentials are one API key pasted once instead of
+definition and asks for no credential at all; `clockify`, `pexels` and `treg`, whose credentials are one API key pasted once instead of
 an OAuth account (`clockify` also keeps its workspace id and timezone as workspace state
-beside it); `arxiv`, a `rest` row whose binding is an address and no key; and
+beside it, and `treg` keeps an optional team slug for a personal token); `arxiv`, a `rest` row whose binding is an address and no key; and
 `tailscale`, a `cli` row that behaves like none of the others — it authenticates
 nothing, stores no token, and reads one machine-local daemon, so it carries no `@` form
 and gates one web server instead; and `chrome-devtools`, an `mcp` row that drives the
@@ -169,6 +169,7 @@ no resolver is context-only and says so rather than promising an `@` to silence.
 | `@inspo:[search:]<brief>` · `@inspo:color:<hex>` | the macrostructure an archive picks for a brief, and the pages behind it |
 | `@clockify:<project\|login>:<monday\|this week>` | the hours one project or one person logged in a week |
 | `@pexels:[videos:\|id:]<query>` | photos, or clips, as files an agent can read |
+| `@treg:<query>` · `@treg:<tool-id> key=value [max_cost_usd=<usd>]` | free catalog search, or one explicitly priced Treg tool call |
 | `@youtrack:[<PROJECT>:]<query>` | issues, scoped to a project key or searched |
 | `@orca:<project>[:<path>]` | a project's real path, or one file inside it |
 | `@github:<owner/repo> \| <query>` | one repository by full name, or a search across what the token can see |
@@ -217,6 +218,7 @@ answered by it; teaching the app a new word is one line in that connector's fold
 | **YouTrack** | `youtrack`, `issue`, `ticket`, `tiket`, `sprint`, `backlog`, `bug`, `isu` | “what's blocked in the sprint”<br>“tiket yang masih open” |
 | **Lynk.id** | `lynk`, `sales`, `sold`, `penjualan`, `terjual`, `order`, `pesanan`, `revenue`, `omzet`, `product`, `products`, `produk`, `catalog`, `catalogue`, `katalog` | “what sold this week”<br>“omzet bulan ini”<br>“katalog produk lynk” |
 | **Google Trends** | `trend`, `trending`, `trendjacking`, `tren`, `viral`, `ramai` | “what's trending right now”<br>“cek tren hari ini” |
+| **Treg** | `treg`, `backlink`, `search volume`, `scrape`, `scraping`, `cari tool` | “find a tool for backlinks”<br>“search volume for this keyword”<br>“cari tool untuk scraping” |
 
 **Three rules hold this together.**
 
@@ -251,7 +253,8 @@ form they answer to.
 | [Google Drive](connectors/google-drive.md) · `@drive:` | [YouTube](connectors/youtube.md) · `@youtube:` | [YouTube Studio](connectors/youtube-studio.md) · `@youtube-studio:` |
 | [Habitify](connectors/habitify.md) · `@habitify:` | [Clockify](connectors/clockify.md) · `@clockify:` | [X](connectors/x.md) · `@x:` |
 | [Threads](connectors/threads.md) · `@threads:` | [Pexels](connectors/pexels.md) · `@pexels:` | [theSVG](connectors/thesvg.md) · `@thesvg:` |
-| [Inspo](connectors/inspo.md) · `@inspo:` | [Tailscale](connectors/tailscale.md) · no `@` form, one server gated | [Chrome DevTools](connectors/chrome-devtools.md) · no `@` form, the browser you already have open |
+| [Inspo](connectors/inspo.md) · `@inspo:` | [Treg](connectors/treg.md) · `@treg:` | [Tailscale](connectors/tailscale.md) · no `@` form, one server gated |
+| [Chrome DevTools](connectors/chrome-devtools.md) · no `@` form, the browser you already have open | | |
 
 No page yet: **Google Calendar**, **Google Trends**, **Fitbit** and **Lynk.id** — each answers to
 words (see *Asking instead of typing*); their tabs are drawn from `connectors/<id>/dashboard.cjs`.

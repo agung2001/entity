@@ -57,6 +57,9 @@ const FOLDERS = [
   'thesvg',
   'inspo',
   'pexels',
+  /* One pasted key for the long tail of agent tools: catalog search is free,
+     a metered call needs an explicit tool id and a visible cap. */
+  'treg',
   /* The fourth kind: it reads a local daemon instead of a remote service, so it
      authenticates nothing, offers no mention and answers no dashboard tab — but it
      is a connector like the rest, with its calls and its catalog entry in its own
