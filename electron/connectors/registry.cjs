@@ -48,6 +48,10 @@ const FOLDERS = [
   'youtube-studio',
   'x',
   'threads',
+  /* Two send-only messaging connectors: a destination list plus one write, no
+     mention and no router vocabulary. */
+  'discord',
+  'telegram',
   'clockify',
   'habitify',
   'fitbit',

@@ -47,12 +47,14 @@ const SCHEMA = 1
  * disagree — the earlier version wrote the CLI sentence onto every non-mcp row and
  * made the renderer compensate.
  */
-const bindingFor = ({ kind, oauth, credential }) =>
+const bindingFor = ({ kind, oauth, credential, sendOnly }) =>
   kind === 'mcp'
     ? 'mcp.json'
-    : credential === 'token'
-      ? 'a token on this machine'
-      : oauth === true
+    : sendOnly === true
+      ? 'destinations on this machine'
+      : credential === 'token'
+        ? 'a token on this machine'
+        : oauth === true
           /* A consent screen and a pasted token are two doors to the same fact: the
              credential is one account, on this machine, never in the workspace. */
           ? 'an account on this machine'
@@ -359,6 +361,15 @@ function list({ workspace } = {}) {
          for a self-report command it will never have. */
       const tokenState =
         credential === 'token' ? require('./connector-tokens.cjs').statusOf(id) : null
+      const sendOnly = shipped?.sendOnly === true
+      const sendFields = sendOnly ? fieldsOf({ workspace, id }) : { destinations: [], bot: null }
+      const destinationRows = sendFields.destinations
+      const usableDestinations = destinationRows.filter((row) => !row.last || !['gone', 'unreachable'].includes(row.last.state)).length
+      const sendConfigured = sendOnly
+        ? id === 'telegram'
+          ? Boolean(sendFields.bot) && require('./connector-tokens.cjs').statusOf('telegram:bot').configured
+          : destinationRows.length > 0
+        : false
       return {
       id,
       label: entry.label || id,
@@ -370,7 +381,7 @@ function list({ workspace } = {}) {
       scope: 'workspace',
       binding:
         (shipped
-          ? bindingFor({ kind: entry.kind, oauth, credential: shipped.credential })
+          ? bindingFor({ kind: entry.kind, oauth, credential: shipped.credential, sendOnly: shipped.sendOnly })
           : '') ||
         entry.binding ||
         bindingFor({ kind: entry.kind, oauth }),
@@ -388,6 +399,7 @@ function list({ workspace } = {}) {
          catalog row it came from disagreed about which verbs the page offers:
          the row that can actually save a key was the one that could not name it. */
       credential,
+      sendOnly,
       /* A declared self-report is what makes it answerable at all. */
       binary: entry.binary || '',
       verify: entry.verify || null,
@@ -396,12 +408,28 @@ function list({ workspace } = {}) {
          reason the Built-in pane carries it. */
       provider: shipped?.provider || '',
       tier: entry.tier || '',
-      status: tokenState ? (tokenState.configured ? 'connected' : 'not probed') : 'not probed',
+      status: sendOnly
+        ? sendConfigured
+          ? 'connected'
+          : 'not probed'
+        : tokenState
+          ? tokenState.configured
+            ? 'connected'
+            : 'not probed'
+          : 'not probed',
       /* An account-bearing row has no self-report to declare; its status line is
          the account count, which the renderer fills from the account store. A
          token row was checked before it was saved, so it says that instead of
          pretending to need a CLI verify command. */
-      statusDetail: oauth
+      statusDetail: sendOnly
+        ? id === 'telegram'
+          ? sendConfigured
+            ? `@${sendFields.bot?.username || sendFields.bot?.name || 'bot'} · ${destinationRows.length} chat${destinationRows.length === 1 ? '' : 's'}`
+            : 'no bot token saved yet'
+          : destinationRows.length
+            ? `${destinationRows.length} destination${destinationRows.length === 1 ? '' : 's'} · ${usableDestinations} usable`
+            : 'no destination yet'
+        : oauth
         ? 'no account connected'
         : tokenState
           ? tokenState.configured
@@ -433,6 +461,7 @@ function list({ workspace } = {}) {
            brand it and land on the page the same way the sheet's card does */
         oauth: entry.oauth === true,
         credential: entry.credential || '',
+        sendOnly: entry.sendOnly === true,
         /* The catalog's one-line pitch. Without it the page a person reaches
            *before* installing had only a binding sentence to introduce it, which
            is the one thing they have not decided on yet. */
@@ -452,6 +481,7 @@ function list({ workspace } = {}) {
           kind: entry.kind,
           oauth: entry.oauth === true,
           credential: entry.credential,
+          sendOnly: entry.sendOnly === true,
         }),
         mention: catalog.mentionOf(id) || '',
         work: catalog.workOf(id),
@@ -636,6 +666,7 @@ function install({ workspace, id } = {}) {
         kind: entry.kind,
         oauth: entry.oauth === true,
         credential: entry.credential,
+        sendOnly: entry.sendOnly === true,
       }),
       mention: entry.work?.mention || '',
       createdAt: new Date().toISOString(),
@@ -850,6 +881,60 @@ const folderIdOf = (value) => {
   return /^[A-Za-z0-9_-]+$/.test(id) ? id : ''
 }
 
+/* Destinations are workspace metadata for the send-only connectors: the label,
+   the room's ids and the last receipt/refusal. The secret is never here — it is
+   in connector-tokens.json under `<connector>:<destinationId>`. */
+function destinationOf(raw, index) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = text(raw.id, 40)
+  if (!id || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return null
+  const lastRaw = raw.last && typeof raw.last === 'object' ? raw.last : {}
+  const last = {
+    at: text(lastRaw.at, 40),
+    state: text(lastRaw.state, 24),
+    code: text(lastRaw.code, 12),
+    reason: text(lastRaw.reason, 40),
+    detail: text(lastRaw.detail, 200),
+  }
+  return {
+    id,
+    label: text(raw.label, 80) || id,
+    guild: text(raw.guild, 80),
+    guildName: text(raw.guildName, 120),
+    channel: text(raw.channel, 80),
+    channelName: text(raw.channelName, 120),
+    chatId: text(raw.chatId, 80),
+    kind: text(raw.kind, 24),
+    username: text(raw.username, 80),
+    addedAt: text(raw.addedAt, 40),
+    last: last.at || last.state || last.code || last.reason || last.detail ? last : null,
+  }
+}
+
+function destinationsOf(raw) {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set()
+  const out = []
+  for (const entry of raw.slice(0, 50)) {
+    const row = destinationOf(entry, out.length)
+    if (!row || seen.has(row.id)) continue
+    seen.add(row.id)
+    out.push(row)
+  }
+  return out
+}
+
+function botOf(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const bot = {
+    id: text(raw.id, 80),
+    username: text(raw.username, 80),
+    name: text(raw.name, 120),
+    canSend: raw.canSend === true,
+  }
+  return bot.username || bot.name || bot.id ? bot : null
+}
+
 function fieldsOf({ workspace, id } = {}) {
   const record = workspaces.open(workspace)
   const name = text(id, 60)
@@ -881,6 +966,8 @@ function fieldsOf({ workspace, id } = {}) {
        that no longer parses is dropped for the same reason a bad folder id is —
        `fieldsOf` answers a page, and `setFields` is where a bad one is an error. */
     marketplaceUrl: marketplaceUrlOf(raw.marketplaceUrl),
+    destinations: destinationsOf(raw.destinations),
+    bot: botOf(raw.bot),
   }
 }
 
@@ -954,6 +1041,20 @@ function setFields({ workspace, id, fields } = {}) {
     }
     next.marketplaceUrl = raw
   }
+  if (incoming.destinations !== undefined) {
+    if (!Array.isArray(incoming.destinations)) {
+      throw new Error('Destinations must be a list, so nothing was saved.')
+    }
+    if (incoming.destinations.length > 50) {
+      throw new Error('A connector holds at most 50 destinations, so nothing was saved.')
+    }
+    const cleaned = destinationsOf(incoming.destinations)
+    if (cleaned.length !== incoming.destinations.length) {
+      throw new Error('A destination needs an id of letters, digits, “-” and “_” only, so nothing was saved.')
+    }
+    next.destinations = cleaned
+  }
+  if (incoming.bot !== undefined) next.bot = incoming.bot === null ? null : botOf(incoming.bot)
   index.rows = {
     ...index.rows,
     [name]: {

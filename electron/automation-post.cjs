@@ -26,6 +26,8 @@
  */
 const { findBlock, lineAt, positionOf, blockOfRun } = require('./automation-items.cjs')
 const { bodyOf, check, TEXT_MAX } = require('./connectors/threads/publish.cjs')
+const discordApi = require('./connectors/discord/api.cjs')
+const telegramApi = require('./connectors/telegram/api.cjs')
 
 /* the same ceiling the rule states (`POST_PARTS_MAX` in automation-firing.mjs) */
 const MAX_PARTS = 5
@@ -40,9 +42,10 @@ const lengthOf = (body) => [...String(body || '')].length
  * The block inside one HTML document. Pure — the unit pack drives it with strings.
  * `null` is "no block here", which the caller turns into `none`.
  */
-function parsePost(html) {
+function parsePost(html, { connector = 'threads' } = {}) {
+  const kind = ['discord', 'telegram'].includes(String(connector)) ? String(connector) : 'threads'
   const textOf = String(html || '')
-  const block = findBlock(textOf, 'entity-post')
+  const block = findBlock(textOf, 'entity-post') || (kind !== 'threads' ? findBlock(textOf, 'entity-message') : null)
   if (!block) return null
   const startLine = lineAt(textOf, block.start)
   if (block.wrongType) return unreadable(startLine, 'the entity-post block is not type="application/json"')
@@ -70,38 +73,113 @@ function parsePost(html) {
     const part = index + 1
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return unreadable(startLine, `part ${part} is not an object`)
     if (typeof entry.text !== 'string') return unreadable(startLine, `part ${part} has no text`)
-    try {
-      posts.push({ text: check({ text: entry.text }) })
-    } catch (problem) {
-      if (problem?.code === 'threads-too-long') {
-        return { state: 'over', part, count: lengthOf(bodyOf({ text: entry.text })), limit: TEXT_MAX, why: problem.message }
+    if (kind === 'threads') {
+      try {
+        posts.push({ text: check({ text: entry.text }) })
+      } catch (problem) {
+        if (problem?.code === 'threads-too-long') {
+          return { state: 'over', part, count: lengthOf(bodyOf({ text: entry.text })), limit: TEXT_MAX, why: problem.message, connector: kind }
+        }
+        return unreadable(startLine, `part ${part}: ${problem?.message || 'it is not a post'}`)
       }
-      return unreadable(startLine, `part ${part}: ${problem?.message || 'it is not a post'}`)
+      continue
+    }
+    if (kind === 'discord') {
+      try {
+        posts.push({ text: discordApi.checkText(entry.text) })
+      } catch (problem) {
+        if (problem?.code === 'discord-too-long') {
+          return {
+            state: 'over',
+            part,
+            count: Number(problem.length) || lengthOf(entry.text),
+            limit: Number(problem.limit) || discordApi.TEXT_MAX,
+            why: problem.message,
+            connector: kind,
+          }
+        }
+        return unreadable(startLine, `part ${part}: ${problem?.message || 'it is not a message'}`)
+      }
+      continue
+    }
+    try {
+      const chunks = telegramApi.splitMessage(entry.text)
+      if (posts.length + chunks.length > MAX_PARTS) {
+        return {
+          state: 'over',
+          part: posts.length + chunks.length,
+          count: lengthOf(entry.text),
+          limit: telegramApi.TEXT_MAX,
+          why: `That message becomes ${posts.length + chunks.length} parts and Telegram sends at most ${MAX_PARTS}.`,
+          connector: kind,
+        }
+      }
+      for (const chunk of chunks) posts.push({ text: chunk })
+    } catch (problem) {
+      if (problem?.code === 'telegram-too-long') {
+        return {
+          state: 'over',
+          part: Number(problem.parts) || part,
+          count: lengthOf(entry.text),
+          limit: telegramApi.TEXT_MAX,
+          why: problem.message,
+          connector: kind,
+        }
+      }
+      return unreadable(startLine, `part ${part}: ${problem?.message || 'it is not a message'}`)
     }
   }
-  return { state: 'draft', posts }
+  return { state: 'draft', posts, connector: kind }
 }
 
 /** The post a run's page carries, from the files it wrote. */
-const postOfRun = ({ workspace, run, shelf = null } = {}) => blockOfRun({ workspace, run, shelf, parse: parsePost })
+const postOfRun = ({ workspace, run, shelf = null, connector = 'threads' } = {}) =>
+  blockOfRun({ workspace, run, shelf, parse: (html) => parsePost(html, { connector }) })
 
 /**
  * A draft's parts after a person edited them — every part through `check()` again,
  * the same gate the reader used. Answers the parts or throws the first refusal,
  * naming the part.
  */
-function checkParts(texts) {
+function checkParts(texts, { connector = 'threads' } = {}) {
+  const kind = ['discord', 'telegram'].includes(String(connector)) ? String(connector) : 'threads'
   const list = Array.isArray(texts) ? texts : []
-  if (!list.length) throw Object.assign(new Error('A post needs at least one part.'), { code: 'invalid' })
+  if (!list.length) throw Object.assign(new Error('A post needs at least one part.'), { code: 'invalid', length: 0, limit: TEXT_MAX })
   if (list.length > MAX_PARTS) {
     throw Object.assign(new Error(`A chain is at most ${MAX_PARTS} parts.`), { code: 'invalid' })
   }
+  if (kind === 'telegram') {
+    const parts = []
+    for (const [index, value] of list.entries()) {
+      try {
+        for (const chunk of telegramApi.splitMessage(value)) parts.push(chunk)
+      } catch (problem) {
+        throw Object.assign(new Error(`Part ${index + 1}: ${problem?.message || 'it is not a message'}`), {
+          code: problem?.code || 'invalid',
+          parts: problem?.parts,
+          max: problem?.max,
+        })
+      }
+      if (parts.length > MAX_PARTS) {
+        throw Object.assign(new Error(`Telegram sends at most ${MAX_PARTS} parts.`), {
+          code: 'telegram-too-long',
+          parts: parts.length,
+          max: MAX_PARTS,
+        })
+      }
+    }
+    return parts
+  }
   return list.map((value, index) => {
     try {
+      if (kind === 'discord') return discordApi.checkText(value)
       return check({ text: value })
     } catch (problem) {
       throw Object.assign(new Error(`Part ${index + 1}: ${problem?.message || 'it is not a post'}`), {
         code: problem?.code || 'invalid',
+        length: problem?.length,
+        limit: problem?.limit,
+        part: index + 1,
       })
     }
   })

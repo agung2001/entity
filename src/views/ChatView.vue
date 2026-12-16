@@ -7,6 +7,7 @@ import ChatMcpDialog from '@/components/ChatMcpDialog.vue'
 import CloneConsentCard from '@/components/CloneConsentCard.vue'
 import DefinitionWriteCard from '@/components/DefinitionWriteCard.vue'
 import ThreadsProposalCard from '@/components/ThreadsProposalCard.vue'
+import MessageProposalCard from '@/components/MessageProposalCard.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import MessageList from '@/components/MessageList.vue'
@@ -112,10 +113,13 @@ const pendingWrite = ref(null)
    (`threads-proposals.cjs`), keyed by thread, with a deadline — so this is a read on
    turn end, not a queue the window owns. */
 const pendingThreads = ref([])
+const pendingMessages = ref([])
+const messageRooms = ref({})
 /* The account that would post, resolved the same way the Dashboard tab resolves it:
    the first usable one, so the card can say whose name the post carries. */
 const threadsAccount = ref('')
 let pendingThreadsToken = 0
+let pendingMessagesToken = 0
 let pendingWriteToken = 0
 const composer = ref(null)
 /* A draft handed over by another page (annotations on an artifact preview).
@@ -1226,6 +1230,43 @@ function dismissedThreads(proposalId) {
   pendingThreads.value = pendingThreads.value.filter((held) => held.id !== proposalId)
 }
 
+async function loadMessageProposals() {
+  const id = thread.value?.id || ''
+  if (!id) {
+    pendingMessages.value = []
+    return
+  }
+  const token = ++pendingMessagesToken
+  try {
+    const rows = await call('chat.messageProposals', { id })
+    if (token !== pendingMessagesToken) return
+    pendingMessages.value = Array.isArray(rows) ? rows : []
+    if (!pendingMessages.value.length) return
+    const rooms = {}
+    for (const connector of ['discord', 'telegram']) {
+      try {
+        const answer = await call(`${connector}.read`, { workspace: hub.workspace })
+        const list = connector === 'discord' ? answer?.destinations || [] : answer?.chats || []
+        for (const row of list) rooms[`${connector}:${row.id}`] = row
+      } catch {
+        /* a missing connector leaves the destination id as the name */
+      }
+    }
+    if (token === pendingMessagesToken) messageRooms.value = rooms
+  } catch {
+    if (token === pendingMessagesToken) pendingMessages.value = []
+  }
+}
+
+function postedMessage(answer, proposal) {
+  pendingMessages.value = pendingMessages.value.filter((held) => held.id !== proposal.id)
+  toast(`Sent to ${answer?.label || proposal.destination}`)
+}
+
+function dismissedMessage(proposalId) {
+  pendingMessages.value = pendingMessages.value.filter((held) => held.id !== proposalId)
+}
+
 async function approvePendingClone() {
   const request = pendingClone.value
   if (!request || cloneBusy.value) return
@@ -1445,6 +1486,7 @@ function onLiveEvent(event) {
     /* a harness that proposed a post wrote nothing to Threads: the card is where
        the person's click happens */
     loadThreadsProposals()
+    loadMessageProposals()
   }
 }
 
@@ -1478,6 +1520,7 @@ onMounted(async () => {
   loadPendingClone()
   loadPendingWrite()
   loadThreadsProposals()
+  loadMessageProposals()
 })
 
 onBeforeUnmount(() => {
@@ -1952,6 +1995,16 @@ watch(
               <!-- A proposed post sits above the composer, in the same slot the
                    other proposals use: it is a question about this turn's answer,
                    not a second transcript. -->
+              <MessageProposalCard
+                v-for="held in pendingMessages"
+                :key="held.id"
+                class="cp-threads-card"
+                :thread-id="thread?.id || ''"
+                :proposal="held"
+                :room="messageRooms[`${held.connector}:${held.destination}`] || {}"
+                @posted="(answer) => postedMessage(answer, held)"
+                @dismissed="dismissedMessage"
+              />
               <ThreadsProposalCard
                 v-for="held in pendingThreads"
                 :key="held.id"

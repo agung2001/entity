@@ -374,6 +374,20 @@ function createRpc({
     'chat.threadsDismiss': ({ id, proposal } = {}) => ({
       dismissed: require('./threads-proposals.cjs').drop(String(id || ''), String(proposal || '')),
     }),
+    'chat.messageStage': ({ id, connector, destination, text, source, workspace } = {}) =>
+      require('./message-proposals.cjs').propose({
+        threadId: String(id || ''),
+        workspace: String(workspace || ''),
+        connector,
+        destination,
+        text,
+        source,
+      }),
+    'chat.messageProposals': ({ id } = {}) =>
+      require('./message-proposals.cjs').listFor(String(id || '')),
+    'chat.messageDismiss': ({ id, proposal } = {}) => ({
+      dismissed: require('./message-proposals.cjs').drop(String(id || ''), String(proposal || '')),
+    }),
     /* Every connector's own calls, from the registry: one entry per call name, so
        this table never learns a connector's module path and a connector cannot be
        registered in one place and forgotten in another. The functions require their
@@ -771,7 +785,11 @@ function createRpc({
        the run rows; the three writes are a person's buttons. Publishing reaches
        `publish.cjs` through `automations.publishDraft` and nothing else here — the
        automatic path is the record's own setting, heard on the run's exit. */
-    'automations.postAccounts': (args) => outbox.accounts(args),
+    'automations.postAccounts': (args) => ({
+      ...outbox.accounts(args),
+      ...outbox.destinations(args),
+    }),
+    'automations.postDestinations': (args) => outbox.destinations(args),
     'automations.outbox': (args) => outbox.outbox(args),
     'automations.editDraft': automationCall('automations.editDraft', (args) => outbox.editDraft(args)),
     'automations.publishDraft': automationCall('automations.publishDraft', (args) => outbox.publishDraft(args)),

@@ -572,8 +572,13 @@ const outboxPanel = ref(null)
 const postCellOf = (run) => (postMode.value ? postCell(outboxRead.value.runs?.[run.id]) : { kind: '' })
 const postFact = computed(() => {
   const post = record.value?.post
-  if (!post?.account) return 'no account picked'
-  return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
+  if (!post) return 'no destination picked'
+  const connector = post.connector || 'threads'
+  if (connector === 'threads') {
+    if (!post.account) return 'no account picked'
+    return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
+  }
+  return `${connector === 'discord' ? 'Discord' : 'Telegram'} · ${post.destination} · ${post.mode === 'auto' ? 'sends automatically' : 'review first'}`
 })
 
 async function loadPosts() {
@@ -759,7 +764,7 @@ onMounted(() => {
                   <span class="state" :data-s="record.blocked ? 'fail' : record.status === 'active' && status !== 'done' ? 'ok' : 'sleep'">
                     <i aria-hidden="true"></i>{{ statusWord }}
                   </span>
-                  <span class="entp-chip">{{ outputWord(record.output) }}</span>
+                  <span class="entp-chip">{{ outputWord(record.output, record.post?.connector || 'threads') }}</span>
                   <span v-if="shared" class="entp-chip" :title="firesOnWords(record)">for the workspace</span>
                   <span class="entp-chip"><EntityMark mini :entity="record.entity" :workspace="workspace" />{{ record.entity }}</span>
                   <span class="entp-chip">run by {{ record.createdBy || 'a member' }}</span>
@@ -984,7 +989,7 @@ onMounted(() => {
                           v-if="postCellOf(run).retry"
                           class="run-art"
                           type="button"
-                          title="Retry the post — a container Threads already holds is published, never created twice"
+                          title="Retry sending — a part that already has an id is never sent twice"
                           @click.stop="retryPost(run)"
                         >
                           <span>Retry</span>
@@ -1217,12 +1222,12 @@ onMounted(() => {
                     <dt>Output</dt>
                     <dd>
                       <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ outputWord(record.output) }}
+                        {{ outputWord(record.output, record.post?.connector || 'threads') }}
                       </button>
                     </dd>
                   </div>
                   <div v-if="postMode" class="prop">
-                    <dt>Post</dt>
+                    <dt>Send</dt>
                     <dd>
                       <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
                         {{ postFact }}

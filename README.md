@@ -284,13 +284,13 @@ lives beside it, of which a page only ever learns the last four characters. **Ev
 connector's page reads before you install it**: the pitch, the mention it answers and
 where its credential would live.
 
-Entity ships twenty-three: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
+Entity ships twenty-five: ten account-bearing (`gmail`, `google-drive`, `google-calendar`,
 `youtube`, `youtube-studio`, `x`, `habitify`, `threads`, `fitbit`, `lynk`), six MCP
 servers (`youtrack`, `maka`, `open-design`, `thesvg`, `inspo`, `chrome-devtools`), three CLI rows (`orca`,
-`github`, `tailscale`), three services with one pasted key (`clockify`, `pexels`, `treg`) and
-`arxiv`. Two rows answer no `@` form on purpose — Tailscale authenticates nothing and
-reads this machine's daemon, and Chrome DevTools drives the Chrome this machine already
-has open. Two more ship a server Entity does not host at all: `thesvg` and `inspo` are
+`github`, `tailscale`), three services with one pasted key (`clockify`, `pexels`, `treg`),
+two send-only messaging connectors (`discord`, `telegram`) and `arxiv`. Four rows answer no `@` form on purpose — Tailscale authenticates nothing and
+reads this machine's daemon, Chrome DevTools drives the Chrome this machine already
+has open, and Discord and Telegram send only. Two more ship a server Entity does not host at all: `thesvg` and `inspo` are
 public MCP servers with no credential, so installing one writes an `npx` line and asks
 for nothing. Feeds are not connectors either: a URL has no credential, so a source lives in
 [News](docs/news.md).
@@ -317,7 +317,7 @@ for nothing. Feeds are not connectors either: a URL has no credential, so a sour
 </p>
 
 Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `threads`,
-`lynk` and `arxiv`. Nineteen of the twenty-three have a page of their own —
+`lynk`, `discord`, `telegram` and `arxiv`. Twenty-one of the twenty-five have a page of their own —
 [Orca](docs/connectors/orca.md), [GitHub](docs/connectors/github.md),
 [YouTrack](docs/connectors/youtrack.md), [Maka](docs/connectors/maka.md),
 [Open Design](docs/connectors/open-design.md), [theSVG](docs/connectors/thesvg.md),
@@ -326,6 +326,7 @@ Also shipped, with no logo of their own above: `google-calendar`, `fitbit`, `thr
 [YouTube Studio](docs/connectors/youtube-studio.md),
 [Habitify](docs/connectors/habitify.md), [Clockify](docs/connectors/clockify.md),
 [Pexels](docs/connectors/pexels.md), [Treg](docs/connectors/treg.md), [Threads](docs/connectors/threads.md),
+[Discord](docs/connectors/discord.md), [Telegram](docs/connectors/telegram.md),
 [X](docs/connectors/x.md), [Tailscale](docs/connectors/tailscale.md) and
 [Chrome DevTools](docs/connectors/chrome-devtools.md) — with the detail page, what it
 reaches and the mention it answers.

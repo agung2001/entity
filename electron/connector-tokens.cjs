@@ -94,6 +94,23 @@ function save_(name, value) {
   return statusOf(name)
 }
 
+/**
+ * Store a credential that the connector itself verified, under any key.
+ *
+ * The paste-once connectors use `save()` below, which runs the connector's
+ * `verify()`. A connector with several destinations (Discord webhooks) or a
+ * bot token (Telegram) does its own check first, then writes here under
+ * `<connector>:<destinationId>`. This is main-process only: no call table
+ * returns the value, only `statusOf()`'s `{ configured, hint }`.
+ */
+function put(name, value) {
+  const key = text(name, 120)
+  if (!key) throw new Error('A credential needs a storage key.')
+  const token = String(value ?? '')
+  if (!token.trim()) throw new Error('A credential cannot be empty.')
+  return save_(key, token)
+}
+
 /** The token itself, for a resolver. Main-process only: no call-table entry returns it. */
 function tokenFor(connector) {
   return text(read().tokens[text(connector, 60)]?.token) || ''
@@ -150,4 +167,4 @@ function forget(connector) {
   return statusOf(name)
 }
 
-module.exports = { CONFIG, FILE, SCHEMA, read, statusOf, test, save, tokenFor, forget }
+module.exports = { CONFIG, FILE, SCHEMA, read, statusOf, test, save, put, tokenFor, forget }
