@@ -159,6 +159,11 @@ test('a route with no rail specification gets no rail, never the machine list', 
 
   const appRail = source('src/components/AppRail.vue')
   assert.match(appRail, /route\.meta\.rail !== false/, 'the phone draws a drawer button for a rail that is not there')
+  assert.match(
+    appRail,
+    /\(hub\.rail\.entities \|\|\s*hub\.rail\.artifacts \|\|\s*\(route\.meta\.rail !== false/,
+    'an explicitly opened panel is hidden on a rail:false route, making the Artifacts click a dead click',
+  )
   assert.match(appRail, /news: 'News'/, 'the appbar names Configurations on the News page')
 
   const router = source('src/router.js')
