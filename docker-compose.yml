@@ -115,6 +115,7 @@ services:
       - ${WEBSITE_DIST_DIR:-./website/dist}:/app/website/dist
     environment:
       WEBSITE_URL: ${WEBSITE_URL:-https://entity.example.com}
+      WEBSITE_GA_ID: ${WEBSITE_GA_ID:-}
     command: ["npm", "run", "website:build"]
 
 volumes:

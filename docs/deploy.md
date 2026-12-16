@@ -67,6 +67,13 @@ immutable cache. All three are host paths: set them in `.env`, keep them outside
 checkout, and let the backup job cover them. The container's healthcheck fails until the
 first successful publish, which is the honest state for an empty site.
 
+Google Analytics 4 is opt-in at build time: set `WEBSITE_GA_ID=G-…` (or a `GT-…`
+Google Tag ID) in the host's untracked `.env` before `npm run website:publish`.
+Leave it empty to ship no tag; an invalid value is ignored with a warning. The ID is
+never committed to this public repository. If a Content-Security-Policy is ever added
+to `website/nginx.conf`, allow `https://www.googletagmanager.com` for scripts and
+`https://*.google-analytics.com` / `https://*.analytics.google.com` for collection.
+
 The site's own nginx (`website/nginx.conf`) is the one place its bytes are handled: it
 compresses HTML, CSS, JS, SVG and XML, gives a fingerprinted bundle a year and the
 hand-named screenshots a week, and marks every document `no-cache` — a page names the

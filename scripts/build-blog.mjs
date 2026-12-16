@@ -23,6 +23,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { marked } from 'marked'
 import {
+  analyticsHead,
   DESCRIPTION,
   homeJsonLd,
   jsonLd,
@@ -51,6 +52,16 @@ const RSS_LIMIT = 50
 /* A deploy sets WEBSITE_URL; the default is a reserved example domain, because a
    feed that points at a site nobody owns is worse than one that points at nothing. */
 const SITE_URL = process.env.WEBSITE_URL || 'https://entity.example.com'
+
+/* Analytics is opt-in at build time: the real GA4 measurement ID lives in the host's
+   untracked .env / deploy environment, never in this public repository. Unset or
+   invalid leaves the head byte-for-byte as it was. */
+const GA_ID = process.env.WEBSITE_GA_ID || ''
+const analytics = analyticsHead(GA_ID)
+if (GA_ID.trim() && !analytics) {
+  console.warn('[website] WEBSITE_GA_ID is not a valid G-… or GT-… id; building without analytics')
+}
+const analyticsTag = analytics ? `${analytics}\n` : ''
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -207,7 +218,7 @@ function document({
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 <link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">
 ${preload}${noindex ? '<meta name="robots" content="noindex">' : socialHead({ site: SITE_URL, url, title, description, ogType })}
-${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}${structuredData.map((data) => `${jsonLd(data)}\n`).join('')}${css}
+${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}${structuredData.map((data) => `${jsonLd(data)}\n`).join('')}${analyticsTag}${css}
 </head>
 <body>
 <div id="app">${body}</div>
@@ -326,6 +337,7 @@ if (!homeTitle || !homeDescription) {
 }
 const homeHead = [
   preload.trimEnd(),
+  analytics,
   socialHead({ site: SITE_URL, url: `${SITE_URL}/`, title: homeTitle, description: homeDescription }),
   jsonLd(homeJsonLd({ site: SITE_URL })),
 ]
