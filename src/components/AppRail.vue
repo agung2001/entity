@@ -287,11 +287,14 @@ const onOverview = computed(() => route.name === 'overview')
    route that says so itself in `meta.rail`. The second one exists because the
    first is a blocklist — `news` arrived and inherited a machine list beside it,
    and the phone drew a drawer button that opened nothing. */
+/* An explicitly opened panel (Artifacts/Entities) is not the route's default
+   second tier: it must render even on a route that carries `rail: false`. */
 const showContext = computed(
   () =>
     !onWorkspaces.value &&
-    route.meta.rail !== false &&
-    (!onOverview.value || hub.rail.entities || hub.rail.artifacts || hub.rail.drawer),
+    (hub.rail.entities ||
+      hub.rail.artifacts ||
+      (route.meta.rail !== false && (!onOverview.value || hub.rail.drawer))),
 )
 
 /* The tab index is the destination the current address belongs to. Two panels
