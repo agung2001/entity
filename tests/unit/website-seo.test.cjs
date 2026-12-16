@@ -18,8 +18,10 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 
 const ROOT = path.join(__dirname, '..', '..')
+const siteHead = pathToFileURL(path.join(ROOT, 'scripts', 'site-head.mjs')).href
 const SITE = path.join(ROOT, 'website')
 const SHOTS = path.join(SITE, 'public', 'assets', 'shots')
 
@@ -179,7 +181,7 @@ test('every image on the site is sized, described and deferred', () => {
 })
 
 test('the social card is a real 1200 × 630 PNG', async () => {
-  const { OG_IMAGE } = await import(path.join(ROOT, 'scripts', 'site-head.mjs'))
+  const { OG_IMAGE } = await import(siteHead)
   const file = path.join(SITE, 'public', OG_IMAGE.path.replace(/^\/assets\//, 'assets/'))
   assert.ok(fs.existsSync(file), `${path.relative(ROOT, file)} is missing — \`npm run website:og\` draws it`)
 
@@ -194,7 +196,7 @@ test('the social card is a real 1200 × 630 PNG', async () => {
 /* ── the head ────────────────────────────────────────────────────────────── */
 
 test('a page head carries a canonical, a card and an absolute image', async () => {
-  const { socialHead } = await import(path.join(ROOT, 'scripts', 'site-head.mjs'))
+  const { socialHead } = await import(siteHead)
   const html = socialHead({
     site: 'https://entity.example.com',
     url: 'https://entity.example.com/blog/post.html',
@@ -217,7 +219,7 @@ test('a page head carries a canonical, a card and an absolute image', async () =
 })
 
 test('the front page is described as the product, the post as the article', async () => {
-  const { homeJsonLd, postJsonLd } = await import(path.join(ROOT, 'scripts', 'site-head.mjs'))
+  const { homeJsonLd, postJsonLd } = await import(siteHead)
   const site = 'https://entity.example.com'
 
   const home = homeJsonLd({ site })['@graph']
@@ -254,7 +256,7 @@ test('the front page is described as the product, the post as the article', asyn
 })
 
 test('structured data cannot close its own script tag', async () => {
-  const { jsonLd } = await import(path.join(ROOT, 'scripts', 'site-head.mjs'))
+  const { jsonLd } = await import(siteHead)
   const html = jsonLd({ headline: 'A </script><script>alert(1)</script> title' })
   /* The wrapper is the only real closing tag; the payload's one is escaped, so a
      title can never end the script early. */
@@ -289,6 +291,77 @@ test('the home shell keeps one source for its title, and no URL it cannot know',
   assert.doesNotMatch(shell, /rel="canonical"/)
   assert.doesNotMatch(shell, /property="og:image"/)
   assert.doesNotMatch(shell, /"@type"/)
+})
+
+test('analytics head is inert without an id and emits one gtag snippet when set', async () => {
+  const { analyticsHead } = await import(siteHead)
+  for (const value of [undefined, null, '', '   ']) {
+    assert.equal(analyticsHead(value), '', 'no id must leave the head untouched')
+  }
+
+  const html = analyticsHead('G-TEST12345')
+  assert.equal(
+    (html.match(/googletagmanager\.com\/gtag\/js\?id=G-TEST12345/g) || []).length,
+    1,
+    'the gtag loader appears once with the configured id',
+  )
+  assert.equal((html.match(/gtag\('config'/g) || []).length, 1, 'one config call')
+  assert.match(html, /window\.dataLayer = window\.dataLayer \|\| \[\]/)
+  assert.match(html, /gtag\('config', "G-TEST12345"\)/)
+  assert.equal(analyticsHead('G-TEST12345'), html, 'same id, same bytes')
+  assert.match(analyticsHead('GT-TEST12345'), /GT-TEST12345/, 'a Google Tag ID is accepted too')
+})
+
+test('analytics rejects malformed ids instead of injecting them', async () => {
+  const { analyticsHead } = await import(siteHead)
+  const bad = [
+    'G-',
+    'G-abc def',
+    'G-abc" onload="x',
+    'G-<script>alert(1)</script>',
+    'UA-12345',
+    'gt-TEST12345',
+    'G-abc_def',
+    `G-${'A'.repeat(64)}`,
+  ]
+  for (const value of bad) {
+    assert.equal(analyticsHead(value), '', `must reject ${JSON.stringify(value)}`)
+  }
+})
+
+test('the build injects analytics into every page head from WEBSITE_GA_ID only', () => {
+  const build = read('scripts/build-blog.mjs')
+  assert.match(build, /process\.env\.WEBSITE_GA_ID/, 'the build reads WEBSITE_GA_ID from the environment')
+  assert.match(build, /analyticsHead\(GA_ID\)/, 'it goes through the validating helper')
+  assert.match(build, /\$\{analyticsTag\}\$\{css\}/, 'document() (posts, index, hubs, 404) carries the tag')
+  assert.match(build, /const homeHead = \[[\s\S]*?\n\s*analytics,/, 'the front page head carries the tag')
+
+  assert.match(read('.env.example'), /^WEBSITE_GA_ID=$/m, '.env.example names the var and stays empty')
+  assert.match(read('docker-compose.yml'), /WEBSITE_GA_ID: \$\{WEBSITE_GA_ID:-\}/, 'site-build passes it through')
+  assert.match(read('docs/deploy.md'), /WEBSITE_GA_ID=G-…/, 'deploy docs explain how to opt in')
+})
+
+test('no real GA measurement ID is committed to the public repo', () => {
+  const { execFileSync } = require('node:child_process')
+  /* Only the clearly fake test ids are allowed anywhere in tracked files. */
+  const allowed = new Set(['G-TEST12345', 'GT-TEST12345'])
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+  const hits = []
+  for (const file of files) {
+    let text
+    try {
+      text = read(file)
+    } catch {
+      continue
+    }
+    if (text.includes('\0')) continue
+    for (const match of text.matchAll(/\b(?:G|GT)-[A-Z0-9]{8,}\b/g)) {
+      if (!allowed.has(match[0])) hits.push(`${file}: ${match[0].slice(0, 2)}…`)
+    }
+  }
+  assert.deepEqual(hits, [], `a real measurement ID must never enter the public repo:\n${hits.join('\n')}`)
 })
 
 test('the image compresses and caches what it serves', () => {
