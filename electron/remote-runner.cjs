@@ -17,6 +17,7 @@ const { execFile } = require('node:child_process')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const localData = require('./local-data.cjs')
 const skillRef = require('./skill-ref.cjs')
 const platform = require('./platform-brief.cjs')
@@ -262,11 +263,15 @@ function stageArtifacts(source, target, { maxBytes = ARTIFACT_BUDGET_BYTES, maxF
   return result
 }
 
-function stageWorkspace(record, stage) {
+function stageWorkspace(record, stage, project = '') {
   const workspace = path.join(stage, 'workspace')
   fs.mkdirSync(workspace, { recursive: true })
   for (const name of ['entities', 'skills']) {
     copyDirIfPresent(path.join(record.path, name), path.join(workspace, name))
+  }
+  if (project && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(project)) {
+    const contextFiles = path.join(record.path, 'projects', project, 'context', 'files')
+    copyDirIfPresent(contextFiles, path.join(workspace, 'projects', project, 'context', 'files'))
   }
   const shelf = path.join(record.path, 'artifacts')
   const artifacts = fs.existsSync(shelf)
@@ -544,7 +549,7 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
   fs.mkdirSync(stage, { recursive: true, mode: 0o700 })
 
   try {
-    const staged = stageWorkspace(record, stage)
+    const staged = stageWorkspace(record, stage, thread.project || '')
     const files = stageFiles(attachments, stage)
     const fileBlock = filesBlock(files.files, remotePath(remoteRun, 'attachments'))
     const shelfNote = artifactsNote(staged.artifacts)
@@ -570,11 +575,26 @@ async function run({ record, entity, thread, prompt, instructions, attachments =
     const mcpNote = mcp.notes.length ? `MCP: ${mcp.notes.join(' · ')}` : ''
     /* The memory index is local data, like the workspace context: it is read here
        and quoted in the brief, not staged as a file the far side could edit. */
+    let projectPayload = null
+    if (thread.project) {
+      const turn = projectStore.turnContext({ workspace: record.id, slug: thread.project, machine: thread.machine })
+      const remoteFiles = turn.files.map((f) => {
+        const rel = path.relative(record.path, f.path).split(path.sep).join('/')
+        return { ...f, path: `${remoteRun}/workspace/${rel}` }
+      })
+      projectPayload = {
+        name: turn.project.name,
+        instructions: turn.instructions,
+        context: projectStore.contextBlock({ ...turn, files: remoteFiles }),
+        memory: memoryStore.projectBlock(record, turn.project.slug),
+      }
+    }
     const remoteInstructions = platform.compose({
       record,
       entity,
+      project: projectPayload,
       remote: true,
-      memory: memoryStore.block(record, entity),
+      memory: thread.project ? '' : memoryStore.block(record, entity),
       extra: [connectorNote, mcpNote].filter(Boolean).join('\n\n'),
     })
     const { script, promptText } = buildScript({

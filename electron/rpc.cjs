@@ -16,6 +16,7 @@ const mentionRef = require('./mention-ref.cjs')
 const workspaces = require('./workspace-store.cjs')
 const entities = require('./entity-store.cjs')
 const chats = require('./chat-store.cjs')
+const projectStore = require('./project-store.cjs')
 const sessions = require('./session-store.cjs')
 const mcpStore = require('./mcp-store.cjs')
 const mcpTools = require('./mcp-tools.cjs')
@@ -1356,6 +1357,67 @@ function createRpc({
        rail is the point at which somebody is using this workspace, and those
        files are read again on every launch until they are rewritten. It returns
        before any of that work happens. */
+    /* Projects (ENTITY-114): one folder per piece of work. Every read and
+       write goes through the store; the renderer never names a filesystem path
+       it may delete or overwrite. The coordinator conversation is created on
+       first read so the project rail always opens on one. */
+    'project.list': (args) => projectStore.list(args),
+    'project.read': (args) => {
+      const data = projectStore.read(args)
+      if (data.project.coordinator && data.project.status === 'active') {
+        try {
+          chats.ensureCoordinator({ workspace: args.workspace, project: data.project.slug, emit })
+        } catch {
+          /* a missing/deleted coordinator entity stays a visible problem on the page, not a failed read */
+        }
+      }
+      return data
+    },
+    'project.create': (args) => {
+      const data = projectStore.create(args)
+      if (data.project.coordinator) {
+        try {
+          chats.ensureCoordinator({ workspace: args.workspace, project: data.project.slug, emit })
+        } catch {
+          /* the project is saved even when a coordinator thread cannot start */
+        }
+      }
+      return data
+    },
+    'project.update': (args) => {
+      const data = projectStore.update(args)
+      if (data.project.coordinator && data.project.status === 'active' && args?.patch?.coordinator !== undefined) {
+        try {
+          chats.ensureCoordinator({ workspace: args.workspace, project: data.project.slug, emit })
+        } catch {
+          /* readable project remains; the rail says the coordinator is missing */
+        }
+      }
+      return data
+    },
+    'project.setInstructions': (args) => projectStore.setInstructions(args),
+    'project.remove': (args) => {
+      const owned = automationsStore.read({ workspace: args.workspace }).automations.filter(
+        (row) => row.project === args.slug,
+      )
+      const runs = owned.map((row) => row.lastRun?.runId).filter(Boolean)
+      for (const row of owned) {
+        try { automationsStore.remove({ workspace: args.workspace, id: row.id }) } catch { /* already gone */ }
+      }
+      const threads = chats.removeByProject({ workspace: args.workspace, project: args.slug })
+      const removed = projectStore.remove({ ...args, removeRuns: runs })
+      return { ...removed, threads: threads.removed, automations: owned.length, keptArtifacts: true }
+    },
+    'project.context.addFile': (args) => projectStore.addFile(args),
+    'project.context.linkFolder': (args) => projectStore.linkFolder(args),
+    'project.context.unlink': (args) => projectStore.unlinkContext(args),
+    'project.memory.add': (args) => projectStore.memoryAdd(args),
+    'project.memory.forget': (args) => projectStore.memoryForget(args),
+    'project.pinArtifact': (args) => projectStore.update({
+      workspace: args.workspace,
+      slug: args.slug,
+      patch: { pinnedArtifact: args.id !== undefined ? args.id : args.pinnedArtifact || '' },
+    }),
     'chat.list': ({ workspace }) => {
       const rows = chats.list({ workspace })
       chats.compactLegacySoon({ workspace })
@@ -1441,7 +1503,23 @@ function createRpc({
 
     /* runs */
     /* `cwd` is the review loop's own (ENTITY-111); a window never chooses where a run starts */
-    'run.start': (args = {}) => runner.start({ ...args, cwd: '' }),
+    'run.start': (args = {}) => {
+      /* A project-owned automation always runs in its project: the record is
+         the authority, so a window cannot point the run at another project or
+         leave the brief/context/memory behind. */
+      let project = String(args.project || '')
+      if (args.automation) {
+        try {
+          const found = automationsStore
+            .read({ workspace: args.workspace })
+            .automations.find((row) => row.id === args.automation)
+          if (found?.project) project = found.project
+        } catch {
+          /* an unreadable list leaves the explicit project, if any, in place */
+        }
+      }
+      return runner.start({ ...args, project, cwd: '' })
+    },
     'run.cancel': (args) => runner.cancel(args),
     'run.list': (args) => runner.list(args),
     'run.latest': (args) => runner.latest(args),

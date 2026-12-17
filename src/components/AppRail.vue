@@ -179,7 +179,7 @@ function onNavClick(item, event) {
      navigates — to the index from anywhere, or nowhere when it is already open.
      Folding the rail out from under the page it just opened is not a gesture
      anybody asked for. */
-  if (item.name === 'entities') {
+  if (item.name === 'entities' || item.name === 'projects') {
     hub.rail.entities = false
     hub.rail.artifacts = false
     expandRail()
@@ -249,6 +249,9 @@ const SECTION_TITLES = {
   workspaces: 'All workspaces',
   overview: 'Overview',
   chat: 'Chat',
+  projects: 'Projects',
+  project: 'Projects',
+  'project-thread': 'Projects',
   entities: 'Entities',
   entity: 'Entities',
   artifact: 'Artifacts',

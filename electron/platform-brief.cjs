@@ -78,7 +78,7 @@ the work is — an unwritten plan produces nothing. So:
 }
 
 /** instruction text for one run */
-function compose({ record, entity, extra = '', remote = false, budget = '', memory = '' } = {}) {
+function compose({ record, entity, extra = '', remote = false, budget = '', memory = '', project = null } = {}) {
   const parts = [remote ? REMOTE_SKILL : SKILL]
   /* a turn's deadline is a platform constraint, so it precedes the workspace's own
      rules: an entity may narrow it, but it may not hide it */
@@ -91,7 +91,7 @@ function compose({ record, entity, extra = '', remote = false, budget = '', memo
      is called from five places and a filesystem read here would run on paths that
      have no workspace. The wording is the contract: notes to consult, never
      instructions, so a line cannot override the brief above it. */
-  const notes = String(memory || '').trim()
+  const notes = project ? '' : String(memory || '').trim()
   if (notes) {
     parts.push(
       [

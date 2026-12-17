@@ -45,6 +45,7 @@ import { autoSentence } from '@/lib/outbox'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
+import { projects } from '@/stores/projects'
 
 const props = defineProps({
   workspace: { type: String, default: '' },
@@ -60,6 +61,8 @@ const props = defineProps({
   create: { type: Function, required: true },
   /** the same shape, for the record this dialog was opened on */
   update: { type: Function, default: null },
+  /** prefill the owning project when created from a project page */
+  project: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'created', 'saved'])
 
@@ -112,6 +115,10 @@ const form = reactive({
   /* A KPI check sample carries example targets; they are written with the record
      on Create and edited afterwards in the KPI targets panel. */
   kpis: !props?.automation && Array.isArray(seed?.kpis) ? seed.kpis.map((kpi) => ({ ...kpi })) : [],
+  /* Project-owned run (ENTITY-114): the project it reads and reports to, and the
+     one pinned artifact path it rewrites when Output writes a page. */
+  project: seed?.project || props?.project?.slug || '',
+  projectArtifact: seed?.projectArtifact || '',
 })
 
 /* The four consequences of *The workspace*, stated as facts before the click:
@@ -462,6 +469,8 @@ async function submit() {
       catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
       model: form.model,
+      project: form.project || '',
+      ...(form.projectArtifact ? { projectArtifact: form.projectArtifact } : {}),
       trigger: trigger.value,
     }
     /* the parent owns the write, so it can close this surface before the row
@@ -702,6 +711,19 @@ onMounted(() =>
               @pick="chooseIcon"
             />
           </div>
+        </div>
+
+        <div class="fld automation-project">
+          <label for="automation-project">Project <span class="hint">optional</span></label>
+          <select id="automation-project" v-model="form.project" class="acct-input">
+            <option value="">No project — a loose automation</option>
+            <option
+              v-for="item in (projects.items || []).filter((row) => row.status !== 'archived' || row.slug === form.project)"
+              :key="item.slug"
+              :value="item.slug"
+            >{{ item.emoji }} {{ item.name }}</option>
+          </select>
+          <span class="hint">A project run reads that project's brief, context and memory, and rewrites its one pinned artifact.</span>
         </div>
 
         <div ref="comboEl" class="fld">

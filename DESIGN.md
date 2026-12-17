@@ -394,6 +394,9 @@ live-looking one that swallows the click is not.
 | Keyboard guide | `src/components/ShortcutsDialog.vue` | Esc, scrim, Done; top-bar button, `?` |
 | Command palette | `src/components/CommandPalette.vue` | Esc, `⌘K` |
 | New thread | `src/components/NewThreadDialog.vue` | Esc, scrim, Cancel (guarded while saving) |
+| Projects index / project page | `src/views/ProjectsView.vue`, `src/views/ProjectDetailView.vue` | page surfaces; `.entp-bar` geometry, `Projects` is the only current rail destination; second tier is the project list or that project's work list |
+| New project | `src/components/ProjectCreateDialog.vue` | Esc, scrim, X (guarded while saving); focus returns to the invoking button |
+| Project delete / archive / memory forget | `src/views/ProjectDetailView.vue`, `src/components/ProjectMemorySection.vue` | Esc via `useDialogDismiss`, scrim, Cancel (guarded while busy) |
 | Harness & MCP dialogs | `src/components/ChatHarnessDialog.vue`, `ChatMcpDialog.vue` | Esc, scrim, X |
 | Execution timeline | `src/components/TimelineDialog.vue` | Esc, scrim, Done (arrows step) |
 | Entity create / clone / configuration | `EntityCreateDialog.vue`, `EntityCloneDialog.vue`, `views/EntityDetailView.vue` | Esc, scrim, X (guarded while saving) |

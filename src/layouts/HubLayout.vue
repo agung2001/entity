@@ -45,7 +45,7 @@ function openDesktopApp() {
   window.location.href = 'entity://open'
 }
 
-const isChat = computed(() => route.name === 'chat')
+const isChat = computed(() => route.name === 'chat' || route.name === 'project-thread')
 /* The artifact detail page owns its own scroll: its glass bar floats over the
    file the same way the chat header floats over the thread. */
 const isFlush = computed(() => isChat.value || route.name === 'artifact')

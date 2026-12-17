@@ -12,6 +12,7 @@ const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
@@ -449,7 +450,7 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '', role = '', cwd = '' }) {
+  async function start({ workspace, name, prompt, model = '', note = '', automation = '', project = '', role = '', cwd = '' }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -464,6 +465,20 @@ function createRunner({ emit = () => {} } = {}) {
        path of the caller's choosing. The call table strips it from `run.start`. */
     const dir = cwd ? reviewDir(cwd) : entities.resolveDir(entity)
     const record = workspaces.open(workspace)
+    let projectPayload = null
+    if (project) {
+      const found = projectStore.exists({ workspace, slug: project })
+      if (!found) throw new Error('That project no longer exists.')
+      if (found.status === 'paused') throw new Error(`${found.name} is paused — resume it before running.`)
+      if (found.status === 'archived') throw new Error(`${found.name} is archived — restore it before running.`)
+      const turn = projectStore.turnContext({ workspace, slug: found.slug, machine: 'local' })
+      projectPayload = {
+        name: turn.project.name,
+        instructions: turn.instructions,
+        context: projectStore.contextBlock(turn),
+        memory: memoryStore.projectBlock(record, found.slug),
+      }
+    }
     /* `/workspace:<skill>`, `/<harness>:<skill>` or a bare `/<skill>` is resolved
        to a path on this machine and the prompt becomes `use this skill <path>`;
        a reference that does not resolve throws here, before a run id is spent */
@@ -532,7 +547,8 @@ function createRunner({ emit = () => {} } = {}) {
       platform.compose({
         record,
         entity,
-        memory: memoryStore.block(record, entity),
+        project: projectPayload,
+        memory: projectPayload ? '' : memoryStore.block(record, entity),
         extra: artifacts.brief(workspace),
       }),
       /* the caller's own sentence — an automation's output rule rides here, on the

@@ -35,6 +35,7 @@ const { tilde } = require('./frontmatter.cjs')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const harnesses = require('./harness-store.cjs')
 const mcpTools = require('./mcp-tools.cjs')
 const mcpRuntime = require('./mcp-runtime.cjs')
@@ -1218,7 +1219,7 @@ function spawnParse(spec, dir, { record, entity, mcp, onChild = null, job = '' }
   })
 }
 
-async function runEntity(record, mentioned, job, { onChild = null } = {}) {
+async function runEntity(record, mentioned, job, { onChild = null, project = '' } = {}) {
   if (!job) throw new Error(`@${mentioned.name} needs a job after the name.`)
   /* required here, not at the top: `runner-local` owns this module's entry
      points, and a load-time cycle would hand it an empty object */
@@ -1234,10 +1235,21 @@ async function runEntity(record, mentioned, job, { onChild = null } = {}) {
      run would — or none, when the person turned memory off for it. One slot,
      one precedence. */
   try {
+    let projectPayload = null
+    if (project) {
+      const turn = projectStore.turnContext({ workspace: record.id, slug: project, machine: 'local' })
+      projectPayload = {
+        name: turn.project.name,
+        instructions: turn.instructions,
+        context: projectStore.contextBlock(turn),
+        memory: memoryStore.projectBlock(record, turn.project.slug),
+      }
+    }
     const instructions = platform.compose({
       record,
       entity: mentioned,
-      memory: memoryStore.block(record, mentioned),
+      project: projectPayload,
+      memory: projectPayload ? '' : memoryStore.block(record, mentioned),
       extra:
         'You were mentioned inside another entity\'s chat and are answering one job for it. ' +
         'Complete only that job. Do not ask questions; report what you changed and what you verified.',
@@ -2355,6 +2367,7 @@ async function resolveOne(ctx, segment) {
             onChild: ctx.onChild,
             onQueued,
             onStart,
+            project: ctx.projectSlug || '',
           }),
       })
       if (queued.dropped) {
@@ -3342,10 +3355,20 @@ async function rewrite(
         ? Math.max(MAX_ENTITY_RUNS, spawn.count)
         : MAX_ENTITY_RUNS
 
+  let projectSlug = ''
+  if (threadId && deps.threads?.read) {
+    try {
+      const parent = await deps.threads.read(threadId)
+      projectSlug = String(parent?.project || '')
+    } catch {
+      projectSlug = ''
+    }
+  }
   const ctx = {
     record,
     machine,
     entity,
+    projectSlug,
     /* the conversation this turn belongs to: `@thread:<this one>` is a no-op */
     threadId: String(threadId || ''),
     deps: { ...defaultDeps, ...deps },

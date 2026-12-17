@@ -601,6 +601,12 @@ export const metricsRule = (kpis = []) =>
  * is also told where its page goes: the shared shelf, in its own folder.
  */
 export const noteFor = (record) => {
+  if (record?.project) {
+    const target = record.projectArtifact || `artifacts/projects/${record.project}/report.html`
+    const projectRule = `This run belongs to the project \`${record.project}\`. Rewrite **one pinned self-contained HTML file** on every run — never create a dated sibling: \`${target}\`. The project page links to that one file, so the newest run is always the same link.`
+    const base = record.output === 'run_only' ? '' : ARTIFACT_RULE
+    return [projectRule, base].filter(Boolean).join('\n\n')
+  }
   const shared = record?.scope === 'shared' && record?.output && record.output !== 'run_only'
   const artifact = shared ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}` : ARTIFACT_RULE
   if (record?.output === 'artifact') return artifact

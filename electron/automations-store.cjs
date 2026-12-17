@@ -27,6 +27,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const workspaces = require('./workspace-store.cjs')
+const projectStore = require('./project-store.cjs')
 
 const FILE = 'automations.json'
 /* Its own file, its own mode: a token in `automations.json` would ride along on
@@ -503,6 +504,10 @@ function recordOf(raw) {
     /* '' is this machine; an alias is the user's own ssh host. */
     machine: text(raw.machine, 120),
     model: text(raw.model, 120),
+    /* project-owned runs (ENTITY-114): the project they report to and the one
+       pinned artifact path they rewrite; absent on ordinary automations */
+    project: typeof raw.project === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(raw.project) ? raw.project : '',
+    projectArtifact: text(raw.projectArtifact, 300),
     catchUp: catchUpOf(raw.catchUp),
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     /* `null` until a person opens Properties → Dispatch; a file without it loads unchanged */
@@ -927,6 +932,21 @@ function read({ workspace, probes } = {}) {
  * One new automation. Every field is validated here, not in the dialog: a second
  * door into the same file must not be able to write half a record.
  */
+/** A project an automation names must exist and not be archived/deleted. */
+function projectOfRecord(workspace, value, { strict = false } = {}) {
+  const slug = text(value, 60)
+  if (!slug) return ''
+  const found = projectStore.exists({ workspace, slug })
+  if (!found) {
+    if (strict) throw refusal('That project does not exist.', 'invalid')
+    return ''
+  }
+  if (found.status === 'archived' && strict) {
+    throw refusal(`${found.name} is archived — restore it before adding a run.`, 'invalid')
+  }
+  return found.slug
+}
+
 function create({ workspace, automation, probes, actor = null } = {}) {
   const records = readRecords(workspace)
   const name = text(automation?.name, NAME_MAX)
@@ -949,6 +969,8 @@ function create({ workspace, automation, probes, actor = null } = {}) {
   const scope = scopeOf(automation?.scope)
   const by = ownerOf(actor) || ownerOf({ name: automation?.createdBy })
   const kpis = stampKpis(kpisOf(automation?.kpis, { strict: true }), [], by)
+  const project = projectOfRecord(workspace, automation?.project, { strict: true })
+  const projectArtifact = text(automation?.projectArtifact, 300)
 
   const id = newId()
   const record = {
@@ -964,6 +986,8 @@ function create({ workspace, automation, probes, actor = null } = {}) {
     /* '' means "the entity's own model", which is the honest default: the harness
        and the model belong to the entity, and an automation only overrides the one. */
     model: text(automation?.model, 120),
+    ...(project ? { project } : {}),
+    ...(projectArtifact ? { projectArtifact } : {}),
     catchUp: catchUpOf(automation?.catchUp),
     catchUpWindow: catchUpWindowOf(automation?.catchUpWindow),
     dispatch: null,
@@ -1026,6 +1050,16 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     record.prompt = prompt
   }
   if (patch?.model !== undefined) record.model = text(patch.model, 120)
+  if (patch?.project !== undefined) {
+    const project = projectOfRecord(workspace, patch.project, { strict: true })
+    if (project) record.project = project
+    else delete record.project
+  }
+  if (patch?.projectArtifact !== undefined) {
+    const artifact = text(patch.projectArtifact, 300)
+    if (artifact) record.projectArtifact = artifact
+    else delete record.projectArtifact
+  }
   if (patch?.output !== undefined) {
     if (!OUTPUTS.includes(String(patch.output))) throw refusal('That is not an output this automation can write.', 'invalid')
     record.output = String(patch.output)

@@ -13,6 +13,7 @@ import { loadEntities } from '@/stores/entities'
 import { loadRuns, resetRuns, runs } from '@/stores/runs'
 import { loadArtifacts, resetArtifacts } from '@/stores/artifacts'
 import { loadGoals, resetGoals } from '@/stores/goals'
+import { loadProjects, resetProjects } from '@/stores/projects'
 
 const WORKSPACE_KEY = 'entity.workspace'
 
@@ -81,6 +82,7 @@ export async function loadScope(id) {
     /* The rail's Goals count is a count of open goals, and the rail paints
        before any Goals page is opened — so the list is read with the scope. */
     loadGoals(id),
+    loadProjects(id),
   ])
 
   workspaces.machines = machines
@@ -207,6 +209,7 @@ export async function loadWorkspaces() {
       resetRuns()
       resetArtifacts()
       resetGoals()
+      resetProjects()
       applyScope({})
       persist('')
       return items

@@ -5,6 +5,10 @@ import ArtifactRailPanel from '@/components/ArtifactRailPanel.vue'
 import ChatHistoryRail from '@/components/ChatHistoryRail.vue'
 import EntityRailPanel from '@/components/EntityRailPanel.vue'
 import MachineIcon from '@/components/MachineIcon.vue'
+import ProjectRailPanel from '@/components/ProjectRailPanel.vue'
+import ProjectThreadRail from '@/components/ProjectThreadRail.vue'
+import ProjectCreateDialog from '@/components/ProjectCreateDialog.vue'
+import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import { activeSummaryCount, hub } from '@/stores/hub'
 import { fleet, loadFleet } from '@/stores/fleet'
@@ -15,6 +19,7 @@ import { call } from '@/composables/localBridge'
 import { matchesQuery } from '@/composables/search'
 import { commandLine, definitionOf, poolEntries, transportOf } from '@/lib/mcp'
 import { workspaces } from '@/stores/workspaces'
+import { projects, readProject } from '@/stores/projects'
 
 /**
  * The second tier. It belongs to the section in the URL, not to the whole app:
@@ -43,6 +48,24 @@ const newThreadKey = shortcutLabel('new-thread')
 const history = ref(null)
 const entityPanel = ref(null)
 const artifactPanel = ref(null)
+const threadRail = ref(null)
+
+const routeSlug = computed(() =>
+  route.name === 'project' || route.name === 'project-thread' ? String(route.params.slug || '') : '',
+)
+const openProject = computed(() => {
+  const slug = routeSlug.value
+  if (!slug) return null
+  const detail = projects.detail?.project?.slug === slug ? projects.detail.project : null
+  return detail || projects.items.find((item) => item.slug === slug) || null
+})
+watch(
+  routeSlug,
+  (slug) => {
+    if (slug && projects.detailSlug !== slug) readProject(slug).catch(() => {})
+  },
+  { immediate: true },
+)
 
 const WORKSPACE_TABS = [
   { id: 'general', label: 'General', hint: 'name, id and directory' },
@@ -105,6 +128,26 @@ const entitiesTitle = () => ({
 
 const section = computed(() => {
   const name = String(route.name || 'overview')
+  if (name === 'projects') {
+    return {
+      id: 'projects',
+      title: 'Projects',
+      count: projects.items.length,
+      to: { name: 'projects', params: { workspace: hub.workspace } },
+    }
+  }
+  if (name === 'project' || name === 'project-thread') {
+    const project = openProject.value
+    return {
+      id: 'project',
+      title: project?.name || routeSlug.value || 'Project',
+      emoji: project?.emoji || '🌱',
+      count: hub.chat.summaries.filter((row) => row.project === routeSlug.value && !row.spawnedFrom).length,
+      to: name === 'project-thread'
+        ? { name: 'project', params: { workspace: hub.workspace, slug: routeSlug.value } }
+        : null,
+    }
+  }
   if (hub.rail.entities) return entitiesTitle()
   if (hub.rail.artifacts) return shelfTitle()
   /* The roster page and one entity's page both keep the entity list beside
@@ -337,6 +380,20 @@ function newChat() {
   history.value?.newThread()
 }
 
+function newProject() {
+  projects.ui.createOpen = true
+}
+
+function newProjectThread() {
+  threadRail.value?.newThread()
+}
+
+function onProjectCreated(data) {
+  projects.ui.createOpen = false
+  const slug = data?.project?.slug
+  if (slug) router.push({ name: 'project', params: { workspace: hub.workspace, slug } })
+}
+
 /* A section whose heading names a page: the heading is the link, and the list
    behind it stays as it is. */
 function openSection() {
@@ -398,6 +455,7 @@ const backLabel = computed(() => {
         </svg>
       </button>
       <h2>
+        <ProjectEmoji v-if="section.emoji" :emoji="section.emoji" :size="22" />
         <button
           v-if="section.to"
           class="rail-t2-title"
@@ -461,9 +519,43 @@ const backLabel = computed(() => {
           <path d="M2.6 10.2v2.4a1 1 0 001 1h8.8a1 1 0 001-1v-2.4" />
         </svg>
       </button>
+      <button
+        v-else-if="section.id === 'projects'"
+        class="rail-t2-add"
+        type="button"
+        title="New project"
+        aria-label="New project"
+        data-sfx="spark"
+        @click="newProject"
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M8 3.2v9.6M3.2 8h9.6" />
+        </svg>
+      </button>
+      <button
+        v-else-if="section.id === 'project'"
+        class="rail-t2-add"
+        type="button"
+        title="New thread in this project"
+        aria-label="New thread in this project"
+        data-sfx="spark"
+        @click="newProjectThread"
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M8 3.2v9.6M3.2 8h9.6" />
+        </svg>
+      </button>
     </header>
 
-    <div v-if="section.id === 'chat'" class="rail-t2-body rail-t2-body--chat">
+    <div v-if="section.id === 'projects'" class="rail-t2-body">
+      <ProjectRailPanel />
+    </div>
+
+    <div v-else-if="section.id === 'project'" class="rail-t2-body">
+      <ProjectThreadRail ref="threadRail" :slug="routeSlug" />
+    </div>
+
+    <div v-else-if="section.id === 'chat'" class="rail-t2-body rail-t2-body--chat">
       <ChatHistoryRail ref="history" headless />
     </div>
 
@@ -658,5 +750,6 @@ const backLabel = computed(() => {
       </div>
     </div>
 
+    <ProjectCreateDialog :open="projects.ui.createOpen" @close="projects.ui.createOpen = false" @created="onProjectCreated" />
   </aside>
 </template>

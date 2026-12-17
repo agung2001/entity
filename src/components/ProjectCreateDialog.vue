@@ -1,0 +1,185 @@
+<script setup>
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import ProjectEmoji from '@/components/ProjectEmoji.vue'
+import { useDialogDismiss } from '@/composables/useDialog'
+import { hub } from '@/stores/hub'
+import { machineChoices } from '@/stores/fleet'
+import { PROJECT_EMOJI } from '@/lib/projects'
+import { createProject, projects } from '@/stores/projects'
+
+/**
+ * New project. The name is required; the brief is the only other thing worth
+ * asking for up front — files, folders and the first thread wait for the page.
+ * Esc and the X call the same close function, and closing returns focus to the
+ * button that opened it.
+ */
+const props = defineProps({ open: { type: Boolean, default: false } })
+const emit = defineEmits(['close', 'created'])
+
+const form = reactive({ name: '', emoji: '', brief: '', coordinator: '', machine: 'local' })
+const error = ref('')
+const busy = ref(false)
+const nameEl = ref(null)
+let invoker = null
+
+const machines = machineChoices
+const usedEmoji = computed(() => new Set((projects.items || []).map((item) => item.emoji)))
+const firstFree = computed(() => PROJECT_EMOJI.find((glyph) => !usedEmoji.value.has(glyph)) || PROJECT_EMOJI[0])
+
+function reset() {
+  form.name = ''
+  form.emoji = firstFree.value
+  form.brief = ''
+  form.coordinator = hub.agents[0]?.id || ''
+  form.machine = machines.value[0]?.id || 'local'
+  error.value = ''
+  busy.value = false
+  nextTick(() => nameEl.value?.focus())
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    invoker = typeof document !== 'undefined' ? document.activeElement : null
+    reset()
+  },
+)
+
+function close() {
+  if (busy.value) return
+  emit('close')
+  const target = invoker
+  invoker = null
+  nextTick(() => {
+    if (target instanceof HTMLElement && document.contains(target)) target.focus()
+  })
+}
+
+useDialogDismiss({ active: () => props.open, close, guard: () => busy.value })
+
+async function submit() {
+  if (busy.value) return
+  error.value = ''
+  const name = form.name.trim()
+  if (!name) {
+    error.value = 'Give the project a name.'
+    return
+  }
+  if (!form.emoji) {
+    error.value = 'Pick an emoji for the project.'
+    return
+  }
+  if (usedEmoji.value.has(form.emoji)) {
+    error.value = 'Another project already uses that emoji — pick another.'
+    return
+  }
+  busy.value = true
+  try {
+    const data = await createProject({
+      name,
+      emoji: form.emoji,
+      brief: form.brief,
+      coordinator: form.coordinator,
+      machine: form.machine,
+    })
+    emit('created', data)
+    emit('close')
+  } catch (problem) {
+    error.value = problem?.message || 'The project could not be created.'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <Teleport to="body">
+  <div class="scrim" :data-open="open ? '1' : '0'" @click="close"></div>
+  <div
+    class="modal modal-narrow proj-create"
+    :data-open="open ? '1' : '0'"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="proj-create-title"
+  >
+    <header class="mo-head">
+      <div>
+        <p class="eyebrow">Projects</p>
+        <h2 id="proj-create-title">New project</h2>
+      </div>
+      <button class="x mo-x" type="button" aria-label="Close" :disabled="busy" @click="close">
+        <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5">
+          <path d="M2 2l8 8M10 2l-8 8" />
+        </svg>
+      </button>
+    </header>
+    <form id="proj-create-form" class="mo-body proj-create-body" @submit.prevent="submit">
+      <p class="proj-create-lede">
+        A project is a folder of work: one brief, the context and memory every thread in it reads.
+        Everything except the name can wait.
+      </p>
+      <label class="fld">
+        <span class="lbl">Name</span>
+        <input
+          ref="nameEl"
+          v-model="form.name"
+          class="acct-input"
+          type="text"
+          maxlength="80"
+          placeholder="Spring launch"
+          autocomplete="off"
+          :disabled="busy"
+        />
+      </label>
+      <fieldset class="fld proj-emoji-pick">
+        <legend class="lbl">Emoji <span class="proj-preview"><ProjectEmoji :emoji="form.emoji" :size="22" /></span></legend>
+        <div class="proj-emoji-grid">
+          <button
+            v-for="glyph in PROJECT_EMOJI"
+            :key="glyph"
+            type="button"
+            class="proj-emoji-opt"
+            :aria-pressed="form.emoji === glyph ? 'true' : 'false'"
+            :disabled="busy || (usedEmoji.has(glyph) && form.emoji !== glyph)"
+            :title="usedEmoji.has(glyph) && form.emoji !== glyph ? 'Another project uses this emoji' : glyph"
+            @click="form.emoji = glyph"
+          >{{ glyph }}</button>
+        </div>
+      </fieldset>
+      <label class="fld">
+        <span class="lbl">Brief <span class="proj-opt">optional</span></span>
+        <textarea
+          v-model="form.brief"
+          class="acct-input proj-create-brief"
+          rows="4"
+          placeholder="What is this piece of work? One or two lines is enough."
+          :disabled="busy"
+        ></textarea>
+      </label>
+      <div class="proj-create-row">
+        <label class="fld">
+          <span class="lbl">Coordinator <span class="proj-opt">optional</span></span>
+          <select v-model="form.coordinator" class="acct-input" :disabled="busy">
+            <option value="">No coordinator yet</option>
+            <option v-for="agent in hub.agents" :key="agent.id" :value="agent.id">{{ agent.name }}</option>
+          </select>
+        </label>
+        <label class="fld">
+          <span class="lbl">Machine</span>
+          <select v-model="form.machine" class="acct-input" :disabled="busy">
+            <option v-for="item in machines" :key="item.id" :value="item.id">{{ item.label }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="error" class="confirm-error" role="alert">{{ error }}</p>
+      </form>
+      <footer class="mo-foot proj-create-foot">
+        <button class="btn" type="button" :disabled="busy" @click="close">Cancel</button>
+        <button class="btn btn-primary" type="submit" form="proj-create-form" :disabled="busy">
+          {{ busy ? 'Creating…' : 'Create project' }}
+        </button>
+      </footer>
+  </div>
+  </Teleport>
+</template>

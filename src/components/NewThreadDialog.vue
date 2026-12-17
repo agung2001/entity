@@ -25,6 +25,10 @@ const props = defineProps({
      the dialog shows it, the person can edit it, and ChatView sends it once the
      thread is open. Empty means the ordinary "pick four things" dialog. */
   message: { type: String, default: '' },
+  /* A thread started from a project's rail belongs to that project: the
+     coordinator is the default entity, and the project name is shown in the
+     dialog so the person knows which folder of work it lands in. */
+  project: { type: Object, default: null },
 })
 const emit = defineEmits(['close', 'created'])
 
@@ -212,8 +216,9 @@ function reset() {
      last thread's context across a switch — so it is only this dialog's default
      when this workspace still has it. Otherwise the first entity is. */
   const known = (id) => Boolean(id && agentById(id))
-  form.entity = [defaults.entity, last.entity].find(known) || hub.agents[0]?.id || ''
-  const wantedMachine = defaults.machine || last.machine || machines.value[0]?.id || 'local'
+  const wantedEntity = props.project?.coordinator || defaults.entity || last.entity
+  form.entity = [wantedEntity, defaults.entity, last.entity].find(known) || hub.agents[0]?.id || ''
+  const wantedMachine = props.project?.machine || defaults.machine || last.machine || machines.value[0]?.id || 'local'
   form.machine = machines.value.some((entry) => entry.id === wantedMachine)
     ? wantedMachine
     : machines.value[0]?.id || 'local'
@@ -442,6 +447,10 @@ function teamRoster() {
 async function submit() {
   if (busy.value) return
   error.value = ''
+  if (props.project && props.project.status !== 'active') {
+    error.value = `${props.project.name} is ${props.project.status} — ${props.project.status === 'paused' ? 'resume' : 'restore'} it before starting a thread.`
+    return
+  }
   if (!form.entity) {
     error.value = tab.value === 'team' ? 'Pick a leader first.' : 'Pick an entity first.'
     return
@@ -468,6 +477,7 @@ async function submit() {
          the person flipped to). */
       message: tab.value === 'single' ? form.message.trim() : '',
       ...(roster ? { team: roster } : {}),
+      ...(props.project ? { project: props.project.slug, emoji: '💬' } : {}),
     })
     emit('created', thread)
     emit('close')
@@ -490,7 +500,10 @@ async function submit() {
   >
     <div class="mo-head">
       <h2>New thread</h2>
-      <p>Pin the entity, machine, harness and model this conversation belongs to.</p>
+      <p v-if="project" class="proj-nt-context">
+        In <b>{{ project.emoji }} {{ project.name }}</b> · it reads this project's brief, context and memory.
+      </p>
+      <p v-else>Pin the entity, machine, harness and model this conversation belongs to.</p>
       <button class="x mo-x" aria-label="Close" @click="emit('close')">
         <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" stroke-width="1.5">
           <path d="M2 2l8 8M10 2l-8 8" />
