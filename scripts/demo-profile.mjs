@@ -1074,37 +1074,41 @@ function seedAutomations(workspaceId) {
 
 seedAutomations(studio.id)
 
-/*
- * A workspace automation (ENTITY-108): a weekly KPI check the whole studio sees,
+/**
+ * A workspace automation (ENTITY-108): a weekly dashboard the whole studio sees,
  * fired by the shared server. Its record, the server's receipt and five weeks of
- * run summaries are the synced files a laptop would have pulled — so the list's
- * Workspace mark, the KPIs panel's trend and the Runs panel's summary rows are on
- * screen without a server or a model turn. Every number is invented.
+ * run summaries are the synced files a laptop would have pulled — alongside the
+ * five `.dashboard` files the shelf preview draws tiles and a trend from. Every
+ * number is invented.
  */
+function isoWeek(at) {
+  const date = new Date(at)
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
+  const dayNumber = target.getUTCDay() || 7
+  target.setUTCDate(target.getUTCDate() + 4 - dayNumber)
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1))
+  const week = Math.ceil(((target - yearStart) / 86_400_000 + 1) / 7)
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
 function seedSharedKpis(workspaceId) {
   const dir = workspaces.open(workspaceId).path
   const id = 'aut_kpis01'
   const home = path.join(dir, 'automations', id)
   mkdirSync(path.join(home, 'runs'), { recursive: true })
-  const kpis = [
-    { key: 'orders', label: 'Weekly orders', unit: 'orders', target: 40, direction: 'up', setBy: DEMO.name, setAt: daysAgoDate(40) },
-    { key: 'revenue', label: 'Revenue', unit: 'EUR', target: 3200, direction: 'up', setBy: DEMO.name, setAt: daysAgoDate(40) },
-    { key: 'returns', label: 'Return rate', unit: '%', target: 4, direction: 'down', setBy: DEMO.name, setAt: daysAgoDate(33) },
-  ]
   const record = {
     id,
-    name: 'Weekly KPIs',
+    name: 'Weekly KPI check',
     entity: 'campaign-writer',
     icon: '📊',
-    output: 'kpi',
+    output: 'dashboard',
     scope: 'shared',
     owner: OWNER,
-    kpis,
     status: 'active',
     createdBy: DEMO.name,
     createdAt: daysAgoDate(42),
     prompt:
-      '1. Read this week\'s orders, revenue and returns from the shop connector.\n2. Measure each KPI target for the week that just ended.\n3. Write one page: the numbers, what moved, and the one thing to look at.',
+      '1. Read this week\'s orders, revenue and returns from the shop connector.\n2. Measure three KPIs: weekly orders, target at least 40 — revenue in EUR, target at least 3,200 — return rate in %, target at most 4.0.\n3. Write artifacts/automations/weekly-kpis/<week>.dashboard with one entry per KPI: the value, the target you measured it against, and where the number came from. No layout, no prose — Entity draws the page.\n4. If a connector did not answer, write null and say what would be needed. Never write 0 for unknown.\n5. Nothing else. Do not write an HTML page.',
     trigger: { kind: 'schedule', time: { kind: 'at', time: '08:00' }, days: { kind: 'weekly', daysOfWeek: [1] }, tz: 'Europe/Amsterdam' },
     catchUp: true,
     catchUpWindow: 24,
@@ -1129,10 +1133,36 @@ function seedSharedKpis(workspaceId) {
   monday.setUTCHours(7, 0, 4, 0)
   while (monday.getUTCDay() !== 1 || monday.getTime() > Date.now()) monday.setUTCDate(monday.getUTCDate() - 1)
   const firedAt = (days) => new Date(monday.getTime() - (days - 7) * 86_400_000).toISOString()
+  const sharedScope = {}
   for (const [index, week] of weeks.entries()) {
     const at = firedAt(week.days)
+    const period = isoWeek(at)
     const runId = `run_demo_kpis${index + 1}`
-    const file = `automations/weekly-kpis/${at.slice(0, 10)}.html`
+    const file = `automations/weekly-kpis/${period}.dashboard`
+    const dashboard = {
+      schema: 1,
+      title: 'Weekly KPIs',
+      period,
+      metrics: [
+        { key: 'orders', label: 'Weekly orders', value: week.orders, unit: 'orders', target: 40, direction: 'up', source: 'connectors/shopify', readAt: '08:02', note: '' },
+        { key: 'revenue', label: 'Revenue', value: week.revenue, unit: 'EUR', target: 3200, direction: 'up', source: 'connectors/shopify', readAt: '08:02', note: '' },
+        {
+          key: 'returns',
+          label: 'Return rate',
+          value: week.returns,
+          unit: '%',
+          target: 4,
+          direction: 'down',
+          source: week.returns === null ? 'studio files' : 'Studio/returns.csv',
+          readAt: week.returns === null ? '' : '08:04',
+          note: week.returns === null ? 'the returns export was not in the folder this week' : '',
+        },
+      ],
+    }
+    const artifactPath = path.join(dir, 'artifacts', file)
+    mkdirSync(path.dirname(artifactPath), { recursive: true })
+    writeFileSync(artifactPath, `${JSON.stringify(dashboard, null, 2)}\n`)
+    sharedScope[file] = { owner: OWNER, at }
     writeFileSync(
       path.join(home, 'runs', `${runId}.json`),
       `${JSON.stringify(
@@ -1152,27 +1182,13 @@ function seedSharedKpis(workspaceId) {
           by: null,
           where: 'server',
           wrote: [file],
-          metrics: {
-            state: 'metrics',
-            period: `week ending ${at.slice(0, 10)}`,
-            artifact: file,
-            metrics: [
-              { key: 'orders', value: week.orders, source: 'connectors/shopify', note: '' },
-              { key: 'revenue', value: week.revenue, source: 'connectors/shopify', note: '' },
-              {
-                key: 'returns',
-                value: week.returns,
-                source: week.returns === null ? '' : 'Studio/returns.csv',
-                note: week.returns === null ? 'the returns export was not in the folder this week' : '',
-              },
-            ],
-          },
         },
         null,
         2,
       )}\n`,
     )
   }
+  writeFileSync(path.join(dir, 'artifacts', '.scope.json'), `${JSON.stringify({ schema: 1, shared: sharedScope })}\n`)
   const last = firedAt(7)
   const occurrence = new Date(Date.parse(last) - 4_000).toISOString()
   writeFileSync(

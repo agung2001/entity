@@ -36,7 +36,7 @@ are the one part of the automations feature that travels. A record whose *Who it
 is *The workspace* lives in its own file, `automations/<id>.json`, beside `entities/`;
 the shared server writes its firing receipt (`automations/<id>/firing.json`) and every
 run leaves a summary (`automations/<id>/runs/<runId>.json`) — start, result, duration,
-what it wrote, and a KPI check's values, never the transcript. Three files because three
+what it wrote, never the transcript. Three files because three
 writers: an owner's edit and the server's 08:00 firing never touch one file, so neither
 becomes the other's conflict copy. The pages a shared run writes under
 `artifacts/automations/<name>/` are claimed in the scope index when the run exits, so

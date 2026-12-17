@@ -442,6 +442,6 @@ export const outputWord = (output, connector = 'threads') =>
           : connector === 'telegram'
             ? 'sends to Telegram'
             : 'posts to Threads'
-        : output === 'kpi'
-          ? 'checks KPIs'
+        : output === 'dashboard'
+          ? 'draws a dashboard'
           : 'run only'

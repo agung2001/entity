@@ -101,7 +101,7 @@ const draft = (extra = {}) => ({
   name: 'Weekly KPIs',
   entity: 'ada',
   prompt: 'Measure the week.',
-  output: 'kpi',
+  output: 'dashboard',
   trigger: { kind: 'webhook', events: ['push'] },
   ...extra,
 })

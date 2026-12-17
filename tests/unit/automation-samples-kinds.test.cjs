@@ -43,14 +43,9 @@ const ROWS = [
     trigger: { kind: 'schedule', time: { kind: 'at', time: '10:00' }, days: { kind: 'once', date: weekAhead }, tz: 'UTC' },
   },
   {
-    name: 'Team KPI check',
-    output: 'kpi',
+    name: 'Weekly KPI check',
+    output: 'dashboard',
     scope: 'shared',
-    kpis: [
-      { key: 'weekly_orders', label: 'Weekly orders', unit: 'orders', target: 40, direction: 'up' },
-      { key: 'revenue', label: 'Revenue', unit: 'USD', target: 3200, direction: 'up' },
-      { key: 'return_rate', label: 'Return rate', unit: '%', target: 4, direction: 'down' },
-    ],
     trigger: { kind: 'schedule', time: { kind: 'at', time: '08:00' }, days: { kind: 'weekly', daysOfWeek: [1] } },
   },
 ]
@@ -60,7 +55,9 @@ test('the sample file still carries one sample per new kind of output', () => {
   assert.match(SOURCE, /output: 'items'/)
   assert.match(SOURCE, /output: 'post',\s+\/\*[^]*?\*\/\s+post: \{ account: '', mode: 'review' \}/)
   assert.match(SOURCE, /days: \{ kind: 'once', inDays: 7 \}/)
-  assert.match(SOURCE, /output: 'kpi',\s+scope: 'shared',\s+kpis: \[/)
+  assert.match(SOURCE, /output: 'dashboard',\s+scope: 'shared',/)
+  assert.match(SOURCE, /Write artifacts\/automations\/weekly-kpi-check\/<week>\.dashboard/)
+  assert.ok(!/kpis: \[/.test(SOURCE), 'the sample carries its targets in the prompt, not a KPI sheet')
   assert.match(SOURCE, /export function samplePrefill/)
 })
 
@@ -76,9 +73,7 @@ test('each new sample is a record the store accepts, with its kind intact', () =
     assert.equal(record.trigger.days.kind, row.trigger.days.kind, `${row.name} keeps its days`)
     if (row.post) assert.deepEqual({ account: record.post.account, mode: record.post.mode }, row.post)
     if (row.scope) assert.equal(record.scope, 'shared', `${row.name} is the workspace's`)
-    if (row.kpis) {
-      assert.deepEqual(record.kpis.map((kpi) => [kpi.key, kpi.target, kpi.direction]), row.kpis.map((kpi) => [kpi.key, kpi.target, kpi.direction]))
-    }
+    assert.ok(!('kpis' in record), 'no record carries a KPI sheet')
     if (row.trigger.days.kind === 'once') assert.equal(record.trigger.days.date, weekAhead)
   }
 })

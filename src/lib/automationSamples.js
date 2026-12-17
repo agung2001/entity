@@ -1,7 +1,7 @@
 /**
  * The starting points, each a prompt somebody already writes by hand — the six
  * first jobs, then one per kind of output the feature grew: a report with work
- * items, a Threads post, a run that happens once, and a KPI check the team shares.
+ * items, a Threads post, a run that happens once, and a dashboard the team shares.
  *
  * One list, two doors: the empty state draws them as the page's first lesson, and
  * the dialog offers the same list behind `Load from a sample…` — because after the
@@ -141,19 +141,14 @@ export const SAMPLES = [
     },
   },
   {
-    name: 'Team KPI check',
+    name: 'Weekly KPI check',
     entity: '',
     icon: '📊',
-    output: 'kpi',
+    output: 'dashboard',
     scope: 'shared',
-    kpis: [
-      { key: 'weekly_orders', label: 'Weekly orders', unit: 'orders', target: 40, direction: 'up' },
-      { key: 'revenue', label: 'Revenue', unit: 'USD', target: 3200, direction: 'up' },
-      { key: 'return_rate', label: 'Return rate', unit: '%', target: 4, direction: 'down' },
-    ],
-    summary: 'Every Monday, for the whole workspace: measure the targets the team set — on track, off track, or no value and why.',
+    summary: 'Every Monday, for the whole workspace: write the week’s numbers as a dashboard Entity draws — on track, off track, or no value and why.',
     prompt:
-      "1. Read this week's orders, revenue and returns from the connected sources.\n2. Measure each KPI target on this automation for the week that just ended.\n3. Explain every change in one sentence.\n4. A value you cannot read is reported as missing with the reason — never guessed, never zero.",
+      "1. Read this week's orders, revenue and returns from the connected sources.\n2. Measure three KPIs: weekly orders, target at least 40 — revenue in USD, target at least 3,200 — return rate in %, target at most 4.0.\n3. Write artifacts/automations/weekly-kpi-check/<week>.dashboard with one entry per KPI: the value, the target you measured it against, and where the number came from. No layout, no prose — Entity draws the page.\n4. If a connector did not answer, write null and say what would be needed. Never write 0 for unknown.\n5. Nothing else. Do not write an HTML page.",
     trigger: {
       kind: 'schedule',
       time: { kind: 'at', time: '08:00' },

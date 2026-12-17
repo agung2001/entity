@@ -2806,46 +2806,6 @@
   margin-inline: auto;
 }
 
-/* ── KPI check (ENTITY-108) ───────────────────────────────────────────────
-   The KPIs panel and the targets table are the Runs table again — one grid, the
-   same rows — with their own columns. Nothing in either row opens a run, so
-   neither lifts on hover. */
-.automations-page .runs[data-kpis] {
-  --rt: minmax(0, 1fr) 96px 96px 128px 92px;
-}
-.automations-page .runs[data-targets] {
-  --rt: minmax(96px, 1fr) 92px minmax(0, 84px) auto;
-}
-.automations-page .runs[data-kpis] .run-r:hover,
-.automations-page .runs[data-targets] .run-r:hover {
-  background: var(--bg);
-}
-.automations-page .runs[data-kpis] .run-r > span,
-.automations-page .runs[data-targets] .run-r > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.automations-page .runs[data-targets] .run-r > span:last-child {
-  pointer-events: auto;
-  display: flex;
-  gap: 4px;
-}
-.automations-page .runs[data-kpis] svg {
-  display: block;
-  overflow: visible;
-}
-@media (max-width: 600px) {
-  .automations-page .runs[data-kpis] {
-    --rt: minmax(0, 1fr) 72px 72px 64px;
-  }
-  .automations-page .runs[data-kpis] .run-h > :nth-child(4),
-  .automations-page .runs[data-kpis] .run-r > :nth-child(4) {
-    display: none;
-  }
-}
-
 /* ── the automation page's right rail: always-on Ask ───────────────────── */
 .automation-view {
   /* the reading measure is the page; the rail is a fixed sibling and the root

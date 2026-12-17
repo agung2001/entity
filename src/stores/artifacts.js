@@ -259,6 +259,11 @@ export async function readArtifact(id) {
   return value
 }
 
+/** A `.dashboard` file checked by the main process, with its sibling history. */
+export async function readDashboard(id) {
+  return call('artifact.dashboard', { workspace: hub.workspace, id })
+}
+
 /**
  * Re-read the shelf after a turn.
  *

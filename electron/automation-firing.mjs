@@ -609,35 +609,28 @@ export function shelfOf(record) {
  * whole workspace asked for — so this sentence names the exception, and the one
  * folder it covers, rather than leaving a harness to pick between two rules.
  */
-export const sharedShelfRule = (record) =>
-  `This is a **shared** automation: its page is for the whole workspace. Unlike the personal-shelf rule above, write it on the workspace's SHARED shelf, inside \`${shelfOf(record)}/\` there (for example \`${shelfOf(record)}/2025-03-12.html\`), and nowhere else on that shelf.`
+export const sharedShelfRule = (record, ext = '.html') => {
+  const example = ext === '.dashboard' ? '2025-03-12.dashboard' : '2025-03-12.html'
+  return `This is a **shared** automation: its output is for the whole workspace. Unlike the personal-shelf rule above, write it on the workspace's SHARED shelf, inside \`${shelfOf(record)}/\` there (for example \`${shelfOf(record)}/${example}\`), and nowhere else on that shelf.`
+}
 
-/* The ceiling on how many targets one KPI check carries — a dashboard of fifty
-   numbers is not a check anybody reads. The store refuses past it. */
-export const KPI_MAX = 20
-
-/** `mrr — MRR (USD), target 25000, higher is better` — one KPI as the rule names it. */
-const kpiLine = (kpi) =>
-  `${kpi.key} — ${kpi.label}${kpi.unit ? ` (${kpi.unit})` : ''}, target ${kpi.target}, ${kpi.direction === 'down' ? 'lower' : 'higher'} is better`
+/* The ceiling on how many metrics one dashboard file carries — a dashboard of
+   fifty numbers is not a check anybody reads. The parser refuses past it. */
+export const DASHBOARD_MAX = 50
 
 /**
- * What an automation whose Output is *KPI check* is told on top of the artifact
- * rule (ENTITY-108). The run measures; Entity reads the block **deterministically**
- * (`electron/automation-metrics.cjs`) and draws on track / off track / no value —
- * no model decides the status. A value it could not measure is `null` with the
- * reason, never a zero: a zero is a measurement, and an off-track KPI nobody
- * measured is a false alarm.
+ * What an automation whose Output is *Dashboard* is told (ENTITY-108). The run
+ * writes only the numbers, targets and sources in one `.dashboard` JSON file per
+ * run; Entity checks it deterministically (`electron/automation-dashboard.cjs`)
+ * and draws the tiles, charts and on/off-track status itself — no model decides
+ * the status, and there is no HTML page or KPI sheet on the record. The targets
+ * live as lines in the member's own prompt, the one place to read and change them.
  */
-export const metricsRule = (kpis = []) =>
-  [
-    'This run is a KPI check. Measure each KPI listed below from the sources this workspace is connected to, write the report as described above, and put **one** block inside its HTML, exactly like this:',
-    '<script type="application/json" id="entity-metrics">{"schema":1,"period":"2026-W14","metrics":[{"key":"mrr","value":24100,"source":"…","note":""}]}</script>',
-    'Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); one entry per KPI key below; `value` is a plain number in the KPI\'s unit (no unit sign, no thousands separators); when you cannot measure a KPI write `"value":null` and say why in `note` — never guess, and never write 0 for unknown; `source` names where the number came from; `period` names the window you measured.',
-    (Array.isArray(kpis) && kpis.length
-      ? ['The KPIs:', ...kpis.map((kpi) => `- ${kpiLine(kpi)}`)]
-      : ['No KPI has a target yet: write `"metrics":[]`.']
-    ).join('\n'),
-  ].join('\n')
+export const DASHBOARD_RULE = [
+  'This run writes a dashboard. Do **not** write an HTML page and do not lay out prose: write **one `.dashboard` file** per run under the workspace\'s `artifacts/` folder (for example `artifacts/automations/<slug>/<period>.dashboard`) holding one JSON object, exactly this shape:',
+  '{"schema":1,"title":"Weekly KPIs","period":"2026-W50","metrics":[{"key":"mrr","label":"MRR","value":24100,"unit":"USD","target":25000,"direction":"up","source":"Stripe · billing","readAt":"08:04","note":""}]}',
+  `Rules for the file: plain JSON (no comments, no trailing commas, no HTML entities); one entry per KPI you were asked to measure, at most ${DASHBOARD_MAX}; \`key\` is unique in the file; \`value\` is a plain number in the KPI's unit (no unit sign, no thousands separators) or \`null\` with a \`note\` saying why it could not be measured — never guess, and never write 0 for unknown; \`target\` is the target you measured it against (a number); \`direction\` is \`up\` (higher is better) or \`down\` (lower is better); \`source\` names where the number came from; \`period\` names the window you measured. Entity checks the file and draws the tiles, target lines, trend and on/off-track status; it never asks a model to judge.`,
+].join('\n')
 
 /**
  * The note one record's turn carries — the same for `Run now` and for the clock,
@@ -652,6 +645,9 @@ export const noteFor = (record) => {
     return [projectRule, base].filter(Boolean).join('\n\n')
   }
   const shared = record?.scope === 'shared' && record?.output && record.output !== 'run_only'
+  if (record?.output === 'dashboard') {
+    return [shared ? sharedShelfRule(record, '.dashboard') : '', DASHBOARD_RULE].filter(Boolean).join('\n\n')
+  }
   const artifact = shared ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}` : ARTIFACT_RULE
   if (record?.output === 'artifact') return artifact
   if (record?.output === 'items') return `${artifact}\n\n${ITEMS_RULE}`
@@ -662,6 +658,5 @@ export const noteFor = (record) => {
     }
     return `${artifact}\n\n${POST_RULE}`
   }
-  if (record?.output === 'kpi') return `${artifact}\n\n${metricsRule(record?.kpis)}`
   return ''
 }

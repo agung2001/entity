@@ -24,6 +24,7 @@ const mcpInterpret = require('./mcp-interpret.cjs')
 const mcpServer = require('./mcp-server.cjs')
 const auth = require('./auth-store.cjs')
 const artifacts = require('./artifact-store.cjs')
+const automationDashboard = require('./automation-dashboard.cjs')
 const harnesses = require('./harness-store.cjs')
 const harnessInstall = require('./harness-install.cjs')
 const integrations = require('./integrations-store.cjs')
@@ -731,8 +732,6 @@ function createRpc({
        answer with the whole list, plus what was removed. */
     'automations.deleteRun': automationCall('automations.deleteRun', (args) => runDeleter.deleteRun(args)),
     'automations.clearFailedRuns': automationCall('automations.clearFailedRuns', (args) => runDeleter.clearFailedRuns(args)),
-    /* the KPIs panel (ENTITY-108): the targets and what each recent run measured */
-    'automations.kpis': (args) => sharedRuns.kpis(args),
     /* Dispatch (ENTITY-105). `items` is what each run's report carries — the rule
        behind `Dispatch N`; `detect` reads the facts behind Code or General;
        `dispatch` writes the YouTrack parent and issues (the receipt, idempotent
@@ -1082,6 +1081,8 @@ function createRpc({
     'artifact.adopt': (args) => artifacts.adoptUnclaimed(workspaces.open(args.workspace)),
     'artifact.unshare': (args) => artifacts.unshare(args),
     'artifact.read': (args) => artifacts.read(args),
+    /* a `.dashboard` file, checked and joined to its sibling dashboards (ENTITY-108) */
+    'artifact.dashboard': (args) => automationDashboard.dashboardOfArtifact(args),
     'artifact.download': (args) => artifacts.download(args),
     'artifact.upload': (args) => artifacts.upload(args),
     'artifact.saveText': (args) => artifacts.saveText(args),

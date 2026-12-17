@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ArtifactHtmlPreview from '@/components/ArtifactHtmlPreview.vue'
+import ArtifactDashboardPreview from '@/components/ArtifactDashboardPreview.vue'
 import CodeEditor from '@/components/CodeEditor.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { call } from '@/composables/localBridge'
@@ -18,6 +19,7 @@ import {
   downloadArtifact,
   loadArtifacts,
   readArtifact,
+  readDashboard,
   openArtifact,
   ownsArtifact,
   removeArtifact,
@@ -51,6 +53,7 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 const preview = ref(null)
 const previewData = ref(null)
+const dashboardData = ref(null)
 const loading = ref(false)
 const missing = ref(false)
 const busy = ref('')
@@ -310,6 +313,13 @@ const isHtml = computed(() => {
   const name = item.value?.name || previewData.value?.name || ''
   return /\.[xX]?[hH][tT][mM][lL]$/.test(name)
 })
+/* A `.dashboard` artifact is drawn by Entity from the JSON the run wrote, with
+   a Source switch like an HTML page. Everything else that is text goes straight
+   to its editor. */
+const isDashboard = computed(() => {
+  const name = item.value?.name || previewData.value?.name || ''
+  return /\.dashboard$/i.test(name)
+})
 /* One mode per artifact: reopening a page should show the page. */
 const mode = ref('preview')
 /* The document's own switch, in this page's bar rather than in a second row. */
@@ -317,6 +327,9 @@ const mdMode = ref('editor')
 /* Whether the rendered surface is the one on screen right now. */
 const htmlPreview = computed(
   () => isHtml.value && mode.value === 'preview' && previewData.value?.kind === 'text',
+)
+const dashboardPreview = computed(
+  () => isDashboard.value && mode.value === 'preview' && previewData.value?.kind === 'text' && Boolean(dashboardData.value),
 )
 watch(
   () => item.value?.id,
@@ -500,6 +513,7 @@ async function loadPreview() {
   loading.value = true
   preview.value = current
   previewData.value = null
+  dashboardData.value = null
   resetView()
   const ask = ++token
   try {
@@ -511,6 +525,22 @@ async function loadPreview() {
          answer, not the window's — `settleRail` reads the measured page. */
       railDefaults = data?.kind === 'text'
       settleRail()
+    }
+    if (/\.dashboard$/i.test(current.name || '') && ask === token) {
+      try {
+        const read = await readDashboard(current.id)
+        if (ask === token) dashboardData.value = read
+      } catch (error) {
+        if (ask === token) {
+          dashboardData.value = {
+            state: 'unreadable',
+            line: 1,
+            entry: 0,
+            why: error?.message || 'The dashboard could not be read.',
+            path: current.id,
+          }
+        }
+      }
     }
   } catch (error) {
     if (ask === token) toast(error?.message || 'The artifact could not be opened.')
@@ -557,6 +587,19 @@ async function save() {
       ...meta,
       text: draftText.value,
       truncated: false,
+    }
+    if (isDashboard.value) {
+      try {
+        dashboardData.value = await readDashboard(current.id)
+      } catch (error) {
+        dashboardData.value = {
+          state: 'unreadable',
+          line: 1,
+          entry: 0,
+          why: error?.message || 'The dashboard could not be read.',
+          path: current.id,
+        }
+      }
     }
     toast(`${current.name} saved`)
   } catch (error) {
@@ -835,7 +878,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <div class="artifact-actions">
-            <div v-if="isHtml" class="artifact-mode" role="group" aria-label="How to show this file">
+            <div v-if="isHtml || isDashboard" class="artifact-mode" role="group" aria-label="How to show this file">
               <button
                 type="button"
                 :aria-pressed="mode === 'preview'"
@@ -1157,8 +1200,16 @@ onBeforeUnmount(() => {
           </div>
 
           <section v-else class="artifact-doc">
+            <ArtifactDashboardPreview
+              v-if="dashboardPreview"
+              :key="`dashboard:${item.id}:${item.modifiedAt || ''}`"
+              :read="dashboardData"
+              :id="item.id"
+              :name="item.name"
+              @source="mode = 'source'"
+            />
             <ArtifactHtmlPreview
-              v-if="htmlPreview"
+              v-else-if="htmlPreview"
               :key="`preview:${item.id}:${previewData.text?.length || 0}`"
               :html="previewData.text || ''"
               :id="item.id"
