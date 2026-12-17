@@ -241,6 +241,103 @@ function forget(record, name, { fact } = {}) {
   return { dropped: 1, archive: tilde(archive) }
 }
 
+/* ── project memory ──────────────────────────────────────────────────
+ * A project's memory is its own tree, never `memories/`: the same line grammar
+ * and the same archive rule, at `projects/<slug>/memory.md` with forgotten lines
+ * in `projects/<slug>/memory/archive.md`. Keeping the path separate is what
+ * keeps a catalogue correction out of a launch thread run by the same entity.
+ */
+function projectSlug(value) {
+  const slug = String(value || '')
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(slug)) {
+    throw new Error('A project id is lowercase letters, digits and dashes.')
+  }
+  return slug
+}
+
+function projectIndexPath(record, slug) {
+  return inside(record, path.join(record.path, 'projects', projectSlug(slug), 'memory.md'))
+}
+
+function projectArchivePath(record, slug) {
+  return inside(record, path.join(record.path, 'projects', projectSlug(slug), 'memory', 'archive.md'))
+}
+
+function projectRead(record, slug) {
+  const safe = projectSlug(slug)
+  const file = projectIndexPath(record, safe)
+  const rows = linesOf(readText(file))
+  return {
+    name: safe,
+    path: `projects/${safe}/memory.md`,
+    facts: parseFacts(rows),
+    lines: rows.length,
+    omitted: Math.max(0, rows.length - CAP),
+    topics: [],
+    tidy: null,
+  }
+}
+
+function projectAdd(record, slug, { fact, source } = {}) {
+  const safe = projectSlug(slug)
+  const body = normalise(fact).replace(/^[-•]\s+/, '')
+  if (!body) throw new Error('A memory fact cannot be empty.')
+  const named = String(source || '').trim().toLowerCase()
+  const from = SOURCES.has(named) ? named : 'agent'
+  const file = projectIndexPath(record, safe)
+  const rows = linesOf(readText(file))
+  if (!parseFacts(rows).some((entry) => normalise(entry.text) === body)) {
+    const line = `- ${today()} ${body} · from: ${from}`
+    const first = rows.findIndex((row) => FACT.test(row.trim()))
+    if (first >= 0) rows.splice(first, 0, line)
+    else rows.push(line)
+    writeAtomic(file, `${rows.join('\n')}\n`)
+  }
+  return projectRead(record, safe)
+}
+
+function projectForget(record, slug, { fact } = {}) {
+  const safe = projectSlug(slug)
+  const wanted = normalise(fact)
+  if (!wanted) throw new Error('Which fact? Pass the text of one line.')
+  const file = projectIndexPath(record, safe)
+  const rows = linesOf(readText(file))
+  const entry = parseFacts(rows).find(
+    (row) => normalise(row.text) === wanted || normalise(row.line) === wanted,
+  )
+  const archive = projectArchivePath(record, safe)
+  if (!entry) return { dropped: 0, archive: tilde(archive) }
+  const at = rows.findIndex((row) => row.trimEnd() === entry.line)
+  const previous = readText(archive)
+  const row = `- ${entry.line.replace(/^-\s+/, '')} · forgotten: ${today()}\n`
+  writeAtomic(archive, `${previous && !previous.endsWith('\n') ? `${previous}\n` : previous}${row}`)
+  rows.splice(at, 1)
+  writeAtomic(file, rows.length ? `${rows.join('\n')}\n` : '')
+  return { dropped: 1, archive: tilde(archive) }
+}
+
+function projectBlock(record, slug) {
+  try {
+    const safe = projectSlug(slug)
+    const rows = linesOf(readText(projectIndexPath(record, safe)))
+    const facts = parseFacts(rows)
+    if (!facts.length) return ''
+    const slice = rows.slice(0, CAP)
+    const omitted = Math.max(0, rows.length - CAP)
+    const notes = [`projects/${safe}/memory.md — ${slice.length} of ${rows.length} lines`, ...slice]
+    if (omitted) {
+      notes.push(
+        `(${omitted} more line${omitted === 1 ? ' is' : 's are'} in projects/${safe}/memory.md and ${
+          omitted === 1 ? 'was' : 'were'
+        } not loaded.)`,
+      )
+    }
+    return notes.join('\n')
+  } catch {
+    return ''
+  }
+}
+
 /**
  * What one turn is handed: the header, the first `cap` lines, and — when the
  * index is longer — the sentence that says what it left out. Empty when there
@@ -348,6 +445,12 @@ module.exports = {
   safeName,
   textOf,
   factsOf,
+  projectIndexPath,
+  projectArchivePath,
+  projectRead,
+  projectAdd,
+  projectForget,
+  projectBlock,
   read,
   add,
   forget,

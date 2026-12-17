@@ -53,6 +53,10 @@ const USAGE = `entity — read and change the files that define the agents in a 
   entity memory add <name> --fact <text> [--from you|agent|learning]
   entity memory forget <name> --fact <text>
 
+  entity project memory list <slug>
+  entity project memory add <slug> --fact <text> [--from you|agent|learning]
+  entity project memory forget <slug> --fact <text>
+
   entity workspace get
   entity workspace list
   entity workspace set-context (--context <text> | --context-stdin)
@@ -544,6 +548,47 @@ function runMemory(action, rest, flags, target, output) {
   }
 }
 
+function runProject(action, rest, flags, target, output) {
+  const workspace = target.workspace
+  const slug = rest[0] || ''
+  switch (action) {
+    case 'memory': {
+      const memoryAction = rest[0]
+      const projectSlug = rest[1]
+      if (memoryAction === 'list') {
+        const data = unwrap(core.call('project.read', { workspace, slug: projectSlug }))
+        return emitJson(data.memory)
+      }
+      if (memoryAction === 'add') {
+        if (typeof flags.fact !== 'string' || !flags.fact.trim()) {
+          fail('Pass --fact <text>: one line worth remembering in this project.')
+        }
+        return emitJson(
+          unwrap(
+            core.call('project.memory.add', {
+              workspace,
+              slug: projectSlug,
+              fact: flags.fact,
+              source: typeof flags.from === 'string' ? flags.from : '',
+            }),
+          ),
+        )
+      }
+      if (memoryAction === 'forget') {
+        if (typeof flags.fact !== 'string' || !flags.fact.trim()) {
+          fail('Pass --fact <text>: the exact text of the fact to forget.')
+        }
+        return emitJson(
+          unwrap(core.call('project.memory.forget', { workspace, slug: projectSlug, fact: flags.fact })),
+        )
+      }
+      return fail('Try `entity project memory list|add|forget <slug>`.')
+    }
+    default:
+      return fail(`Unknown project action "${action}". Try \`entity --help\`.`)
+  }
+}
+
 function runWorkspace(action, flags, target, output) {
   const workspace = target.workspace
   switch (action) {
@@ -615,7 +660,7 @@ function main(argv) {
   const rest = positional.slice(2)
   const output = flags.output === 'table' ? 'table' : 'json'
 
-  if (!['entity', 'mcp', 'skill', 'memory', 'workspace'].includes(group)) {
+  if (!['entity', 'mcp', 'skill', 'memory', 'project', 'workspace'].includes(group)) {
     return fail(`Unknown command "${group}". Try \`entity --help\`.`)
   }
 
@@ -630,6 +675,8 @@ function main(argv) {
       return runSkill(action, rest, flags, target, output)
     case 'memory':
       return runMemory(action, rest, flags, target, output)
+    case 'project':
+      return runProject(action, rest, flags, target, output)
     case 'workspace':
       return runWorkspace(action, flags, target, output)
     default:

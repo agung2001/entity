@@ -938,7 +938,9 @@ export async function ensureChats() {
 /** Threads whose entity still exists. A deleted entity's history is hidden. */
 export const liveSummaries = () => {
   const names = new Set((hub.agents || []).map((agent) => agent.name))
-  return (hub.chat.summaries || []).filter((thread) => names.has(thread.entity))
+  /* Project threads belong to their project's rail, not the loose Chat list:
+     Chat stays for conversations that are not part of a piece of work. */
+  return (hub.chat.summaries || []).filter((thread) => names.has(thread.entity) && !thread.project)
 }
 
 export const visibleThreads = () => {
@@ -1223,6 +1225,8 @@ export async function createThread(overrides = {}) {
     dir: String(overrides.dir || ''),
     ...(String(overrides.message || '').trim() ? { message: String(overrides.message).trim() } : {}),
     ...(overrides.team ? { team: overrides.team } : {}),
+    ...(overrides.project ? { project: String(overrides.project) } : {}),
+    ...(overrides.emoji ? { emoji: String(overrides.emoji) } : {}),
   })
   remember(thread)
   await refreshChatList()
@@ -1232,7 +1236,9 @@ export async function createThread(overrides = {}) {
 /** Route into an entity's thread — opens the newest one, or starts a fresh one. */
 export async function chatFocusEntity(id) {
   await ensureChats()
-  const existing = hub.chat.summaries.find((thread) => thread.entity === id && !thread.spawnedFrom)
+  const existing = hub.chat.summaries.find(
+    (thread) => thread.entity === id && !thread.spawnedFrom && !thread.project,
+  )
   if (existing) await openThread(existing.id)
   else await createThread({ entity: id })
 }

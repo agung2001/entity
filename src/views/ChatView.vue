@@ -9,6 +9,7 @@ import DefinitionWriteCard from '@/components/DefinitionWriteCard.vue'
 import ThreadsProposalCard from '@/components/ThreadsProposalCard.vue'
 import MessageProposalCard from '@/components/MessageProposalCard.vue'
 import EntityMark from '@/components/EntityMark.vue'
+import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import MessageList from '@/components/MessageList.vue'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
@@ -80,6 +81,7 @@ import {
   waitForTurn,
 } from '@/stores/hub'
 import { workspaces } from '@/stores/workspaces'
+import { projects, readProject } from '@/stores/projects'
 
 /**
  * The chat surface reads its threads from `<workspace>/chats`. History is a
@@ -89,6 +91,42 @@ import { workspaces } from '@/stores/workspaces'
 const route = useRoute()
 const router = useRouter()
 const newOpen = ref(false)
+const isProjectThread = computed(() => route.name === 'project-thread')
+const projectSlug = computed(() => {
+  if (route.name === 'project-thread') return String(route.params.slug || '')
+  const active = activeThread()
+  return String(active?.project || '')
+})
+const projectContext = computed(() => {
+  const slug = projectSlug.value
+  if (!slug) return null
+  if (projects.detail?.project?.slug === slug) return projects.detail.project
+  return projects.items.find((item) => item.slug === slug) || null
+})
+const routeThreadId = computed(() => {
+  if (route.name === 'project-thread') return String(route.params.threadId || '')
+  return typeof route.query.thread === 'string' ? route.query.thread : ''
+})
+function chatRouteFor(id, query = route.query, { clearMsg = false } = {}) {
+  const q = { ...query }
+  delete q.thread
+  if (clearMsg) delete q.msg
+  if (route.name === 'project-thread') {
+    return {
+      name: 'project-thread',
+      params: { workspace: route.params.workspace, slug: route.params.slug, threadId: id || '' },
+      query: q,
+    }
+  }
+  return { name: 'chat', params: { workspace: route.params.workspace }, query: { ...q, thread: id } }
+}
+watch(
+  projectSlug,
+  (slug) => {
+    if (slug && projects.detailSlug !== slug) readProject(slug).catch(() => {})
+  },
+  { immediate: true },
+)
 const timelineOpen = ref(false)
 const helpOpen = ref(false)
 const helpTab = ref('keys')
@@ -597,15 +635,12 @@ const messages = computed(() => {
 
 const shareUrlFor = (index, message) =>
   shareHref(
-    router.resolve({
-      name: 'chat',
-      params: { workspace: route.params.workspace },
-      query: {
+    router.resolve(
+      chatRouteFor(hub.chat.active, {
         ...route.query,
-        thread: hub.chat.active,
         msg: message?.id ? String(message.id) : String(index),
-      },
-    }).href,
+      }),
+    ).href,
     route.params.workspace,
   )
 
@@ -720,11 +755,7 @@ function startThread() {
  */
 async function openChild(id) {
   if (!id || !(await pickThread(id))) return
-  router.push({
-    name: 'chat',
-    params: { workspace: route.params.workspace },
-    query: { ...route.query, thread: id },
-  })
+  router.push(chatRouteFor(id, route.query))
 }
 
 async function stepThread(delta) {
@@ -908,6 +939,14 @@ function newestThreadId() {
 async function openInitialThread(wanted = '') {
   await ensureChats()
   if (wanted && (await pickThread(wanted))) return
+  if (isProjectThread.value) {
+    const rows = (hub.chat.summaries || []).filter(
+      (row) => row.project === route.params.slug && !row.spawnedFrom,
+    )
+    const preferred = rows.find((row) => row.coordinator) || rows[0]
+    if (preferred) await pickThread(preferred.id)
+    return
+  }
   if (hub.chat.active) return
   const latest = newestThreadId()
   if (latest) await pickThread(latest)
@@ -1003,8 +1042,8 @@ function onCreated(created) {
   playSfx('success')
   playReaction(hub.workspace, created?.entity)
   newOpen.value = false
-  if (created?.id && route.query.thread !== created.id) {
-    router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query: { thread: created.id } })
+  if (created?.id && routeThreadId.value !== created.id) {
+    router.replace(chatRouteFor(created.id, {}, { clearMsg: true }))
   }
   /* The first turn is the store's now (see `chat.create`): the dialog hands the
      message to the create call, so nothing here can lose it. */
@@ -1498,7 +1537,7 @@ function consumeNewQuery() {
   startThread()
   const query = { ...route.query }
   delete query.new
-  router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query })
+  router.replace(chatRouteFor(routeThreadId.value || hub.chat.active, query))
 }
 
 onBeforeUnmount(stopTeamPoll)
@@ -1509,7 +1548,7 @@ onMounted(async () => {
   watchDock()
   if (!fleet.loaded) loadFleet()
   loadRemote().catch(() => {})
-  const wanted = typeof route.query.thread === 'string' ? route.query.thread : ''
+  const wanted = routeThreadId.value
   await openInitialThread(wanted)
   consumeDraft()
 
@@ -1612,11 +1651,24 @@ watch(
 function syncThreadUrl(previous = '') {
   const id = hub.chat.active
   if (!id) return
-  const current = typeof route.query.thread === 'string' ? route.query.thread : ''
-  if (current === id) return
-  const query = { ...route.query, thread: id }
-  if (previous && previous !== id) delete query.msg
-  router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query })
+  const active = activeThread()
+  /* A deep link to a project's thread lands on the project address, so the
+     rail swaps to that project's work list instead of leaving Chat current. */
+  if (route.name === 'chat' && active?.project) {
+    if (route.name === 'project-thread' && route.params.threadId === id) return
+    router.replace({
+      name: 'project-thread',
+      params: { workspace: route.params.workspace, slug: active.project, threadId: id },
+      query: (() => {
+        const q = { ...route.query }
+        delete q.thread
+        return q
+      })(),
+    })
+    return
+  }
+  if (routeThreadId.value === id) return
+  router.replace(chatRouteFor(id, route.query, { clearMsg: Boolean(previous && previous !== id) }))
 }
 
 watch(() => hub.chat.active, (id, previous) => {
@@ -1635,16 +1687,20 @@ watch(
 )
 
 watch(
-  () => route.query.thread,
-  async (id) => {
-    if (typeof id !== 'string' || !id) return
+  [() => route.query.thread, () => route.params.threadId, () => route.params.slug],
+  async ([queryId, paramId]) => {
+    const id = typeof paramId === 'string' && paramId ? paramId : typeof queryId === 'string' ? queryId : ''
+    if (!id) return
     /* Clicking a row already opened it; the URL is only catching up. */
     if (id === hub.chat.active) return
     if (await pickThread(id)) return
-    /* A dead link falls back to what is open, or the newest thread. */
-    const fallback = hub.chat.active || newestThreadId()
+    /* A dead link falls back to what is open, or the newest thread in scope. */
+    const projectRows = isProjectThread.value
+      ? (hub.chat.summaries || []).filter((row) => row.project === route.params.slug && !row.spawnedFrom)
+      : []
+    const fallback = hub.chat.active || projectRows[0]?.id || newestThreadId()
     if (fallback && fallback !== id) {
-      router.replace({ name: 'chat', params: { workspace: route.params.workspace }, query: { ...route.query, thread: fallback } })
+      router.replace(chatRouteFor(fallback, route.query))
     }
   },
 )
@@ -1730,6 +1786,16 @@ watch(
           <header ref="headRef" class="cp-head">
             <div class="cp-left">
               <router-link
+                v-if="projectContext"
+                class="cp-mark-link proj-cp-mark"
+                :to="{ name: 'project', params: { workspace: hub.workspace, slug: projectContext.slug } }"
+                :aria-label="`Open ${projectContext.name}`"
+                :title="`Open ${projectContext.name}`"
+              >
+                <ProjectEmoji :emoji="projectContext.emoji" :size="30" />
+              </router-link>
+              <router-link
+                v-else
                 class="cp-mark-link"
                 :to="{ name: 'entity', params: { workspace: hub.workspace, name: agent.name } }"
                 :aria-label="`Open ${agent.name}`"
@@ -2168,7 +2234,9 @@ watch(
             <span>Start one to talk to an entity on this machine through its harness.</span>
             <router-link
               class="empty-link"
-              :to="{ name: 'chat', params: { workspace: route.params.workspace }, query: { ...route.query, new: '1' } }"
+              :to="projectContext
+                ? { name: 'project', params: { workspace: route.params.workspace, slug: projectContext.slug } }
+                : { name: 'chat', params: { workspace: route.params.workspace }, query: { ...route.query, new: '1' } }"
             >New thread</router-link>
           </div>
         </section>
@@ -2422,7 +2490,13 @@ watch(
       @interrupt="voiceInterrupt"
       @stop="stopTurn"
     />
-    <NewThreadDialog :open="newOpen" :defaults="ctx" @close="newOpen = false" @created="onCreated" />
+    <NewThreadDialog
+      :open="newOpen"
+      :defaults="ctx"
+      :project="projectContext"
+      @close="newOpen = false"
+      @created="onCreated"
+    />
     <TeamPlanDialog
       :open="planOpen"
       :plan="teamInfo?.plan || null"

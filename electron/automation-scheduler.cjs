@@ -41,6 +41,7 @@
 const workspaces = require('./workspace-store.cjs')
 const automations = require('./automations-store.cjs')
 const localData = require('./local-data.cjs')
+const projectStore = require('./project-store.cjs')
 
 const INTERVAL_MS = 30_000
 /* the immediate check: soon after the call table exists, not inside its constructor */
@@ -90,6 +91,19 @@ function createScheduler({
     const occurrence = owed.at.toISOString()
     const base = { id: record.id, name: record.name, occurrence, late: owed.late }
 
+    if (record.project) {
+      const project = projectStore.exists({ workspace, slug: record.project })
+      if (!project || project.status !== 'active') {
+        const reason = project ? `project ${project.status}` : 'project missing'
+        automations.fired({
+          workspace,
+          id: record.id,
+          firing: { occurrence, at: at.toISOString(), outcome: 'skipped', reason, runId: '' },
+        })
+        changed(workspace, { ...base, outcome: 'skipped', reason })
+        return 'skipped'
+      }
+    }
     const live = runner.activeFor({ workspace, automation: record.id })
     if (live) {
       automations.fired({
@@ -114,6 +128,7 @@ function createScheduler({
         model: record.model || '',
         note: lib.noteFor(record),
         automation: record.id,
+        ...(record.project ? { project: record.project } : {}),
       })
     } catch (error) {
       const reason = String(error?.message || error).slice(0, 300)

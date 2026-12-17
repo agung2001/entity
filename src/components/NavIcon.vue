@@ -13,6 +13,12 @@ defineProps({ name: { type: String, default: 'pulse' } })
     <rect x="1.6" y="2.4" width="12.8" height="8.8" rx="1.6" />
     <path d="M5.2 11.2v2.7l3.1-2.7" />
   </svg>
+  <!-- Projects: one more 16-box folder glyph in the same stroke weight as the
+       rest of the rail family — never an emoji inside the icon tier. -->
+  <svg v-else-if="name === 'folder'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+    <path d="M1.8 4.2h4.1l1.5 1.6h6.8v6.4a1.4 1.4 0 01-1.4 1.4H3.2a1.4 1.4 0 01-1.4-1.4z" />
+    <path d="M1.8 6.4h12.4" />
+  </svg>
   <svg v-else-if="name === 'agent'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
     <circle cx="8" cy="5.4" r="2.9" />
     <path d="M2.6 14c.5-2.6 2.7-4.2 5.4-4.2s4.9 1.6 5.4 4.2" />

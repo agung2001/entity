@@ -12,6 +12,8 @@ const HubLayout = () => import('@/layouts/HubLayout.vue')
 const OverviewView = () => import('@/views/OverviewView.vue')
 const ChatView = () => import('@/views/ChatView.vue')
 const EntitiesView = () => import('@/views/EntitiesView.vue')
+const ProjectsView = () => import('@/views/ProjectsView.vue')
+const ProjectDetailView = () => import('@/views/ProjectDetailView.vue')
 const EntityDetailView = () => import('@/views/EntityDetailView.vue')
 const SkillsView = () => import('@/views/SkillsView.vue')
 const SkillDetailView = () => import('@/views/SkillDetailView.vue')
@@ -296,6 +298,27 @@ const router = createRouter({
           name: 'news-item',
           component: NewsItemView,
           meta: { crumb: 'news', title: 'News · entity', rail: false },
+        },
+        {
+          /* Projects: the index, one project's page and one of its threads.
+             The index is declared before `:slug` so `/projects` is not read as
+             a project id. */
+          path: ':workspace/projects',
+          name: 'projects',
+          component: ProjectsView,
+          meta: { crumb: 'projects', title: 'Projects · entity' },
+        },
+        {
+          path: ':workspace/projects/:slug/threads/:threadId',
+          name: 'project-thread',
+          component: ChatView,
+          meta: { crumb: 'projects', title: 'Thread · entity' },
+        },
+        {
+          path: ':workspace/projects/:slug',
+          name: 'project',
+          component: ProjectDetailView,
+          meta: { crumb: 'projects', title: 'Project · entity' },
         },
         {
           /* The index is a sibling **above** the detail route: `:name` would

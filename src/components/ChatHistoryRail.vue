@@ -141,7 +141,7 @@ function toggleTag(tag) {
  * dozen conversations. They are **not** rows: the rail is a list of the
  * conversations you started, and each parent carries its count and a tree.
  */
-const threads = computed(() => liveSummaries().filter((thread) => !thread.spawnedFrom))
+const threads = computed(() => liveSummaries().filter((thread) => !thread.spawnedFrom && !thread.project))
 
 function isWorking(thread) {
   return Boolean(thread?.working) || isSending(thread?.id)

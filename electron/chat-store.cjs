@@ -20,6 +20,7 @@ const { spawnTracked, killTree } = require('./child-registry.cjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
+const projectStore = require('./project-store.cjs')
 const skillRef = require('./skill-ref.cjs')
 const mentionRef = require('./mention-ref.cjs')
 const intentRef = require('./intent-ref.cjs')
@@ -747,6 +748,14 @@ function normaliseThread(raw, record) {
        This is what turns a child thread into a teammate — its brief, its
        tools and its place in the panel all read it. */
     ...(memberOfOf(raw.memberOf) ? { memberOf: memberOfOf(raw.memberOf) } : {}),
+    /* A project thread belongs to one project folder and wears its work emoji;
+       the coordinator is the one row the project opens on. Fixed at creation,
+       like a team, so a turn never moves a secret thread into another project. */
+    ...(typeof raw.project === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(raw.project)
+      ? { project: raw.project }
+      : {}),
+    ...(typeof raw.emoji === 'string' && raw.emoji.trim() ? { emoji: raw.emoji.trim().slice(0, 16) } : {}),
+    ...(raw.coordinator ? { coordinator: true } : {}),
     createdAt: raw.createdAt || now(),
     updatedAt: raw.updatedAt || raw.createdAt || now(),
     messages: Array.isArray(raw.messages) ? raw.messages.map(normaliseMessage).filter(Boolean) : [],
@@ -1226,6 +1235,9 @@ function summarise(thread) {
     spawnedFrom: thread.spawnedFrom || null,
     /* a team thread is still one row; the roster lives in team.json */
     team: thread.team || null,
+    ...(thread.project ? { project: thread.project } : {}),
+    ...(thread.emoji ? { emoji: thread.emoji } : {}),
+    ...(thread.coordinator ? { coordinator: true } : {}),
     preview: previewOf(thread),
     /* A summary is a row, not the transcript: do not ship every thinking block
        and tool output through the history list. */
@@ -1623,7 +1635,7 @@ function createSession({ workspace, parentId, entity, harness, model = '', title
   return thread
 }
 
-function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, emit = () => {} }) {
+function create({ workspace, entity, machine = 'local', harness, model = '', dir = '', message, attachmentsEnabled = false, team, project = '', emoji = '', coordinator = false, title = '', emit = () => {} }) {
   const record = workspaces.open(workspace)
   const agent = checkEntity(workspace, entity)
   const chosenHarness = checkHarness(harness, agent)
@@ -1633,6 +1645,16 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
      remote thread has no way to reach its own tools. */
   if (team && chosenMachine !== 'local') throw new Error('A team thread runs on this machine.')
   const chosenTeam = team ? teamStore.normaliseTeam(team) : null
+  let projectRecord = null
+  if (project) {
+    projectRecord = projectStore.exists({ workspace, slug: project })
+    if (!projectRecord) throw new Error('That project does not exist.')
+    if (projectRecord.status === 'paused') throw new Error(`${projectRecord.name} is paused — resume it before starting a thread.`)
+    if (projectRecord.status === 'archived') throw new Error(`${projectRecord.name} is archived — restore it before starting a thread.`)
+    if (coordinator && !projectRecord.coordinator) {
+      throw new Error('Choose a coordinator entity for this project first.')
+    }
+  }
   const thread = {
     schema: 1,
     id: newThreadId(),
@@ -1644,10 +1666,12 @@ function create({ workspace, entity, machine = 'local', harness, model = '', dir
     ...(baseDir ? { dir: baseDir } : {}),
     attachmentsEnabled: Boolean(attachmentsEnabled),
     user: currentUser() || threadOwner(null, record),
-    title: '',
+    title: String(title || ''),
     pinned: false,
     tags: [],
     ...(chosenTeam ? { team: chosenTeam } : {}),
+    ...(projectRecord ? { project: projectRecord.slug, emoji: String(emoji || (coordinator ? projectRecord.emoji : '💬')).slice(0, 16) } : {}),
+    ...(projectRecord && coordinator ? { coordinator: true } : {}),
     createdAt: now(),
     updatedAt: now(),
     messages: [],
@@ -1862,6 +1886,56 @@ function remove({ workspace, id }) {
      leaves its session behind is still on the disk somebody just cleaned */
   clearSession(record, id)
   return { removed: existed }
+}
+
+/** The project's one coordinator conversation, created once and then reused. */
+function ensureCoordinator({ workspace, project, emit = () => {} }) {
+  const record = workspaces.open(workspace)
+  const p = projectStore.exists({ workspace, slug: project })
+  if (!p) throw new Error('That project does not exist.')
+  if (!p.coordinator) throw new Error('This project has no coordinator entity yet.')
+  const existing = list({ workspace }).find((row) => row.project === p.slug && row.coordinator)
+  if (existing) return read({ workspace, id: existing.id })
+  const agent = checkEntity(workspace, p.coordinator)
+  return create({
+    workspace,
+    entity: agent.name,
+    machine: p.machine || 'local',
+    harness: agent.harness,
+    project: p.slug,
+    emoji: p.emoji,
+    coordinator: true,
+    title: 'Coordinator',
+    emit,
+  })
+}
+
+/** Delete every thread that belongs to a project; refuses while one is answering. */
+function removeByProject({ workspace, project } = {}) {
+  const record = workspaces.open(workspace)
+  const dir = chatsDir(record)
+  let files = []
+  try {
+    files = fs.readdirSync(dir).filter((file) => file.endsWith('.json') && !file.startsWith('.'))
+  } catch {
+    return { removed: 0 }
+  }
+  const targets = []
+  for (const file of files) {
+    const id = file.replace(/\.json$/, '')
+    const thread = readThread(record, id)
+    if (!thread || thread.project !== project) continue
+    if (sending.has(thread.id) || starting.has(thread.id)) {
+      throw new Error('A project thread is still answering. Stop it before deleting the project.')
+    }
+    targets.push(thread.id)
+  }
+  for (const id of targets) {
+    try { fs.rmSync(threadFile(record, id), { force: true }) } catch { /* already gone */ }
+    clearLive(record, id)
+    clearSession(record, id)
+  }
+  return { removed: targets.length }
 }
 
 /**
@@ -3046,9 +3120,20 @@ async function runHarness(
           ? { extra: { ...(teamExtra || {}), ...(proposalExtra || {}) } }
           : {}),
       })
+      let projectPayload = null
+      if (thread.project) {
+        const turn = projectStore.turnContext({ workspace: thread.workspace, slug: thread.project, machine: thread.machine })
+        projectPayload = {
+          name: turn.project.name,
+          instructions: turn.instructions,
+          context: projectStore.contextBlock(turn),
+          memory: memoryStore.projectBlock(record, turn.project.slug),
+        }
+      }
       const instructions = platform.compose({
         record,
         entity,
+        project: projectPayload,
         extra: [
           artifacts.brief(thread.workspace),
           scopeLine(thread, dir),
@@ -3090,7 +3175,7 @@ async function runHarness(
            in the next message — and left out entirely when the person turned it
            off for this entity. `memory-store.block` owns both rules, and never
            throws: memory is notes, and a turn without them still works. */
-        memory: memoryStore.block(record, entity),
+        memory: thread.project ? '' : memoryStore.block(record, entity),
       })
       const attachmentText = attachmentsBlock(attachments)
       const runPrompt = attachmentText ? `${prompt.trim()}\n\n${attachmentText}` : prompt
@@ -4247,6 +4332,8 @@ module.exports = {
   compactLegacy,
   compactLegacySoon,
   create,
+  ensureCoordinator,
+  removeByProject,
   askExisting,
   update,
   rename,
