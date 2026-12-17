@@ -19,6 +19,8 @@ import { tokenScope } from '@/connectors/tokenScope'
 import TregOrgCard from '@/connectors/treg/TregOrgCard.vue'
 import TregConnectionsCard from '@/connectors/treg/TregConnectionsCard.vue'
 import { readTreg } from '@/connectors/treg/useTreg'
+import DiscordCard from '@/connectors/discord/DiscordCard.vue'
+import TelegramCard from '@/connectors/telegram/TelegramCard.vue'
 import { habitify, readDashboard as readHabitifyDashboard } from '@/connectors/habitify/useHabitify'
 import ClockifyWorkspaceCard from '@/connectors/clockify/WorkspaceCard.vue'
 import ConnectorDashboardPane from '@/connectors/ConnectorDashboardPane.vue'
@@ -116,13 +118,18 @@ const isTokenKey = computed(() => row.value?.credential === 'token')
    is the endpoint's **liveness** — there is no secret to store, so the only thing that
    can be wrong is the service, and only a real query proves it. A custom `rest` row
    keeps the token card: nothing shipped told the app where its endpoint is. */
+const isSendOnly = computed(() => row.value?.sendOnly === true || ['discord', 'telegram'].includes(id.value))
 const isEndpoint = computed(
   () =>
     row.value?.kind === 'rest' &&
     Boolean(row.value?.builtIn) &&
     row.value?.oauth !== true &&
-    row.value?.credential !== 'token',
+    row.value?.credential !== 'token' &&
+    !isSendOnly.value,
 )
+/* The send-only card publishes its own state for the hero and the Definition rail:
+   how many destinations exist and how many can actually receive. */
+const sendState = ref(null)
 /* The address this connector asks, read from its own descriptor (never written a
    second time here) — the thing the page shows was read. `''` until it answers. */
 const endpointAddress = ref('')
@@ -278,6 +285,7 @@ const credentialWhere = computed(() => {
   if (!entry) return ''
   if (entry.kind === 'mcp') return 'in mcp.json — the definition travels with the workspace, a token in it does not'
   if (entry.kind === 'cli') return "in the CLI's own store on this machine — Entity never holds it"
+  if (entry.sendOnly) return 'on this machine, in the 0600 vault — one secret per destination, never in the workspace'
   if (entry.oauth) return 'on this machine, as a credential you grant per account; never in the workspace'
   if (entry.credential === 'token') return 'on this machine, as one API key you paste once; never in the workspace'
   /* A `rest` row with neither: the service answers an address, so there is nothing
@@ -287,6 +295,9 @@ const credentialWhere = computed(() => {
 })
 
 const tone = computed(() => {
+  if (isSendOnly.value && installedRow.value && sendState.value) {
+    return sendState.value.tone === 'ok' ? 'ok' : sendState.value.tone === 'warn' ? 'warn' : 'off'
+  }
   const word = String(row.value?.status || '')
   if (/fail|missing|needs sign-in/i.test(word)) return 'fail'
   if (/unmanaged|untracked|parked|not probed|not set up|not installed/i.test(word)) return 'warn'
@@ -332,17 +343,24 @@ const fields = computed(() => {
     { k: 'scope', v: entry.scope === 'machine' ? 'machine — this computer only' : 'workspace — travels with the workspace' },
     { k: 'binding', v: entry.binding || '—' },
   )
+  if (isSendOnly.value && !notInstalled.value) {
+    rows.push({ k: 'destinations', v: sendState.value?.destinations || '0' })
+  }
   /* An account-bearing connector binds through a consent, not a file, and its
      account count is a fact of the connector, not of a folder (frame C). */
   /* Only an installed row has accounts; a pitch says what it *would* need instead
      of an empty count. */
   if (isOAuth.value && !notInstalled.value) rows.push({ k: 'accounts', v: accountsFact.value })
   rows.push(
-    { k: 'mention', v: entry.mention || 'not offered in the composer' },
+    { k: 'mention', v: isSendOnly.value ? 'none — sends only' : entry.mention || 'not offered in the composer' },
     { k: 'origin', v: builtIn.value ? 'built in — the app ships this definition' : 'added in this workspace' },
     {
       k: 'status',
-      v: entry.statusDetail ? `${entry.status} · ${entry.statusDetail}` : entry.status,
+      v: isSendOnly.value && sendState.value
+        ? `${sendState.value.word} · ${sendState.value.detail}`
+        : entry.statusDetail
+          ? `${entry.status} · ${entry.statusDetail}`
+          : entry.status,
     },
   )
   return rows
@@ -942,9 +960,10 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                   class="mcpp-chip"
                   :data-tone="notInstalled ? 'mute' : tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : tone === 'fail' ? 'bad' : 'mute'"
                 >
-                  <i aria-hidden="true"></i>{{ notInstalled ? 'not installed' : row.status }}
+                  <i aria-hidden="true"></i>{{ notInstalled ? 'not installed' : isSendOnly && sendState ? sendState.word : row.status }}
                   <span v-if="row.mention" class="mcpp-chip-note">{{ row.mention }}</span>
                 </span>
+                <span v-if="isSendOnly" class="entp-chip">send only</span>
                 <span v-if="builtIn" class="entp-chip">built in</span>
                 <!-- A credentialless row says so where a token row would name its
                      key and an account row says `oauth`: there is nothing to paste and
@@ -1183,6 +1202,17 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                time they get here. -->
           <LynkReportCard v-if="isLynk && !notInstalled" :label="row.label" />
 
+          <DiscordCard
+            v-if="id === 'discord' && !notInstalled"
+            :workspace="hub.workspace"
+            @state="sendState = $event"
+          />
+          <TelegramCard
+            v-if="id === 'telegram' && !notInstalled"
+            :workspace="hub.workspace"
+            @state="sendState = $event"
+          />
+
           <!-- Where the CLI's binary is, for the machine whose install the automatic
                search cannot find. It sits above the sign-in card because the path is
                what `Test connection` below it actually runs, and it is drawn even for
@@ -1288,6 +1318,20 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </p>
           </section>
 
+          <section v-if="isSendOnly" class="cxn-card">
+            <h2>In the chat</h2>
+            <p class="cxn-work-lead">
+              <b>Send only.</b> There is no <code class="mono">@{{ row.id }}:</code> form and no router
+              vocabulary: a mention is context an agent reads, while a message speaks in the
+              member's name to other people.
+            </p>
+            <p class="cxn-note">
+              In a turn the agent proposes the message; the proposal card shows every word and names
+              the room, and nothing is sent until you press Send. In an automation the draft waits in
+              the Outbox, review first, unless you explicitly choose <b>Send automatically</b>.
+            </p>
+          </section>
+
           <section v-else-if="!isTailscale" class="cxn-card">
             <h2>In the chat</h2>
             <p class="cxn-note">
@@ -1356,7 +1400,7 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
             </dl>
           </section>
 
-          <section v-else-if="!isTailscale && !isOAuth && (!notInstalled || isCli)" class="cxn-card">
+          <section v-else-if="!isTailscale && !isSendOnly && !isOAuth && (!notInstalled || isCli)" class="cxn-card">
             <h2>{{ isEndpoint ? 'Endpoint' : isCli ? 'Sign-in' : isTokenKey ? 'API key' : 'Endpoint and token' }}</h2>
             <!-- A credentialless `rest` row: no token field, no sign-in, no verify
                  command — there is no credential, so every control the generic card

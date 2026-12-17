@@ -54,6 +54,18 @@ export const CONNECTORS = [
     summary: "Recent threads, their reach, and the replies waiting on them.",
   },
   {
+    id: 'discord',
+    label: "Discord",
+    mention: '',
+    summary: "Send a message to a Discord channel from a run or a turn — one webhook per channel, writes only.",
+  },
+  {
+    id: 'telegram',
+    label: "Telegram",
+    mention: '',
+    summary: "Send a message to a Telegram chat from a run or a turn — one bot token, writes only.",
+  },
+  {
     id: 'clockify',
     label: "Clockify",
     mention: 'clockify',

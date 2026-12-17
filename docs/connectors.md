@@ -53,10 +53,13 @@ page below.
 
 The catalog is the one list of what the app ships, and every surface reads it: the
 Built-in pane, the add sheet's cards and the composer's mention menu are three doors on
-one table. Entity ships twenty-three — `gmail`, `google-drive`, `google-calendar`, `youtube`,
+one table. Entity ships twenty-five — `gmail`, `google-drive`, `google-calendar`, `youtube`,
 `youtube-studio`, `x`, `habitify`, `threads`, `fitbit` and `lynk` account-bearing
 (`habitify` reads through its provider's remote MCP server, and signs in with a client it
-registers itself; `threads’` token is pasted rather than consented); `orca`, `youtrack` and
+registers itself; `threads’` token is pasted rather than consented); `discord` and `telegram`
+send-only messaging connectors, each with a destination list and one write (`discord` keeps one
+webhook per channel in the `0600` vault; `telegram` keeps one bot token and the chats it can
+post to, never reading messages); `orca`, `youtrack` and
 `github` the three the composer offered before connectors existed (`youtrack` is an `mcp`
 row, the other two are `cli` rows); `maka` and `open-design`, the MCP-backed ones —
 `open-design` launches from the workspace's own `skills/` directory, so its definition
@@ -252,9 +255,15 @@ form they answer to.
 | [Maka](connectors/maka.md) · `@maka:` | [Open Design](connectors/open-design.md) · `@opendesign:` | [Gmail](connectors/gmail.md) · `@gmail:` |
 | [Google Drive](connectors/google-drive.md) · `@drive:` | [YouTube](connectors/youtube.md) · `@youtube:` | [YouTube Studio](connectors/youtube-studio.md) · `@youtube-studio:` |
 | [Habitify](connectors/habitify.md) · `@habitify:` | [Clockify](connectors/clockify.md) · `@clockify:` | [X](connectors/x.md) · `@x:` |
-| [Threads](connectors/threads.md) · `@threads:` | [Pexels](connectors/pexels.md) · `@pexels:` | [theSVG](connectors/thesvg.md) · `@thesvg:` |
-| [Inspo](connectors/inspo.md) · `@inspo:` | [Treg](connectors/treg.md) · `@treg:` | [Tailscale](connectors/tailscale.md) · no `@` form, one server gated |
-| [Chrome DevTools](connectors/chrome-devtools.md) · no `@` form, the browser you already have open | | |
+| [Threads](connectors/threads.md) · `@threads:` | [Discord](connectors/discord.md) · send only, no `@` form | [Telegram](connectors/telegram.md) · send only, no `@` form |
+| [Pexels](connectors/pexels.md) · `@pexels:` | [theSVG](connectors/thesvg.md) · `@thesvg:` | [Inspo](connectors/inspo.md) · `@inspo:` |
+| [Treg](connectors/treg.md) · `@treg:` | [Tailscale](connectors/tailscale.md) · no `@` form, one server gated | [Chrome DevTools](connectors/chrome-devtools.md) · no `@` form, the browser you already have open |
+
+Discord and Telegram deliberately offer no `@` form and no router vocabulary: a
+mention is context an agent reads, while a message speaks in the member's name to
+other people. The agent proposes a message; the proposal card is the confirmation and
+nothing is sent until a person presses Send. In an automation the draft waits in the
+Outbox, review first unless the record explicitly says **Send automatically**.
 
 No page yet: **Google Calendar**, **Google Trends**, **Fitbit** and **Lynk.id** — each answers to
 words (see *Asking instead of typing*); their tabs are drawn from `connectors/<id>/dashboard.cjs`.

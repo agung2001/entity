@@ -94,6 +94,69 @@ function postAccounts(workspace, oauth = require('./oauth-accounts.cjs')) {
   })
 }
 
+/**
+ * Every room a message automation can send to — Threads accounts first, then the
+ * Discord channels and Telegram chats on this workspace. The dialog draws one
+ * list across the connectors; a destination that cannot receive is shown with why.
+ */
+function postDestinations(workspace) {
+  const rows = postAccounts(workspace).map((row) => ({
+    connector: 'threads',
+    destination: row.account,
+    account: row.account,
+    label: `@${row.account}`,
+    kind: 'Threads account',
+    canPost: row.canPost,
+    why: row.why,
+  }))
+  let calls = null
+  try {
+    calls = require('./connectors/registry.cjs').calls()
+  } catch {
+    calls = null
+  }
+  if (!calls) return rows
+  try {
+    const read = calls['discord.read']
+    const answer = typeof read === 'function' ? read({ workspace }) : { destinations: [] }
+    for (const row of answer?.destinations || []) {
+      let why = ''
+      if (!row.secret?.configured) why = 'no webhook saved — paste one on the Discord connector page'
+      else if (row.last?.state === 'gone') why = 'webhook deleted in Discord (404) — Replace it on the connector page'
+      rows.push({
+        connector: 'discord',
+        destination: row.id,
+        label: row.label,
+        kind: 'Discord channel',
+        canPost: !why,
+        why,
+      })
+    }
+  } catch {
+    /* a connector that cannot be read contributes no rows */
+  }
+  try {
+    const read = calls['telegram.read']
+    const answer = typeof read === 'function' ? read({ workspace }) : { configured: false, chats: [] }
+    for (const row of answer?.configured ? answer?.chats || [] : []) {
+      let why = ''
+      if (row.last?.state === 'unreachable') why = `cannot reach · ${row.last.code || 403} · ${row.last.reason || 'blocked'}`
+      else if (row.last?.state === 'cannot-post') why = `cannot post · ${row.last.code || 403} · ${row.last.reason || 'not admin'}`
+      rows.push({
+        connector: 'telegram',
+        destination: row.id,
+        label: row.label,
+        kind: row.kind || 'Telegram chat',
+        canPost: !why,
+        why,
+      })
+    }
+  } catch {
+    /* a connector that cannot be read contributes no rows */
+  }
+  return rows
+}
+
 /* ── the file ──────────────────────────────────────────────────────── */
 
 const fileOf = (workspace) => path.join(workspaces.open(workspace).path, FILE)
@@ -119,9 +182,12 @@ function readFile(workspace) {
 
 function createOutbox({
   runner,
-  /* the one write, injected so the unit pack never reaches a network */
+  /* the one write for Threads, injected so the unit pack never reaches a network */
   publisher = require('./connectors/threads/publish.cjs'),
+  /* Discord and Telegram send one part through the connector's own call */
+  messageSender = null,
   accounts = postAccounts,
+  destinations = postDestinations,
   emit = () => {},
   log = () => {},
   now = () => Date.now(),
@@ -132,6 +198,19 @@ function createOutbox({
   /* entries this process is publishing right now */
   const inFlight = new Set()
   const iso = () => new Date(now()).toISOString()
+
+  const connectorOf = (record) => (record?.post?.connector === 'discord' || record?.post?.connector === 'telegram' ? record.post.connector : 'threads')
+  const destinationOf = (record) => (connectorOf(record) === 'threads' ? record?.post?.account || '' : record?.post?.destination || '')
+
+  async function sendMessagePart(workspace, entry, part) {
+    const args = { workspace, connector: entry.connector || 'threads', destination: entry.destination, text: part.text }
+    if (typeof publisher?.sendMessage === 'function') return publisher.sendMessage(args)
+    if (typeof messageSender === 'function') return messageSender(args)
+    const calls = require('./connectors/registry.cjs').calls()
+    const send = calls[`${entry.connector}.send`]
+    if (typeof send !== 'function') throw new Error(`No sender for ${entry.connector}.`)
+    return send({ workspace, destination: entry.destination, text: part.text })
+  }
 
   function saveEntry(workspace, entry) {
     const data = readFile(workspace)
@@ -214,7 +293,9 @@ function createOutbox({
       automation: record.id,
       runId: run.runId || run.id,
       runStartedAt: String(run.startedAt || ''),
-      account: record.post?.account || '',
+      connector: connectorOf(record),
+      destination: destinationOf(record),
+      account: connectorOf(record) === 'threads' ? record.post?.account || '' : '',
       artifact: found.artifact || '',
       createdAt: iso(),
       updatedAt: '',
@@ -260,20 +341,29 @@ function createOutbox({
     return null
   }
 
-  /** Automatic posts this account made in the last 24 hours, in this workspace. */
-  function autoPostsToday(workspace, account) {
+  /** Automatic posts this destination made in the last 24 hours, in this workspace. */
+  function autoPostsToday(workspace, entry) {
     const since = now() - DAY_MS
+    const connector = entry.connector || 'threads'
     return readFile(workspace).drafts.filter((row) => {
-      if (!row.auto || row.account !== account) return false
+      if (!row.auto || (row.connector || 'threads') !== connector) return false
+      if (connector === 'threads' ? row.account !== entry.account : row.destination !== entry.destination) return false
       const at = Date.parse(row.parts?.[0]?.postedAt || '')
       return Number.isFinite(at) && at >= since
     }).length
   }
 
-  function accountProblem(workspace, account) {
-    const row = (accounts(workspace) || []).find((entry) => entry.account === account)
-    if (!row) return `@${account} is not a Threads account on this machine`
-    return row.canPost ? '' : `@${account} cannot publish — ${row.why}`
+  function accountProblem(workspace, entry) {
+    const connector = entry.connector || 'threads'
+    if (connector === 'threads') {
+      const row = (accounts(workspace) || []).find((item) => item.account === entry.account)
+      if (!row) return `@${entry.account} is not a Threads account on this machine`
+      return row.canPost ? '' : `@${entry.account} cannot publish — ${row.why}`
+    }
+    const list = destinations(workspace) || []
+    const row = list.find((item) => (item.connector || 'threads') === connector && item.destination === entry.destination)
+    if (!row) return `gone — the destination “${entry.destination}” was removed, so nothing was sent`
+    return row.canPost ? '' : `${row.label} cannot receive — ${row.why}`
   }
 
   /* ── the one write ───────────────────────────────────────────────── */
@@ -295,9 +385,14 @@ function createOutbox({
         if (part.id) continue
         const replyTo = index ? entry.parts[index - 1].id : ''
         try {
-          const posted = part.containerId
-            ? await publisher.publishContainer({ account: entry.account, creationId: part.containerId })
-            : await publisher.publish({ account: entry.account, text: part.text, replyTo })
+          let posted
+          if ((entry.connector || 'threads') === 'threads') {
+            posted = part.containerId
+              ? await publisher.publishContainer({ account: entry.account, creationId: part.containerId })
+              : await publisher.publish({ account: entry.account, text: part.text, replyTo })
+          } else {
+            posted = await sendMessagePart(workspace, entry, part)
+          }
           part.id = String(posted?.id || '')
           part.url = String(posted?.url || '')
           part.postedAt = iso()
@@ -353,7 +448,7 @@ function createOutbox({
         continue
       }
       const key = `${record.id}:${run.runId}`
-      const found = await postOfRun({ workspace, run, shelf })
+      const found = await postOfRun({ workspace, run, shelf, connector: connectorOf(record) })
       let entry = entryOf(workspace, key)
       if (!entry && posting && found.state === 'draft') {
         entry = await withLock(key, async () => ensureDraft(workspace, record, run, found))
@@ -391,9 +486,10 @@ function createOutbox({
       const entry = entryOf(workspace, found.id)
       if (!['waiting', 'failed'].includes(entry.state)) throw refusal(`That draft is ${entry.state}.`, 'invalid')
       if (entry.parts.some((part) => part.id || part.containerId)) {
-        throw refusal('Part of this draft already reached Threads — edit it there, or Retry what is left.', 'invalid')
+        const label = (record.post?.connector || 'threads') === 'threads' ? 'Threads' : 'the destination'
+        throw refusal(`Part of this draft already reached ${label} — edit it there, or Retry what is left.`, 'invalid')
       }
-      const parts = checkParts(texts)
+      const parts = checkParts(texts, { connector: record.post?.connector || 'threads' })
       entry.parts = parts.map((text) => ({ text, id: '', url: '', containerId: '', postedAt: '', error: '' }))
       entry.edited = true
       entry.refused = null
@@ -420,7 +516,7 @@ function createOutbox({
       if (entry.state === 'published') throw refusal('That draft is already posted.', 'invalid')
       if (entry.state === 'discarded') throw refusal('That draft was discarded.', 'invalid')
       if (entry.state === 'publishing') throw refusal('That draft is being posted right now.', 'invalid')
-      const problem = accountProblem(workspace, entry.account)
+      const problem = accountProblem(workspace, entry)
       if (problem) throw refusal(`${problem}.`, 'account')
       const warnings = []
       if (staleOf(entry, newestStart(workspace, record.id))) warnings.push('this draft is stale — the automation has run again since')
@@ -482,7 +578,7 @@ function createOutbox({
     }
     if (record.output !== 'post' || !record.post) return null
     /* an unreadable or over-long block never reaches the Outbox; the row says why */
-    const found = await postOfRun({ workspace, run })
+    const found = await postOfRun({ workspace, run, connector: connectorOf(record) })
     if (found.state !== 'draft') return null
     const id = `${record.id}:${run.runId}`
     const entry = await withLock(id, async () => {
@@ -494,14 +590,14 @@ function createOutbox({
         return saveEntry(workspace, draft)
       }
       if (run.status !== 'ok') return refuse('run', 'the run did not finish ok, so its post waits for a person')
-      const problem = accountProblem(workspace, draft.account)
+      const problem = accountProblem(workspace, draft)
       if (problem) return refuse('account', problem)
       const duplicate = duplicateOf(workspace, draft)
       if (duplicate) {
         return refuse('duplicate', `part ${duplicate.part} repeats a post this automation published ${String(duplicate.at).slice(0, 10)}`)
       }
-      if (autoPostsToday(workspace, draft.account) >= cap) {
-        return refuse('cap', `@${draft.account} already made ${cap} automatic posts in 24 hours`)
+      if (autoPostsToday(workspace, draft) >= cap) {
+        return refuse('cap', `this destination already made ${cap} automatic posts in 24 hours`)
       }
       draft.auto = { at: iso(), state: 'publishing', reason: '', why: '' }
       saveEntry(workspace, draft)
@@ -528,7 +624,16 @@ function createOutbox({
     timer.unref?.()
   }
 
-  return { outbox, editDraft, publishDraft, discardDraft, autoPublish, onRunEvent, accounts: (args = {}) => ({ accounts: accounts(args.workspace) }) }
+  return {
+    outbox,
+    editDraft,
+    publishDraft,
+    discardDraft,
+    autoPublish,
+    onRunEvent,
+    accounts: (args = {}) => ({ accounts: accounts(args.workspace) }),
+    destinations: (args = {}) => ({ destinations: destinations(args.workspace) }),
+  }
 }
 
-module.exports = { createOutbox, postAccounts, FILE, AUTO_POST_CAP, DUPLICATE_DAYS }
+module.exports = { createOutbox, postAccounts, postDestinations, FILE, AUTO_POST_CAP, DUPLICATE_DAYS }

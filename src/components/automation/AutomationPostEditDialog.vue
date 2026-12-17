@@ -12,7 +12,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { partLength, TEXT_MAX } from '@/lib/outbox'
+import { limitFor, partLength } from '@/lib/outbox'
 import { stampOf } from '@/lib/schedule'
 import { editDraft } from '@/stores/automations'
 
@@ -42,7 +42,11 @@ watch(
   { immediate: true },
 )
 
-const over = computed(() => texts.value.some((text) => partLength(text) > TEXT_MAX || !partLength(text)))
+const over = computed(() => {
+  const limit = limitFor(props.draft?.connector || props.automation?.post?.connector || 'threads')
+  return texts.value.some((text) => partLength(text) > limit || !partLength(text))
+})
+const limit = computed(() => limitFor(props.draft?.connector || props.automation?.post?.connector || 'threads'))
 const dirty = computed(() => JSON.stringify(texts.value) !== JSON.stringify((props.draft?.parts || []).map((part) => part.text)))
 
 const close = () => {
@@ -89,18 +93,23 @@ async function save() {
 
       <div class="mo-body">
         <p class="confirm-lead">
-          Posts as @{{ draft?.account }}<template v-if="texts.length > 1">; each part is a reply to the one above</template>.
-          Saving checks every part again and posts nothing — Publish is on the Outbox.
+          <template v-if="(draft?.connector || automation?.post?.connector || 'threads') === 'threads'">
+            Posts as @{{ draft?.account }}<template v-if="texts.length > 1">; each part is a reply to the one above</template>.
+          </template>
+          <template v-else>
+            Sends to {{ draft?.destination }}<template v-if="texts.length > 1">; each part is sent in order</template>.
+          </template>
+          Saving checks every part again and sends nothing — Send is on the Outbox.
         </p>
         <div v-for="(text, index) in texts" :key="index" class="field">
-          <label :for="`post-part-${index}`">{{ texts.length > 1 ? `Part ${index + 1}` : 'The post' }}</label>
+          <label :for="`post-part-${index}`">{{ texts.length > 1 ? `Part ${index + 1}` : 'The message' }}</label>
           <textarea :id="`post-part-${index}`" v-model="texts[index]" class="input" rows="5" :disabled="busy"></textarea>
           <p class="hint" role="status" aria-live="polite">
-            <template v-if="partLength(text) > TEXT_MAX">
-              <b>{{ partLength(text) }} / {{ TEXT_MAX }}</b> — {{ partLength(text) - TEXT_MAX }} over, and Threads will refuse it.
+            <template v-if="partLength(text) > limit">
+              <b>{{ partLength(text) }} / {{ limit }}</b> — {{ partLength(text) - limit }} over, and the service will refuse it.
             </template>
             <template v-else-if="!partLength(text)">Empty — write it, or remove the part.</template>
-            <template v-else>{{ partLength(text) }} / {{ TEXT_MAX }}</template>
+            <template v-else>{{ partLength(text) }} / {{ limit }}</template>
           </p>
         </div>
         <div class="samples-bar">

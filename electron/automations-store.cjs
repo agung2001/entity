@@ -376,12 +376,27 @@ function dispatchGaps(dispatch) {
  * re-pasted with a narrower tier must stop the next post, not the next edit.
  */
 const POST_MODES = ['review', 'auto']
+const POST_CONNECTORS = ['threads', 'discord', 'telegram']
 
 function postOf(raw) {
   if (!raw || typeof raw !== 'object') return null
-  const account = text(raw.account, 80).replace(/^@/, '')
-  if (!account) return null
-  return { account, mode: POST_MODES.includes(String(raw.mode)) ? String(raw.mode) : 'review' }
+  const connector = raw.connector === undefined || raw.connector === '' ? 'threads' : text(raw.connector, 20).toLowerCase()
+  if (!POST_CONNECTORS.includes(connector)) return null
+  const mode = POST_MODES.includes(String(raw.mode)) ? String(raw.mode) : 'review'
+  if (connector === 'threads') {
+    const account = text(raw.account, 80).replace(/^@/, '')
+    if (!account) return null
+    return { account, mode }
+  }
+  const destination = text(raw.destination, 80)
+  if (!destination) return null
+  return { connector, destination, mode }
+}
+
+function postRefusal(raw) {
+  const connector = text(raw?.connector, 20).toLowerCase()
+  if (connector === 'discord' || connector === 'telegram') return 'Send a message needs a destination.'
+  return 'Post to Threads needs an account to post as.'
 }
 
 const scopeOf = (value) => (SCOPES.includes(String(value)) ? String(value) : 'personal')
@@ -930,7 +945,7 @@ function create({ workspace, automation, probes, actor = null } = {}) {
   refusePast(trigger, null)
   const output = OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
   const post = postOf(automation?.post)
-  if (output === 'post' && !post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  if (output === 'post' && !post) throw refusal(postRefusal(automation?.post), 'invalid')
   const scope = scopeOf(automation?.scope)
   const by = ownerOf(actor) || ownerOf({ name: automation?.createdBy })
   const kpis = stampKpis(kpisOf(automation?.kpis, { strict: true }), [], by)
@@ -1016,10 +1031,10 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     record.output = String(patch.output)
   }
   if (patch?.post !== undefined) {
-    if (patch.post !== null && !postOf(patch.post)) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+    if (patch.post !== null && !postOf(patch.post)) throw refusal(postRefusal(patch.post), 'invalid')
     record.post = postOf(patch.post)
   }
-  if (record.output === 'post' && !record.post) throw refusal('Post to Threads needs an account to post as.', 'invalid')
+  if (record.output === 'post' && !record.post) throw refusal(postRefusal(record.post || patch?.post), 'invalid')
   if (patch?.kpis !== undefined) {
     record.kpis = stampKpis(kpisOf(patch.kpis, { strict: true }), record.kpis || [], by)
   }

@@ -350,13 +350,17 @@ export const STATUS_WORDS = {
 }
 
 /** The sentence under the empty state's six starting points. */
-export const outputWord = (output) =>
+export const outputWord = (output, connector = 'threads') =>
   output === 'artifact'
     ? 'writes an artifact'
     : output === 'items'
       ? 'writes a report with work items'
       : output === 'post'
-        ? 'posts to Threads'
+        ? connector === 'discord'
+          ? 'sends to Discord'
+          : connector === 'telegram'
+            ? 'sends to Telegram'
+            : 'posts to Threads'
         : output === 'kpi'
           ? 'checks KPIs'
           : 'run only'

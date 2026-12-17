@@ -96,9 +96,15 @@ const form = reactive({
     date: seed?.trigger?.days?.kind === 'once' ? seed.trigger.days.date : '',
   },
   events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
-  /* Post to Threads (ENTITY-107): the account it posts as, and whether a person
-     reviews each draft first. Review is the default; auto is a choice made here. */
-  post: { account: seed?.post?.account || '', mode: seed?.post?.mode === 'auto' ? 'auto' : 'review' },
+  /* Send a message (ENTITY-107 + Discord/Telegram): the connector and destination,
+     and whether a person reviews it first. Review is the default; auto is the
+     record's explicit opt-in. */
+  post: {
+    connector: seed?.post?.connector || 'threads',
+    destination: seed?.post?.destination || seed?.post?.account || '',
+    account: seed?.post?.account || '',
+    mode: seed?.post?.mode === 'auto' ? 'auto' : 'review',
+  },
   /* Who it is for (ENTITY-108): just me, or the workspace. A new record starts
      personal, so nothing changes for anybody who never picks; a sample that is a
      team's job (the KPI check) starts as the workspace's. */
@@ -125,7 +131,7 @@ const sharedFacts = computed(() => [
   { k: 'Runs panel', v: 'a summary per run, never the transcript' },
 ])
 
-const errors = reactive({ name: '', entity: '', prompt: '', time: '' })
+const errors = reactive({ name: '', entity: '', prompt: '', time: '', post: '' })
 const failure = ref('')
 const busy = ref(false)
 const touched = ref(false)
@@ -177,35 +183,84 @@ const trigger = computed(() =>
     : scheduleTrigger.value,
 )
 
-/* The connected Threads accounts, read when the Output first becomes a post: which
-   can publish is the main process's answer (token, sign-in, the workspace's tier),
-   and an account that cannot is drawn with its reason but cannot be picked. */
-const postAccounts = ref(null)
-const postAccountsError = ref('')
+/* The rooms a message can go to, read when the Output first becomes a post: one
+   list across Threads accounts, Discord channels and Telegram chats. A destination
+   that cannot receive is drawn with its reason and cannot be picked. */
+const postChoices = ref(null)
+const postChoicesError = ref('')
+const postProblem = computed(() => {
+  if (form.output !== 'post') return ''
+  if (postChoices.value === null) return ''
+  if (postChoicesError.value) return postChoicesError.value
+  if (!postChoices.value.length) {
+    return 'No destination yet — add a Discord channel on the Discord connector page, a Telegram chat on the Telegram connector page (or a Threads account), then come back.'
+  }
+  const selected = postChoices.value.find(
+    (row) => row.connector === form.post.connector && row.destination === form.post.destination,
+  )
+  if (!selected) {
+    return postChoices.value.some((row) => row.canPost)
+      ? 'Pick a destination for this message.'
+      : 'No destination can receive yet — fix the destination on its connector page first.'
+  }
+  return selected.canPost ? '' : `That destination cannot receive: ${selected.why}`
+})
 watch(
   () => form.output,
   async (output) => {
-    if (output !== 'post' || postAccounts.value) return
+    if (output !== 'post' || postChoices.value) return
     try {
-      postAccounts.value = (await loadPostAccounts(props.workspace))?.accounts || []
-      postAccountsError.value = ''
+      const answer = await loadPostAccounts(props.workspace)
+      const rows = Array.isArray(answer?.destinations)
+        ? answer.destinations
+        : (answer?.accounts || []).map((row) => ({
+            connector: 'threads',
+            destination: row.account,
+            account: row.account,
+            label: `@${row.account}`,
+            kind: 'Threads account',
+            canPost: row.canPost,
+            why: row.why,
+          }))
+      postChoices.value = rows
+      postChoicesError.value = ''
+      const usable = rows.filter((row) => row.canPost)
+      if (!form.post.destination && usable.length === 1) selectDestination(usable[0])
     } catch (problem) {
-      postAccounts.value = []
-      postAccountsError.value = problem?.message || 'The Threads accounts could not be read.'
+      postChoices.value = []
+      postChoicesError.value = problem?.message || 'The destinations could not be read.'
     }
-    /* one account that can post is not a choice; anything else is the person's */
-    const usable = postAccounts.value.filter((row) => row.canPost)
-    if (!form.post.account && usable.length === 1) form.post.account = usable[0].account
   },
   { immediate: true },
 )
+
+function selectDestination(row) {
+  form.post.connector = row.connector || 'threads'
+  form.post.destination = row.destination || row.account || ''
+  form.post.account = row.connector === 'threads' ? row.destination || row.account || '' : ''
+  errors.post = ''
+}
+
 const postReady = computed(
   () =>
     form.output !== 'post' ||
-    Boolean(postAccounts.value?.some((row) => row.account === form.post.account && row.canPost)) ||
-    /* an edit keeps the account it saved while the list is still being read */
-    (editing.value && postAccounts.value === null && form.post.account === seed?.post?.account),
+    Boolean(
+      postChoices.value?.some(
+        (row) =>
+          row.connector === form.post.connector &&
+          row.destination === form.post.destination &&
+          row.canPost,
+      ),
+    ) ||
+    /* an edit keeps the destination it saved while the list is still being read */
+    (editing.value && postChoices.value === null && Boolean(form.post.destination)),
 )
+
+const destinationWord = computed(() => {
+  const post = form.post
+  const phrase = post.connector === 'threads' ? `@${post.account || post.destination}` : post.destination
+  return `${post.connector === 'threads' ? 'Threads' : post.connector === 'discord' ? 'Discord' : 'Telegram'} · ${phrase}`
+})
 
 const nameOk = computed(() => Boolean(name.value) && name.value.length <= NAME_MAX && !duplicate.value)
 const complete = computed(
@@ -265,7 +320,12 @@ function applySample(picked) {
   form.icon = sample.icon
   form.scope = sample.scope === 'shared' ? 'shared' : 'personal'
   form.kpis = Array.isArray(sample.kpis) ? sample.kpis.map((kpi) => ({ ...kpi })) : []
-  if (sample.post) form.post.mode = sample.post.mode === 'auto' ? 'auto' : 'review'
+  if (sample.post) {
+    form.post.mode = sample.post.mode === 'auto' ? 'auto' : 'review'
+    form.post.connector = 'threads'
+    form.post.destination = ''
+    form.post.account = ''
+  }
   form.kind = sample.trigger.kind === 'webhook' ? 'webhook' : 'schedule'
   if (sample.trigger.kind === 'webhook') {
     form.events = [...sample.trigger.events]
@@ -303,13 +363,15 @@ function validate() {
           ? 'Pick the date it fires on.'
           : 'Pick a time it can fire at.'
         : pastWords.value
-  return !errors.name && !errors.entity && !errors.prompt && !errors.time
+  errors.post = form.output === 'post' ? postProblem.value || (postReady.value ? '' : 'Pick a destination for this message.') : ''
+  return !errors.name && !errors.entity && !errors.prompt && !errors.time && !errors.post
 }
 
 function firstInvalid() {
   if (errors.name) return nameEl.value
   if (errors.entity) return comboEl.value?.querySelector('.pickbtn')
   if (errors.prompt) return document.querySelector('.automation-dialog .slash-input')
+  if (errors.post) return document.querySelector('.automation-dialog .post-dest')
   if (errors.time) {
     return (
       (form.schedule.once && document.querySelector('.automation-dialog .sched input[type="date"]')) ||
@@ -336,6 +398,8 @@ const dirty = computed(() => {
       form.entity !== seed.entity ||
       form.prompt !== seed.prompt ||
       form.output !== seed.output ||
+      form.post.connector !== (seed.post?.connector || 'threads') ||
+      form.post.destination !== (seed.post?.destination || seed.post?.account || '') ||
       form.post.account !== (seed.post?.account || '') ||
       form.post.mode !== (seed.post?.mode || 'review') ||
       form.scope !== (seed.scope === 'shared' ? 'shared' : 'personal') ||
@@ -386,8 +450,14 @@ async function submit() {
       prompt: form.prompt,
       output: form.output,
       scope: form.scope,
-      /* kept when the Output moves away, so switching back restores the account */
-      ...(form.post.account ? { post: { account: form.post.account, mode: form.post.mode } } : {}),
+      /* kept when the Output moves away, so switching back restores the destination */
+      ...(form.post.connector === 'threads'
+        ? form.post.account
+          ? { post: { account: form.post.account, mode: form.post.mode } }
+          : {}
+        : form.post.destination
+          ? { post: { connector: form.post.connector, destination: form.post.destination, mode: form.post.mode } }
+          : {}),
       catchUp: form.catchUp,
       catchUpWindow: Number(form.catchUpWindow),
       icon: form.icon,
@@ -822,10 +892,10 @@ onMounted(() =>
             >
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
-                <b>Post to Threads</b>
+                <b>Send a message</b>
                 <span>
-                  The run writes the post (or a short chain) into its page; Entity checks every part and publishes it —
-                  the model never does.
+                  The run writes the message (or a short chain) into its page; Entity checks every part and sends it to a Threads account,
+                  Discord channel or Telegram chat — the model never does.
                 </span>
               </span>
             </button>
@@ -848,37 +918,39 @@ onMounted(() =>
           </div>
         </div>
 
-        <!-- Post to Threads: the account, then who presses Publish. An account that
-             cannot publish is drawn with its reason and is not pickable. -->
+        <!-- Send a message: the destination across Threads, Discord and Telegram,
+             then who presses Send. A destination that cannot receive is drawn with
+             its reason and is not pickable. -->
         <div v-if="form.output === 'post'" class="fld">
-          <label>Post as</label>
-          <p v-if="postAccounts === null" class="under-card">Reading the Threads accounts on this machine…</p>
-          <p v-else-if="postAccountsError" class="under-card">{{ postAccountsError }}</p>
-          <p v-else-if="!postAccounts.length" class="under-card">
-            No Threads account on this machine yet — add one on the Threads connector page, then come back.
+          <label>Send to</label>
+          <p v-if="postChoices === null" class="under-card">Reading the destinations on this machine…</p>
+          <p v-else-if="postChoicesError" class="under-card">{{ postChoicesError }}</p>
+          <p v-else-if="!postChoices.length" class="under-card">
+            No destination yet — add a Discord channel on the Discord connector page, a Telegram chat on the Telegram connector page (or a Threads account), then come back.
           </p>
-          <div v-else class="radios" role="radiogroup" aria-label="Post as">
+          <div v-else class="radios post-dest" role="radiogroup" aria-label="Send to">
             <button
-              v-for="row in postAccounts"
-              :key="row.account"
+              v-for="row in postChoices"
+              :key="`${row.connector}:${row.destination}`"
               class="radio"
               type="button"
               role="radio"
               :disabled="!row.canPost"
-              :aria-checked="form.post.account === row.account ? 'true' : 'false'"
-              @click="form.post.account = row.account"
+              :aria-checked="form.post.connector === row.connector && form.post.destination === row.destination ? 'true' : 'false'"
+              @click="selectDestination(row)"
             >
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
-                <b>@{{ row.account }}</b>
-                <span>{{ row.canPost ? 'Can post — threads_content_publish' : `Cannot post: ${row.why}` }}</span>
+                <b>{{ row.label }} <span class="mono">· {{ row.connector === 'threads' ? 'Threads' : row.connector === 'discord' ? 'Discord' : 'Telegram' }}</span></b>
+                <span>{{ row.canPost ? `Can send — ${row.kind}` : `Cannot send: ${row.why}` }}</span>
               </span>
             </button>
           </div>
+          <p v-if="postProblem && postChoices && postChoices.length" class="confirm-error" role="alert">{{ postProblem }}</p>
         </div>
         <div v-if="form.output === 'post'" class="fld">
-          <label>Before it posts</label>
-          <div class="radios" role="radiogroup" aria-label="Before it posts">
+          <label>Before it sends</label>
+          <div class="radios" role="radiogroup" aria-label="Before it sends">
             <button
               class="radio"
               type="button"
@@ -889,7 +961,7 @@ onMounted(() =>
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
                 <b>Review first</b>
-                <span>Each draft waits in the Outbox on this automation's page. Publish is a button.</span>
+                <span>Each draft waits in the Outbox on this automation's page. Send is a button.</span>
               </span>
             </button>
             <button
@@ -901,8 +973,8 @@ onMounted(() =>
             >
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
-                <b>Publish automatically</b>
-                <span>Entity posts right after a run that finishes ok, through the same publish.</span>
+                <b>Send automatically</b>
+                <span>Entity sends right after a run that finishes ok, through the same send.</span>
               </span>
             </button>
           </div>
@@ -911,7 +983,7 @@ onMounted(() =>
               <path d="M8 2.2l5.6 10H2.4z" />
               <path d="M8 6.6v2.6M8 10.9v.1" />
             </svg>
-            <p><b>No review.</b> {{ autoSentence(form.post.account) }}</p>
+            <p><b>No review.</b> {{ autoSentence(form.post.connector === 'threads' ? form.post.account : form.post.destination, undefined, form.post.connector) }}</p>
           </div>
         </div>
 

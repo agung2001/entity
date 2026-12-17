@@ -51,7 +51,7 @@ const can = computed(() => rightsOf(props.automation))
 
 /** `writes an artifact · run by Avery` — and the pause note when there is one. */
 const subtitle = computed(() => {
-  const output = outputWord(props.automation.output)
+  const output = outputWord(props.automation.output, props.automation.post?.connector || 'threads')
   const who = props.automation.createdBy
   if (archived.value) return `archived ${monthDayOf(props.automation.statusAt || props.automation.createdAt)} · ${output}`
   if (props.automation.status === 'paused') {

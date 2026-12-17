@@ -17,7 +17,7 @@
  */
 import { computed, ref } from 'vue'
 import AutomationPostEditDialog from '@/components/automation/AutomationPostEditDialog.vue'
-import { draftWord, partLength, TEXT_MAX } from '@/lib/outbox'
+import { connectorLabel, draftWord, limitFor, partLength } from '@/lib/outbox'
 import { stampOf } from '@/lib/schedule'
 import { discardDraft, publishDraft } from '@/stores/automations'
 import { toast } from '@/stores/hub'
@@ -38,16 +38,25 @@ const editing = ref(null)
 
 const shown = computed(() => props.drafts.slice(0, 10))
 const open = computed(() => props.drafts.filter((entry) => ['waiting', 'failed', 'publishing'].includes(entry.state)).length)
-const mode = computed(() => (props.automation?.post?.mode === 'auto' ? 'publishes automatically' : 'review first'))
+const mode = computed(() => (props.automation?.post?.mode === 'auto' ? (props.automation?.post?.connector && props.automation.post.connector !== 'threads' ? 'sends automatically' : 'publishes automatically') : 'review first'))
+const where = computed(() => {
+  const post = props.automation?.post
+  if (!post) return 'no destination'
+  const connector = post.connector || 'threads'
+  return connector === 'threads' ? `@${post.account}` : `${connectorLabel(connector)} · ${post.destination}`
+})
+const limitOf = (entry) => limitFor(entry?.connector || props.automation?.post?.connector || 'threads')
 const settled = (entry) => entry.state === 'published' || entry.state === 'discarded'
 const verb = (entry) =>
   busy.value === entry.id ? 'Posting…' : asked.value[entry.id] ? 'Publish anyway' : entry.state === 'failed' ? 'Retry' : 'Publish'
 
 function facts(entry) {
   const parts = entry.parts?.length || 0
+  const connector = entry.connector || props.automation?.post?.connector || 'threads'
+  const who = connector === 'threads' ? `as @${entry.account}` : `to ${connectorLabel(connector)} · ${entry.destination}`
   return [
-    `as @${entry.account}`,
-    parts === 1 ? '1 part' : `${parts} parts, each a reply to the one before`,
+    who,
+    parts === 1 ? '1 part' : `${parts} parts, sent in order`,
     entry.edited ? 'edited' : '',
     entry.refused?.why || '',
   ]
@@ -62,7 +71,7 @@ async function publish(entry) {
   try {
     const answer = await publishDraft(props.automation.id, entry.runId, { confirm: Boolean(asked.value[entry.id]) }, props.workspace)
     asked.value = { ...asked.value, [entry.id]: '' }
-    if (answer?.state === 'published') toast(`Posted as @${answer.account}`)
+    if (answer?.state === 'published') toast(`Sent as ${answer.account ? `@${answer.account}` : answer.destination}`)
     else if (answer?.state === 'failed') toast(`Not posted — ${answer.error}`)
   } catch (problem) {
     if (problem?.code === 'confirm' || /Publish again to post it anyway/.test(String(problem?.message))) {
@@ -110,7 +119,7 @@ defineExpose({ retry })
   <section class="panel">
     <div class="panel-h">
       <span class="t">Outbox</span>
-      <span class="sm">{{ automation?.post?.account ? `@${automation.post.account}` : 'no account' }} · {{ mode }} · {{ open }} open</span>
+      <span class="sm">{{ where }} · {{ mode }} · {{ open }} open</span>
     </div>
     <div class="panel-b">
       <div v-if="error" class="errbar" role="status">
@@ -129,7 +138,7 @@ defineExpose({ retry })
           <template v-for="(part, index) in entry.parts" :key="index">
             <blockquote class="prompt-retry-quote">{{ part.text }}</blockquote>
             <span>
-              part {{ index + 1 }} · {{ partLength(part.text) }} / {{ TEXT_MAX }}
+              part {{ index + 1 }} · {{ partLength(part.text) }} / {{ limitOf(entry) }}
               <template v-if="part.id"> · posted</template>
               <template v-else-if="part.containerId"> · container kept for Retry</template>
               <template v-if="part.error"> · {{ part.error }}</template>

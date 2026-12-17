@@ -242,6 +242,13 @@ const CATALOG = {
      that same answer instead of asking again. */
   threads: CONNECTORS.threads,
 
+  /* ── two send-only messaging connectors ─────────────────────────────────
+     Discord and Telegram are destinations plus a send verb, never mentions: a
+     mention is context an agent reads, while a message speaks in the member's
+     name to other people. So they ship no resolver and no routing vocabulary. */
+  discord: CONNECTORS.discord,
+  telegram: CONNECTORS.telegram,
+
   /* ── no feeds ────────────────────────────────────────────────────────────
      The three credentialless feeds that used to be listed here are **presets in
      Settings → News** now (`news-sources.PRESETS`): a feed is a URL with no
@@ -344,6 +351,7 @@ function entries() {
          paste-once key rather than an OAuth consent. */
       credential: entry.credential || '',
       oauth: entry.oauth === true,
+      sendOnly: entry.sendOnly === true,
       summary: entry.summary || '',
       /* the service's own site, when it ships one — the connector page links here */
       website: entry.website || '',

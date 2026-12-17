@@ -174,34 +174,70 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
  * `retry_after` in seconds, 5xx is worth another try, everything else 4xx is our
  * own mistake and retrying only wastes the rate limit.
  */
-async function send(webhookUrl, payload) {
+async function send(webhookUrl, payload, { quiet = false, wait = false, sleepFn = sleep, fetchFn = fetch } = {}) {
+  let target = webhookUrl
+  if (wait) {
+    const url = new URL(webhookUrl)
+    url.searchParams.set('wait', 'true')
+    target = url.toString()
+  }
+  let retries = 0
+  let waitedMs = 0
+  let lastWaitMs = 0
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-    const response = await fetch(webhookUrl, {
+    const response = await fetchFn(target, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
       body: JSON.stringify(payload),
     })
 
     if (response.ok) {
-      console.log(`broadcast sent to ${safeUrl(webhookUrl)}`)
-      return
+      if (!quiet) console.log(`broadcast sent to ${safeUrl(webhookUrl)}`)
+      const raw = await response.text().catch(() => '')
+      let body = {}
+      try {
+        body = raw ? JSON.parse(raw) : {}
+      } catch {
+        body = {}
+      }
+      return { body, status: response.status, attempts: attempt, retries, waitedMs, lastWaitMs }
     }
 
     const text = await response.text().catch(() => '')
     const retryable = response.status === 429 || response.status >= 500
-    if (!retryable || attempt === MAX_ATTEMPTS) {
-      throw new Error(`Discord refused the payload: ${response.status} ${response.statusText} ${text}`.trim())
-    }
-
     let waitMs = attempt * 2000
     if (response.status === 429) {
-      const retryAfter = Number(response.headers.get('retry-after')) || Number((JSON.parse(text || '{}').retry_after ?? 0))
+      let retryAfter = Number(response.headers.get('retry-after')) || 0
+      if (!retryAfter) {
+        try {
+          retryAfter = Number(JSON.parse(text || '{}').retry_after ?? 0)
+        } catch {
+          retryAfter = 0
+        }
+      }
       if (retryAfter > 0) waitMs = Math.ceil(retryAfter * 1000)
     }
-    console.warn(`attempt ${attempt} failed (${response.status}); retrying in ${waitMs}ms`)
-    await sleep(waitMs)
+    lastWaitMs = waitMs
+    if (!retryable || attempt === MAX_ATTEMPTS) {
+      const error = new Error(
+        `${response.status === 429 ? 'still rate-limited — not sent' : `Discord refused the payload`}: ${response.status} ${response.statusText} ${text}`.trim(),
+      )
+      error.status = response.status
+      error.attempts = attempt
+      error.retries = retries
+      error.waitedMs = waitedMs
+      error.retryAfterMs = response.status === 429 ? waitMs : 0
+      error.body = text
+      throw error
+    }
+    if (!quiet) console.warn(`attempt ${attempt} failed (${response.status}); retrying in ${waitMs}ms`)
+    retries += 1
+    waitedMs += waitMs
+    await sleepFn(waitMs)
   }
 }
+
+export { send, send as sendWebhook, safeUrl }
 
 function arg(name) {
   const index = process.argv.indexOf(name)

@@ -526,6 +526,20 @@ export const POST_RULE = [
   `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the post itself, at most 500 characters counted as a reader counts them (an emoji is one), line breaks kept; a chain is several entries, each posted as a reply to the one before, at most ${POST_PARTS_MAX}. Write \`<\\/script>\` for a literal closing tag inside a text.`,
 ].join('\n')
 
+/** What a Discord or Telegram automation run is told on top of the artifact rule. */
+export const MESSAGE_RULE = (connector = 'discord', destination = '') => {
+  const discord = connector === 'discord'
+  const label = discord ? 'Discord' : 'Telegram'
+  const limit = discord
+    ? 'at most 2000 characters counted as a reader counts them (an emoji is one), line breaks kept'
+    : `at most 4096 characters per part (longer text is split into parts, at most ${POST_PARTS_MAX} in total)`
+  return [
+    `This run writes a ${label} message${destination ? ` for ${destination}` : ''}. Do **not** post it yourself — Entity sends it after review. Write a short HTML page as described above that says why this message (the sources, the angle), and put **one** block inside its HTML, exactly like this:`,
+    '<script type="application/json" id="entity-post">{"schema":1,"posts":[{"text":"…"}]}</script>',
+    `Rules for the block: plain JSON (no comments, no trailing commas, no HTML entities); each \`text\` is the message itself, ${limit}; a chain is several entries, each sent in order, at most ${POST_PARTS_MAX}. Write \`<\\/script>\` for a literal closing tag inside a text.`,
+  ].join('\n')
+}
+
 /**
  * A shared automation's folder on the shared shelf (ENTITY-108):
  * `automations/<slug>` under `<ws>/artifacts/`. The slug is the record's name,
@@ -591,7 +605,13 @@ export const noteFor = (record) => {
   const artifact = shared ? `${ARTIFACT_RULE}\n\n${sharedShelfRule(record)}` : ARTIFACT_RULE
   if (record?.output === 'artifact') return artifact
   if (record?.output === 'items') return `${artifact}\n\n${ITEMS_RULE}`
-  if (record?.output === 'post') return `${artifact}\n\n${POST_RULE}`
+  if (record?.output === 'post') {
+    const connector = record?.post?.connector
+    if (connector === 'discord' || connector === 'telegram') {
+      return `${artifact}\n\n${MESSAGE_RULE(connector, record?.post?.destination || '')}`
+    }
+    return `${artifact}\n\n${POST_RULE}`
+  }
   if (record?.output === 'kpi') return `${artifact}\n\n${metricsRule(record?.kpis)}`
   return ''
 }
