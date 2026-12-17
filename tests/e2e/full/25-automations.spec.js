@@ -110,16 +110,16 @@ test.describe('automations', () => {
     await expect(row(page, 'Stale entity sweep').locator('.c-last')).toContainText('never ran')
     await row(page, 'Stale entity sweep').click()
 
-    /* The record page's panels: the sentence, the derived firings, the log. */
-    await expect(page.locator('.panel-h .t', { hasText: 'Triggers' })).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.panel', { hasText: 'Triggers' }).locator('.trgrow').first()).toContainText(
-      'Runs every day at 18:00.',
-    )
-    /* The panel asks for three and the model answers three: a daily clock has
-       firings to spare, a weekly one may not. */
-    const firings = page.locator('.panel', { hasText: 'Next firings' }).locator('.trgrow')
-    await expect(firings).toHaveCount(3)
-    await expect(firings.first()).toContainText('18:00')
+    /* The record page's hero countdown and its toggled Ask rail. */
+    await expect(page.locator('.automation-xp')).toContainText('IN', { timeout: 20_000 })
+    await expect(page.locator('.automation-xp')).toContainText('18:00')
+    await expect(page.locator('#ask-rail')).toBeHidden()
+    await page.locator('.entp-bar .askbtn').click()
+    await expect(page.locator('#ask-rail')).toBeVisible()
+    await expect(page.locator('#ask-rail')).toContainText('Reads this record, nothing else.')
+    await expect(page.locator('#ask-rail')).not.toContainText('Configure')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#ask-rail')).toBeHidden()
 
     /* The one turn path a schedule would use. The stub harness answers, so this is
        a real spawn and a real run file — not a mocked click. */

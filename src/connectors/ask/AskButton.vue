@@ -11,6 +11,10 @@ import { ask, toggleAsk } from '@/connectors/ask/useAsk'
  * where that failure is explained. The key hint is read from the shortcut
  * catalog, never typed here.
  */
+const props = defineProps({
+  subject: { type: String, default: 'this connector' },
+})
+
 const askKey = shortcutLabel('ask-rail')
 </script>
 
@@ -20,7 +24,7 @@ const askKey = shortcutLabel('ask-rail')
     type="button"
     :aria-expanded="ask.open ? 'true' : 'false'"
     aria-controls="ask-rail"
-    :title="`Ask about this connector (${askKey})`"
+    :title="`Ask about ${props.subject} (${askKey})`"
     @click="toggleAsk"
   >
     <svg

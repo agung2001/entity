@@ -1776,7 +1776,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.automations-page .automation-enh {
+.automations-page .automation-ask {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1786,7 +1786,73 @@
   font-size: var(--fs-micro);
 }
 .automations-page .panel-b {
-  padding: 12px;
+  padding: 0;
+}
+/* a panel is one surface: the editor and the runs table are its own body, not a
+   second bordered card inside the first */
+.automations-page .panel .md-editor {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.automations-page .panel .runs {
+  border: 0;
+  border-radius: 0;
+}
+.automations-page .panel .dl {
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+}
+.automations-page .panel-b > .props,
+.automations-page .panel-b > .danger-row,
+.automations-page .panel-b > .ctx-note,
+.automations-page .panel-b > .disp-group,
+.automations-page .panel-b > .disp-older,
+.automations-page .panel-b > .notebar,
+.automations-page .panel-b > .errbar {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.automations-page .panel-b > .ctx-note {
+  padding-bottom: 12px;
+}
+.automations-page .panel-b > .entp-savebar {
+  padding: 10px 12px;
+}
+.automations-page .runs-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .runs-foot .sm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automations-page .runs-foot .btn {
+  margin-left: auto;
+  flex: none;
+}
+.automations-page .runs-foot .btn + .btn {
+  margin-left: 0;
+}
+.automations-page .run-del {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.automations-page .run-r:hover .run-del,
+.automations-page .run-r:focus-within .run-del,
+.automations-page .run-del:focus-visible {
+  opacity: 1;
 }
 .automations-page .trgrow {
   display: flex;
@@ -2719,5 +2785,228 @@
   .automations-page .runs[data-kpis] .run-h > :nth-child(4),
   .automations-page .runs[data-kpis] .run-r > :nth-child(4) {
     display: none;
+  }
+}
+
+/* ── the automation page's right rail: always-on Ask ───────────────────── */
+.automation-view {
+  /* the reading measure is the page; the rail is a fixed sibling and the root
+     pays for it through `--ask-w` (ask-connector-rail.css) */
+  --ask-w: 372px;
+}
+.automation-view > .entp-bar .crumb {
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automation-view > .entp-bar .crumb:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 2px;
+}
+.automation-view > .entp-bar .crumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-2xs);
+}
+.automation-rail .ar-head {
+  height: auto;
+  min-height: 56px;
+  padding: 8px 12px;
+  gap: 8px;
+}
+.automation-rail .ar-mk {
+  width: 22px;
+  height: 22px;
+}
+.automation-rail .ar-title {
+  min-width: 0;
+}
+.automation-rail .ar-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.automation-rail .ar-body {
+  padding: 0;
+  gap: 0;
+}
+.amr-body {
+  padding: 0;
+}
+.amr-hint {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.amr-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+}
+.amr-lab {
+  flex: none;
+  min-width: 54px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.amr-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-secondary);
+}
+.amr-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.amr-input:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.amr-textarea {
+  height: auto;
+  min-height: 68px;
+  padding: 7px 8px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.amr-note {
+  margin: 12px 14px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.amr-error {
+  margin: 10px 14px 0;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-secondary);
+}
+.amr-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.amr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+.amr-chip {
+  min-height: 24px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+  text-align: left;
+}
+.amr-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.amr-chip:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.amr-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.amr-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.amr-answer {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.amr-question {
+  margin: 0 0 8px;
+  font-size: var(--fs-secondary);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.amr-patch {
+  display: grid;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.amr-line {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  gap: 4px;
+}
+.amr-sign {
+  color: var(--muted);
+}
+.amr-del span:last-child {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.amr-add span:last-child {
+  color: var(--ink);
+}
+.amr-more {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.amr-foot {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.automations-page .automation-xp .entp-lv b {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1023px) {
+  .automation-rail .ar-head {
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
 }
