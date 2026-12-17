@@ -37,8 +37,6 @@ import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDele
 import AutomationDispatchDialog from '@/components/automation/AutomationDispatchDialog.vue'
 import AutomationDispatchSettings from '@/components/automation/AutomationDispatchSettings.vue'
 import AutomationOutbox from '@/components/automation/AutomationOutbox.vue'
-import AutomationKpis from '@/components/automation/AutomationKpis.vue'
-import AutomationKpiTargets from '@/components/automation/AutomationKpiTargets.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
 import AutomationAskRail from '@/components/automation/AutomationAskRail.vue'
@@ -380,14 +378,22 @@ const wroteByRun = computed(() => {
 
 const openArtifact = (item) => openArtifactPreview(item.id)
 
+/* A dashboard run that failed before it wrote leaves last week's file as the
+   newest on the shelf; the page says so instead of letting the gap read as done. */
+const dashboardGap = computed(() => {
+  if (record.value?.output !== 'dashboard') return ''
+  const newest = history.value[0]
+  if (!newest || newest.status === 'running' || newest.status === 'ok') return ''
+  if ((wroteByRun.value.get(newest.id) || []).length) return ''
+  return 'The newest run did not write a dashboard — the last file stays the newest on the shelf.'
+})
+
 /* ── deleting runs (ENTITY-106) ──────────────────────────────────────────
    Only a settled run this record started can go: the main process refuses the
    rest, and the row does not offer what would be refused. A run still going has
    `Stop` in that place instead. */
 const deletingRun = ref(null)
 const clearing = ref(false)
-/* the KPIs panel re-reads when a run settles here or a summary lands from the team */
-const kpiTick = computed(() => `${automations.summaryTick}:${history.value.map((run) => `${run.id}:${run.status}`).join(',')}`)
 const deletable = (run) => run.automation === id.value && run.status !== 'running' && can.value.edit
 const failedRuns = computed(() =>
   allRuns.value.filter((run) => deletable(run) && (run.status === 'error' || run.status === 'canceled')),
@@ -996,6 +1002,7 @@ onMounted(() => {
                     <span>{{ run.ms === null || run.ms === undefined ? '—' : duration(run.ms) }}</span>
                   </div>
                 </div>
+                <p v-if="dashboardGap" class="ctx-note">{{ dashboardGap }}</p>
                 <div class="runs-foot">
                   <span class="sm">
                     {{ runsOpen ? `Showing all ${allRuns.length}` : `Showing the last ${history.length} of ${allRuns.length}` }}
@@ -1032,13 +1039,6 @@ onMounted(() => {
               :editable="!locked"
               @changed="loadReview"
               @open-run="(runId) => (openedRun = runId)"
-            />
-
-            <AutomationKpis
-              v-if="record.output === 'kpi' || record.kpis?.length"
-              :automation="record"
-              :workspace="workspace"
-              :tick="kpiTick"
             />
 
             <AutomationOutbox
@@ -1164,13 +1164,6 @@ onMounted(() => {
           </div>
 
           <div class="dcol">
-            <AutomationKpiTargets
-              v-if="record.output === 'kpi' || record.kpis?.length"
-              :automation="record"
-              :workspace="workspace"
-              :editable="!locked"
-            />
-
             <!-- Dispatch is its own panel, not four rows in Properties (ENTITY-105).
                  Nothing here is a fact about the turn: Output says a report carries
                  work items, and these four say where those items go afterwards.

@@ -77,10 +77,9 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
 | `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
 | `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
-| `output` | `run_only`, `artifact`, `items`, `post` or `kpi`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule; `kpi` (*KPI check*) adds the artifact rule **and** the metrics rule — the member's prompt is never rewritten |
+| `output` | `run_only`, `artifact`, `items`, `post` or `dashboard`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule; `dashboard` (*Dashboard*) adds the dashboard rule — one `.dashboard` JSON file per run — and never rewrites the member's prompt, which carries the targets. An old `kpi` record reads as `dashboard` and its old `kpis` field is ignored |
 | `scope` | `personal` (the default, and every record written before the field) or `shared` — *Who it is for*. See [Shared automations](#shared-automations) |
 | `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
-| `kpis` | `[]` until Properties → KPI targets adds one, then `[{ key, label, unit, target, direction, setBy, setAt }]` with `direction` `up` or `down` — see [KPI check](#kpi-check). A file without it loads unchanged |
 | `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
 | `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged, and one written before `parentProject` was dropped still loads: that key is read and ignored |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
@@ -284,7 +283,7 @@ stays (the runs it already started).
 | `automations.publishDraft` | `{ workspace, automation, runId, confirm? }` → the entry — **Publish** and **Retry**. Refused with code `confirm` for a stale draft or a repeat until `confirm: true`; resumes a kept container instead of creating one |
 | `automations.discardDraft` | `{ workspace, automation, runId }` → the entry. Refused for a draft already posted |
 | `automations.clearFailedRuns` | `{ workspace, automation }` → the whole list, plus `removed`. Every `failed` or `stopped` run of this record, never a running one and never another record's; what they wrote stays. On a shared record it clears the failed summaries too |
-| `automations.kpis` | `{ workspace, automation }` → `{ kpis, runs: [{ runId, at, state, where, read, period, line, why, artifact, values }] }` — the targets and what each of the newest 12 runs measured (`read`: `metrics` · `unreadable` · `none`). A shared record's values come from its summaries; a run whose log is here is read from its report |
+| `artifact.dashboard` | `{ workspace, id }` → the checked `.dashboard` artifact and its sibling `.dashboard` files as history, so the preview can draw tiles, target lines, status and a trend without a model |
 
 Every list a read or a write answers is **decorated** for the account asking: each row
 carries `can: { read, run, edit, token }` and `firesOn` (`here` · `server` · `nowhere`),
@@ -838,7 +837,7 @@ The process that ran a shared run writes its summary on the run's `exit`
 (`electron/automation-shared.cjs`, fed every runner event beside the scheduler, the
 dispatcher and the outbox): `{ runId, at, endedAt, state (running · ok · failed ·
 stopped), ok, ms, exit, canceled, stoppedBy, caughtUpFrom, by, where (server · member),
-wrote, metrics }`. The start stamp writes `running`; the exit settles it. `wrote` is the
+wrote }`. The start stamp writes `running`; the exit settles it. `wrote` is the
 files the run wrote under `artifacts/automations/` (the same window derivation as the
 `Wrote` cell), and those files are claimed in the shelf's scope index right then — a file
 the index has not claimed does not travel. The Runs panel draws a summary as a row with
@@ -850,9 +849,9 @@ files only when ticked.
 
 | right | who | verbs |
 | --- | --- | --- |
-| read | every member | `automations.read`, `items`, `outbox`, `dispatches`, `kpis` |
+| read | every member | `automations.read`, `items`, `outbox`, `dispatches` |
 | run | every member | `Run now` (`automations.ran`) |
-| edit | the record's owner, workspace owners and admins | `update` (fields, KPI targets, Dispatch settings, *Who it is for*), `status` (pause, resume, archive), `delete`, `deleteRun`, `clearFailedRuns`, `dispatch`, `editDraft`, `publishDraft`, `discardDraft` |
+| edit | the record's owner, workspace owners and admins | `update` (fields, Dispatch settings, *Who it is for*), `status` (pause, resume, archive), `delete`, `deleteRun`, `clearFailedRuns`, `dispatch`, `editDraft`, `publishDraft`, `discardDraft` |
 | token | the record's owner only | `token`, `rotate` |
 
 The account is the one the main process trusts (`currentUser`: the desktop's account, or
@@ -871,63 +870,53 @@ webhook URL), and the shared server's sync route applies the same rights to a pu
 - **Notifying a member when a shared run finishes or a KPI turns off track** is not
   implemented (ENTITY-101 #9).
 
-## KPI check
+## Dashboard output
 
 The first team use case on top of shared automations: set the company's KPIs together,
-and check them on a clock. Output **KPI check** (`output: 'kpi'`) carries the targets on
-the record, edited in **Properties → KPI targets** — a small table, *KPI · Target · Set
-by*, with **Add a KPI**, **Edit** and **Remove** for whoever may edit the record:
+and check them on a clock. Output **Dashboard** (`output: 'dashboard'`) is one new
+output; it writes `.dashboard` files, and the targets live as lines in the member's own
+prompt — there is **no KPI sheet on the record and no second editor**. Changing a target
+means editing its line in the prompt; the next run measures the new target, and each
+earlier `.dashboard` keeps the target it measured against instead of being silently
+re-graded.
 
-```js
-kpis: [
-  { key: 'mrr', label: 'MRR', unit: 'USD', target: 25000, direction: 'up', setBy: 'Avery', setAt: '…' },
-  { key: 'churn', label: 'Churn', unit: '%', target: 3, direction: 'down', setBy: 'Blake', setAt: '…' },
-]
+`noteFor` adds the dashboard rule (`DASHBOARD_RULE`): write **one `.dashboard` file per
+run** holding one JSON object — no layout, no HTML, no prose:
+
+```json
+{
+  "schema": 1,
+  "title": "Weekly KPIs",
+  "period": "2026-W50",
+  "metrics": [
+    { "key": "mrr", "label": "MRR", "value": 24100, "unit": "USD", "target": 25000,
+      "direction": "up", "source": "Stripe · billing", "readAt": "08:04", "note": "" }
+  ]
+}
 ```
 
-The key is a target's identity across runs (a new one is folded from its name and kept
-through an edit); at most 20 targets; `setBy` is stamped by the main process for a new or
-changed row and kept for an unchanged one. A write that does not check is refused naming
-the row (`KPI 2 (Churn) needs a target that is a number`).
+`electron/automation-dashboard.cjs` reads it deterministically: `ok` with every metric,
+or `unreadable` naming the entry and the line — `Entry 3: metrics[2].value is the text
+"n/a". Write a number, or null and a note saying why it could not be measured.` `null`
+with a note is an answer — *no value*, with the reason; a string or a missing value is
+`unreadable`, never a zero. At most 50 metrics per file; keys are unique.
 
-### The rule and the block
+### The artifact page
 
-`noteFor` adds `metricsRule(kpis)` after the artifact rule, naming every target —
-`mrr — MRR (USD), target 25000, higher is better` — and asking for one block inside the
-report's HTML:
+A `.dashboard` artifact opens in the shelf as **Preview** or **Source**. Entity draws the
+tiles (`value`, `target ≥ 25,000`, status *on track / off track / no value*, and by how
+much), the trend across the sibling `.dashboard` files in the same folder (dashed line is
+the target; a run with no value stays a gap), and **Where these numbers came from**. A
+file that does not read says **This file does not read**, names the entry and line, links
+to the source, and shows the four-state legend. The run writes numbers, targets and
+sources — it does not decide whether a KPI is on track.
 
-```html
-<script type="application/json" id="entity-metrics">
-{"schema":1,"period":"2026-W14","metrics":[{"key":"mrr","value":24100,"source":"billing","note":""},
- {"key":"churn","value":null,"note":"the billing connector did not answer"}]}
-</script>
-```
+The values history is the sibling `.dashboard` files themselves, so it is shared with the
+team without a new store. A personal record can be a dashboard too; its history is its own
+folder's dashboards.
 
-`electron/automation-metrics.cjs` reads it deterministically (the `findBlock` /
-`blockOfRun` plumbing the work items and the post share): `metrics`, `unreadable` (the
-line of the report file it failed on, and why — `metric mrr's value is not a number`,
-`two metrics share the key a`, `schema is 2, not 1`), or `none`. `null` with a note is an
-answer — *no value*, with the reason; a string or a missing value is `unreadable`. A
-shared run keeps what it read on its summary, so every member's machine draws the trend
-without the report and without a model.
-
-### The KPIs panel
-
-On the record page, under Runs: pills (`n on track · n off track · n no value`), then one
-row per target — **KPI · Target (`≥ 25,000 USD`) · Latest · Trend · Status**. The trend
-is an inline SVG sparkline in the app's tokens over the last 8 runs, oldest on the left,
-with the target as a dashed line on the same scale and a gap where a run had no value.
-The status is `src/lib/kpi.js`'s arithmetic: `up` is on track at or above the target,
-`down` at or below; no value is never zero. Every *no value* is listed under the table
-with its reason, and the foot names the newest run's period and, when its block did not
-read, the line.
-
-The values history is derived from the run summaries (and, for a run whose log is on
-this machine, from its report), so it is shared with the team without a store of its own.
-A personal record can be a KPI check too; its history is its own runs.
-
-**Off-track KPIs as Dispatch items** is a follow-up, not built: the metrics block and the
-items block are separate contracts, and joining them (an off-track KPI becoming an
+**Off-track KPIs as Dispatch items** is a follow-up, not built: the dashboard file and
+the items block are separate contracts, and joining them (an off-track KPI becoming an
 `entity-items` item) needs a rule for its priority and its acceptance that nobody has
 decided yet.
 
@@ -949,12 +938,11 @@ not a template language.
 | 07 | **Content audit** | last week's published pieces, each fix a work item that Dispatch files | Mondays 08:00 | a report with work items |
 | 08 | **Threads tip** | one practical tip from the week, waiting in the Outbox for Publish | Mon, Wed, Fri 09:00 | posts to Threads (review first; the account is picked in the dialog) |
 | 09 | **Pre-release check** | read what is about to ship and write what must be fixed first | once, a week from the day the sample is used, 10:00 | an artifact |
-| 10 | **Team KPI check** | measure the team's targets for the whole workspace | Mondays 08:00 | KPI check, *for the workspace*, three example targets |
+| 10 | **Weekly KPI check** | write the team's targets as a dashboard Entity draws | Mondays 08:00 | Dashboard, *for the workspace*, three target lines in the prompt |
 
 A once-sample carries a distance (`inDays`), not a date — a date in a sample would be in
 the past a month later — and `samplePrefill` turns it into the day it lands on when the
-sample is used. The KPI sample's example targets are written with the record on
-`Create`; after that they change in the record's *KPI targets* panel.
+sample is used. The dashboard sample's targets are lines in its prompt; after that they change in the prompt, the one place to read and edit them.
 
 Applying a sample fills the form and creates nothing: the entity stays empty, because a
 sample names a job and the workspace names who runs it. The create dialog never fills the
@@ -1075,7 +1063,7 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | a shared record firing once for the team | works — only the shared server's clock fires it; a laptop says `fires on the shared server`, or `no shared server — this record does not fire` |
 | a shared run's output on the shared shelf, and its summary for every member | works — `artifacts/automations/<slug>/`, claimed at the run's exit; one summary per run, synced |
 | edit/run/token rights on a shared record | works — owner + admins edit, every member reads and runs, the owner alone holds the token; refused in the call table and on the server's sync route |
-| Output *KPI check*: targets in Properties, the metrics rule, the deterministic reader, the KPIs panel with trend and status | works |
+| Output *Dashboard*: target lines in the prompt, the dashboard rule, the deterministic reader, and a `.dashboard` artifact page with tiles, trend, status and source list | works |
 | a shared automation firing on a named member machine when there is no server | **not implemented** — decided: a shared record needs a shared server |
 | telling a member a shared run finished or a KPI turned off track | not implemented (ENTITY-101 #9) |
 | an off-track KPI becoming a Dispatch item | not implemented — a follow-up |

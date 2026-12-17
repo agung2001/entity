@@ -110,11 +110,8 @@ const form = reactive({
   },
   /* Who it is for (ENTITY-108): just me, or the workspace. A new record starts
      personal, so nothing changes for anybody who never picks; a sample that is a
-     team's job (the KPI check) starts as the workspace's. */
+     team's job (the weekly dashboard) starts as the workspace's. */
   scope: seed?.scope === 'shared' ? 'shared' : 'personal',
-  /* A KPI check sample carries example targets; they are written with the record
-     on Create and edited afterwards in the KPI targets panel. */
-  kpis: !props?.automation && Array.isArray(seed?.kpis) ? seed.kpis.map((kpi) => ({ ...kpi })) : [],
   /* Project-owned run (ENTITY-114): the project it reads and reports to, and the
      one pinned artifact path it rewrites when Output writes a page. */
   project: seed?.project || props?.project?.slug || '',
@@ -327,7 +324,6 @@ function applySample(picked) {
   form.output = sample.output
   form.icon = sample.icon
   form.scope = sample.scope === 'shared' ? 'shared' : 'personal'
-  form.kpis = Array.isArray(sample.kpis) ? sample.kpis.map((kpi) => ({ ...kpi })) : []
   if (sample.post) {
     form.post.mode = sample.post.mode === 'auto' ? 'auto' : 'review'
     form.post.connector = 'threads'
@@ -489,9 +485,6 @@ async function submit() {
     } else {
       const answer = await props.create({
         ...payload,
-        /* a KPI check sample's example targets ride the create; afterwards the
-           KPI targets panel is where they change */
-        ...(form.output === 'kpi' && form.kpis.length ? { kpis: form.kpis } : {}),
         createdBy: hub.session?.name || '',
       })
       const created = (answer?.automations || []).find((row) => row.name === name.value) || null
@@ -635,7 +628,7 @@ onMounted(() =>
             {{ samplesOpen ? 'Hide the samples' : 'Load from a sample' }}
           </button>
           <span class="samples-bar-h">
-            {{ SAMPLES.length }} saved turns — work items, a Threads post, a run once, a team KPI check among them. Pick one and edit every word before it exists.
+            {{ SAMPLES.length }} saved turns — work items, a Threads post, a run once, a team dashboard among them. Pick one and edit every word before it exists.
           </span>
         </div>
 
@@ -931,15 +924,15 @@ onMounted(() =>
               class="radio"
               type="button"
               role="radio"
-              :aria-checked="form.output === 'kpi' ? 'true' : 'false'"
-              @click="form.output = 'kpi'"
+              :aria-checked="form.output === 'dashboard' ? 'true' : 'false'"
+              @click="form.output = 'dashboard'"
             >
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
-                <b>KPI check</b>
+                <b>Dashboard</b>
                 <span>
-                  The run measures each KPI target and writes a report with a metrics block; Entity reads it and draws
-                  on track, off track or no value. The targets are set in Properties.
+                  The run writes only the numbers; Entity draws the tiles, the charts and the on/off track. The targets
+                  are lines in your prompt — there is no KPI sheet to fill in.
                 </span>
               </span>
             </button>

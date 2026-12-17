@@ -1,0 +1,208 @@
+/* A `.dashboard` artifact (ENTITY-108): Entity draws the tiles, target lines,
+   status and trend from the JSON one run wrote. Scoped to the preview so it can
+   never move an automation page or a connector dashboard. */
+.dash-art {
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 8px 0 24px;
+  color: var(--ink);
+}
+.dash-art .eyebrow {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dash-art-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.dash-art-head h2 {
+  margin: 0;
+  font-size: var(--fs-h3);
+  font-weight: 600;
+}
+.dash-art-bad {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.dash-art-bad h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-h3);
+}
+.dash-art-why {
+  margin: 0 0 6px;
+  font-size: var(--fs-body);
+  color: var(--ink);
+  line-height: 1.55;
+}
+.dash-art-meta {
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.dash-art-legend {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.dash-art-leg {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.dash-art-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.dash-art-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  min-width: 0;
+}
+.dash-art-k {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-art-v {
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.dash-art-tile[data-status='none'] .dash-art-v {
+  color: var(--muted);
+}
+.dash-art-t {
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.dash-art-s {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dash-art-note {
+  margin: 2px 0 0;
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.dash-art-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  margin-top: 22px;
+}
+.dash-art-chart {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg);
+  min-width: 0;
+}
+.dash-art-chart header,
+.dash-art-sources header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.dash-art-chart header b,
+.dash-art-sources header b {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.dash-art-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.dash-art-x {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+  text-align: center;
+}
+.dash-art-target {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.dash-art-sources {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.dash-art-src {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr) minmax(80px, auto);
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-small);
+  color: var(--ink-2);
+}
+.dash-art-src:first-of-type {
+  border-top: 0;
+}
+.dash-art-src > :last-child {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  text-align: right;
+}
+.dash-art > .ctx-note {
+  margin-top: 16px;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .dash-art-leg {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .dash-art-src {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .dash-art-src > :last-child {
+    text-align: left;
+  }
+}

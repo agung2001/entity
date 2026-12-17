@@ -26,6 +26,7 @@ const name = computed(() => {
   const ext = String(props.ext || '').toLowerCase()
   if (kind === 'image') return 'image'
   if (ext === '.html' || ext === '.htm') return 'page'
+  if (ext === '.dashboard') return 'dashboard'
   if (kind === 'pdf') return 'pdf'
   if (kind === 'audio' || kind === 'video') return 'play'
   if (kind === 'archive') return 'archive'
@@ -39,6 +40,10 @@ const name = computed(() => {
     <rect x="1.7" y="2.6" width="12.6" height="10.8" rx="1.6" />
     <circle cx="5.6" cy="6.4" r="1.2" />
     <path d="M2.4 11.6l3.4-3.6 2.6 2.4 2.3-2.6 3 3.4" />
+  </svg>
+  <svg v-else-if="name === 'dashboard'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+    <rect x="2" y="2.4" width="12" height="11.2" rx="1.6" />
+    <path d="M5 10.6V8.2M8 10.6V5.4M11 10.6V7" />
   </svg>
   <svg v-else-if="name === 'page'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
     <path d="M3 2.4h6l4 4v7.2H3z" />

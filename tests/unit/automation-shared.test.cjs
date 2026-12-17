@@ -64,7 +64,7 @@ test('a file written before scope existed loads as personal, unchanged', (t) => 
   fs.writeFileSync(personalFile(workspace), JSON.stringify({ schema: 1, automations: [row] }))
   const [record] = automations.read({ workspace }).automations
   assert.equal(record.scope, 'personal')
-  assert.deepEqual(record.kpis, [])
+  assert.ok(!('kpis' in record), 'the old KPI sheet is not part of the record')
   assert.equal(record.owner, null)
   assert.equal(automations.scopeOf('anything else'), 'personal')
   assert.equal(automations.scopeOf('shared'), 'shared')
@@ -177,53 +177,6 @@ test('summaries are capped, and a file that does not parse is named and never re
   assert.equal(answer.unreadable[0].file, 'automations/aut_bad999.json')
   automations.setStatus({ workspace, id: record.id, status: 'paused' })
   assert.ok(fs.existsSync(broken), 'a write never removes a file it could not read')
-})
-
-test('KPI targets are checked on a write, stamped with who set them, and read leniently', (t) => {
-  const workspace = fresh(t)
-  const record = automations.create({ workspace, automation: draft({ scope: 'shared', output: 'kpi' }), actor: AVERY }).automations[0]
-  assert.equal(record.output, 'kpi')
-  const answer = automations.update({
-    workspace,
-    id: record.id,
-    actor: AVERY,
-    patch: {
-      kpis: [
-        { key: 'mrr', label: 'MRR', unit: 'USD', target: 25000, direction: 'up', setBy: 'Somebody else' },
-        { key: 'churn', label: 'Churn', unit: '%', target: '3', direction: 'down' },
-      ],
-    },
-  })
-  const kpis = answer.automations[0].kpis
-  assert.deepEqual(kpis.map((kpi) => [kpi.key, kpi.target, kpi.direction]), [['mrr', 25000, 'up'], ['churn', 3, 'down']])
-  assert.equal(kpis[0].setBy, 'Avery', 'the window never names who set a target')
-  const setAt = kpis[0].setAt
-
-  /* an unchanged row keeps who set it; a changed one is the new actor's */
-  const next = automations.update({
-    workspace,
-    id: record.id,
-    actor: { name: 'Blake', email: 'blake@example.test' },
-    patch: { kpis: [kpis[0], { ...kpis[1], target: 2.5 }] },
-  }).automations[0].kpis
-  assert.equal(next[0].setBy, 'Avery')
-  assert.equal(next[0].setAt, setAt)
-  assert.equal(next[1].setBy, 'Blake')
-
-  for (const [bad, why] of [
-    [[{ key: 'mrr', label: 'MRR', target: 'lots' }], /target that is a number/],
-    [[{ key: '1x', label: 'X', target: 1 }], /needs a key/],
-    [[{ key: 'a', label: 'A', target: 1 }, { key: 'a', label: 'B', target: 2 }], /share the key/],
-    [[{ key: 'a', label: '', target: 1 }], /has no name/],
-    [[{ key: 'a', label: 'A', target: 1, direction: 'sideways' }], /up or down/],
-  ]) {
-    assert.throws(() => automations.update({ workspace, id: record.id, patch: { kpis: bad } }), why)
-  }
-  /* a read drops what it cannot check instead of drawing a zero */
-  assert.deepEqual(
-    automations.kpisOf([{ key: 'ok', label: 'Ok', target: 1 }, { key: 'bad', label: 'Bad', target: null }]).map((kpi) => kpi.key),
-    ['ok'],
-  )
 })
 
 /* ── the one runner ────────────────────────────────────────────────────── */

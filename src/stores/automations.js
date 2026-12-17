@@ -349,10 +349,7 @@ export const publishDraft = (id, runId, { confirm = false } = {}, workspace = hu
 export const discardDraft = (id, runId, workspace = hub.workspace) =>
   call('automations.discardDraft', { workspace, automation: id, runId })
 
-/* ── shared automations and KPI checks (ENTITY-108) ─────────────────── */
-
-/** The targets and what each recent run measured: `{ kpis, runs: [{ runId, at, read, values, … }] }`. */
-export const loadKpis = (id, workspace = hub.workspace) => call('automations.kpis', { workspace, automation: id })
+/* ── shared automations (ENTITY-108) ────────────────────────────────── */
 
 /** Who it is for, read off the record: a row written before the field is personal. */
 export const isShared = (record) => record?.scope === 'shared'

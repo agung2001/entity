@@ -34,7 +34,7 @@ const FILE = 'automations.json'
    every list read and into every log line that prints one. */
 const TOKEN_FILE = 'automations.tokens.json'
 const STATUSES = ['active', 'paused', 'archived']
-const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'kpi']
+const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'dashboard']
 /*
  * Who a record is for (ENTITY-108). `personal` is every record written before the
  * field existed, and it stays exactly where it always was: a row in
@@ -44,11 +44,9 @@ const OUTPUTS = ['run_only', 'artifact', 'items', 'post', 'kpi']
  */
 const SCOPES = ['personal', 'shared']
 const SHARED_DIR = 'automations'
-/* the summaries kept per shared record: the KPI trend and the Runs panel read the
+/* the summaries kept per shared record: the Runs panel reads the
    newest dozen, and the folder must not grow with every run for a year */
 const SUMMARY_KEEP = 60
-const KPI_MAX = 20
-const KPI_KEY = /^[a-z][a-z0-9_-]{0,39}$/
 /* The window a missed firing is still owed inside; `0` is any time. A value not in
    this list is an old or hand-edited file, and it reads as the default 24 h rather
    than as a promise nobody can see. */
@@ -444,76 +442,6 @@ function ownerOf(raw) {
   return email || name ? { name, email } : null
 }
 
-/**
- * One KPI target (ENTITY-108): `{ key, label, unit, target, direction }`, plus who
- * set it. `strict` is a write — it answers the sentence that names the row, so a
- * Properties table that sent a bad target is told which one. A read is lenient: a
- * row this build cannot check is left out of the panel rather than drawn as zero.
- */
-function kpiOf(raw, index, { strict = false } = {}) {
-  const at = `KPI ${index + 1}`
-  const fail = (why) => (strict ? `${at} ${why}` : null)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('is not a target')
-  const label = text(raw.label, 80)
-  if (!label) return fail('has no name')
-  const key = text(raw.key, 40).toLowerCase()
-  if (!KPI_KEY.test(key)) return fail(`(${label}) needs a key of letters, digits, - or _, starting with a letter`)
-  const target = typeof raw.target === 'string' && raw.target.trim() ? Number(raw.target) : raw.target
-  if (typeof target !== 'number' || !Number.isFinite(target)) return fail(`(${label}) needs a target that is a number`)
-  const direction = raw.direction === 'down' ? 'down' : raw.direction === 'up' || raw.direction === undefined ? 'up' : ''
-  if (!direction) return fail(`(${label}) is better either up or down`)
-  return {
-    key,
-    label,
-    unit: text(raw.unit, 16),
-    target,
-    direction,
-    setBy: text(raw.setBy, 200),
-    setAt: Number.isFinite(Date.parse(String(raw.setAt || ''))) ? String(raw.setAt) : '',
-  }
-}
-
-/** The targets a record carries; `strict` throws the first refusal, naming the row. */
-function kpisOf(raw, { strict = false } = {}) {
-  const list = Array.isArray(raw) ? raw : []
-  if (strict && list.length > KPI_MAX) throw refusal(`A KPI check carries at most ${KPI_MAX} targets.`, 'invalid')
-  const out = []
-  const seen = new Set()
-  for (const [index, entry] of list.slice(0, KPI_MAX).entries()) {
-    const kpi = kpiOf(entry, index, { strict })
-    if (typeof kpi === 'string') throw refusal(`${kpi}.`, 'invalid')
-    if (!kpi) continue
-    if (seen.has(kpi.key)) {
-      if (strict) throw refusal(`Two KPIs share the key “${kpi.key}”.`, 'invalid')
-      continue
-    }
-    seen.add(kpi.key)
-    out.push(kpi)
-  }
-  return out
-}
-
-/**
- * Who set each target, from the main process's own account — a row the write did
- * not change keeps who set it and when; a new or changed one is the actor's now.
- * The window's `setBy` is never trusted: "set by Avery" is what a team reads to
- * know whom to ask about a target.
- */
-function stampKpis(next, previous, by) {
-  const at = new Date().toISOString()
-  return next.map((kpi) => {
-    const was = previous.find((entry) => entry.key === kpi.key)
-    const same =
-      was &&
-      was.label === kpi.label &&
-      was.unit === kpi.unit &&
-      was.target === kpi.target &&
-      was.direction === kpi.direction
-    if (same) return { ...kpi, setBy: was.setBy, setAt: was.setAt }
-    return { ...kpi, setBy: by?.name || by?.email || '', setAt: at }
-  })
-}
-
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -527,7 +455,7 @@ function recordOf(raw) {
     name,
     entity: text(raw.entity, 200),
     prompt: text(raw.prompt, 20_000),
-    output: OUTPUTS.includes(String(raw.output)) ? String(raw.output) : 'run_only',
+    output: String(raw.output) === 'kpi' ? 'dashboard' : OUTPUTS.includes(String(raw.output)) ? String(raw.output) : 'run_only',
     icon: iconOf(raw.icon),
     trigger,
     status: STATUSES.includes(String(raw.status)) ? String(raw.status) : 'active',
@@ -547,8 +475,6 @@ function recordOf(raw) {
     /* who it is for; a row written before the field existed is personal (ENTITY-108) */
     scope: scopeOf(raw.scope),
     owner: ownerOf(raw.owner),
-    /* the KPI check's targets; `[]` until Properties adds one, kept when Output moves away */
-    kpis: kpisOf(raw.kpis),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
     /* the run a person deleted had answered a firing; this keeps it answered */
@@ -999,12 +925,11 @@ function create({ workspace, automation, probes, actor = null } = {}) {
   const trigger = triggerOf(automation?.trigger)
   if (!trigger) throw refusal('An automation needs a time it can fire at.', 'invalid')
   refusePast(trigger, null)
-  const output = OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
+  const output = String(automation?.output) === 'kpi' ? 'dashboard' : OUTPUTS.includes(String(automation?.output)) ? String(automation.output) : 'run_only'
   const post = postOf(automation?.post)
   if (output === 'post' && !post) throw refusal(postRefusal(automation?.post), 'invalid')
   const scope = scopeOf(automation?.scope)
   const by = ownerOf(actor) || ownerOf({ name: automation?.createdBy })
-  const kpis = stampKpis(kpisOf(automation?.kpis, { strict: true }), [], by)
   const project = projectOfRecord(workspace, automation?.project, { strict: true })
   const projectArtifact = text(automation?.projectArtifact, 300)
 
@@ -1032,7 +957,6 @@ function create({ workspace, automation, probes, actor = null } = {}) {
     /* the account the main process saw make it — what a shared record's edit and
        token rights compare against, never a name the window sent */
     owner: by,
-    kpis,
     lastRun: null,
     lastFiring: null,
     answeredUntil: '',
@@ -1097,17 +1021,15 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     else delete record.projectArtifact
   }
   if (patch?.output !== undefined) {
-    if (!OUTPUTS.includes(String(patch.output))) throw refusal('That is not an output this automation can write.', 'invalid')
-    record.output = String(patch.output)
+    const next = String(patch.output) === 'kpi' ? 'dashboard' : String(patch.output)
+    if (!OUTPUTS.includes(next)) throw refusal('That is not an output this automation can write.', 'invalid')
+    record.output = next
   }
   if (patch?.post !== undefined) {
     if (patch.post !== null && !postOf(patch.post)) throw refusal(postRefusal(patch.post), 'invalid')
     record.post = postOf(patch.post)
   }
   if (record.output === 'post' && !record.post) throw refusal(postRefusal(record.post || patch?.post), 'invalid')
-  if (patch?.kpis !== undefined) {
-    record.kpis = stampKpis(kpisOf(patch.kpis, { strict: true }), record.kpis || [], by)
-  }
   if (patch?.scope !== undefined) {
     if (!SCOPES.includes(String(patch.scope))) throw refusal('That is not who an automation can be for.', 'invalid')
     const next = String(patch.scope)
@@ -1415,11 +1337,9 @@ module.exports = {
   SHARED_DIR,
   SUMMARY_KEEP,
   SCOPES,
-  KPI_MAX,
   STATUSES,
   OUTPUTS,
   scopeOf,
-  kpisOf,
   ownerOf,
   summaryOf,
   summaries,

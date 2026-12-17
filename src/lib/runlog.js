@@ -22,7 +22,6 @@ export {
   ITEMS_RULE,
   POST_RULE,
   artifactsInRun,
-  metricsRule,
   noteFor,
   shelfOf,
 } from '../../electron/automation-firing.mjs'
