@@ -101,7 +101,8 @@ function isDate(value) {
  */
 function onceInstant(trigger) {
   const [y, m, d] = trigger.days.date.split('-').map(Number)
-  const [h, min] = trigger.time.time.split(':').map(Number)
+  const times = Array.isArray(trigger.time?.times) ? trigger.time.times : [trigger.time?.time]
+  const [h, min] = String(times[0] || '').split(':').map(Number)
   let zone = String(trigger.tz || '')
   try {
     if (zone) new Intl.DateTimeFormat('en-US', { timeZone: zone })
@@ -139,15 +140,21 @@ function onceInstant(trigger) {
  */
 function refusePast(trigger, previous, now = Date.now()) {
   if (trigger?.kind !== 'schedule' || trigger.days?.kind !== 'once') return
+  const prevTimes = Array.isArray(previous?.time?.times)
+    ? previous.time.times
+    : previous?.time?.time
+      ? [previous.time.time]
+      : []
+  const nextTimes = Array.isArray(trigger.time?.times) ? trigger.time.times : [trigger.time?.time]
   const same =
     previous?.kind === 'schedule' &&
     previous.days?.kind === 'once' &&
     previous.days.date === trigger.days.date &&
-    previous.time?.time === trigger.time.time &&
+    JSON.stringify(prevTimes) === JSON.stringify(nextTimes) &&
     String(previous.tz || '') === String(trigger.tz || '')
   if (same) return
   if (onceInstant(trigger) <= now) {
-    throw refusal(`${trigger.days.date} at ${trigger.time.time} has already passed — pick a date and time ahead of now.`, 'invalid')
+    throw refusal(`${trigger.days.date} at ${nextTimes[0]} has already passed — pick a date and time ahead of now.`, 'invalid')
   }
 }
 
@@ -169,18 +176,41 @@ function triggerOf(raw) {
   const time = raw.time || {}
   let clock
   if (time.kind === 'every') {
-    const hours = Math.round(Number(time.hours))
-    if (!Number.isInteger(hours) || hours < 1 || hours > 24) return null
-    clock = { kind: 'every', hours }
+    /* Canonical is minutes; legacy `hours` (1..24) still reads and upgrades. */
+    if (time.minutes !== undefined) {
+      const minutes = Number(time.minutes)
+      if (!Number.isInteger(minutes) || minutes < 15 || minutes > 1440) return null
+      clock = { kind: 'every', minutes }
+    } else {
+      const hours = Number(time.hours)
+      if (!Number.isInteger(hours) || hours < 1 || hours > 24) return null
+      clock = { kind: 'every', minutes: hours * 60 }
+    }
   } else {
-    if (!isTime(time.time)) return null
-    clock = { kind: 'at', time: String(time.time) }
+    let times
+    if (Array.isArray(time.times)) {
+      if (!time.times.length || time.times.length > 24) return null
+      const seen = new Set()
+      for (const entry of time.times) {
+        if (!isTime(entry)) return null
+        seen.add(String(entry))
+      }
+      times = [...seen].sort()
+    } else {
+      if (!isTime(time.time)) return null
+      times = [String(time.time)]
+    }
+    clock = { kind: 'at', times }
   }
   const days = raw.days || {}
-  /* a day mode, not a trigger kind: one date, at the clock above, in `tz` */
+  /* a day mode, not a trigger kind: one date, at one clock, and one time of day */
   if (days.kind === 'once') {
-    if (clock.kind !== 'at' || !isDate(days.date)) return null
+    if (clock.kind !== 'at' || clock.times.length !== 1 || !isDate(days.date)) return null
     return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz: text(raw.tz, 80) }
+  }
+  /* an interval counts minutes from its anchor; days do not apply */
+  if (clock.kind === 'every') {
+    return { kind: 'schedule', time: clock, days: { kind: 'every' }, tz: text(raw.tz, 80) }
   }
   const weekly = [...new Set(
     (Array.isArray(days.daysOfWeek) ? days.daysOfWeek : [])
@@ -554,8 +584,14 @@ function blockedOf(record, probes) {
 const RANK = { blocked: 0, paused: 1, active: 2, archived: 3 }
 function timeHint(record) {
   const time = record.trigger?.time
-  if (time?.kind === 'at') return time.time
-  if (time?.kind === 'every') return `~${String(time.hours).padStart(2, '0')}:00`
+  if (time?.kind === 'at') {
+    const times = Array.isArray(time.times) ? time.times : time.time ? [time.time] : []
+    return times[0] || '99:99'
+  }
+  if (time?.kind === 'every') {
+    const minutes = Number.isFinite(Number(time.minutes)) ? Number(time.minutes) : Number(time.hours) * 60
+    return `~${String(minutes || 0).padStart(4, '0')}`
+  }
   /* A webhook has no next firing to sort by — an event decides — so it comes
      after every clock in its group rather than at an invented 00:00. `99:99`
      rather than a punctuation sentinel: ICU collation sorts `~` before digits,

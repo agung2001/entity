@@ -30,7 +30,7 @@ const schedule = import('../../src/lib/schedule.js')
 
 const once = (date, time = '09:00', tz = 'UTC') => ({
   kind: 'schedule',
-  time: { kind: 'at', time },
+  time: { kind: 'at', times: [time] },
   days: { kind: 'once', date },
   tz,
 })
@@ -84,6 +84,11 @@ test('a once-trigger normalises in both copies, and refuses a day the calendar l
   const interval = { kind: 'schedule', time: { kind: 'every', hours: 6 }, days: { kind: 'once', date: '2026-12-15' } }
   assert.equal(normaliseTrigger(interval), null, 'an interval that fires once is not a shape')
   assert.equal(automations.triggerOf(interval), null)
+  const multi = { ...once('2026-12-15'), time: { kind: 'at', times: ['09:00', '17:00'] } }
+  assert.equal(normaliseTrigger(multi), null, 'a once-trigger has one time of day')
+  assert.equal(automations.triggerOf(multi), null)
+  const legacy = { ...once('2026-12-15'), time: { kind: 'at', time: '09:00' } }
+  assert.deepEqual(normaliseTrigger(legacy), once('2026-12-15'), 'legacy single time reads as times[0]')
 })
 
 test('the store and the firing module name the same instant in every zone', async () => {

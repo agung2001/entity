@@ -133,3 +133,60 @@ test('the scheduler receipt is read back, and an old file without it loads uncha
   assert.equal(settled.lastRun.caughtUpFrom, '2026-03-05T07:00:00.000Z')
   assert.equal(settled.lastRun.ms, 900)
 })
+
+test('flexible triggers normalise in the store copy, with legacy shapes upgraded', () => {
+  const multi = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['17:00', '07:00', '07:00'] },
+    days: { kind: 'every' },
+    tz: 'UTC',
+  }
+  const canonical = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['07:00', '17:00'] },
+    days: { kind: 'every' },
+    tz: 'UTC',
+  }
+  assert.deepEqual(automations.triggerOf(multi), canonical)
+  assert.deepEqual(
+    automations.triggerOf({
+      kind: 'schedule',
+      time: { kind: 'at', time: '07:00' },
+      days: { kind: 'every' },
+      tz: 'UTC',
+    }),
+    { kind: 'schedule', time: { kind: 'at', times: ['07:00'] }, days: { kind: 'every' }, tz: 'UTC' },
+  )
+  assert.deepEqual(
+    automations.triggerOf({
+      kind: 'schedule',
+      time: { kind: 'every', minutes: 15 },
+      days: { kind: 'every' },
+      tz: 'UTC',
+    }),
+    { kind: 'schedule', time: { kind: 'every', minutes: 15 }, days: { kind: 'every' }, tz: 'UTC' },
+  )
+  assert.deepEqual(
+    automations.triggerOf({
+      kind: 'schedule',
+      time: { kind: 'every', hours: 6 },
+      days: { kind: 'weekly', daysOfWeek: [1, 3] },
+      tz: 'UTC',
+    }).time,
+    { kind: 'every', minutes: 360 },
+    'legacy hours upgrade to minutes and an interval is always daily',
+  )
+  for (const time of [
+    { kind: 'at', times: [] },
+    { kind: 'at', times: ['07:00', '25:00'] },
+    { kind: 'at', times: Array.from({ length: 25 }, (_, i) => `${String(i % 24).padStart(2, '0')}:00`) },
+    { kind: 'every', minutes: 5 },
+    { kind: 'every', minutes: 1441 },
+  ]) {
+    assert.equal(
+      automations.triggerOf({ kind: 'schedule', time, days: { kind: 'every' }, tz: 'UTC' }),
+      null,
+      JSON.stringify(time),
+    )
+  }
+})

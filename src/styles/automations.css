@@ -1067,6 +1067,64 @@
    the page's edit draws the same component, and a schedule that is styled in one
    host and bare in the other is two schedules. Prefixed with `.sched` so the
    generic `.time`, `.days` and `.day` names stay this component's. */
+.sched .kinds {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sched-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sched-every {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sched-every .every-val {
+  width: 64px;
+  height: 32px;
+  padding: 0 6px;
+  font-family: var(--mono);
+  text-align: center;
+}
+.sched-every .every-unit {
+  width: auto;
+  height: 32px;
+  padding: 0 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+}
+.sched .time-x,
+.sched .time-add {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.sched .time-x {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  line-height: 1;
+}
+.sched .time-x:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.sched .time-add {
+  height: 26px;
+  padding: 0 9px;
+  border-style: dashed;
+  border-radius: var(--r-pill);
+}
+.sched .time-add:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
 .sched {
   margin-top: 10px;
   padding: 12px;

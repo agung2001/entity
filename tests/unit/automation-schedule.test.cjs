@@ -112,3 +112,100 @@ test('the owed firing says why it was missed', async () => {
     'today’s 07:00 already ran — one comparison stops the loop',
   )
 })
+
+test('multiple times of day keep the day order and normalise legacy single times', async () => {
+  const { normaliseTrigger, nextRuns, previousFiring, runsBetween, previewSentence, whenText } = await schedule
+  const multi = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['17:00', '07:00', '07:00'] },
+    days: { kind: 'every' },
+    tz: 'UTC',
+  }
+  assert.deepEqual(normaliseTrigger(multi).time, { kind: 'at', times: ['07:00', '17:00'] })
+  assert.deepEqual(
+    normaliseTrigger({
+      kind: 'schedule',
+      time: { kind: 'at', time: '07:00' },
+      days: { kind: 'every' },
+      tz: 'UTC',
+    }).time,
+    { kind: 'at', times: ['07:00'] },
+    'a legacy single time upgrades to the canonical times array',
+  )
+  const from = new Date('2025-03-10T06:00:00Z')
+  assert.deepEqual(
+    nextRuns(multi, { from }).map((when) => when.toISOString()),
+    ['2025-03-10T07:00:00.000Z', '2025-03-10T17:00:00.000Z'],
+  )
+  assert.equal(
+    previousFiring(multi, { from: new Date('2025-03-10T18:00:00Z') }).toISOString(),
+    '2025-03-10T17:00:00.000Z',
+    'the latest time at or before now wins, not the first one in the day',
+  )
+  assert.equal(
+    runsBetween(multi, new Date('2025-03-10T00:00:00Z'), new Date('2025-03-11T00:00:00Z')).length,
+    2,
+  )
+  assert.equal(previewSentence(multi), 'Runs every day at 07:00 and 17:00.')
+  assert.deepEqual(whenText(multi), { when: 'Daily', time: '07:00, 17:00' })
+})
+
+test('a spring-forward gap keeps multiple times chronological and deduplicated', async () => {
+  const { nextRuns } = await schedule
+  /* 02:30 does not exist on 9 Mar 2025 in New York and shifts to 03:30; 03:00
+     stays 03:00, so the day's wall order would invert without the sort. */
+  const trigger = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['02:30', '03:00'] },
+    days: { kind: 'every' },
+    tz: 'America/New_York',
+  }
+  const runs = nextRuns(trigger, { from: new Date('2025-03-09T06:00:00Z'), count: 2 })
+  assert.deepEqual(runs.map((when) => when.toISOString()), [
+    '2025-03-09T07:00:00.000Z',
+    '2025-03-09T07:30:00.000Z',
+  ])
+})
+
+test('an interval is creatable in minutes and keeps legacy hours readable', async () => {
+  const { normaliseTrigger, nextRuns, previewSentence, whenText, dialsFromTrigger } = await schedule
+  const interval = { kind: 'schedule', time: { kind: 'every', minutes: 15 }, days: { kind: 'every' }, tz: 'UTC' }
+  assert.deepEqual(normaliseTrigger(interval), interval)
+  assert.deepEqual(
+    normaliseTrigger({ kind: 'schedule', time: { kind: 'every', hours: 6 }, days: { kind: 'every' } }).time,
+    { kind: 'every', minutes: 360 },
+  )
+  assert.equal(
+    normaliseTrigger({ kind: 'schedule', time: { kind: 'every', minutes: 5 }, days: { kind: 'every' } }),
+    null,
+    'fifteen minutes is the floor',
+  )
+  assert.equal(
+    normaliseTrigger({ kind: 'schedule', time: { kind: 'every', minutes: 1441 }, days: { kind: 'every' } }),
+    null,
+  )
+  assert.equal(
+    nextRuns(interval, { from: new Date('2025-03-10T06:00:00Z') })[0].toISOString(),
+    '2025-03-10T06:15:00.000Z',
+  )
+  assert.equal(previewSentence(interval), 'Runs every 15 min.')
+  assert.deepEqual(whenText(interval), { when: 'Every 15 min', time: '' })
+  assert.equal(previewSentence({ ...interval, time: { kind: 'every', minutes: 360 } }), 'Runs every 6 h.')
+  assert.deepEqual(dialsFromTrigger(interval).every, { value: 15, unit: 'minutes' })
+  assert.deepEqual(dialsFromTrigger({ ...interval, time: { kind: 'every', hours: 6 } }).every, {
+    value: 6,
+    unit: 'hours',
+  })
+})
+
+test('the normaliser refuses malformed multiple-time shapes', async () => {
+  const { normaliseTrigger } = await schedule
+  const base = { kind: 'schedule', days: { kind: 'every' }, tz: 'UTC' }
+  for (const time of [
+    { kind: 'at', times: [] },
+    { kind: 'at', times: ['07:00', '25:00'] },
+    { kind: 'at', times: Array.from({ length: 25 }, (_, i) => `${String(i % 24).padStart(2, '0')}:00`) },
+  ]) {
+    assert.equal(normaliseTrigger({ ...base, time }), null, JSON.stringify(time))
+  }
+})

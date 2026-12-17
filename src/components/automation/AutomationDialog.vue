@@ -33,12 +33,12 @@ import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import {
   canFire,
   CATCH_UP_WINDOWS,
-  DEFAULT_TIME,
+  dialsFromTrigger,
   NAME_MAX,
+  normaliseTrigger,
   pastOnce,
   scheduleTrigger as triggerOfDials,
   timeZoneName,
-  WEEKDAYS,
 } from '@/lib/schedule'
 import { automations, entityChoices, loadPostAccounts } from '@/stores/automations'
 import { autoSentence } from '@/lib/outbox'
@@ -71,8 +71,8 @@ const editing = computed(() => Boolean(props?.automation))
    sample fills the five fields; the entity is the one it leaves alone, because a
    sample names a job and this workspace names who runs it. */
 const seed = props?.automation || props?.template
-const allDays = WEEKDAYS.map((day) => day.n)
-const seedDays = seed?.trigger?.days?.kind === 'weekly' ? [...seed.trigger.days.daysOfWeek] : allDays
+const seedSchedule = dialsFromTrigger(seed?.trigger?.kind === 'schedule' ? seed.trigger : null)
+const seedCanonical = seed?.trigger ? normaliseTrigger(seed.trigger) : null
 
 /* No silent default (ENTITY-100). The roster is sorted by name, so `entities[0]`
    is whichever entity sorts first — not an answer anybody gave, and a field that
@@ -92,11 +92,11 @@ const form = reactive({
   machine: seed?.machine || 'local',
   kind: seed?.trigger?.kind === 'webhook' ? 'webhook' : 'schedule',
   schedule: {
-    time: seed?.trigger?.time?.kind === 'at' ? seed.trigger.time.time : DEFAULT_TIME,
-    days: seedDays,
-    /* Repeat: every week, or once on a date (ENTITY-106) */
-    once: seed?.trigger?.days?.kind === 'once',
-    date: seed?.trigger?.days?.kind === 'once' ? seed.trigger.days.date : '',
+    repeat: seedSchedule.repeat,
+    times: [...seedSchedule.times],
+    days: [...seedSchedule.days],
+    date: seedSchedule.date,
+    every: { ...seedSchedule.every },
   },
   events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
   /* Send a message (ENTITY-107 + Discord/Telegram): the connector and destination,
@@ -172,13 +172,14 @@ const scheduleTrigger = computed(() =>
    when this save changes them: a done record keeps its past date through a
    rename, which is what being done means. The store refuses the same way. */
 const sameOnce = computed(() => {
-  const was = seed?.trigger
-  const now = scheduleTrigger.value
+  const was = normaliseTrigger(seed?.trigger)
+  const now = normaliseTrigger(scheduleTrigger.value)
   return (
     editing.value &&
     was?.days?.kind === 'once' &&
+    now?.days?.kind === 'once' &&
     was.days.date === now.days.date &&
-    was.time?.time === now.time.time
+    JSON.stringify(was.time?.times) === JSON.stringify(now.time?.times)
   )
 })
 const pastWords = computed(() =>
@@ -337,11 +338,12 @@ function applySample(picked) {
   if (sample.trigger.kind === 'webhook') {
     form.events = [...sample.trigger.events]
   } else {
-    form.schedule.time = sample.trigger.time.time
-    form.schedule.once = sample.trigger.days.kind === 'once'
-    form.schedule.date = form.schedule.once ? sample.trigger.days.date : ''
-    form.schedule.days =
-      sample.trigger.days.kind === 'weekly' ? [...sample.trigger.days.daysOfWeek] : WEEKDAYS.map((day) => day.n)
+    const dials = dialsFromTrigger(sample.trigger)
+    form.schedule.repeat = dials.repeat
+    form.schedule.times = [...dials.times]
+    form.schedule.days = [...dials.days]
+    form.schedule.date = dials.date
+    form.schedule.every = { ...dials.every }
   }
   samplesOpen.value = false
   nextTick(() => nameEl.value?.focus())
@@ -366,9 +368,11 @@ function validate() {
     form.kind === 'webhook'
       ? ''
       : !canFire(scheduleTrigger.value)
-        ? form.schedule.once
+        ? form.schedule.repeat === 'once'
           ? 'Pick the date it fires on.'
-          : 'Pick a time it can fire at.'
+          : form.schedule.repeat === 'interval'
+            ? 'Pick an interval from 15 minutes to 24 hours.'
+            : 'Pick a time it can fire at.'
         : pastWords.value
   errors.post = form.output === 'post' ? postProblem.value || (postReady.value ? '' : 'Pick a destination for this message.') : ''
   return !errors.name && !errors.entity && !errors.prompt && !errors.time && !errors.post
@@ -381,8 +385,9 @@ function firstInvalid() {
   if (errors.post) return document.querySelector('.automation-dialog .post-dest')
   if (errors.time) {
     return (
-      (form.schedule.once && document.querySelector('.automation-dialog .sched input[type="date"]')) ||
-      document.querySelector('.automation-dialog .time input')
+      (form.schedule.repeat === 'once' &&
+        document.querySelector('.automation-dialog .sched input[type="date"]')) ||
+      document.querySelector('.automation-dialog .time input, .automation-dialog .every-val')
     )
   }
   return null
@@ -417,8 +422,7 @@ const dirty = computed(() => {
       Number(form.catchUpWindow) !== (Number(seed.catchUpWindow) || 24) ||
       now.kind !== seed.trigger?.kind ||
       (now.kind === 'schedule' &&
-        (now.time.time !== seed.trigger?.time?.time ||
-          JSON.stringify(now.days) !== JSON.stringify(seed.trigger?.days || {})))
+        JSON.stringify(normaliseTrigger(now)) !== JSON.stringify(seedCanonical))
     )
   }
   if (!seed) return Boolean(name.value || form.entity || form.prompt.trim() || form.scope === 'shared')
@@ -426,7 +430,7 @@ const dirty = computed(() => {
     name.value !== seed.name ||
     form.entity !== seed.entity ||
     form.prompt !== seed.prompt ||
-    form.schedule.time !== (seed.trigger?.time?.time || DEFAULT_TIME)
+    JSON.stringify(form.schedule) !== JSON.stringify(seedSchedule)
   )
 })
 const why = computed(() =>
@@ -526,7 +530,9 @@ function onFieldKey(event) {
     (matchesShortcut('automation-name', event) && nameEl.value) ||
     (matchesShortcut('automation-entity', event) && comboEl.value?.querySelector('.pickbtn')) ||
     (matchesShortcut('automation-prompt', event) && sheet.value?.querySelector('.slash-input')) ||
-    (matchesShortcut('automation-time', event) && form.kind === 'schedule' && sheet.value?.querySelector('.time input')) ||
+    (matchesShortcut('automation-time', event) &&
+      form.kind === 'schedule' &&
+      sheet.value?.querySelector('.time input, .every-val')) ||
     (matchesShortcut('automation-days', event) &&
       form.kind === 'schedule' &&
       sheet.value?.querySelector('.sched .day, .sched input[type="date"]')) ||

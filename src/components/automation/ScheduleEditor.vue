@@ -1,24 +1,29 @@
 <script setup>
 /**
- * The schedule editor: two dials and one generated sentence (§2.5).
+ * The schedule editor: flexible dials and one generated sentence (§2.5).
  *
  * There is **no cron field here**, and that is the design rather than a
  * limitation: a cron expression accepts `* * * * *`, fails silently, and needs a
- * preview line to be usable anyway. A time and a set of days is the whole model,
- * so the preview is not a translation of something else — it *is* the schedule, in
- * words, recomputed on every keystroke and never stored.
+ * preview line to be usable anyway. A day mode, a list of clock times and an
+ * interval are the whole model, so the preview is not a translation of something
+ * else — it *is* the schedule, in words, recomputed on every keystroke and never
+ * stored.
  *
  * There is no "next run" datetime picker either: it would be a third control
- * meaning the same thing as the two dials, and one of the three would go stale.
+ * meaning the same thing as the dials, and one of the three would go stale.
  *
- * **Repeat** picks the day mode (ENTITY-106): every week (the days row), or
- * **once, on a date** — the days give way to one native date field, and the clock
- * and the zone stay. A past day is greyed out by the field's own `min`, and a
- * past day *and time* is refused at Save with a sentence (`pastOnce`).
+ * **Repeat** picks the mode (ENTITY-106, ENTITY-124): every week (weekday chips
+ * plus one or more times of day), an interval of minutes/hours, or **once, on a
+ * date** — the days give way to one native date field, and the time and zone
+ * stay. A past day is greyed out by the field's own `min`, and a past day *and
+ * time* is refused at Save with a sentence (`pastOnce`).
  */
 import { computed, ref, watch } from 'vue'
 import {
   dayIn,
+  MAX_INTERVAL_MINUTES,
+  MAX_TIMES,
+  MIN_INTERVAL_MINUTES,
   nextRuns,
   nextTwoText,
   pastOnce,
@@ -37,38 +42,127 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 
-const hourEl = ref(null)
-const minuteEl = ref(null)
-
 const digits = (value, max) => {
   const clean = String(value ?? '').replace(/[^\d]/g, '').slice(0, 2)
   return clean === '' ? '' : String(Math.min(max, Number(clean)))
 }
-
-/* The two dials are kept as drafts while they are being typed: padding on every
-   keystroke turns `7` into `07` and then eats the second digit. The model is
-   updated whenever the pair is a time, so the preview never lags a keystroke. */
-const hourDraft = ref(props.modelValue.time.slice(0, 2))
-const minuteDraft = ref(props.modelValue.time.slice(3))
 
 const pad = (value, max) => {
   const clean = digits(value, max)
   return String(clean === '' ? 0 : clean).padStart(2, '0')
 }
 
-watch([hourDraft, minuteDraft], () => patch({ time: `${pad(hourDraft.value, 23)}:${pad(minuteDraft.value, 59)}` }))
+const repeat = computed(() =>
+  props.modelValue.repeat === 'interval'
+    ? 'interval'
+    : props.modelValue.repeat === 'once'
+      ? 'once'
+      : 'week',
+)
+const once = computed(() => repeat.value === 'once')
 
-const settle = (which) => {
-  if (which === 'hour') hourDraft.value = pad(hourDraft.value, 23)
-  else minuteDraft.value = pad(minuteDraft.value, 59)
+/* Each clock time keeps its two fields as drafts while being typed: padding on
+   every keystroke turns `7` into `07` and then eats the second digit. The model
+   updates whenever the pair is a time, so the preview never lags a keystroke. */
+const rowsFromTimes = (times) => {
+  const list = Array.isArray(times) && times.length ? times : ['07:00']
+  return list.map((time) => ({ hour: String(time).slice(0, 2), minute: String(time).slice(3, 5) }))
 }
+const rows = ref(rowsFromTimes(props.modelValue.times))
+let lastTimes = (props.modelValue.times || []).join(',')
+
+watch(
+  () => (props.modelValue.times || []).join(','),
+  (joined) => {
+    if (joined === lastTimes) return
+    lastTimes = joined
+    rows.value = rowsFromTimes(props.modelValue.times)
+  },
+)
 
 function patch(change) {
   emit('update:modelValue', { ...props.modelValue, ...change })
 }
 
+const timeOf = (row) => `${pad(row.hour, 23)}:${pad(row.minute, 59)}`
+
+function emitTimes() {
+  const times = rows.value.map(timeOf)
+  lastTimes = times.join(',')
+  patch({ times })
+}
+
+function setPart(row, which, value) {
+  const max = which === 'hour' ? 23 : 59
+  row[which] = digits(value, max)
+  emitTimes()
+}
+
+function settle(row, which) {
+  const max = which === 'hour' ? 23 : 59
+  row[which] = pad(row[which], max)
+  emitTimes()
+}
+
+const visibleRows = computed(() => (once.value ? rows.value.slice(0, 1) : rows.value))
+
+function nextTime() {
+  const used = new Set((props.modelValue.times || []).map(String))
+  for (let hour = 7; hour < 24; hour += 1) {
+    const candidate = `${String(hour).padStart(2, '0')}:00`
+    if (!used.has(candidate)) return candidate
+  }
+  return '07:00'
+}
+
+function addTime() {
+  if (once.value || rows.value.length >= MAX_TIMES) return
+  const next = nextTime()
+  rows.value.push({ hour: next.slice(0, 2), minute: next.slice(3) })
+  emitTimes()
+}
+
+function removeTime(index) {
+  if (once.value || rows.value.length <= 1) return
+  rows.value.splice(index, 1)
+  emitTimes()
+}
+
+/* Interval value and unit: the draft is clamped on blur, while the preview
+   stays honest (and Create stays disabled) for an out-of-range number. */
+const every = computed(() => props.modelValue.every || { value: 6, unit: 'hours' })
+const everyBounds = (unit) =>
+  unit === 'hours'
+    ? { min: 1, max: MAX_INTERVAL_MINUTES / 60 }
+    : { min: MIN_INTERVAL_MINUTES, max: MAX_INTERVAL_MINUTES }
+function setEveryValue(raw) {
+  const clean = String(raw ?? '').replace(/[^\d]/g, '').slice(0, 4)
+  patch({ every: { ...every.value, value: clean === '' ? 0 : Number(clean) } })
+}
+
+function settleEvery() {
+  const unit = every.value.unit === 'hours' ? 'hours' : 'minutes'
+  const { min, max } = everyBounds(unit)
+  const n = Number(every.value.value)
+  const value = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : min
+  patch({ every: { unit, value } })
+}
+
+function setEveryUnit(unit) {
+  const next = unit === 'hours' ? 'hours' : 'minutes'
+  const prev = every.value.unit === 'hours' ? 'hours' : 'minutes'
+  if (next === prev) return
+  const current = Number(every.value.value) || 0
+  const minutes = prev === 'hours' ? current * 60 : current
+  const { min, max } = everyBounds(next)
+  const value =
+    next === 'hours'
+      ? Math.min(max, Math.max(min, Math.round(minutes / 60) || min))
+      : Math.min(max, Math.max(min, Math.round(minutes)))
+  patch({ every: { value, unit: next } })
+}
+
 const trigger = computed(() => scheduleTrigger(props.modelValue, props.tz || timeZoneName()))
-const once = computed(() => Boolean(props.modelValue.once))
 /* the zone's own today: a date field in Jakarta and a record in UTC disagree
    about which day it is for seven hours of every day */
 const today = computed(() => dayIn(Date.now(), trigger.value.tz))
@@ -82,11 +176,22 @@ const next = computed(() => {
   return when ? `Fires ${stampOf(when, trigger.value.tz)}, then it is done — nothing is scheduled again.` : ''
 })
 
-/** Repeat: every week, or once on a date. A first switch to once picks tomorrow. */
-function setOnce(value) {
-  if (value === once.value) return
-  const tomorrow = dayIn(Date.now() + 86_400_000, trigger.value.tz)
-  patch({ once: value, date: props.modelValue.date || tomorrow })
+/** Repeat: every week, an interval, or once on a date. First once picks tomorrow. */
+function setRepeat(mode) {
+  if (mode === repeat.value) return
+  if (mode === 'once') {
+    const tomorrow = dayIn(Date.now() + 86_400_000, trigger.value.tz)
+    const first = props.modelValue.times?.[0] || '07:00'
+    rows.value = rowsFromTimes([first])
+    lastTimes = first
+    patch({ repeat: 'once', times: [first], date: props.modelValue.date || tomorrow })
+    return
+  }
+  if (mode === 'interval') {
+    patch({ repeat: 'interval', every: props.modelValue.every || { value: 6, unit: 'hours' } })
+    return
+  }
+  patch({ repeat: 'week' })
 }
 
 function toggleDay(day) {
@@ -97,20 +202,26 @@ function toggleDay(day) {
      unticked: the dial says *when*, and "never" is not one of the answers. */
   patch({ days: days.length ? days : props.modelValue.days })
 }
-
 </script>
 
 <template>
   <div class="sched">
     <div class="kinds" role="group" aria-label="Repeat">
-      <button class="kind" type="button" :aria-pressed="once ? 'false' : 'true'" @click="setOnce(false)">
+      <button class="kind" type="button" :aria-pressed="repeat === 'week' ? 'true' : 'false'" @click="setRepeat('week')">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
           <path d="M12.4 6.2A4.6 4.6 0 0 0 3.6 6M3.6 9.8a4.6 4.6 0 0 0 8.8.2" />
           <path d="M12.6 3.4v2.9H9.7M3.4 12.6V9.7h2.9" />
         </svg>
         Every week
       </button>
-      <button class="kind" type="button" :aria-pressed="once ? 'true' : 'false'" @click="setOnce(true)">
+      <button class="kind" type="button" :aria-pressed="repeat === 'interval' ? 'true' : 'false'" @click="setRepeat('interval')">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.6" />
+          <path d="M8 4.9V8l2.2 1.6" />
+        </svg>
+        Interval
+      </button>
+      <button class="kind" type="button" :aria-pressed="repeat === 'once' ? 'true' : 'false'" @click="setRepeat('once')">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
           <rect x="2.8" y="3.6" width="10.4" height="9.6" rx="1.4" />
           <path d="M2.8 6.6h10.4M5.6 2.4v2.4M10.4 2.4v2.4" />
@@ -119,57 +230,103 @@ function toggleDay(day) {
       </button>
     </div>
 
-    <div class="sched-row">
-      <span class="sched-lab">Time</span>
-      <span class="time">
+    <div v-if="repeat === 'interval'" class="sched-row">
+      <span class="sched-lab">Every</span>
+      <span class="sched-every">
         <input
-          ref="hourEl"
-          v-model="hourDraft"
+          class="acct-input every-val"
           inputmode="numeric"
-          maxlength="2"
-          aria-label="Hour"
-          @blur="settle('hour')"
+          maxlength="4"
+          aria-label="Interval value"
+          :value="every.value"
+          @input="setEveryValue($event.target.value)"
+          @blur="settleEvery"
         />
-        <span class="sep">:</span>
-        <input
-          ref="minuteEl"
-          v-model="minuteDraft"
-          inputmode="numeric"
-          maxlength="2"
-          aria-label="Minute"
-          @blur="settle('minute')"
-        />
+        <select
+          class="acct-input every-unit"
+          aria-label="Interval unit"
+          :value="every.unit"
+          @change="setEveryUnit($event.target.value)"
+        >
+          <option value="minutes">Minutes</option>
+          <option value="hours">Hours</option>
+        </select>
         <span class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
       </span>
     </div>
 
-    <div v-if="once" class="sched-row">
-      <label class="sched-lab" for="automation-date">Date</label>
-      <input
-        id="automation-date"
-        class="acct-input"
-        type="date"
-        :min="today"
-        :value="modelValue.date"
-        @input="patch({ date: $event.target.value })"
-      />
-    </div>
+    <template v-else>
+      <div class="sched-row">
+        <span class="sched-lab">{{ visibleRows.length > 1 ? 'Times' : 'Time' }}</span>
+        <div class="sched-clock">
+          <span v-for="(row, index) in visibleRows" :key="index" class="time">
+            <input
+              inputmode="numeric"
+              maxlength="2"
+              aria-label="Hour"
+              :value="row.hour"
+              @input="setPart(row, 'hour', $event.target.value)"
+              @blur="settle(row, 'hour')"
+            />
+            <span class="sep">:</span>
+            <input
+              inputmode="numeric"
+              maxlength="2"
+              aria-label="Minute"
+              :value="row.minute"
+              @input="setPart(row, 'minute', $event.target.value)"
+              @blur="settle(row, 'minute')"
+            />
+            <button
+              v-if="repeat === 'week' && rows.length > 1"
+              class="time-x"
+              type="button"
+              :aria-label="`Remove time ${timeOf(row)}`"
+              @click="removeTime(index)"
+            >
+              ×
+            </button>
+            <span v-if="index === visibleRows.length - 1" class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
+          </span>
+          <button
+            v-if="repeat === 'week' && rows.length < MAX_TIMES"
+            class="time-add"
+            type="button"
+            @click="addTime"
+          >
+            + Add time
+          </button>
+        </div>
+      </div>
 
-    <div v-else class="sched-row">
-      <span class="sched-lab">Days</span>
-      <span class="days" role="group" aria-label="Days of the week">
-        <button
-          v-for="day in WEEKDAYS"
-          :key="day.n"
-          class="day"
-          type="button"
-          :aria-pressed="modelValue.days.includes(day.n) ? 'true' : 'false'"
-          @click="toggleDay(day.n)"
-        >
-          {{ day.short }}
-        </button>
-      </span>
-    </div>
+      <div v-if="once" class="sched-row">
+        <label class="sched-lab" for="automation-date">Date</label>
+        <input
+          id="automation-date"
+          class="acct-input"
+          type="date"
+          :min="today"
+          :value="modelValue.date"
+          @input="patch({ date: $event.target.value })"
+        />
+      </div>
+
+      <div v-else class="sched-row">
+        <span class="sched-lab">Days</span>
+        <span class="days" role="group" aria-label="Days of the week">
+          <button
+            v-for="day in WEEKDAYS"
+            :key="day.n"
+            class="day"
+            type="button"
+            :aria-pressed="modelValue.days.includes(day.n) ? 'true' : 'false'"
+            @click="toggleDay(day.n)"
+          >
+            {{ day.short }}
+          </button>
+        </span>
+      </div>
+    </template>
 
     <div class="preview">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
