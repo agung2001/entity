@@ -151,9 +151,24 @@ export function dayIn(ms, tz = '') {
   return `${wall.y}-${String(wall.m + 1).padStart(2, '0')}-${String(wall.d).padStart(2, '0')}`
 }
 
-const hoursOf = (value) => {
-  const n = Math.round(Number(value))
-  return Number.isInteger(n) && n >= 1 && n <= 24 ? n : 0
+/* Ceilings for a flexible schedule: a day has 24 readable slots, and a run
+   interval shorter than 15 minutes would skip more occurrences than it fires. */
+export const MAX_TIMES = 24
+export const MIN_INTERVAL_MINUTES = 15
+export const MAX_INTERVAL_MINUTES = 1440
+
+/** Canonical clock times: non-empty, <= MAX_TIMES, valid, deduped and sorted. */
+function timesOf(time) {
+  if (Array.isArray(time.times)) {
+    if (!time.times.length || time.times.length > MAX_TIMES) return null
+    const seen = new Set()
+    for (const entry of time.times) {
+      if (!isTime(entry)) return null
+      seen.add(String(entry))
+    }
+    return [...seen].sort()
+  }
+  return isTime(time.time) ? [String(time.time)] : null
 }
 
 /** Days Monday-first, deduplicated, bounded to the seven that exist. */
@@ -193,23 +208,36 @@ export function normaliseTrigger(raw) {
   const time = raw.time || {}
   let clock = null
   if (time.kind === 'every') {
-    const hours = hoursOf(time.hours)
-    if (!hours) return null
-    clock = { kind: 'every', hours }
+    /* Canonical is minutes; legacy `hours` (1..24) still reads and upgrades. */
+    if (time.minutes !== undefined) {
+      const minutes = Number(time.minutes)
+      if (!Number.isInteger(minutes) || minutes < MIN_INTERVAL_MINUTES || minutes > MAX_INTERVAL_MINUTES) return null
+      clock = { kind: 'every', minutes }
+    } else {
+      const hours = Number(time.hours)
+      if (!Number.isInteger(hours) || hours < 1 || hours > 24) return null
+      clock = { kind: 'every', minutes: hours * 60 }
+    }
   } else {
-    if (!isTime(time.time)) return null
-    clock = { kind: 'at', time: String(time.time) }
+    const times = timesOf(time)
+    if (!times) return null
+    clock = { kind: 'at', times }
   }
 
   const days = raw.days || {}
   const tz = String(raw.tz || timeZoneName())
   /* A once-trigger is a day mode, not a trigger kind (ENTITY-106): the clock and
      the zone stay, so the sentence, the month and the scheduler keep one path.
-     It needs a real date and a clock — an interval that fires once is not a
-     shape anybody can read. */
+     It needs a real date and one clock time — an interval that fires once, or a
+     once-trigger with several times of day, is not a shape anybody can read. */
   if (days.kind === 'once') {
-    if (clock.kind !== 'at' || !isDate(days.date)) return null
+    if (clock.kind !== 'at' || clock.times.length !== 1 || !isDate(days.date)) return null
     return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz }
+  }
+  /* An interval counts minutes from its anchor; weekdays would imply a second
+     cadence nobody reads, so it always runs every day. */
+  if (clock.kind === 'every') {
+    return { kind: 'schedule', time: clock, days: { kind: 'every' }, tz }
   }
   const weekly = normaliseDays(days.daysOfWeek)
   /* A weekly schedule with no day ticked never fires, so it is a form gap, not
@@ -230,7 +258,7 @@ export const canFire = (trigger) => Boolean(normaliseTrigger(trigger))
 /** The one instant a once-model names, in its own zone. */
 function onceInstant(model) {
   const [y, m, d] = model.days.date.split('-').map(Number)
-  const [hour, minute] = model.time.time.split(':').map(Number)
+  const [hour, minute] = model.time.times[0].split(':').map(Number)
   return instantOf(y, m - 1, d, hour, minute, zoneOf(model.tz))
 }
 
@@ -253,7 +281,7 @@ function clockFirings(model, now, fromIndex, toIndex) {
      filters by its own edge (`> now`, `<= now`, the month). */
   if (model.days.kind === 'once') return [onceInstant(model)]
   const zone = zoneOf(model.tz)
-  const [hour, minute] = model.time.time.split(':').map(Number)
+  const clocks = model.time.times.map((value) => value.split(':').map(Number))
   const wanted = model.days.kind === 'every' ? WEEKDAY_NUMBERS : model.days.daysOfWeek
   const today = wallOf(now.getTime(), zone)
   const out = []
@@ -261,7 +289,16 @@ function clockFirings(model, now, fromIndex, toIndex) {
   for (let index = fromIndex; step > 0 ? index <= toIndex : index >= toIndex; index += step) {
     const day = dayOf(today, index)
     if (!wanted.includes(day.weekday)) continue
-    out.push(instantOf(day.y, day.m, day.d, hour, minute, zone))
+    /* A spring-forward gap can move a later wall time behind an earlier one;
+       sort and dedupe inside the day so every caller sees chronological firings. */
+    const instants = clocks.map(([hour, minute]) => instantOf(day.y, day.m, day.d, hour, minute, zone))
+    instants.sort((a, b) => a.getTime() - b.getTime())
+    let last = null
+    for (const when of instants) {
+      if (last !== null && when.getTime() === last) continue
+      out.push(when)
+      last = when.getTime()
+    }
   }
   return out
 }
@@ -282,7 +319,7 @@ export function nextRuns(trigger, { from = new Date(), anchor = null, count = 2 
   const now = new Date(from)
 
   if (model.time.kind === 'every') {
-    const step = model.time.hours * 3_600_000
+    const step = model.time.minutes * 60_000
     const start = anchor ? new Date(anchor) : now
     let when = start.getTime() + step
     /* an anchor far in the past (a paused automation, a long sleep) steps forward
@@ -314,14 +351,21 @@ export function previousFiring(trigger, { from = new Date(), anchor = null } = {
     /* An interval's firings are `anchor + n * step`, so without an anchor there is
        no history to be late for. */
     if (!anchor) return null
-    const step = model.time.hours * 3_600_000
+    const step = model.time.minutes * 60_000
     const start = new Date(anchor).getTime()
     if (!Number.isFinite(start)) return null
     return new Date(start + Math.floor((now.getTime() - start) / step) * step)
   }
 
-  /* a day ahead (a zone east of this one is already tomorrow) to 8 days back */
-  return clockFirings(model, now, 1, -8).find((when) => when.getTime() <= now.getTime()) || null
+  /* a day ahead (a zone east of this one is already tomorrow) to 8 days back.
+     Multiple times a day means the latest one at or before `now` wins, not the
+     first match in the window. */
+  let latest = null
+  for (const when of clockFirings(model, now, 1, -8)) {
+    if (when.getTime() > now.getTime()) continue
+    if (!latest || when.getTime() > latest.getTime()) latest = when
+  }
+  return latest
 }
 
 /**
@@ -339,7 +383,7 @@ export function runsBetween(trigger, from, to) {
   if (!(end.getTime() > start.getTime())) return []
 
   if (model.time.kind === 'every') {
-    const step = model.time.hours * 3_600_000
+    const step = model.time.minutes * 60_000
     const out = []
     for (let when = start.getTime(); when < end.getTime(); when += step) out.push(new Date(when))
     return out

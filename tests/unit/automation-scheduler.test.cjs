@@ -294,3 +294,44 @@ test('a clock inside a spring-forward gap fires once, an hour later on the wall'
   assert.equal(month.length, 31, 'one chip a day, none doubled or lost at the edges')
   assert.ok(month.every((when) => when.getUTCHours() === 0))
 })
+
+test('an interval in minutes fires on its anchored cadence and catches up once', async (t) => {
+  const workspace = fresh(t)
+  seed(workspace, [
+    record({
+      trigger: { kind: 'schedule', time: { kind: 'every', minutes: 15 }, days: { kind: 'every' }, tz: 'UTC' },
+      createdAt: '2026-03-04T07:00:00.000Z',
+    }),
+  ])
+  const runner = fakeRunner()
+  await createScheduler({ runner, now: at('2026-03-04T07:35:00.000Z') }).tick()
+  assert.equal(runner.starts.length, 1)
+  const after = read(workspace)
+  assert.equal(after.lastFiring.occurrence, '2026-03-04T07:30:00.000Z')
+  assert.equal(after.lastRun.caughtUpFrom, '2026-03-04T07:30:00.000Z')
+  await createScheduler({ runner, now: at('2026-03-04T07:36:00.000Z') }).tick()
+  assert.equal(runner.starts.length, 1, 'the same occurrence is not run twice')
+})
+
+test('a multi-time schedule catches up the latest time of the day, not the earliest', async (t) => {
+  const workspace = fresh(t)
+  seed(workspace, [
+    record({
+      trigger: {
+        kind: 'schedule',
+        time: { kind: 'at', times: ['07:00', '17:00'] },
+        days: { kind: 'every' },
+        tz: 'UTC',
+      },
+      createdAt: '2026-03-03T00:00:00.000Z',
+    }),
+  ])
+  const runner = fakeRunner()
+  await createScheduler({ runner, now: at('2026-03-04T18:00:00.000Z') }).tick()
+  assert.equal(runner.starts.length, 1)
+  const after = read(workspace)
+  assert.equal(after.lastFiring.occurrence, '2026-03-04T17:00:00.000Z')
+  assert.equal(after.lastRun.caughtUpFrom, '2026-03-04T17:00:00.000Z')
+  await createScheduler({ runner, now: at('2026-03-04T18:05:00.000Z') }).tick()
+  assert.equal(runner.starts.length, 1, 'the earlier 07:00 slot is never replayed')
+})

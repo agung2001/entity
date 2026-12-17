@@ -10,10 +10,10 @@
  * own input: a time and a set of days, plus the timezone's label. There is
  * nowhere in the dialog to type `*`, which is the point of the feature.
  *
- * `time.kind: 'every'` exists because the drawing's data carries an interval
- * (`Every 6 h · never ran`) and a trigger line is a record's fact, not a control.
- * The dialog's two dials only ever produce `{kind: 'at'}`, so an interval is
- * readable and not creatable — a ceiling, not a feature.
+ * The dialog writes every shape the model can express: one or more times of
+ * day on a daily/weekly schedule, a minute/hour interval (`time.kind: 'every'`),
+ * and a once-on-a-date day mode. Legacy single `time` and `hours` triggers are
+ * still accepted on read and normalise to `times` and `minutes`.
  */
 import {
   CATCH_UP_WINDOWS,
@@ -24,6 +24,9 @@ import {
   dayIn,
   isDate,
   isTime,
+  MAX_INTERVAL_MINUTES,
+  MAX_TIMES,
+  MIN_INTERVAL_MINUTES,
   nextRuns,
   normaliseDays,
   normaliseTrigger,
@@ -48,6 +51,9 @@ export {
   dayIn,
   isDate,
   isTime,
+  MAX_INTERVAL_MINUTES,
+  MAX_TIMES,
+  MIN_INTERVAL_MINUTES,
   nextRuns,
   normaliseDays,
   normaliseTrigger,
@@ -134,26 +140,97 @@ export const monthLabel = (year, monthIndex) =>
 /** `12 Mar`. */
 export const monthDayOf = (value) => MONTH_DAY.format(new Date(value))
 
+/** `a`, `a and b`, `a, b and c` — the sentence list shared by days and times. */
+const listWords = (items) => {
+  if (!items.length) return ''
+  if (items.length === 1) return items[0]
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
 /** The word for a set of weekdays, in the person's own sentence. */
 function dayWords(days) {
   if (!days || !days.length) return ''
   const long = WEEKDAYS.filter((day) => days.includes(day.n)).map((day) => day.long)
-  if (long.length === 1) return long[0]
-  return `${long.slice(0, -1).join(', ')} and ${long[long.length - 1]}`
+  return listWords(long)
+}
+
+const timeWords = (times) => listWords(times || [])
+
+/** `6 h` / `15 min` — an interval in the unit a person would say it in. */
+const intervalWords = (minutes) => {
+  const value = Number(minutes) || 0
+  return value % 60 === 0 ? `${value / 60} h` : `${value} min`
 }
 
 /**
- * The dials' own model — `{ time, days, once, date }` — as the trigger it saves.
- * One composition for the editor's preview and the dialog's write, so the
- * sentence under the dials is the record that gets written.
+ * The dials' own model — `{ repeat, times, days, date, every }` — as the trigger
+ * it saves. One composition for the editor's preview and the dialog's write, so
+ * the sentence under the dials is the record that gets written.
  */
 export function scheduleTrigger(dials, tz = timeZoneName()) {
-  const days = dials?.once
-    ? { kind: 'once', date: String(dials.date || '') }
-    : (dials?.days || []).length === 7
-      ? { kind: 'every' }
-      : { kind: 'weekly', daysOfWeek: [...(dials?.days || [])] }
-  return { kind: 'schedule', time: { kind: 'at', time: String(dials?.time || '') }, days, tz }
+  const repeat =
+    dials?.repeat === 'interval'
+      ? 'interval'
+      : dials?.repeat === 'once' || (!dials?.repeat && dials?.once)
+        ? 'once'
+        : 'week'
+  if (repeat === 'interval') {
+    const every = dials?.every || {}
+    const value = Number(every.value)
+    const minutes = every.unit === 'hours' ? Math.round(value * 60) : Math.round(value)
+    return { kind: 'schedule', time: { kind: 'every', minutes }, days: { kind: 'every' }, tz }
+  }
+  const times = Array.isArray(dials?.times) ? dials.times.map(String) : [DEFAULT_TIME]
+  if (repeat === 'once') {
+    return {
+      kind: 'schedule',
+      time: { kind: 'at', times: [times[0] || DEFAULT_TIME] },
+      days: { kind: 'once', date: String(dials?.date || '') },
+      tz,
+    }
+  }
+  const days = Array.isArray(dials?.days) ? dials.days : WEEKDAYS.map((day) => day.n)
+  const daysMode =
+    days.length === 7 ? { kind: 'every' } : { kind: 'weekly', daysOfWeek: [...days] }
+  return { kind: 'schedule', time: { kind: 'at', times: [...times] }, days: daysMode, tz }
+}
+
+/**
+ * The reverse of `scheduleTrigger`: a stored trigger (legacy or canonical) as the
+ * dials model. Used to seed an edit, so a hand-edited interval opens as an
+ * interval instead of silently turning into a daily 07:00 on the next save.
+ */
+export function dialsFromTrigger(trigger) {
+  const allDays = WEEKDAYS.map((day) => day.n)
+  const fallbackEvery = { value: 6, unit: 'hours' }
+  const model = normaliseTrigger(trigger)
+  if (!model || model.kind !== 'schedule') {
+    return { repeat: 'week', times: [DEFAULT_TIME], days: allDays, date: '', every: fallbackEvery }
+  }
+  if (model.time.kind === 'every') {
+    const minutes = model.time.minutes
+    const every =
+      minutes % 60 === 0
+        ? { value: minutes / 60, unit: 'hours' }
+        : { value: minutes, unit: 'minutes' }
+    return { repeat: 'interval', times: [DEFAULT_TIME], days: allDays, date: '', every }
+  }
+  if (model.days.kind === 'once') {
+    return {
+      repeat: 'once',
+      times: [...model.time.times],
+      days: allDays,
+      date: model.days.date,
+      every: fallbackEvery,
+    }
+  }
+  return {
+    repeat: 'week',
+    times: [...model.time.times],
+    days: model.days.kind === 'weekly' ? [...model.days.daysOfWeek] : allDays,
+    date: '',
+    every: fallbackEvery,
+  }
 }
 
 /** A once-trigger already behind `now` — the sentence `Save` refuses with. */
@@ -179,15 +256,16 @@ export function previewSentence(trigger) {
     if (!events.length) return 'No event is ticked, so nothing starts a run.'
     return `Runs when ${events.length === 1 ? 'this event arrives' : 'one of these events arrives'}: ${events.join(', ')}.`
   }
-  if (model.time.kind === 'every') return `Runs every ${model.time.hours} h.`
+  if (model.time.kind === 'every') return `Runs every ${intervalWords(model.time.minutes)}.`
   if (model.days.kind === 'once') {
-    return `Runs once, on ${zoned(model.tz).date.format(onceAt(model))} at ${model.time.time}.`
+    return `Runs once, on ${zoned(model.tz).date.format(onceAt(model))} at ${model.time.times[0]}.`
   }
-  if (model.days.kind === 'every') return `Runs every day at ${model.time.time}.`
+  const at = timeWords(model.time.times)
+  if (model.days.kind === 'every') return `Runs every day at ${at}.`
   const days = normaliseDays(model.days.daysOfWeek)
-  if (sameSet(days, WEEKDAYS_ONLY)) return `Runs every weekday at ${model.time.time}.`
-  if (sameSet(days, WEEKEND)) return `Runs every weekend at ${model.time.time}.`
-  return `Runs on ${dayWords(days)} at ${model.time.time}.`
+  if (sameSet(days, WEEKDAYS_ONLY)) return `Runs every weekday at ${at}.`
+  if (sameSet(days, WEEKEND)) return `Runs every weekend at ${at}.`
+  return `Runs on ${dayWords(days)} at ${at}.`
 }
 
 /** `Next two · Wed 12 Mar 07:00 · Thu 13 Mar 07:00`. */
@@ -203,18 +281,21 @@ export function whenText(trigger) {
   if (model.kind === 'webhook') {
     return { when: 'Webhook', time: model.events[0] || 'no event' }
   }
-  if (model.time.kind === 'every') return { when: `Every ${model.time.hours} h`, time: '' }
+  if (model.time.kind === 'every') {
+    return { when: `Every ${intervalWords(model.time.minutes)}`, time: '' }
+  }
   if (model.days.kind === 'once') return { when: 'Once', time: stampOf(onceAt(model), model.tz) }
-  if (model.days.kind === 'every') return { when: 'Daily', time: model.time.time }
+  const at = model.time.times.join(', ')
+  if (model.days.kind === 'every') return { when: 'Daily', time: at }
   const days = normaliseDays(model.days.daysOfWeek)
   if (days.length === 5 && WEEKDAYS_ONLY.every((n) => days.includes(n))) {
-    return { when: 'Weekdays', time: model.time.time }
+    return { when: 'Weekdays', time: at }
   }
   if (days.length === 1) {
     const day = WEEKDAYS.find((entry) => entry.n === days[0])
-    return { when: `${day.long}s`, time: model.time.time }
+    return { when: `${day.long}s`, time: at }
   }
-  return { when: dayWords(days), time: model.time.time }
+  return { when: dayWords(days), time: at }
 }
 
 /**

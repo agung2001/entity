@@ -79,7 +79,7 @@ test.describe('automations', () => {
       status: 'active',
       trigger: {
         kind: 'schedule',
-        time: { kind: 'at', time: '07:00' },
+        time: { kind: 'at', times: ['07:00'] },
         days: { kind: 'weekly', daysOfWeek: [1, 2, 3, 4, 5] },
       },
     })
@@ -191,5 +191,53 @@ test.describe('automations', () => {
     await expect(page.locator('.blank h3')).toHaveText(EMPTY, { timeout: 20_000 })
     expect((await callRpc(p, 'automations.read', { workspace: p.workspace })).automations).toHaveLength(0)
     expect(tokens()[id], 'the old URL has nothing to reach').toBeUndefined()
+  })
+})
+
+test('the dialog creates a multi-time schedule and an interval schedule', async ({ page }) => {
+  const p = readProfile()
+  await openList(page, p)
+
+  async function openSample(name) {
+    await page.getByRole('button', { name: /New automation/ }).first().click()
+    const dialog = page.locator('.automation-dialog')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Load from a sample' }).click()
+    await dialog.locator('.sample', { hasText: name }).click()
+    await dialog.locator('.field-select .pickbtn').click()
+    await page.locator('.pickmenu .pickopt', { hasText: 'chief-of-staff' }).click()
+    return dialog
+  }
+
+  /* Multiple times a day: add a second time to the sample's weekday schedule. */
+  let dialog = await openSample('Morning brief')
+  await dialog.locator('.sched .time-add').click()
+  const second = dialog.locator('.sched .time').nth(1)
+  await second.locator('input[aria-label="Hour"]').fill('17')
+  await second.locator('input[aria-label="Minute"]').fill('00')
+  await second.locator('input[aria-label="Minute"]').blur()
+  await expect(dialog.locator('.preview')).toContainText('Runs every weekday at 07:00 and 17:00.')
+  await dialog.getByRole('button', { name: /^Create/ }).click()
+  await expect(dialog).toBeHidden({ timeout: 20_000 })
+
+  /* An interval in minutes from the same dialog, created as a second record. */
+  dialog = await openSample('Stale entity sweep')
+  await dialog.locator('.sched .kind', { hasText: 'Interval' }).click()
+  await dialog.locator('.sched .every-unit').selectOption('minutes')
+  await dialog.locator('.sched .every-val').fill('15')
+  await dialog.locator('.sched .every-val').blur()
+  await expect(dialog.locator('.preview')).toContainText('Runs every 15 min.')
+  await dialog.getByRole('button', { name: /^Create/ }).click()
+  await expect(dialog).toBeHidden({ timeout: 20_000 })
+
+  const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
+  expect(automations).toHaveLength(2)
+  expect(automations.find((entry) => entry.name === 'Morning brief').trigger).toMatchObject({
+    time: { kind: 'at', times: ['07:00', '17:00'] },
+    days: { kind: 'weekly', daysOfWeek: [1, 2, 3, 4, 5] },
+  })
+  expect(automations.find((entry) => entry.name === 'Stale entity sweep').trigger).toMatchObject({
+    time: { kind: 'every', minutes: 15 },
+    days: { kind: 'every' },
   })
 })

@@ -52,8 +52,9 @@ visible before it exists.
 Three refusals are load-bearing, and each one says the second sentence a person needs:
 
 1. **No cron string.** `normaliseTrigger` answers `null` for a time it cannot read, a
-   weekly schedule with no day ticked, and an interval outside 1–24 h. `null` is a form
-   with a gap, not a record with a guess in it.
+   weekly schedule with no day ticked, more than 24 times a day, a `once` schedule with
+   more than one time, and an interval outside 15–1440 minutes. `null` is a form with a
+   gap, not a record with a guess in it.
 2. **A malformed file is a read error, never a crash** — and never an empty list.
    Answering `[]` would let the next `Create` replace every automation with the one just
    written, so the read names the file and the line `JSON.parse` stopped on. The same rule
@@ -115,15 +116,19 @@ the next read, so the row cannot disagree with the panel under it.
 
 | shape | written by | fires when |
 | --- | --- | --- |
-| `{ kind: 'schedule', time: { kind: 'at', time: 'HH:MM' }, days: { kind: 'every' } }` | the dialog | every day at that clock |
+| `{ kind: 'schedule', time: { kind: 'at', times: ['HH:MM', …] }, days: { kind: 'every' } }` | the dialog | every day at each time, sorted ascending, at most 24 a day |
 | `… days: { kind: 'weekly', daysOfWeek: [1…0] }` | the dialog | on those weekdays, Monday-first, Sunday is `0` |
-| `… days: { kind: 'once', date: 'YYYY-MM-DD' }` | the dialog (Repeat → *Once, on a date*) | once, on that date at that clock, in `tz` — then never again |
-| `{ kind: 'schedule', time: { kind: 'every', hours: 1…24 }, … }` | the file only | every N hours, anchored on the last run so pausing does not slide the cadence |
+| `… days: { kind: 'once', date: 'YYYY-MM-DD' }` | the dialog (Repeat → *Once, on a date*) | once, on that date at one clock time, in `tz` — then never again |
+| `{ kind: 'schedule', time: { kind: 'every', minutes: 15…1440 }, days: { kind: 'every' } }` | the dialog (Repeat → *Interval*) | every N minutes (15 min–24 h), anchored on the last run so pausing does not slide the cadence |
 | `{ kind: 'webhook', url, events: [...], tokenRef }` | the dialog | an event arrives: `pull_request.opened`, `pull_request.synchronize`, `pull_request.closed`, `issue.created`, `push` |
 
-An interval is **readable and not creatable**: the dialog's two dials only ever produce
-`{kind: 'at'}`. That is a ceiling, not a feature — the drawing's data carries an interval
-and a trigger line is a record's fact, not a control.
+The canonical shapes are `time.times` and `time.minutes`; the old single
+`time: { kind: 'at', time: 'HH:MM' }` and `time: { kind: 'every', hours: 1…24 }`
+are still accepted on read, normalise to the canonical shape, and upgrade on the
+next save. A `once` trigger takes exactly one time; an interval ignores weekdays
+and always runs every day. Multiple times a day are ordinary occurrences: the
+clock still runs at most one catch-up — the most recent missed one — and never
+replays every earlier slot.
 
 `nextRuns` and `runsBetween` derive the next firings (and the month grid) from one
 trigger on every read. Nothing about a *future* firing is stored: a saved next-run goes
@@ -146,8 +151,8 @@ imports and `src/lib/schedule.js` re-exports, so the page and the clock cannot d
 A one-off job — *post the launch thread on 15 Dec 09:00* — is a **day mode**, not a new
 trigger kind: `days: { kind: 'once', date }` beside `every` and `weekly`, on the same
 clock and the same `tz`. So `nextRuns`, the sentence, the month and the scheduler keep
-one code path. The dialog's schedule box gets a **Repeat** choice (*Every week* · *Once,
-on a date*); picking once swaps the weekday chips for a native date field (`min` is the
+one code path. The dialog's schedule box gets a **Repeat** choice (*Every week* · *Interval* ·
+*Once, on a date*); picking once swaps the weekday chips for a native date field (`min` is the
 zone's today, so past days are greyed out), and the sentence reads
 `Runs once, on Tue 15 Dec at 09:00.` with `Fires Tue 15 Dec 09:00, then it is done` under
 it.
