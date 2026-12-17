@@ -25,7 +25,7 @@
  * about what exists. Their addresses are the row menu and this head when the write
  * path behind them lands.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationDialog from '@/components/automation/AutomationDialog.vue'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
@@ -41,11 +41,12 @@ import AutomationKpis from '@/components/automation/AutomationKpis.vue'
 import AutomationKpiTargets from '@/components/automation/AutomationKpiTargets.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
 import ArtifactIcon from '@/components/ArtifactIcon.vue'
-import PromptEnhanceDialog from '@/components/PromptEnhanceDialog.vue'
+import AutomationAskRail from '@/components/automation/AutomationAskRail.vue'
+import AskButton from '@/connectors/ask/AskButton.vue'
+import { ask, openAsk } from '@/connectors/ask/useAsk'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
-import WebhookSection from '@/components/automation/WebhookSection.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import { artifactsInRun, noteFor, runsOfAutomation, shelfOf } from '@/lib/runlog'
+import { artifactsInRun, noteFor, runsOfAutomation } from '@/lib/runlog'
 import { dispatchGaps, executorWord, kindWord, pickWord, prStageWord, PRIORITY_WORDS, reviewRunCell, runCell, serverCell } from '@/lib/dispatch'
 import AutomationReviewLoop from '@/components/automation/AutomationReviewLoop.vue'
 import { AUTO_POST_CAP, postCell } from '@/lib/outbox'
@@ -76,13 +77,14 @@ import { colorById, markFor } from '@/composables/entityMark'
 import { loadFleet } from '@/stores/fleet'
 import { hub, openArtifactPreview, toast } from '@/stores/hub'
 import {
-  CATCH_UP_WINDOWS,
+  anchorOf,
   clockOf,
   duration,
   gap,
   monthDayOf,
   outputWord,
   onceState,
+  previousFiring,
   previewSentence,
   stampOf,
   STATUS_WORDS,
@@ -117,16 +119,15 @@ const readOnly = computed(() => record.value?.status === 'archived')
 const shared = computed(() => isShared(record.value))
 const can = computed(() => rightsOf(record.value))
 const locked = computed(() => readOnly.value || !can.value.edit)
-const scopeFact = computed(() =>
-  shared.value
-    ? `${firesOnWords(record.value)} · output on artifacts/${shelfOf(record.value)}/`
-    : 'fires on this machine · output on your own shelf',
-)
 const webhook = computed(() => record.value?.trigger?.kind === 'webhook')
 const firings = computed(() => (readOnly.value || record.value?.blocked ? [] : firingsOf(record.value, 3)))
 const prompt = computed(() => String(record.value?.prompt || ''))
 const chars = computed(() => new Intl.NumberFormat('en-GB').format(promptDraft.value.length))
-const promptDirty = computed(() => promptDraft.value !== prompt.value)
+/* The rich editor serialises a trailing blank line on its own; that is not a
+   person's edit, so compare the text the prompt actually carries. */
+const promptDirty = computed(() =>
+  promptDraft.value.replace(/\s+$/, '') !== prompt.value.replace(/\s+$/, ''),
+)
 const promptRows = computed(() => Math.min(24, Math.max(10, promptDraft.value.split('\n').length + 2)))
 
 watch(
@@ -152,16 +153,6 @@ async function savePrompt() {
 }
 
 const resetPrompt = () => (promptDraft.value = prompt.value)
-
-/* The enhance dialog rewrites this field and nothing else: it runs no turn and
-   writes no record until the prompt's own Save. */
-const enhancing = ref(false)
-
-function onEnhanced({ text }) {
-  promptDraft.value = String(text || '')
-  enhancing.value = false
-  toast('Prompt enhanced — Save to keep it')
-}
 
 /**
  * This automation's own turns: the runs that name it.
@@ -193,18 +184,85 @@ const allRuns = computed(() => {
     String(b.startedAt || '').localeCompare(String(a.startedAt || '')),
   )
 })
-const history = computed(() => allRuns.value.slice(0, 8))
-
-/* The hero's level, on the entity page's own arithmetic: there, a conversation is
-   a chapter worth 20 XP and a turn a line worth 10; here the chapter is a run of
-   this automation. Same badge, same track, same three facts — the page a row
-   opens reads like the page its entity opens. */
 const runCount = computed(() => allRuns.value.length)
-const stoppedRuns = computed(() => allRuns.value.filter((run) => run.status === 'canceled').length)
-const experience = computed(() => runCount.value * 20)
-const level = computed(() => Math.floor(experience.value / 100) + 1)
-const levelXp = computed(() => experience.value % 100)
-const levelLabel = computed(() => String(level.value).padStart(2, '0'))
+const failedRunCount = computed(() => allRuns.value.filter((run) => run.status === 'error').length)
+const runsOpen = ref(false)
+const history = computed(() => allRuns.value.slice(0, runsOpen.value ? allRuns.value.length : 8))
+const lastRunStamp = computed(() => (allRuns.value[0]?.startedAt ? stampOf(allRuns.value[0].startedAt) : ''))
+
+/* The hero's right block: the wait until the next firing, on the same geometry
+   the entity page's level block uses. The track is the elapsed fraction of the
+   interval between the previous and the next firing; the badge states how long
+   is left and the foot names the clock time and the one after it. */
+const nowTick = ref(new Date())
+let ticker = 0
+onMounted(() => {
+  ticker = window.setInterval(() => {
+    nowTick.value = new Date()
+  }, 30_000)
+})
+onBeforeUnmount(() => {
+  if (ticker) window.clearInterval(ticker)
+})
+
+const countdown = computed(() => {
+  const rec = record.value
+  const now = nowTick.value
+  const trigger = rec?.trigger
+  if (!rec || trigger?.kind === 'webhook') {
+    const events = trigger?.events || []
+    return {
+      badge: '—',
+      remaining: 'on a webhook',
+      foot: events.length ? events.join(' · ') : 'no event ticked',
+      pct: 0,
+      aria: 'Starts on a webhook, not on a clock.',
+    }
+  }
+  const nextList = firings.value.map((value) => new Date(value)).filter((date) => Number.isFinite(date.getTime()))
+  const next = nextList[0] || null
+  const then = nextList[1] || null
+  if (!next) {
+    const why = rec.blocked
+      ? 'waiting for a machine'
+      : readOnly.value
+        ? 'archived'
+        : rec.status === 'paused'
+          ? 'paused'
+          : once.value === 'done'
+            ? 'done'
+            : 'nothing scheduled'
+    return { badge: '—', remaining: why, foot: why, pct: 0, aria: `No next firing — ${why}.` }
+  }
+  const previous = previousFiring(trigger, { from: now, anchor: anchorOf(rec) })
+  const span = previous && next ? next.getTime() - previous.getTime() : 0
+  const elapsed = previous && span > 0 ? now.getTime() - previous.getTime() : 0
+  const pct = span > 0 ? Math.max(0, Math.min(100, Math.round((elapsed / span) * 100))) : 0
+  const ms = next.getTime() - now.getTime()
+  const hours = Math.floor(ms / 3_600_000)
+  const minutes = Math.floor(ms / 60_000)
+  const days = Math.floor(hours / 24)
+  const badge = days ? `${days}d` : hours ? `${hours}h` : `${Math.max(1, minutes)}m`
+  const zone = trigger.tz || undefined
+  const clockFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, ...(zone ? { timeZone: zone } : {}) })
+  const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'short', ...(zone ? { timeZone: zone } : {}) })
+  const stamp = `${dayFmt.format(next)} ${clockFmt.format(next)}`
+  const thenDay = then ? dayFmt.format(then) : ''
+  const remaining = gap(now, next).replace(/^in /, '')
+  return {
+    badge,
+    remaining,
+    foot: thenDay ? `${stamp} — then ${thenDay}` : `${stamp}`,
+    pct,
+    aria: `Next firing ${stamp}, in ${remaining}.`,
+  }
+})
+
+const askRail = ref(null)
+const focusAsk = () => {
+  if (ask.open) askRail.value?.focusAsk?.()
+  else openAsk()
+}
 
 /* The hero wears the hue of the entity it runs as — the same colour its voxel mark
    is, so the two faces on this page agree. */
@@ -215,66 +273,8 @@ const heroColor = computed(() => {
   return colorById(mark.color, mark.custom).hex
 })
 const scheduleSentence = computed(() => previewSentence(record.value?.trigger))
-/* The panel's Last run fact: the clock, then what the run's own exit said. A run
-   this app stopped says `stopped` and never `failed · exit 143` — the number is
-   the signal's, not the model's, and the run dialog names who stopped it. */
-const lastRunFact = computed(() => {
-  const last = record.value?.lastRun
-  if (!last?.at) return 'never ran'
-  const at = clockOf(last.at)
-  if (last.canceled === true) return `${at} · stopped`
-  if (last.ok === false) {
-    return `${at} · failed${Number.isFinite(last.exit) && last.exit !== 0 ? ` · exit ${last.exit}` : ''}`
-  }
-  return `${at} · ${duration(last.ms)}`
-})
-const scheduleNext = computed(() => firings.value[0] || '')
-const scheduleMeta = computed(() => {
-  if (record.value?.blocked) return `${record.value.machine || 'a machine'} is not answering`
-  /* printed in the record's own zone: the zone's name sits beside it */
-  if (scheduleNext.value) return `next ${stampOf(scheduleNext.value, record.value?.trigger?.tz)}`
-  if (once.value === 'done') return 'done — it ran once, nothing is scheduled again'
-  if (once.value === 'missed') return 'missed — edit the date to run it'
-  return readOnly.value ? 'archived' : record.value?.status === 'paused' ? 'paused — the time is kept' : 'nothing scheduled'
-})
-
-/* What the clock last did with this record — the one fact a person cannot see
-   in the run list when the answer was "not run": a skip or a refused start. */
-const lastFiringFact = computed(() => {
-  const firing = record.value?.lastFiring
-  if (!firing?.occurrence) return ''
-  const at = stampOf(firing.occurrence, record.value?.trigger?.tz)
-  if (firing.outcome === 'skipped') return `${at} · skipped — the previous run was still going`
-  if (firing.outcome === 'failed') return `${at} · did not start — ${firing.reason || 'the runner refused it'}`
-  return `${at} · started on the clock`
-})
-/* The Next-firings head says whether a clock is actually ticking in the process
-   this page talks to, and when it last looked — not a promise, a reading. */
-const clockFact = computed(() => {
-  /* a shared record's clock is the shared server's, not this process's */
-  if (shared.value && record.value?.firesOn !== 'here') return firesOnWords(record.value)
-  const scheduler = automations.scheduler
-  if (!scheduler) return 'computed'
-  if (!scheduler.running) return 'computed · no clock is running here'
-  return scheduler.lastTickAt ? `computed · clock checked ${clockOf(scheduler.lastTickAt)}` : 'computed · clock starting'
-})
-
-/* The catch-up row reads the record's two fields, in words; the dialog is where
-   they are set. */
-const catchUpOn = computed(() => record.value?.catchUp !== false)
-const catchUpWindow = computed(() => {
-  const hours = Number(record.value?.catchUpWindow)
-  return CATCH_UP_WINDOWS.includes(hours) ? hours : 24
-})
-const catchUpLine = computed(() => {
-  if (!catchUpOn.value) return 'a missed firing stays missed · the next one runs on the clock'
-  if (!catchUpWindow.value) return 'caught up once when the machine is free'
-  return `caught up once when the machine is free · only if under ${catchUpWindow.value} h old`
-})
-
-/* The Properties panel is the one editing surface: a fact opens the dialog the
-   list already opens, so an automation has one design whether it is being built,
-   edited or read. Nothing here is written field by field. */
+/* Editing the record's own fields stays in the one dialog the list opens; the
+   rail is for asking about this record and never replaces that write path. */
 const editing = ref(false)
 
 const openEdit = () => {
@@ -572,13 +572,8 @@ const outboxPanel = ref(null)
 const postCellOf = (run) => (postMode.value ? postCell(outboxRead.value.runs?.[run.id]) : { kind: '' })
 const postFact = computed(() => {
   const post = record.value?.post
-  if (!post) return 'no destination picked'
-  const connector = post.connector || 'threads'
-  if (connector === 'threads') {
-    if (!post.account) return 'no account picked'
-    return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
-  }
-  return `${connector === 'discord' ? 'Discord' : 'Telegram'} · ${post.destination} · ${post.mode === 'auto' ? 'sends automatically' : 'review first'}`
+  if (!post?.account) return 'no account picked'
+  return `@${post.account} · ${post.mode === 'auto' ? 'publishes automatically' : 'review first'}`
 })
 
 async function loadPosts() {
@@ -677,7 +672,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="view detail-view automations-stage automations-page automation-view">
+  <div
+    class="view detail-view automations-stage automations-page automation-view"
+    :data-ask="ask.open ? '1' : '0'"
+    :style="{ '--ask-w': `${ask.width}px` }"
+  >
     <div class="entp-bar">
       <button
         class="back"
@@ -689,9 +688,11 @@ onMounted(() => {
           <path d="M9.8 3.6L5.4 8l4.4 4.4" />
         </svg>
       </button>
-      <span class="ttl">{{ record?.name || 'Automation' }}</span>
+      <router-link class="crumb" :to="{ name: 'automations', params: { workspace } }">Automations</router-link>
       <span v-if="record" class="tag" :data-st="status">{{ statusWord }}</span>
       <div class="grow-r">
+        <button v-if="record && !locked" class="btn btn-sm" type="button" @click="openEdit">Edit</button>
+        <AskButton v-if="record" subject="this automation" />
         <button
           v-if="!record?.blocked && !readOnly && can.edit"
           class="btn btn-sm"
@@ -767,42 +768,40 @@ onMounted(() => {
                   <span class="entp-chip">{{ outputWord(record.output, record.post?.connector || 'threads') }}</span>
                   <span v-if="shared" class="entp-chip" :title="firesOnWords(record)">for the workspace</span>
                   <span class="entp-chip"><EntityMark mini :entity="record.entity" :workspace="workspace" />{{ record.entity }}</span>
-                  <span class="entp-chip">run by {{ record.createdBy || 'a member' }}</span>
-                  <span class="entp-chip">created {{ monthDayOf(record.createdAt) }}</span>
+                  <span class="entp-chip">{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
+                  <span v-if="failedRunCount" class="entp-chip">{{ failedRunCount }} failed</span>
                 </div>
               </div>
             </header>
 
-            <!-- The entity page's level block, in an automation's words: the badge,
-                 the track, and the two counts behind it. A run is this page's unit
-                 the way a conversation is the entity's. -->
+            <!-- The hero's right block: the countdown to the next firing on the
+                 entity page's level geometry. No level, no XP — this page's unit
+                 is a clock, and the badge states how long is left. -->
             <aside
-              class="entp-xp automation-xp"
-              title="Every run of this automation earns experience."
-              :aria-label="`Level ${level}, ${levelXp} of 100 experience. ${runCount} ${runCount === 1 ? 'run' : 'runs'}, ${stoppedRuns} stopped.`"
+              class="entp-xp automation-xp automation-countdown"
+              :aria-label="countdown.aria"
             >
               <div class="entp-lv">
-                <span>LV</span>
-                <b>{{ levelLabel }}</b>
+                <span>IN</span>
+                <b>{{ countdown.badge }}</b>
               </div>
               <div class="entp-xp-main">
                 <div class="entp-xp-head">
-                  <span>Experience</span>
-                  <b>{{ levelXp }} / 100 XP</b>
+                  <span>Until the next firing</span>
+                  <b>{{ countdown.remaining }}</b>
                 </div>
                 <div
                   class="entp-xp-track"
                   role="progressbar"
                   aria-valuemin="0"
                   aria-valuemax="100"
-                  :aria-valuenow="levelXp"
-                  :aria-valuetext="`${levelXp} of 100 XP to level ${level + 1}`"
+                  :aria-valuenow="countdown.pct"
+                  :aria-valuetext="`${countdown.pct}% of the interval elapsed`"
                 >
-                  <i :style="{ width: `${levelXp}%` }"></i>
+                  <i :style="{ width: `${countdown.pct}%` }"></i>
                 </div>
                 <div class="entp-xp-foot">
-                  <span>{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
-                  <span>{{ stoppedRuns }} stopped</span>
+                  <span>{{ countdown.foot }}</span>
                 </div>
               </div>
             </aside>
@@ -816,24 +815,10 @@ onMounted(() => {
                 <span class="t">Prompt</span>
                 <span class="pact">
                   <span class="sm">{{ chars }} chars · {{ readOnly ? 'archived' : locked ? 'read only' : 'sent verbatim' }}</span>
-                  <!-- The prompt is a field, so its Enhance sits on the field (see
-                       `docs/design/goals.md`: one dialog, and the composer's own copy
-                       stands down). This page has no composer, so it stands alone. -->
-                  <button
-                    v-if="!locked"
-                    class="btn btn-sm automation-enh"
-                    type="button"
-                    :disabled="savingPrompt"
-                    @click="enhancing = true"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                      <path d="M8 2.2l1.1 3.1 3.1 1.1-3.1 1.1L8 10.6 6.9 7.5 3.8 6.4l3.1-1.1L8 2.2zM12.4 10.2l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6z" />
-                    </svg>
-                    Enhance
-                  </button>
+                  <button class="btn btn-sm automation-ask" type="button" @click="focusAsk">Ask</button>
                 </span>
               </div>
-              <div class="panel-b prompt-b">
+              <div class="panel-b">
                 <MarkdownEditor
                   v-model="promptDraft"
                   :rows="promptRows"
@@ -874,19 +859,9 @@ onMounted(() => {
               <div class="panel-h">
                 <span class="t">Runs</span>
                 <span class="pact">
-                  <span class="sm">last {{ history.length }} · {{ shared ? 'run logs here, summaries from the team' : 'from the run log' }}</span>
-                  <!-- drawn only while there is something to clear: a header verb
-                       that does nothing is a header that lies -->
-                  <button
-                    v-if="failedRuns.length && can.edit"
-                    class="btn btn-sm"
-                    type="button"
-                    :disabled="clearing"
-                    :title="`Delete the ${failedRuns.length} failed or stopped ${failedRuns.length === 1 ? 'run' : 'runs'} of this automation — what they wrote stays`"
-                    @click="clearFailed"
-                  >
-                    {{ clearing ? 'Clearing…' : `Clear failed runs · ${failedRuns.length}` }}
-                  </button>
+                  <span class="sm">
+                    {{ history.length }} of {{ allRuns.length }}<template v-if="lastRunStamp"> · last {{ lastRunStamp }}</template><template v-if="failedRunCount"> · {{ failedRunCount }} failed</template>
+                  </span>
                 </span>
               </div>
               <div class="panel-b">
@@ -946,7 +921,7 @@ onMounted(() => {
                            row, above the stretched opener, and asks first. -->
                       <button
                         v-else-if="deletable(run)"
-                        class="btn btn-sm btn-ghost run-stop"
+                        class="btn btn-sm btn-ghost run-stop run-del"
                         type="button"
                         :title="`Delete the run started ${run.startedAt ? stampOf(run.startedAt) : ''}`"
                         @click.stop="deletingRun = run"
@@ -989,7 +964,7 @@ onMounted(() => {
                           v-if="postCellOf(run).retry"
                           class="run-art"
                           type="button"
-                          title="Retry sending — a part that already has an id is never sent twice"
+                          title="Retry the post — a container Threads already holds is published, never created twice"
                           @click.stop="retryPost(run)"
                         >
                           <span>Retry</span>
@@ -1020,6 +995,30 @@ onMounted(() => {
                     </span>
                     <span>{{ run.ms === null || run.ms === undefined ? '—' : duration(run.ms) }}</span>
                   </div>
+                </div>
+                <div class="runs-foot">
+                  <span class="sm">
+                    {{ runsOpen ? `Showing all ${allRuns.length}` : `Showing the last ${history.length} of ${allRuns.length}` }}
+                    <template v-if="shared"> · summaries from the team</template>
+                  </span>
+                  <button
+                    v-if="allRuns.length > 8"
+                    class="btn btn-sm btn-ghost"
+                    type="button"
+                    @click="runsOpen = !runsOpen"
+                  >
+                    {{ runsOpen ? 'Show the last 8' : 'Open the run log' }}
+                  </button>
+                  <button
+                    v-if="failedRuns.length && can.edit"
+                    class="btn btn-sm btn-ghost"
+                    type="button"
+                    :disabled="clearing"
+                    :title="`Delete the ${failedRuns.length} failed or stopped ${failedRuns.length === 1 ? 'run' : 'runs'} of this automation — what they write stays on the shelf`"
+                    @click="clearFailed"
+                  >
+                    {{ clearing ? 'Clearing…' : `Clear failed runs · ${failedRuns.length}` }}
+                  </button>
                 </div>
               </div>
             </section>
@@ -1172,124 +1171,6 @@ onMounted(() => {
               :editable="!locked"
             />
 
-            <section class="panel">
-              <div class="panel-h">
-                <span class="t">Properties</span>
-                <span v-if="readOnly" class="sm">archived</span>
-                <span v-else-if="locked" class="sm">read only</span>
-                <span v-else class="sm">click a fact to edit</span>
-              </div>
-              <div class="panel-b">
-                <dl class="props">
-                  <div class="prop"><dt>Status</dt><dd><span class="tag" :data-st="status">{{ statusWord }}</span></dd></div>
-                  <div class="prop">
-                    <dt>Who it is for</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        <span v-if="shared" class="tag" data-st="shared">Workspace</span>{{ shared ? 'The workspace' : 'Just me' }}
-                        <span class="prop-sub">{{ scopeFact }}</span>
-                      </button>
-                    </dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Entity</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        <span class="ent">
-                          <EntityMark animate :entity="record.entity" :workspace="workspace" />
-                          <span class="ent-nm">{{ record.entity }}</span>
-                        </span>
-                      </button>
-                    </dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Model</dt>
-                    <dd class="mono">
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ record.model || "the entity's own" }}
-                      </button>
-                    </dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Machine</dt>
-                    <dd class="mono">
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ record.machine || 'this machine' }}
-                      </button>
-                    </dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Output</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ outputWord(record.output, record.post?.connector || 'threads') }}
-                      </button>
-                    </dd>
-                  </div>
-                  <div v-if="postMode" class="prop">
-                    <dt>Send</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ postFact }}
-                        <span class="prop-sub">{{
-                          record.post?.mode === 'auto'
-                            ? `no review · never a repeat from 7 days · at most ${AUTO_POST_CAP} a day`
-                            : 'drafts wait in the Outbox · Publish is a button'
-                        }}</span>
-                      </button>
-                    </dd>
-                  </div>
-                  <!-- The trigger's two facts live here now: the clock row said them
-                       twice, and a second panel is a second thing to keep in step. -->
-                  <div class="prop">
-                    <dt>Trigger</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ webhook ? `Webhook · ${(record.trigger?.events || []).length} events` : scheduleSentence }}
-                        <span class="prop-sub">
-                          {{ webhook ? (record.trigger?.events || []).join(' · ') || 'no event ticked' : `${record.trigger?.tz || 'this machine'} · ${scheduleMeta}` }}
-                        </span>
-                      </button>
-                    </dd>
-                  </div>
-                  <div v-if="!webhook" class="prop">
-                    <dt>If missed</dt>
-                    <dd>
-                      <button class="prop-open" type="button" :disabled="locked" @click="openEdit">
-                        {{ catchUpLine }}
-                      </button>
-                    </dd>
-                  </div>
-                  <div v-if="!webhook && lastFiringFact" class="prop">
-                    <dt>Last firing</dt>
-                    <dd class="mono">{{ lastFiringFact }}</dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Last run</dt>
-                    <dd class="mono">
-                      {{ lastRunFact }}
-                    </dd>
-                  </div>
-                  <div class="prop">
-                    <dt>Created by</dt>
-                    <dd>{{ record.createdBy || 'a member' }} <span class="mono">{{ monthDayOf(record.createdAt) }}</span></dd>
-                  </div>
-                </dl>
-                <!-- The URL block is a fact of the trigger, not a panel of its own: it
-                     sits under the row that opens the same field. -->
-                <p v-if="webhook && !can.token" class="ctx-note">
-                  The webhook URL carries a token, and only {{ record.owner?.name || 'the person who made it' }} holds it.
-                </p>
-                <WebhookSection
-                  v-if="webhook && can.token"
-                  compact
-                  :automation="record"
-                  :events="record.trigger?.events || []"
-                  :workspace="workspace"
-                />
-              </div>
-            </section>
-
             <!-- Dispatch is its own panel, not four rows in Properties (ENTITY-105).
                  Nothing here is a fact about the turn: Output says a report carries
                  work items, and these four say where those items go afterwards.
@@ -1363,43 +1244,6 @@ onMounted(() => {
               </div>
             </section>
 
-            <section class="panel">
-              <div class="panel-h">
-                <span class="t">Next firings</span>
-                <span class="sm">{{ webhook ? 'on an event' : clockFact }}</span>
-              </div>
-              <div class="panel-b">
-                <div v-if="webhook" class="trgrow">
-                  <span class="b">
-                    <b>No clock</b>
-                    <span>a webhook starts it — {{ (record.trigger?.events || []).join(', ') || 'no event ticked' }}</span>
-                  </span>
-                </div>
-                <div v-else-if="!firings.length" class="trgrow">
-                  <span class="b">
-                    <b>—</b>
-                    <span>{{
-                      readOnly
-                        ? 'archived'
-                        : record.blocked
-                          ? 'needs a machine'
-                          : once === 'done'
-                            ? 'done — it ran once; Edit sets a new date'
-                            : once === 'missed' || once === 'due'
-                              ? 'its one date has passed'
-                              : 'paused'
-                    }}</span>
-                  </span>
-                </div>
-                <div v-for="when in firings" :key="when" class="trgrow">
-                  <span class="b">
-                    <b>{{ stampOf(when, record.trigger?.tz) }}</b>
-                    <span>{{ gap(new Date(), when) }}</span>
-                  </span>
-                </div>
-              </div>
-            </section>
-
             <section v-if="can.edit" class="panel">
               <div class="panel-h"><span class="t">Danger</span></div>
               <div class="panel-b">
@@ -1417,6 +1261,18 @@ onMounted(() => {
         </div>
       </template>
     </div>
+
+    <div id="ask-scrim" class="ask-scrim" aria-hidden="true"></div>
+
+    <AutomationAskRail
+      v-if="record"
+      ref="askRail"
+      :automation="record"
+      :workspace="workspace"
+      :locked="locked"
+      :prompt-draft="promptDraft"
+      @update:prompt-draft="promptDraft = $event"
+    />
 
     <AutomationDialog
       v-if="editing && record"
@@ -1473,19 +1329,6 @@ onMounted(() => {
       :workspace="workspace"
       @close="deleteOpen = false"
       @deleted="onDeleted"
-    />
-
-    <!-- The same dialog the composer and the task dialogs use, in its two-step
-         mode: say how the prompt should read, then confirm the difference site by
-         site. It writes this field only — a run is still started by Run now. -->
-    <PromptEnhanceDialog
-      :open="enhancing"
-      from="automation"
-      :seed="promptDraft"
-      :entity="record?.entity || ''"
-      :scope="record?.name || ''"
-      @apply="onEnhanced"
-      @close="enhancing = false"
     />
 
     <!-- The artifact page as a dialog over the run it was written by: a run's
