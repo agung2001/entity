@@ -1,7 +1,7 @@
 <script setup>
 /**
- * The emoji library, and nothing else: one search field, six groups, a grid that
- * the arrow keys walk.
+ * The emoji library, and nothing else: one search field, the standard Unicode
+ * groups, a grid that the arrow keys walk.
  *
  * It was `MarkPicker`'s drawer before it was its own component. It moved out when a
  * second surface wanted exactly this box — the automation's icon — because the
