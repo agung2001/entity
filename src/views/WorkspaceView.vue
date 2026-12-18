@@ -11,7 +11,7 @@ import NewsSettingsView from '@/views/NewsSettingsView.vue'
 import MachinesView from '@/views/MachinesView.vue'
 import WorkspaceTransferView from '@/views/WorkspaceTransferView.vue'
 import { hub, roleById, toast } from '@/stores/hub'
-import { activeWorkspace, updateWorkspace } from '@/stores/workspaces'
+import { activeWorkspace, setAutoPostCap, updateWorkspace } from '@/stores/workspaces'
 
 /**
  * Workspace settings are a page, not a modal. General and Members are separate
@@ -48,6 +48,10 @@ watch(
 const form = reactive({ label: '', id: '' })
 const error = ref('')
 const busy = ref('')
+/* The daily automatic-post cap (ENTITY-107) is workspace configuration, not a
+   per-automation field: one number applies to every account in this workspace. */
+const cap = ref('3')
+const capError = ref('')
 
 const owner = computed(() => roleById(hub.session?.role || 'owner'))
 
@@ -61,7 +65,9 @@ const createdLabel = computed(() =>
 function syncForm(record) {
   form.label = record?.label || ''
   form.id = record?.id || ''
+  cap.value = String(record?.autoPostCap ?? 3)
   error.value = ''
+  capError.value = ''
 }
 
 watch(current, syncForm, { immediate: true })
@@ -96,6 +102,26 @@ async function save(members) {
     busy.value = ''
   }
 }
+
+async function saveCap() {
+  if (busy.value) return
+  capError.value = ''
+  const value = Number(cap.value)
+  if (!Number.isInteger(value) || value < 1 || value > 1000) {
+    capError.value = 'The daily cap must be a whole number from 1 to 1000.'
+    return
+  }
+  busy.value = 'cap'
+  try {
+    const record = await setAutoPostCap(value)
+    cap.value = String(record.autoPostCap)
+    toast(`Daily automatic post cap set to ${record.autoPostCap}`)
+  } catch (problem) {
+    capError.value = problem?.message || 'The cap could not be saved.'
+  } finally {
+    busy.value = ''
+  }
+}
 </script>
 
 <template>
@@ -107,6 +133,7 @@ async function save(members) {
      `.view` measure. -->
   <div :class="tab === 'machines' || tab === 'connectors' || tab === 'news' ? 'view detail-view' : 'view'">
     <div v-if="tab === 'general'" class="acct-page ws-page">
+      <div class="ws-forms">
       <form class="acct-card" @submit.prevent="save()">
         <div class="acct-card-head">
           <h2>General</h2>
@@ -156,6 +183,38 @@ async function save(members) {
           </button>
         </div>
       </form>
+
+      <form class="acct-card" aria-labelledby="ws-automations-h" @submit.prevent="saveCap()">
+        <div class="acct-card-head">
+          <h2 id="ws-automations-h">Automations</h2>
+          <span class="role-badge">Post cap</span>
+        </div>
+        <div class="fld">
+          <label class="lbl" for="ws-post-cap">Automatic posts per destination per day</label>
+          <input
+            id="ws-post-cap"
+            v-model="cap"
+            class="acct-input"
+            type="number"
+            min="1"
+            max="1000"
+            step="1"
+            inputmode="numeric"
+            :disabled="busy === 'cap'"
+          />
+          <p class="mnote">
+            A *Publish automatically* post beyond this cap in 24 hours waits in the Outbox for review instead.
+            Default 3. One cap applies to each Threads account, Discord channel and Telegram chat in this workspace.
+          </p>
+        </div>
+        <p v-if="capError" class="acct-error" role="alert">{{ capError }}</p>
+        <div class="acct-actions">
+          <button class="btn btn-ink" type="submit" :disabled="Boolean(busy)">
+            {{ busy === 'cap' ? 'Saving…' : 'Save cap' }}
+          </button>
+        </div>
+      </form>
+      </div>
 
       <aside class="role-card">
         <h2>Workspace record</h2>

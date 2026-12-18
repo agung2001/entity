@@ -770,6 +770,11 @@
 .ws-page {
   max-width: 960px;
 }
+.ws-forms {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
 .ws-meta {
   margin: 14px 0 0;
   display: grid;

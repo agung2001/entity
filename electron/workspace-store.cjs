@@ -39,6 +39,16 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
    app can spawn, and adding a CLI is one edit rather than two. */
 const HARNESS_IDS = new Set(HARNESSES.map((h) => h.id))
 const MEMBER_ROLES = new Set(['owner', 'admin', 'member'])
+/* Automatic posts one Threads account may make in 24 h unless the workspace
+   says otherwise (ENTITY-107). A workspace setting, not a per-record one: the
+   cap is a property of the account's audience, shared by every automation. */
+const DEFAULT_AUTO_POST_CAP = 3
+function normaliseAutoPostCap(value, fallback = DEFAULT_AUTO_POST_CAP) {
+  if (value === null || value === undefined || value === '') return fallback
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 1000) return fallback
+  return n
+}
 
 function slugify(value) {
   return String(value || '')
@@ -228,6 +238,8 @@ function readRecord(id) {
       raw.artifactRetention && typeof raw.artifactRetention === 'object'
         ? raw.artifactRetention
         : null,
+    /* the daily automatic-post cap for this workspace (ENTITY-107); default 3 */
+    autoPostCap: normaliseAutoPostCap(raw.autoPostCap),
     owner: membersDoc.present ? membersDoc.owner : fallbackOwner,
     members: membersDoc.present ? membersDoc.members : fallbackMembers,
     membersUpdatedAt: membersDoc.present ? membersDoc.updatedAt : '',
@@ -404,6 +416,34 @@ function setContext({ id, context } = {}) {
     mcpStrict: record.mcpStrict !== false,
     members: record.members,
     context,
+  })
+  return withCounts(readRecord(record.id))
+}
+
+/**
+ * The workspace's daily cap on automatic posts per destination (ENTITY-107).
+ * Kept in `workspace.json` beside `context` and `artifactRetention`: it is scope
+ * configuration, shared by every Post to Threads automation in the workspace.
+ */
+function setAutoPostCap({ id, autoPostCap } = {}) {
+  const record = open(id)
+  const n = Number(autoPostCap)
+  if (!Number.isInteger(n) || n < 1 || n > 1000) {
+    throw new Error('The daily automatic-post cap must be a whole number from 1 to 1000.')
+  }
+  const file = path.join(record.path, 'workspace.json')
+  const raw = readJson(file, {}) || {}
+  writeJson(file, {
+    ...raw,
+    schema: 1,
+    id: record.id,
+    label: record.label,
+    kind: record.kind,
+    createdAt: record.createdAt,
+    mcpStrict: record.mcpStrict !== false,
+    members: record.members,
+    ...(typeof raw.context === 'string' ? { context: raw.context } : {}),
+    autoPostCap: n,
   })
   return withCounts(readRecord(record.id))
 }
@@ -1549,6 +1589,7 @@ module.exports = {
   create,
   update,
   setContext,
+  setAutoPostCap,
   setArtifactRetention,
   claimOwner,
   samples,
@@ -1579,4 +1620,6 @@ module.exports = {
   writeJson,
   workspaceDir,
   HARNESS_IDS,
+  DEFAULT_AUTO_POST_CAP,
+  normaliseAutoPostCap,
 }

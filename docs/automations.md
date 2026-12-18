@@ -741,7 +741,7 @@ reason instead of posting:
 | guard | rule |
 | --- | --- |
 | **duplicate** | a part whose text (case and spacing folded) matches a post this automation published in the last **7 days** → `refused · duplicate`. A person can still post it, after one ask |
-| **cap** | at most **3** automatic posts per account in 24 hours, in this workspace (`AUTO_POST_CAP`) → falls back to review |
+| **cap** | at most the workspace's **Automatic posts per destination per day** (default **3**, set in Workspace settings → General → Automations) per account in 24 hours → falls back to review |
 | **account** | the account cannot publish now (re-read at the moment of posting) |
 | **run** | the run did not finish ok |
 
@@ -1048,9 +1048,9 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | Entity's own review loop for the server's pull requests: claim, worktree, a reviewer run, the verdict and label by rule, round limit, re-queue on an untrusted round, the guard against a second loop | works — off until turned on per workspace |
 | placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |
 | Output *Post to Threads*: the post rule, the deterministic reader, the Outbox (Publish · Edit · Discard · Retry), run-row outcomes | works — every part checked by `publish.cjs`'s `check()`; a retry resumes a kept container |
-| publish automatically | works — opt-in per record, 7-day duplicate guard, 3 automatic posts per account in 24 h, fallback to the Outbox with the reason |
-| the month view showing what was posted or is waiting | not implemented — the month still shows firings only (ENTITY-107's content calendar) |
-| the daily cap as a workspace setting | not implemented — a constant (`AUTO_POST_CAP = 3`) |
+| publish automatically | works — opt-in per record, 7-day duplicate guard, the workspace's daily cap (default 3) per account, fallback to the Outbox with the reason |
+| the month view showing what was posted or is waiting | works — the day cell draws each post automation's posted/waiting/failed/discarded draft from the posting plan |
+| the daily cap as a workspace setting | works — Workspace settings → General → Automations, 1–1000 per destination per day (default 3) |
 | a retention rule (keep the last N runs) | not implemented — `automations.deleteRun` is its primitive (ENTITY-101 #17) |
 | webhook URL, `Copy`, `Rotate`, the token file at `0600` | works — the secret is never on a read |
 | a schedule firing on its own | works — the main-process scheduler ticks every 30 s, catches a missed firing up once inside its window, and never starts a second run of an automation still going |
@@ -1081,6 +1081,7 @@ one-click start**; a schedule fires on its own.
   run dialog lists — because the log records the process, not the files.
 - **A dispatch reads the report by the run's time window**, like `Wrote`: two reports written inside one run's window are read newest first, and the first with a block is the report. A run does not stamp the artifact it wrote yet.
 - **A post's day is 24 hours, not a calendar day**: the cap counts automatic posts whose first part went out in the last 24 hours.
+- **The month view is a posting plan**: every Post to Threads automation's day cell also shows each Outbox draft's outcome (`posted`, `waiting for review`, `refused · duplicate`, `failed`, `discarded`) on the day it went out or was run, derived from `automations.postingPlan` — a read that never publishes.
 - **A publish that dies between Meta's answer and the file write** can leave a container this app never recorded; Retry then creates a new one. The window is one request long.
 - **Resolved is what Refresh last read.** Auto dispatch's de-duplication treats an issue as unresolved until the panel's Refresh read it resolved.
 - **A shared summary arrives on the next sync**, not live: the server writes it at the run's exit, and a laptop pulls it on its next pass (a local edit, the six-hour poll, or *Sync now*).

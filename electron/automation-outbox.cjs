@@ -191,13 +191,23 @@ function createOutbox({
   emit = () => {},
   log = () => {},
   now = () => Date.now(),
-  cap = AUTO_POST_CAP,
+  /* an explicit cap (tests, callers); otherwise the workspace's own setting */
+  cap = null,
 } = {}) {
   /* entry id → the promise of the work in flight: one writer per draft */
   const locks = new Map()
   /* entries this process is publishing right now */
   const inFlight = new Set()
   const iso = () => new Date(now()).toISOString()
+  const capFor = (workspace) => {
+    if (cap !== null && cap !== undefined) return cap
+    try {
+      const record = workspaces.open(workspace)
+      return Number.isInteger(record.autoPostCap) && record.autoPostCap >= 1 ? record.autoPostCap : AUTO_POST_CAP
+    } catch {
+      return AUTO_POST_CAP
+    }
+  }
 
   const connectorOf = (record) => (record?.post?.connector === 'discord' || record?.post?.connector === 'telegram' ? record.post.connector : 'threads')
   const destinationOf = (record) => (connectorOf(record) === 'threads' ? record?.post?.account || '' : record?.post?.destination || '')
@@ -462,7 +472,7 @@ function createOutbox({
     const views = drafts.map((entry) => viewOf(entry, newest))
     const byId = new Map(views.map((entry) => [entry.id, entry]))
     for (const read of Object.values(runs)) read.draft = read.draft ? byId.get(read.draft) || null : null
-    return { drafts: views, runs, cap }
+    return { drafts: views, runs, cap: capFor(workspace) }
   }
 
   /** The waiting (or failed) entry a person acts on, refused when it cannot be. */
@@ -596,8 +606,9 @@ function createOutbox({
       if (duplicate) {
         return refuse('duplicate', `part ${duplicate.part} repeats a post this automation published ${String(duplicate.at).slice(0, 10)}`)
       }
-      if (autoPostsToday(workspace, draft) >= cap) {
-        return refuse('cap', `this destination already made ${cap} automatic posts in 24 hours`)
+      const limit = capFor(workspace)
+      if (autoPostsToday(workspace, draft) >= limit) {
+        return refuse('cap', `this destination already made ${limit} automatic posts in 24 hours`)
       }
       draft.auto = { at: iso(), state: 'publishing', reason: '', why: '' }
       saveEntry(workspace, draft)
@@ -608,6 +619,38 @@ function createOutbox({
     changed(workspace, { id: record.id, runId: run.runId })
     log(`automation ${workspace}/${record.id}: post ${entry.auto?.state || entry.state}${entry.refused ? ` · ${entry.refused.reason}` : ''}`)
     return entry
+  }
+
+  /**
+   * `automations.postingPlan { workspace }` → `{ drafts }`: what every post
+   * automation posted or is waiting to post, for the month view (ENTITY-107).
+   * Reads only: a valid run's draft is written to the Outbox if its exit was
+   * missed, but nothing here publishes.
+   */
+  async function postingPlan({ workspace } = {}) {
+    const rows = automations.read({ workspace }).automations.filter((row) => row.output === 'post' && row.post)
+    const posting = new Set(rows.map((row) => row.id))
+    if (!posting.size) return { drafts: [] }
+    let runs = []
+    try {
+      runs = runner.list({ workspace }).filter((run) => posting.has(run.automation) && run.status !== 'running').slice(0, 200)
+    } catch {
+      runs = []
+    }
+    const shelf = artifactsStore.list({ workspace }).items
+    for (const run of runs) {
+      const record = rows.find((row) => row.id === run.automation)
+      const found = await postOfRun({ workspace, run, shelf, connector: connectorOf(record) })
+      if (found.state !== 'draft') continue
+      const key = `${record.id}:${run.runId}`
+      if (entryOf(workspace, key)) continue
+      await withLock(key, async () => ensureDraft(workspace, record, run, found))
+    }
+    const drafts = readFile(workspace).drafts.filter((row) => posting.has(row.automation))
+    for (const entry of drafts) settleInterrupted(workspace, entry)
+    const newest = new Map(rows.map((row) => [row.id, newestStart(workspace, row.id)]))
+    drafts.sort((a, b) => String(b.runStartedAt || b.createdAt).localeCompare(String(a.runStartedAt || a.createdAt)))
+    return { drafts: drafts.map((entry) => viewOf(entry, newest.get(entry.automation) || '')) }
   }
 
   /**
@@ -629,6 +672,7 @@ function createOutbox({
     editDraft,
     publishDraft,
     discardDraft,
+    postingPlan,
     autoPublish,
     onRunEvent,
     accounts: (args = {}) => ({ accounts: accounts(args.workspace) }),
