@@ -92,6 +92,14 @@
   /* The "found" word. Raw `--ok` is 3.78:1 on a daylight surface and fails as
      small text; this is the same green darkened to 5.32:1. */
   --ok-ink: #277544;
+  /* The calendar's six data hues (ENTITY-119). Six is the whole set: a firing
+     card picks one from its record's id, so the hue is identity and never state. */
+  --hue-1: #c2553f;
+  --hue-2: #a76a1c;
+  --hue-3: #7f7418;
+  --hue-4: #2f855a;
+  --hue-5: #2b7b9e;
+  --hue-6: #7258ad;
 
   color-scheme: light;
 }
@@ -123,6 +131,12 @@
   --skel: color-mix(in oklab, var(--muted) 30%, var(--surface));
   /* at night `--ok` is already 6.78:1 on the surface */
   --ok-ink: #58b575;
+  --hue-1: #e6806b;
+  --hue-2: #dda24a;
+  --hue-3: #c7b65a;
+  --hue-4: #63b98b;
+  --hue-5: #61a9c9;
+  --hue-6: #a48be0;
   color-scheme: dark;
 }
 

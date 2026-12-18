@@ -48,7 +48,9 @@ function openDesktopApp() {
 const isChat = computed(() => route.name === 'chat' || route.name === 'project-thread')
 /* The artifact detail page owns its own scroll: its glass bar floats over the
    file the same way the chat header floats over the thread. */
-const isFlush = computed(() => isChat.value || route.name === 'artifact')
+/* The calendar is a fitted box too (ENTITY-119): its flush view owns the whole
+   content area under the tab bar and never scrolls at desktop size. */
+const isFlush = computed(() => isChat.value || route.name === 'artifact' || route.name === 'automations-calendar')
 const isSkill = computed(() => route.name === 'skill')
 const isEntity = computed(() => route.name === 'entity')
 const isMachine = computed(() => route.name === 'machine')

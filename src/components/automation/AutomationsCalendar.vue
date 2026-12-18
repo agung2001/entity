@@ -1,141 +1,365 @@
 <script setup>
 /**
- * The month (§2.13) — the list, transposed.
+ * The automations calendar (ENTITY-119) — one box, two ranges, one rail.
  *
- * Every `.cev` is an `<a>` to the same `#/automations/:id` the row links to, so a
- * chip and its row cannot disagree. There is no second store and no second
- * projection: the firings are `runsBetween(trigger, …)` over the same one trigger
- * object the row, the dialog and the page read.
+ * The week is a time grid: 06:00–20:00 at 46 px an hour, with the night before
+ * and after collapsed to one 24 px line each so no empty hour sits inside the
+ * box. A firing is a 42 px card at its clock time, wearing its automation's hue
+ * and the state as a word. Month is the same records on a seven-column grid with
+ * five firings a day and the day's total on its number row.
  *
- * What the grid shows that the table hides: a weekday brief fires five times a
- * fortnight, and the two webhook deliveries sit on the day they arrived, because a
- * delivery has a date and a row does not.
- *
- * Paused and archived automations do not appear at all — a month of a thing that
- * will not fire is a month of nothing. A blocked one does, in red text: it is
- * scheduled and it will not run, which is exactly the thing to see coming.
- *
- * State is weight and lightness first, colour second: an upcoming name is `--ink`,
- * a fired one `--muted`, and blocked — the single place colour carries meaning — is
- * red text, not a dot, so it survives a monochrome print and a protanope.
+ * Paused and archived automations stay in the rail and off the grid: a month (or
+ * week) of a thing that will not fire is a period of nothing.
  */
 import { computed } from 'vue'
-import AutomationIcon from '@/components/automation/AutomationIcon.vue'
-import { clockOf, monthLabel, runsBetween } from '@/lib/schedule'
+import { clockOf, whenText } from '@/lib/schedule'
+import { hueStyle } from '@/lib/automationHue'
 
 const props = defineProps({
   automations: { type: Array, default: () => [] },
+  view: { type: String, default: 'week' },
+  week: { type: String, required: true },
   month: { type: String, required: true },
+  entries: { type: Array, default: () => [] },
   workspace: { type: String, default: '' },
   now: { type: Date, default: () => new Date() },
 })
+defineEmits(['step', 'view'])
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const MONTHS_LONG = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
 const pad = (value) => String(value).padStart(2, '0')
 const keyOf = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+const parseDay = (value) => {
+  const [y, m, d] = String(value).split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+const dayAdd = (date, n) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + n)
 
+/* ── the range being drawn ─────────────────────────────────────────── */
 const year = computed(() => Number(props.month.slice(0, 4)))
 const monthIndex = computed(() => Number(props.month.slice(5, 7)) - 1)
-const title = computed(() => monthLabel(year.value, monthIndex.value))
 
-/** Monday-first, six rows of seven, including the days either side. */
+const weekStart = computed(() => {
+  const anchor = parseDay(props.week)
+  return dayAdd(anchor, -((anchor.getDay() + 6) % 7))
+})
+
+const weekDays = computed(() =>
+  Array.from({ length: 7 }, (_, index) => {
+    const date = dayAdd(weekStart.value, index)
+    return { date, key: keyOf(date), day: date.getDate(), dow: WEEK[index], today: keyOf(date) === keyOf(props.now) }
+  }),
+)
+
+const title = computed(() => {
+  if (props.view === 'month') return `${MONTHS_LONG[monthIndex.value]} ${year.value}`
+  const a = weekDays.value[0].date
+  const b = weekDays.value[6].date
+  if (a.getMonth() === b.getMonth()) {
+    return `${a.getDate()} – ${b.getDate()} ${MONTHS_LONG[a.getMonth()]} ${a.getFullYear()}`
+  }
+  return `${a.getDate()} ${MONTHS_LONG[a.getMonth()]} – ${b.getDate()} ${MONTHS_LONG[b.getMonth()]} ${b.getFullYear()}`
+})
+
+const stepLabel = computed(() => (props.view === 'month' ? 'month' : 'week'))
+
+/* ── the mini-month: the anchor month, always ──────────────────────── */
+const mini = computed(() => {
+  const first = new Date(year.value, monthIndex.value, 1)
+  const lead = (first.getDay() + 6) % 7
+  const start = new Date(year.value, monthIndex.value, 1 - lead)
+  const weekKeys = new Set(weekDays.value.map((day) => day.key))
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+    const key = keyOf(date)
+    return {
+      key,
+      day: date.getDate(),
+      outside: date.getMonth() !== monthIndex.value,
+      today: key === keyOf(props.now),
+      inWeek: props.view === 'week' && weekKeys.has(key),
+    }
+  })
+})
+
+/* ── month cells ───────────────────────────────────────────────────── */
 const cells = computed(() => {
   const first = new Date(year.value, monthIndex.value, 1)
   const lead = (first.getDay() + 6) % 7
   const start = new Date(year.value, monthIndex.value, 1 - lead)
   return Array.from({ length: 42 }, (_, index) => {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+    const key = keyOf(date)
     return {
+      key,
       date,
-      key: keyOf(date),
       day: date.getDate(),
       outside: date.getMonth() !== monthIndex.value,
-      today: keyOf(date) === keyOf(props.now),
-      first: index === 0,
+      today: key === keyOf(props.now),
     }
   })
 })
 
-/** One entry per firing: the same automation appears twice on a day it fires twice. */
+/* ── entries on the grid ───────────────────────────────────────────── */
 const byDay = computed(() => {
-  const from = new Date(year.value, monthIndex.value, 1)
-  const to = new Date(year.value, monthIndex.value + 1, 1)
   const map = new Map()
-  for (const record of props.automations) {
-    /* paused and archived are in the list, not the month */
-    if (record.status !== 'active' && !record.blocked) continue
-    if (record.trigger?.kind === 'webhook') {
-      /* a delivery has a date; the row does not */
-      for (const delivery of record.deliveries || []) {
-        const when = new Date(delivery.at)
-        if (!(when >= from && when < to)) continue
-        push(map, keyOf(when), { record, when })
-      }
-      continue
-    }
-    for (const when of runsBetween(record.trigger, from, to)) push(map, keyOf(when), { record, when })
+  for (const entry of props.entries) {
+    const key = keyOf(new Date(entry.when))
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(entry)
   }
-  for (const list of map.values()) list.sort((a, b) => a.when - b.when)
+  for (const list of map.values()) list.sort((a, b) => new Date(a.when) - new Date(b.when))
   return map
 })
 
-function push(map, key, entry) {
-  if (!map.has(key)) map.set(key, [])
-  map.get(key).push(entry)
-}
-
-const eventsOf = (cell) => byDay.value.get(cell.key) || []
+const entriesOf = (day) => byDay.value.get(day.key) || []
 
 const linkTo = (record) => ({ name: 'automation', params: { workspace: props.workspace, id: record.id } })
-const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= props.now ? 'is-up' : '')
+
+/** The state as a word, plus the visual key the card wears. */
+function stateOf(entry) {
+  const record = entry.record
+  const clock = clockOf(entry.when)
+  if (record.blocked) return { key: 'blocked', word: `Blocked · ${clock}` }
+  if (entry.kind === 'delivery') {
+    const code = Number(entry.status)
+    if (!Number.isFinite(code) || code <= 0 || code >= 400) {
+      return { key: 'failed', word: `${code > 0 ? code : 'Error'} · ${clock}` }
+    }
+    return { key: 'fired', word: `${code} · ${clock}` }
+  }
+  if (new Date(entry.when).getTime() < new Date(props.now).getTime()) {
+    const last = record.lastRun
+    if (last?.at && last.ok === false) {
+      const diff = new Date(last.at).getTime() - new Date(entry.when).getTime()
+      if (diff >= -60_000 && diff < 6 * 3_600_000) return { key: 'failed', word: `Failed · ${clock}` }
+    }
+    return { key: 'fired', word: `Fired · ${clock}` }
+  }
+  return { key: 'upcoming', word: `Upcoming · ${clock}` }
+}
+
+const minutesOf = (entry) => {
+  const at = new Date(entry.when)
+  return at.getHours() * 60 + at.getMinutes()
+}
+const isNight = (entry) => minutesOf(entry) < 360 || minutesOf(entry) >= 1200
+const cardStyle = (entry) => ({
+  ...hueStyle(entry.record),
+  top: `${(((minutesOf(entry) - 360) / 60) * 46).toFixed(2)}px`,
+})
+const entryKey = (entry) => `${entry.record.id}-${new Date(entry.when).toISOString()}-${entry.kind || 'run'}`
+
+/* ── the rail: one row per automation, hue + cadence + state ───────── */
+const railRows = computed(() =>
+  props.automations.map((record) => {
+    const cadence = whenText(record.trigger)
+    const words = [cadence.when, cadence.time].filter(Boolean).join(' ')
+    let state = ''
+    if (record.blocked) state = '· blocked'
+    else if (record.status === 'paused') state = '· paused'
+    else if (record.status === 'archived') state = '· archived'
+    return { record, cadence: words, state, style: hueStyle(record) }
+  }),
+)
+
+const hourLabels = Array.from({ length: 14 }, (_, index) => {
+  const hour = index + 6
+  return { hour, label: `${pad(hour)}:00`, top: `${index * 46}px` }
+})
 </script>
 
 <template>
-  <div class="cal-wrap">
-    <div class="cal" role="table" :aria-label="`${title} — scheduled runs`">
-      <div class="cal-h" role="row">
-        <span v-for="day in WEEK" :key="day" role="columnheader">{{ day }}</span>
+  <div class="calbox">
+    <div class="calbar2">
+      <div class="calnav2">
+        <button type="button" :aria-label="`Previous ${stepLabel}`" @click="$emit('step', -1)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M10 3.4L5.4 8l4.6 4.6" />
+          </svg>
+        </button>
+        <button type="button" :aria-label="`Next ${stepLabel}`" @click="$emit('step', 1)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M6 3.4L10.6 8 6 12.6" />
+          </svg>
+        </button>
       </div>
-      <div class="cal-g" role="rowgroup">
-        <div
-          v-for="cell in cells"
-          :key="cell.key"
-          class="cday"
-          role="cell"
-          :class="{ 'is-out': cell.outside, 'is-today': cell.today }"
-        >
-          <span class="dnum">
-            <b v-if="cell.today">{{ cell.day }}</b>
-            <template v-else>{{ cell.day }}</template>
-            <span v-if="cell.first" class="wk">Mon</span>
-          </span>
-          <router-link
-            v-for="entry in eventsOf(cell).slice(0, 3)"
-            :key="`${entry.record.id}-${entry.when.toISOString()}`"
-            class="cev"
-            :class="tone(entry)"
-            :to="linkTo(entry.record)"
-            :title="`${clockOf(entry.when)} — ${entry.record.name}`"
-          >
-            <AutomationIcon :icon="entry.record.icon" xs />
-            <span class="cn">{{ entry.record.name }}</span>
-          </router-link>
-          <span
-            v-if="eventsOf(cell).length > 3"
-            class="cmore"
-            :title="eventsOf(cell).slice(3).map((entry) => entry.record.name).join(', ')"
-          >
-            +{{ eventsOf(cell).length - 3 }} more
-          </span>
-        </div>
+      <span class="cal-title">{{ title }}</span>
+      <div class="calrange" role="group" aria-label="Calendar range">
+        <button type="button" :aria-pressed="view === 'week' ? 'true' : 'false'" @click="$emit('view', 'week')">Week</button>
+        <button type="button" :aria-pressed="view === 'month' ? 'true' : 'false'" @click="$emit('view', 'month')">Month</button>
       </div>
     </div>
 
-    <div class="clegend">
-      <span><i style="background: var(--accent)"></i>Today</span>
-      <span><i style="background: var(--border-strong)"></i>Outside {{ title.split(' ')[0] }}</span>
-      <span><i style="background: var(--danger)"></i>Blocked</span>
-      <span>Fired entries recede to muted; a blocked one says so in words, not only in red.</span>
+    <div class="calbody">
+      <aside class="calrail" aria-label="Calendar key">
+        <div class="minimonth" aria-hidden="true">
+          <div class="mini-h">{{ MONTHS_LONG[monthIndex] }} {{ year }}</div>
+          <div class="mini-grid">
+            <span v-for="day in ['M', 'T', 'W', 'T', 'F', 'S', 'S']" :key="day" class="mini-dow">{{ day }}</span>
+            <span
+              v-for="cell in mini"
+              :key="cell.key"
+              class="mini-day"
+              :class="{ 'is-out': cell.outside, 'is-today': cell.today, 'is-week': cell.inWeek }"
+            >{{ cell.day }}</span>
+          </div>
+        </div>
+
+        <div class="calrail-rows">
+          <router-link
+            v-for="row in railRows"
+            :key="row.record.id"
+            class="calrow"
+            :class="{ 'is-off': row.record.status !== 'active' && !row.record.blocked }"
+            :style="row.style"
+            :to="linkTo(row.record)"
+            :title="row.record.name"
+          >
+            <span class="calrow-n">{{ row.record.name }}</span>
+            <span class="calrow-c">{{ row.cadence }}</span>
+            <span v-if="row.state" class="calrow-s">{{ row.state }}</span>
+          </router-link>
+          <p v-if="!railRows.length" class="calrail-empty">No automations yet.</p>
+        </div>
+      </aside>
+
+      <div class="calmain">
+        <div v-if="!automations.length" class="cal-empty">
+          <p class="cal-empty-b">No automations yet.</p>
+          <p class="cal-empty-p">Create one in the Automations list and its firings appear on this calendar.</p>
+          <router-link class="btn btn-sm" :to="{ name: 'automations', params: { workspace } }">Go to Automations</router-link>
+        </div>
+
+        <template v-else-if="view === 'week'">
+          <div class="wgrid" role="table" :aria-label="`${title} — scheduled runs`">
+            <div class="wcorner" role="columnheader"></div>
+            <div
+              v-for="day in weekDays"
+              :key="day.key"
+              class="wheadcell"
+              :class="{ 'is-today': day.today }"
+              role="columnheader"
+            >
+              <span class="wdow">{{ day.dow }}</span>
+              <b class="wnum">{{ day.day }}</b>
+            </div>
+
+            <div class="wtime-night" aria-hidden="true">00–06</div>
+            <div v-for="day in weekDays" :key="`${day.key}-nt`" class="wnight-cell" :class="{ 'is-today': day.today }">
+              <router-link
+                v-for="entry in entriesOf(day).filter((e) => isNight(e) && minutesOf(e) < 360)"
+                :key="entryKey(entry)"
+                class="wcard is-night"
+                :class="`is-${stateOf(entry).key}`"
+                :style="hueStyle(entry.record)"
+                :to="linkTo(entry.record)"
+                :title="`${stateOf(entry).word} — ${entry.record.name}`"
+              >
+                <span class="wc-n">{{ entry.record.name }}</span>
+                <span class="wc-s">{{ stateOf(entry).word }}</span>
+              </router-link>
+              <span
+                v-if="entriesOf(day).filter((e) => isNight(e) && minutesOf(e) < 360).length > 1"
+                class="wnight-more"
+              >+{{ entriesOf(day).filter((e) => isNight(e) && minutesOf(e) < 360).length - 1 }}</span>
+            </div>
+
+            <div class="wtime-hours" aria-hidden="true">
+              <span v-for="h in hourLabels" :key="h.hour" class="wtime-label" :style="{ top: h.top }">{{ h.label }}</span>
+            </div>
+            <div
+              v-for="day in weekDays"
+              :key="`${day.key}-hrs`"
+              class="wcol"
+              :class="{ 'is-today': day.today }"
+              role="cell"
+            >
+              <div v-for="n in 14" :key="n" class="whour-line"></div>
+              <router-link
+                v-for="entry in entriesOf(day).filter((e) => !isNight(e))"
+                :key="entryKey(entry)"
+                class="wcard"
+                :class="`is-${stateOf(entry).key}`"
+                :style="cardStyle(entry)"
+                :to="linkTo(entry.record)"
+                :title="`${stateOf(entry).word} — ${entry.record.name}`"
+              >
+                <span class="wc-n">{{ entry.record.name }}</span>
+                <span class="wc-s">{{ stateOf(entry).word }}</span>
+              </router-link>
+              <p v-if="day.key === weekDays[0].key && entries.length === 0" class="whours-empty">
+                Nothing fires this week.
+              </p>
+            </div>
+
+            <div class="wtime-night" aria-hidden="true">20–24</div>
+            <div v-for="day in weekDays" :key="`${day.key}-nb`" class="wnight-cell" :class="{ 'is-today': day.today }">
+              <router-link
+                v-for="entry in entriesOf(day).filter((e) => isNight(e) && minutesOf(e) >= 1200)"
+                :key="entryKey(entry)"
+                class="wcard is-night"
+                :class="`is-${stateOf(entry).key}`"
+                :style="hueStyle(entry.record)"
+                :to="linkTo(entry.record)"
+                :title="`${stateOf(entry).word} — ${entry.record.name}`"
+              >
+                <span class="wc-n">{{ entry.record.name }}</span>
+                <span class="wc-s">{{ stateOf(entry).word }}</span>
+              </router-link>
+              <span
+                v-if="entriesOf(day).filter((e) => isNight(e) && minutesOf(e) >= 1200).length > 1"
+                class="wnight-more"
+              >+{{ entriesOf(day).filter((e) => isNight(e) && minutesOf(e) >= 1200).length - 1 }}</span>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="mgrid" role="table" :aria-label="`${title} — scheduled runs`">
+            <div class="mhead" role="row">
+              <span v-for="day in WEEK" :key="day" role="columnheader">{{ day }}</span>
+            </div>
+            <div class="mbody" role="rowgroup">
+              <div
+                v-for="cell in cells"
+                :key="cell.key"
+                class="mday"
+                :class="{ 'is-out': cell.outside, 'is-today': cell.today }"
+                role="cell"
+              >
+                <div class="mnum">
+                  <b>{{ cell.day }}</b>
+                  <span v-if="entriesOf(cell).length" class="mtotal">{{ entriesOf(cell).length }}</span>
+                </div>
+                <router-link
+                  v-for="entry in entriesOf(cell).slice(0, 5)"
+                  :key="entryKey(entry)"
+                  class="mfire"
+                  :class="`is-${stateOf(entry).key}`"
+                  :style="hueStyle(entry.record)"
+                  :to="linkTo(entry.record)"
+                  :title="`${stateOf(entry).word} — ${entry.record.name}`"
+                >
+                  <span class="mf-n">{{ ['blocked', 'failed'].includes(stateOf(entry).key) ? stateOf(entry).word : `${clockOf(entry.when)} ${entry.record.name}` }}</span>
+                </router-link>
+                <span
+                  v-if="entriesOf(cell).length > 5"
+                  class="mmore"
+                  :title="entriesOf(cell).slice(5).map((entry) => entry.record.name).join(', ')"
+                >+{{ entriesOf(cell).length - 5 }}</span>
+              </div>
+            </div>
+          </div>
+          <p v-if="entries.length === 0" class="month-empty">
+            Nothing fires in {{ title }}. A paused automation keeps its trigger and reappears here the moment it is resumed.
+          </p>
+        </template>
+      </div>
     </div>
   </div>
 </template>
