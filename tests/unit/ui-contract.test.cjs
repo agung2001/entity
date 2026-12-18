@@ -1749,33 +1749,58 @@ test('a page\u2019s main verb in the top bar is the primary button', () => {
   assert.match(bar, /\.tasks-band \.ent-tool/, 'the band keeps the toolbar grammar')
 })
 
-test('the automations pages wear the goals roster band', () => {
+test('the automations pages: calendar box and rail-led index (ENTITY-119/120)', () => {
   const list = fs.readFileSync(path.join(SRC, 'views', 'AutomationsView.vue'), 'utf8')
-  const month = fs.readFileSync(path.join(SRC, 'views', 'AutomationsCalendarView.vue'), 'utf8')
+  const calendar = fs.readFileSync(path.join(SRC, 'views', 'AutomationsCalendarView.vue'), 'utf8')
+  const grid = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationsCalendar.vue'), 'utf8')
+  const row = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationRow.vue'), 'utf8')
   const subnav = fs.readFileSync(
     path.join(SRC, 'components', 'automation', 'AutomationsSubnav.vue'),
     'utf8',
   )
-  const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations.css'), 'utf8')
+  const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations-views.css'), 'utf8')
 
-  /* The list and the month are the roster band with no scene behind them; the
-     record page keeps its own bar and panels, because a record is a detail page. */
-  for (const [name, source] of [['list', list], ['month', month]]) {
-    assert.match(source, /class="ent-band automations-page automations-band/, `${name} is on the roster band`)
-    assert.doesNotMatch(source, /<GoalBackdrop/, `${name} draws no backdrop`)
-    assert.match(source, /class="ent-hero"/, `${name} has the cabinet`)
-    assert.match(source, /class="ent-strip"/, `${name} states its facts as keys`)
-    assert.match(source, /<AutomationsSubnav>/, `${name} keeps the second tier`)
-  }
-  assert.match(list, /id="inventory-search"/, 'the list carries its one filter')
-  assert.match(list, /class="ent-seg"/, 'with the status segments')
-  assert.match(list, /class="alist"/, 'and the table')
-  assert.match(styles, /\.automations-band \.alist \{[\s\S]{0,120}border-radius/, 'the list is one box')
-  assert.match(styles, /\.automations-band \.arows \{[\s\S]{0,160}max-height:/, 'bounded by the band')
-  assert.match(subnav, /link\('automations-calendar'\)/, 'the month is a tab, not a second nav in the head')
-  assert.match(subnav, /\$slots\.actions/, 'the bar offers the page actions')
-  assert.match(month, /@click="go\(stamp\(now\)\)"[\s\S]{0,30}Today/, 'Today sits in the bar')
-  assert.match(month, /<AutomationsCalendar/, 'the month page mounts the shared calendar')
+  /* The tab is Calendar on both pages; the old Month page name is gone. */
+  assert.match(subnav, /link\('automations-calendar'\)/, 'the calendar is a tab')
+  assert.match(subnav, />\s*Calendar\s*<\/router-link>/, 'the tab reads Calendar')
+  assert.doesNotMatch(subnav, />\s*Month\s*<\/router-link>/, 'the tab no longer reads Month')
+  assert.doesNotMatch(calendar, /The month/, 'the calendar page has no old h1')
+  assert.doesNotMatch(calendar, /class="ent-hero"/, 'the calendar has no hero band')
+  assert.doesNotMatch(calendar, /class="ent-strip"/, 'the calendar has no facts strip')
+  assert.match(calendar, /@click="go\(monthKey\(now\)\)"[\s\S]{0,30}Today/, 'Today sits in the bar')
+  assert.match(calendar, /<AutomationsCalendar/, 'the calendar page mounts the shared grid')
+  assert.match(calendar, /class="agenda"/, 'the phone keeps the agenda')
+
+  /* The calendar box: toolbar, 236 rail, week | month, fitted 06–20 grid. */
+  assert.match(grid, /class="calbar2"/, 'one toolbar')
+  assert.match(grid, /class="calrange"/, 'the range switch')
+  assert.match(grid, />Week<\/button>[\s\S]{0,160}>Month<\/button>/, 'Week | Month')
+  assert.match(grid, /class="calrail"/, 'the 236px key rail')
+  assert.match(grid, /class="calrow"/, 'one row per automation in the rail')
+  assert.match(grid, /class="wcard"/, 'a firing is a card')
+  assert.match(grid, /class="wgrid"/, 'week time grid')
+  assert.match(grid, /06:00|hourLabels|46/, 'the fitted hour scale')
+  assert.match(grid, /class="mgrid"/, 'Month survives in the same box')
+  assert.match(styles, /grid-template-columns:\s*236px minmax\(0, 1fr\)/, 'the rail is 236px')
+  assert.match(styles, /grid-template-rows:\s*44px 24px 644px 24px/, '06–20 at 46px/h with collapsed night')
+
+  /* The index: left rail, full-width two-component list, no status tag column. */
+  assert.match(list, /class="arail"/, 'filters are a left rail')
+  assert.match(list, /class="amain"/, 'the full-width list column')
+  const main = list.slice(list.indexOf('<div class="amain">'), list.indexOf('<AutomationDialog'))
+  assert.match(main, /class="afilter"/, 'component 1 is the search filter bar')
+  assert.match(main, /class="alist"/, 'component 2 is the table')
+  assert.match(list, /type="checkbox"/, 'facets are multi-select checkboxes')
+  assert.match(list, /class="achip"/, 'applied filters are removable chips')
+  assert.match(list, /class="agroup-h"/, 'rows are grouped by when they next fire')
+  assert.match(list, /class="ent-search afilter-search"/, 'search lives in the filter bar')
+  assert.doesNotMatch(list, /class="ent-hero"/, 'the index has no hero band')
+  assert.doesNotMatch(list, /class="ent-seg"/, 'the old status segments are gone')
+  assert.doesNotMatch(row, /class="c-st"/, 'no status tag column in a row')
+  assert.doesNotMatch(row, /run by/, 'the creator moved to the record')
+  assert.match(row, /class="c-next"/, 'Next cell carries blocked/paused facts')
+  assert.match(styles, /--at:\s*22px minmax\(0, 1fr\) 168px 176px 148px 24px/, 'the six tracks')
+  assert.match(styles, /width:\s*min\(100% - \(2 \* var\(--view-pad\)\), 1440px\)/, 'the wide band')
 })
 
 test("an automation's page: countdown hero and a toggled Ask rail", () => {

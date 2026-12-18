@@ -40,9 +40,9 @@ test.describe('automations', () => {
     const p = readProfile()
     await openList(page, p)
 
-    /* Use case 01 — the empty state is the first lesson, and it offers all six. */
+    /* Use case 01 — the empty state is the first lesson, and it offers every sample. */
     await expect(page.locator('.blank h3')).toHaveText(EMPTY)
-    await expect(page.locator('.cxns .cxn')).toHaveCount(6)
+    await expect(page.locator('.cxns .cxn')).toHaveCount(10)
 
     await page.locator('.cxn', { hasText: 'Morning brief' }).click()
 
@@ -63,11 +63,13 @@ test.describe('automations', () => {
     await expect(dialog).toBeHidden({ timeout: 20_000 })
     await expect(page.locator('.arow')).toHaveCount(1)
 
-    /* The row's four facts, in the row's own words. */
+    /* The row's facts, in the row's own words: rule · output on the second line,
+       the next firing in its own cell, and no status tag column. */
     await expect(row(page, 'Morning brief').locator('.c-agent')).toContainText('chief-of-staff')
-    await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('Weekdays')
-    await expect(row(page, 'Morning brief').locator('.c-trg')).toContainText('07:00')
-    await expect(row(page, 'Morning brief').locator('.c-st')).toContainText('Active')
+    await expect(row(page, 'Morning brief').locator('.nm > span')).toContainText('Weekdays 07:00')
+    await expect(row(page, 'Morning brief').locator('.nm > span')).toContainText('writes an artifact')
+    await expect(row(page, 'Morning brief').locator('.c-next')).toContainText('07:00')
+    await expect(row(page, 'Morning brief').locator('.c-st')).toHaveCount(0)
 
     /* And the record on disk is the one the screen drew — not a second idea of it. */
     const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
@@ -84,13 +86,13 @@ test.describe('automations', () => {
       },
     })
 
-    /* Use case 03's shape — the month is the list transposed, not a second store. */
-    await page.getByRole('link', { name: 'Month' }).click()
-    /* At 1440 the month is the grid (`.cev`); `.aev` is the agenda it collapses
-       into below 720, which is not on this screen. */
-    const chip = page.locator('.cev', { hasText: 'Morning brief' }).first()
+    /* Use case 03's shape — the calendar is the list transposed, not a second store. */
+    await page.getByRole('link', { name: 'Calendar' }).click()
+    /* At 1440 the week is the time grid (`.wcard`); `.aev` is the agenda it
+       collapses into below 720, which is not on this screen. */
+    const chip = page.locator('.wcard', { hasText: 'Morning brief' }).first()
     await expect(chip).toBeVisible({ timeout: 20_000 })
-    await expect(chip).toHaveAttribute('title', /^07:00/)
+    await expect(chip).toContainText('07:00')
   })
 
   test('the record page derives the next firings, and Run now starts a real turn', async ({ page }) => {
@@ -162,22 +164,22 @@ test.describe('automations', () => {
     const tokens = () => JSON.parse(fs.readFileSync(tokenFile, 'utf8')).tokens
 
     await openList(page, p)
-    await expect(row(page, 'Pull request triage').locator('.c-trg')).toContainText('Webhook')
-    await expect(row(page, 'Pull request triage').locator('.c-trg')).toContainText('pull_request.opened')
+    await expect(row(page, 'Pull request triage').locator('.nm > span')).toContainText('Webhook')
+    await expect(row(page, 'Pull request triage').locator('.nm > span')).toContainText('pull_request.opened')
     expect(tokens()[id], 'a webhook is saved with its token').toMatch(/^whk_/)
 
     /* Pause is one word on the record; the reason to run is untouched. */
     const menu = (name) => page.getByRole('button', { name: `Actions for ${name}` })
     await menu('Pull request triage').click()
     await page.getByRole('menuitem', { name: 'Pause' }).click()
-    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Paused')
+    await expect(row(page, 'Pull request triage').locator('.c-next')).toContainText('paused')
     const paused = (await callRpc(p, 'automations.read', { workspace: p.workspace })).automations[0]
     expect(paused.trigger.kind).toBe('webhook')
     expect(paused.trigger.events).toEqual(['pull_request.opened'])
 
     await menu('Pull request triage').click()
     await page.getByRole('menuitem', { name: 'Resume' }).click()
-    await expect(row(page, 'Pull request triage').locator('.c-st')).toContainText('Active')
+    await expect(row(page, 'Pull request triage').locator('.c-next')).toContainText('On an event')
 
     /* Delete asks on the record's own words, then removes the record and the token
        a sender still holds. */

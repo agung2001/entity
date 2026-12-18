@@ -1,23 +1,27 @@
 <script setup>
 /**
- * One automation, as a row you scan (§2.2).
+ * One automation, as a row you scan (ENTITY-120).
  *
- * The row is an `<a>` and **not** a `<button>`: a row that contains a `.tmenu`
- * button cannot be a button itself — nested buttons are invalid HTML, and Chrome
- * hoists the inner one out of the row, which silently shrinks the row's own click
- * target and leaves the menu as the row's sibling. A link may contain a button.
- *
- * Everything the row says is derived from the one record: the trigger line, the
- * last-run line, the status word. `blocked` is passed in, never stored — it is the
- * fleet's answer (`src/stores/automations.js`), and a stored one would go stale
- * the moment a machine came back.
+ * The row states its status once, as a fact in the Next or Last cell — never
+ * as a tag column. Its second line is `<rule> · <output>`; the creator belongs
+ * to the record. Everything is derived from the one record: the trigger line,
+ * the next firing, the last run.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
-import { lastRunText, monthDayOf, owedFiring, outputWord, STATUS_WORDS, statusOf, triggerLine } from '@/lib/schedule'
-import { firesOnWords, isShared, rightsOf } from '@/stores/automations'
+import {
+  anchorOf,
+  clockOf,
+  gap,
+  lastRunText,
+  nextRuns,
+  outputWord,
+  statusOf,
+  triggerLine,
+} from '@/lib/schedule'
+import { isShared, rightsOf } from '@/stores/automations'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -31,47 +35,80 @@ const open = ref(false)
 const menu = ref(null)
 const button = ref(null)
 const style = ref({})
+const now = new Date()
 
-/* `Missed` is derived, never stored, and only ever shown for the three ways the
-   promise breaks. `Blocked` still wins the chip: a firing nobody could run says
-   why it could not run, not that it was skipped. A once-trigger that ran is
-   `Done` — finished, not paused and not a fault (ENTITY-106). */
-const owed = computed(() => owedFiring(props.automation))
-const status = computed(() => statusOf(props.automation))
-/* the late edge and the second line: a missed firing, or a once-trigger missed */
-const cause = computed(() => owed.value?.cause || (status.value === 'missed' ? 'missed' : ''))
-const statusWord = computed(() => STATUS_WORDS[status.value])
-const line = computed(() => triggerLine(props.automation))
-const last = computed(() => lastRunText(props.automation))
+const DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
+const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+
+const status = computed(() => statusOf(props.automation, now))
 const archived = computed(() => props.automation.status === 'archived')
-/* who it is for (ENTITY-108): a shared row wears the Workspace mark, and a laptop
-   says where — or whether — it fires */
 const shared = computed(() => isShared(props.automation))
 const can = computed(() => rightsOf(props.automation))
 
-/** `writes an artifact · run by Avery` — and the pause note when there is one. */
+/** `<rule> · <output>` — the second line that differs row to row. */
 const subtitle = computed(() => {
+  const line = triggerLine(props.automation, now)
+  const rule = [line.when, line.time].filter(Boolean).join(' ')
   const output = outputWord(props.automation.output, props.automation.post?.connector || 'threads')
-  const who = props.automation.createdBy
-  if (archived.value) return `archived ${monthDayOf(props.automation.statusAt || props.automation.createdAt)} · ${output}`
-  if (props.automation.status === 'paused') {
-    const when = props.automation.statusAt ? ` · ${monthDayOf(props.automation.statusAt)}` : ''
-    return `${output} · paused${who ? ` by ${who}` : ''}${when}`
+  return `${rule} · ${output}`
+})
+
+/** The Next cell: due date, or the reason it cannot be due. */
+const next = computed(() => {
+  const row = props.automation
+  if (row.blocked) return { text: 'needs a machine', sub: '', late: true }
+  if (row.status === 'paused') return { text: 'paused', sub: '', late: true }
+  if (row.status === 'archived') return { text: 'archived', sub: '', late: true }
+  if (status.value === 'done') return { text: 'done', sub: 'ran once', late: false }
+  if (row.trigger?.kind === 'webhook') {
+    const events = row.trigger.events || []
+    return { text: 'On an event', sub: events[0] || 'webhook', late: false }
   }
-  const base = who ? `${output} · run by ${who}` : output
-  return shared.value ? `${base} · ${firesOnWords(props.automation)}` : base
+  const runs = nextRuns(row.trigger, { from: now, anchor: anchorOf(row) })
+  if (!runs.length) {
+    return { text: status.value === 'missed' ? 'missed' : 'no next firing', sub: '', late: status.value === 'missed' }
+  }
+  const when = new Date(runs[0])
+  return { text: DAY.format(when), sub: `${clockOf(when)} · ${gap(now, when)}`, late: false }
+})
+
+/** The Last cell: the result, or the missed promise in `--late`. */
+const last = computed(() => {
+  const row = props.automation
+  const base = lastRunText(row, now)
+  if (row.blocked) {
+    const run = row.lastRun
+    if (!run?.at) return { when: '—', detail: 'never ran', late: false, caught: false }
+    const at = new Date(run.at)
+    const days = Math.round(
+      (new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000,
+    )
+    const when =
+      days <= 0
+        ? `Today ${clockOf(at)}`
+        : days <= 6
+          ? `${WEEKDAY.format(at)} ${clockOf(at)}`
+          : `${DAY_MONTH.format(at)} ${clockOf(at)}`
+    return {
+      when,
+      detail: run.ok === false ? 'failed' : `ok · ${Math.round((Number(run.ms) || 0) / 1000)} s`,
+      late: run.ok === false,
+      caught: false,
+    }
+  }
+  if (status.value === 'missed' && !row.lastRun) {
+    return { when: '—', detail: 'missed · never ran', late: true, caught: false }
+  }
+  return base
 })
 
 const rowLabel = computed(
   () =>
-    `${props.automation.name}, ${statusWord.value}, ${line.value.when} ${line.value.time}`.trim() +
-    (line.value.detail ? `, ${line.value.detail}` : '') +
-    `, ${last.value.when === '—' ? last.value.detail : `${last.value.when} ${last.value.detail}`}`,
+    `${props.automation.name}, ${subtitle.value}, next ${next.value.text}${next.value.sub ? ` ${next.value.sub}` : ''}, last ${last.value.when === '—' ? last.value.detail : `${last.value.when} ${last.value.detail}`}`,
 )
 
 const actions = computed(() => {
-  /* a member who may not edit a shared record keeps the one verb every member
-     has: the main process would refuse the rest, so the menu does not offer it */
   if (!can.value.edit) {
     return [{ id: 'run', label: 'Run now', disabled: archived.value || props.automation.blocked }]
   }
@@ -136,7 +173,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 <template>
   <router-link
     class="arow"
-    :class="{ 'is-new': fresh, 'is-late': Boolean(cause) }"
+    :class="{ 'is-new': fresh, 'is-late': Boolean(last.late && status === 'missed') }"
     :to="{ name: 'automation', params: { workspace, id: automation.id } }"
     :aria-label="rowLabel"
     :aria-disabled="archived ? 'true' : undefined"
@@ -144,7 +181,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     <AutomationIcon :icon="automation.icon" />
     <span class="nm">
       <b :title="automation.name">{{ automation.name }}</b>
-      <span><span v-if="shared" class="tag" data-st="shared" title="A workspace automation — the whole team sees it">Workspace</span> {{ subtitle }}</span>
+      <span>
+        <span v-if="shared" class="nm-shared" title="A workspace automation — the whole team sees it">Workspace</span>
+        {{ subtitle }}
+      </span>
     </span>
     <span class="c-agent">
       <span class="ent">
@@ -152,25 +192,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         <span class="ent-nm" :title="automation.entity">{{ automation.entity }}</span>
       </span>
     </span>
-    <span class="c-trg">
-      <span class="trg">
-        <svg v-if="automation.trigger?.kind === 'webhook'" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <path d="M6.2 4.4L3 7.6l3.2 3.2M9.8 4.4L13 7.6l-3.2 3.2" />
-        </svg>
-        <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-          <circle cx="8" cy="8" r="5.6" />
-          <path d="M8 4.9V8l2.2 1.6" />
-        </svg>
-        <span class="t">
-          <b>{{ line.when }}</b> {{ line.time }}<em v-if="line.detail"> · {{ line.detail }}</em>
-        </span>
-      </span>
-      <!-- Under 820 px the last-run column is gone, and it is the column that says
-           why. Same words, one line lower. -->
-      <span v-if="cause" class="trg-late">{{ last.detail }}</span>
+    <span class="c-next" :class="{ 'is-late': next.late }">
+      <b class="nx">{{ next.text }}</b>
+      <em v-if="next.sub" :title="next.sub">{{ next.sub }}</em>
     </span>
-    <span class="c-st"><span class="tag" :data-st="status">{{ statusWord }}</span></span>
-    <span class="c-last">
+    <span class="c-last" :class="{ 'is-late': last.late }">
       <span class="when">{{ last.when }}<em :class="{ 'is-late': last.late, 'is-caught': last.caught }">{{ last.detail }}</em></span>
     </span>
     <button
