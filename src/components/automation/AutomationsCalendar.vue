@@ -119,9 +119,7 @@ const postText = (entry) => {
   const many = entry.parts?.length > 1 ? ` +${entry.parts.length - 1}` : ''
   return `${first}${many}`
 }
-const postTitle = (entry) => `${draftWord(entry)} — ${entry.parts?.map((part) => part.text).join('
-
-') || ''}`
+const postTitle = (entry) => `${draftWord(entry)} — ${entry.parts?.map((part) => part.text).join('\n\n') || ''}`
 
 const linkTo = (record) => ({ name: 'automation', params: { workspace: props.workspace, id: record.id } })
 const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= props.now ? 'is-up' : '')
