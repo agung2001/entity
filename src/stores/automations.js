@@ -349,6 +349,10 @@ export const publishDraft = (id, runId, { confirm = false } = {}, workspace = hu
 export const discardDraft = (id, runId, workspace = hub.workspace) =>
   call('automations.discardDraft', { workspace, automation: id, runId })
 
+/** What every post automation posted or is waiting to post, for the month view. A read. */
+export const loadPostingPlan = (workspace = hub.workspace) =>
+  call('automations.postingPlan', { workspace })
+
 /* ── shared automations (ENTITY-108) ────────────────────────────────── */
 
 /** Who it is for, read off the record: a row written before the field is personal. */

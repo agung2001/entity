@@ -438,6 +438,7 @@ function createRpc({
     'workspace.setMcpEnabled': (args) => workspaces.setMcpEnabled(args),
     'workspace.context': ({ id }) => workspaces.open(id).context || '',
     'workspace.setContext': (args) => workspaces.setContext(args),
+    'workspace.setAutoPostCap': (args) => workspaces.setAutoPostCap(args),
     'workspace.claimOwner': (args) => {
       const user = currentUser()
       const owner = user
@@ -791,6 +792,7 @@ function createRpc({
     }),
     'automations.postDestinations': (args) => outbox.destinations(args),
     'automations.outbox': (args) => outbox.outbox(args),
+    'automations.postingPlan': (args) => outbox.postingPlan(args),
     'automations.editDraft': automationCall('automations.editDraft', (args) => outbox.editDraft(args)),
     'automations.publishDraft': automationCall('automations.publishDraft', (args) => outbox.publishDraft(args)),
     'automations.discardDraft': automationCall('automations.discardDraft', (args) => outbox.discardDraft(args)),

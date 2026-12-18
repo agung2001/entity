@@ -42,6 +42,7 @@ import {
 } from '@/lib/schedule'
 import { automations, entityChoices, loadPostAccounts } from '@/stores/automations'
 import { autoSentence } from '@/lib/outbox'
+import { activeWorkspace } from '@/stores/workspaces'
 import { loadFleet, machineChoices } from '@/stores/fleet'
 import { loadModels, harnesses } from '@/stores/harnesses'
 import { hub } from '@/stores/hub'
@@ -191,6 +192,7 @@ const trigger = computed(() =>
 /* The rooms a message can go to, read when the Output first becomes a post: one
    list across Threads accounts, Discord channels and Telegram chats. A destination
    that cannot receive is drawn with its reason and cannot be picked. */
+const postCap = computed(() => activeWorkspace.value?.autoPostCap || undefined)
 const postChoices = ref(null)
 const postChoicesError = ref('')
 const postProblem = computed(() => {
@@ -1004,7 +1006,7 @@ onMounted(() =>
               <path d="M8 2.2l5.6 10H2.4z" />
               <path d="M8 6.6v2.6M8 10.9v.1" />
             </svg>
-            <p><b>No review.</b> {{ autoSentence(form.post.connector === 'threads' ? form.post.account : form.post.destination, undefined, form.post.connector) }}</p>
+            <p><b>No review.</b> {{ autoSentence(form.post.connector === 'threads' ? form.post.account : form.post.destination, postCap, form.post.connector) }}</p>
           </div>
         </div>
 

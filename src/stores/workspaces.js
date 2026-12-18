@@ -124,6 +124,13 @@ export async function updateWorkspace({ label, id, members }) {
   return record
 }
 
+/** The workspace's daily cap on automatic posts (ENTITY-107). */
+export async function setAutoPostCap(autoPostCap, id = workspaces.active) {
+  const record = await call('workspace.setAutoPostCap', { id, autoPostCap })
+  workspaces.items = workspaces.items.map((item) => (item.id === record.id ? record : item))
+  return record
+}
+
 /** A portable JSON snapshot: entities, chats, copied skills and the MCP pool. */
 export async function exportWorkspace(id = workspaces.active) {
   return call('workspace.export', { id })

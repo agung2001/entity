@@ -22,12 +22,16 @@
 import { computed } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import { clockOf, monthLabel, runsBetween } from '@/lib/schedule'
+import { draftWord } from '@/lib/outbox'
 
 const props = defineProps({
   automations: { type: Array, default: () => [] },
   month: { type: String, required: true },
   workspace: { type: String, default: '' },
   now: { type: Date, default: () => new Date() },
+  /* What every Post to Threads automation posted or is waiting to post
+     (ENTITY-107): the month reads as a posting plan, not only a firing list. */
+  posts: { type: Array, default: () => [] },
 })
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -86,6 +90,39 @@ function push(map, key, entry) {
 
 const eventsOf = (cell) => byDay.value.get(cell.key) || []
 
+/** One posting-plan entry per Outbox draft, on the day it went out or was run. */
+const postsByDay = computed(() => {
+  const map = new Map()
+  for (const entry of props.posts) {
+    const stamp =
+      entry.state === 'published'
+        ? entry.parts?.find((part) => part.postedAt)?.postedAt || entry.publishedAt
+        : ''
+    const when = new Date(stamp || entry.runStartedAt || entry.createdAt)
+    if (!Number.isFinite(when.getTime())) continue
+    const key = keyOf(when)
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(entry)
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) =>
+      String(a.parts?.[0]?.postedAt || a.runStartedAt || a.createdAt).localeCompare(
+        String(b.parts?.[0]?.postedAt || b.runStartedAt || b.createdAt),
+      ),
+    )
+  }
+  return map
+})
+const postsOf = (cell) => postsByDay.value.get(cell.key) || []
+const postText = (entry) => {
+  const first = entry.parts?.[0]?.text || ''
+  const many = entry.parts?.length > 1 ? ` +${entry.parts.length - 1}` : ''
+  return `${first}${many}`
+}
+const postTitle = (entry) => `${draftWord(entry)} — ${entry.parts?.map((part) => part.text).join('
+
+') || ''}`
+
 const linkTo = (record) => ({ name: 'automation', params: { workspace: props.workspace, id: record.id } })
 const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= props.now ? 'is-up' : '')
 </script>
@@ -127,6 +164,24 @@ const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= pro
           >
             +{{ eventsOf(cell).length - 3 }} more
           </span>
+          <router-link
+            v-for="entry in postsOf(cell).slice(0, 3)"
+            :key="entry.id"
+            class="cpost"
+            :class="`is-${entry.state}`"
+            :to="{ name: 'automation', params: { workspace: props.workspace, id: entry.automation } }"
+            :title="postTitle(entry)"
+          >
+            <span class="cpw">{{ draftWord(entry) }}</span>
+            <span class="cn">{{ postText(entry) }}</span>
+          </router-link>
+          <span
+            v-if="postsOf(cell).length > 3"
+            class="cmore"
+            :title="postsOf(cell).slice(3).map(postText).join(' · ')"
+          >
+            +{{ postsOf(cell).length - 3 }} more posts
+          </span>
         </div>
       </div>
     </div>
@@ -135,6 +190,7 @@ const tone = (entry) => (entry.record.blocked ? 'is-blocked' : entry.when >= pro
       <span><i style="background: var(--accent)"></i>Today</span>
       <span><i style="background: var(--border-strong)"></i>Outside {{ title.split(' ')[0] }}</span>
       <span><i style="background: var(--danger)"></i>Blocked</span>
+      <span><i style="background: var(--ok)"></i>Posted</span>
       <span>Fired entries recede to muted; a blocked one says so in words, not only in red.</span>
     </div>
   </div>

@@ -16,14 +16,14 @@
  * The page is the list's band: the same bar, cabinet and facts, the shared grid
  * below them, `Today` in the bar, and no backdrop.
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
 import VoxelMark from '@/components/VoxelMark.vue'
 import { clockOf, gap, monthDayOf, runsBetween, stampOf, STATUS_WORDS, statusOf } from '@/lib/schedule'
-import { automations, firingsOf, loadAutomations, statusCounts } from '@/stores/automations'
+import { automations, firingsOf, loadAutomations, loadPostingPlan, statusCounts } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
 import { hub } from '@/stores/hub'
 
@@ -130,9 +130,27 @@ const nextFiring = computed(() => {
   return stamps.length ? stampOf(stamps[0]) : 'none'
 })
 
+/* The posting plan (ENTITY-107): what each post automation posted or is waiting
+   to post. A read; it never publishes and the page draws it beside firings. */
+const posts = ref([])
+async function loadPlan() {
+  try {
+    posts.value = (await loadPostingPlan(workspace.value))?.drafts || []
+  } catch {
+    posts.value = []
+  }
+}
+watch(
+  () => [workspace.value, automations.outboxTick, automations.loaded],
+  () => {
+    if (automations.loaded) loadPlan()
+  },
+)
+
 onMounted(() => {
   loadFleet().catch(() => {})
   if (!automations.loaded || automations.workspace !== workspace.value) loadAutomations(workspace.value)
+  loadPlan()
 })
 </script>
 
@@ -248,6 +266,7 @@ onMounted(() => {
           :month="at"
           :workspace="workspace"
           :now="now"
+          :posts="posts"
         />
 
         <div class="agenda" :aria-label="`${title}, by day`">
