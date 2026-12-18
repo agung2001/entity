@@ -133,9 +133,13 @@ test('the section heading is the way to a section that has a page', () => {
   const rail = source('src/components/RailContext.vue')
   assert.match(rail, /class="rail-t2-title"/)
   assert.match(rail, /to: \{ name: 'artifacts', params: \{ workspace: hub\.workspace \} \}/)
-  /* The heading is still the h2 the bar lays out; the button sits inside it, so
-     the type and the ellipsis stay the bar's. */
-  assert.match(rail, /<h2>\s*\n\s*<button\s*\n\s*v-if="section\.to"/)
+  /* The heading is still the h2 the bar lays out; the title button sits inside
+     it (a project section may put its emoji first), so the type and the ellipsis
+     stay the bar's. */
+  assert.match(
+    rail,
+    /<h2>\s*\n(?:\s*<ProjectEmoji[^>]*\/>\s*\n)?\s*<button\s*\n\s*v-if="section\.to"/,
+  )
 })
 
 /**
@@ -158,11 +162,17 @@ test('a route with no rail specification gets no rail, never the machine list', 
   assert.match(rail, /<aside\s*\n\s*v-if="section"/, 'an empty rail still takes a column')
 
   const appRail = source('src/components/AppRail.vue')
+  const mobileTabBar = source('src/components/MobileTabBar.vue')
   assert.match(appRail, /route\.meta\.rail !== false/, 'the phone draws a drawer button for a rail that is not there')
   assert.match(
     appRail,
-    /\(hub\.rail\.entities \|\|\s*hub\.rail\.artifacts \|\|\s*\(route\.meta\.rail !== false/,
-    'an explicitly opened panel is hidden on a rail:false route, making the Artifacts click a dead click',
+    /route\.meta\.rail === false[\s\S]{0,600}router\.push\(\{ name: 'artifacts'/,
+    'Artifacts navigates to the shelf page on a rail:false route instead of being a dead click',
+  )
+  assert.match(
+    mobileTabBar,
+    /route\.meta\.rail === false[\s\S]{0,600}router\.push\(\{ name: 'artifacts'/,
+    'the phone tab bar navigates to the shelf page on a rail:false route too',
   )
   assert.match(appRail, /news: 'News'/, 'the appbar names Configurations on the News page')
 

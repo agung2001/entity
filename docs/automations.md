@@ -77,10 +77,10 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `name` | unique in the workspace, case-insensitively, at most 96 characters — the rotate confirmation asks a person to type it |
 | `entity` | the entity whose harness runs the turn; its skills and its model are the ones in play |
 | `prompt` | the turn, up to 20 000 characters, `/` skills and `@` mentions included |
-| `output` | `run_only`, `artifact`, `items`, `post` or `dashboard`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Post to Threads*) adds the artifact rule **and** the post rule; `dashboard` (*Dashboard*) adds the dashboard rule — one `.dashboard` JSON file per run — and never rewrites the member's prompt, which carries the targets. An old `kpi` record reads as `dashboard` and its old `kpis` field is ignored |
+| `output` | `run_only`, `artifact`, `items`, `post` or `dashboard`. `artifact` adds the artifact rule to the turn's instructions; `items` (*Write a report with work items*) adds the artifact rule **and** the items rule; `post` (*Send a message*) adds the artifact rule **and** the post rule for Threads, Discord or Telegram; `dashboard` (*Dashboard*) adds the dashboard rule — one `.dashboard` JSON file per run — and never rewrites the member's prompt, which carries the targets. An old `kpi` record reads as `dashboard` and its old `kpis` field is ignored |
 | `scope` | `personal` (the default, and every record written before the field) or `shared` — *Who it is for*. See [Shared automations](#shared-automations) |
 | `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
-| `post` | `null` unless the Output is (or was) *Post to Threads*, then `{ account, mode }`: the Threads account's username and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no account is refused |
+| `post` | `null` unless the Output is (or was) *Send a message*, then `{ account, mode }` for Threads or `{ connector, destination, mode }` for Discord/Telegram: the destination and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no destination is refused |
 | `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged, and one written before `parentProject` was dropped still loads: that key is read and ignored |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
@@ -781,8 +781,8 @@ workspace shows its four consequences as facts before the click:
 | who edits | whoever opens the app | the owner and workspace owners/admins; any member reads it and runs it; the webhook token stays the owner's |
 
 The list wears a **Workspace** mark on a shared row, its subtitle says where it fires,
-and a second segment filters **Everyone · Mine · Workspace**. Properties has a *Who it is
-for* fact, and the hero a *for the workspace* chip.
+and the record shows *Who it is for*. Properties has a *Who it is for* fact, and the
+hero a *for the workspace* chip.
 
 ### Where a shared record lives, and why three files
 
@@ -1059,7 +1059,7 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
 | switching a record from schedule to webhook | works — the token is written with the switch |
 | a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
-| *Who it is for* — a shared record, synced beside `entities/`, the Workspace mark, the *Everyone · Mine · Workspace* filter | works (ENTITY-108) |
+| *Who it is for* — a shared record, synced beside `entities/`, the Workspace mark, and the scope fact on the record (the index rail's four facets are Status · Cadence · Entity · Firings) | works (ENTITY-108) |
 | a shared record firing once for the team | works — only the shared server's clock fires it; a laptop says `fires on the shared server`, or `no shared server — this record does not fire` |
 | a shared run's output on the shared shelf, and its summary for every member | works — `artifacts/automations/<slug>/`, claimed at the run's exit; one summary per run, synced |
 | edit/run/token rights on a shared record | works — owner + admins edit, every member reads and runs, the owner alone holds the token; refused in the call table and on the server's sync route |
@@ -1073,7 +1073,7 @@ one-click start**; a schedule fires on its own.
 
 ## Ceilings
 
-- **No cron.** A time and a set of days (or one date), or an interval in whole hours.
+- **No cron.** A time, several times of day, a set of days (or one date), or an interval of 15–1440 minutes.
 - **No manual-only trigger.** A record that exists only to be started by `Run now` still
   carries a clock; a once-trigger that has run is the closest thing (it stays `done`).
 - **What a run wrote is a time window, not a recorded list.** `Also delete what it

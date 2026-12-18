@@ -103,6 +103,9 @@ const projectContext = computed(() => {
   if (projects.detail?.project?.slug === slug) return projects.detail.project
   return projects.items.find((item) => item.slug === slug) || null
 })
+const projectReadOnly = computed(
+  () => Boolean(projectContext.value && projectContext.value.status !== 'active'),
+)
 const routeThreadId = computed(() => {
   if (route.name === 'project-thread') return String(route.params.threadId || '')
   return typeof route.query.thread === 'string' ? route.query.thread : ''
@@ -344,6 +347,11 @@ const teamStateWord = computed(() => {
 /* The one place the plan-first contract can be said at the moment of typing:
    the thread a team opens on is empty, and the leader plans before anyone runs. */
 const composerPlaceholder = computed(() => {
+  if (projectReadOnly.value) {
+    const project = projectContext.value
+    const verb = project.status === 'paused' ? 'resume' : 'restore'
+    return `${project.name} is ${project.status} — ${verb} it to send another message`
+  }
   if (teamInfo.value && !teamInfo.value.plan && !asked.value) {
     return 'What should this team do? The leader writes a plan first — / skills · @ mentions'
   }
@@ -1115,6 +1123,13 @@ function onEntitiesDeleted(names) {
 }
 
 async function send(text) {
+  if (projectReadOnly.value) {
+    const project = projectContext.value
+    const verb = project.status === 'paused' ? 'resume' : 'restore'
+    sendError.value = `${project.name} is ${project.status} — ${verb} it before sending another message.`
+    composer.value?.restore?.(text)
+    return
+  }
   if (interceptDeletion(text)) return
   /* Addressed to a teammate: this is a message to a session, not a turn in this
      thread. It is delivered now and answered by that session's own turn. */
@@ -2212,7 +2227,7 @@ watch(
                   :focus-shortcut="focusShortcut"
                   :terminal-shortcut="terminalShortcut"
                   :base-dir="ctx.dir || ''"
-                  :disabled="sending"
+                  :disabled="sending || projectReadOnly"
                   :sending="sending"
                   :stopping="stopping"
                   :send-error="sendError"

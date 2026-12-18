@@ -88,17 +88,15 @@ watch(
   slug,
   async (value) => {
     if (!value) return
-    seedForm()
+    /* A new project starts from its own brief; any later detail refresh (memory,
+       context, emoji, pause) must not overwrite an unsaved draft. */
+    form.instructions = ''
     await readProject(value)
     seedForm()
     if (!automations.loaded) loadAutomations().catch(() => {})
   },
   { immediate: true },
 )
-
-watch(detail, (value) => {
-  if (value) seedForm()
-})
 
 onMounted(() => {
   if (!projects.loaded) loadProjects().catch(() => {})
@@ -189,7 +187,7 @@ async function confirmAction() {
   try {
     if (kind === 'archive') {
       await updateProject(slug.value, { status: 'archived' })
-      toast(`${project.value?.name || 'Project'} archived — hidden from the index, kept on disk`)
+      toast(`${project.value?.name || 'Project'} archived — kept on disk`)
       confirmKind.value = ''
     } else if (kind === 'restore') {
       await updateProject(slug.value, { status: 'active' })
@@ -332,7 +330,7 @@ function onThreadCreated(thread) {
               <b>{{ project.name }} is {{ project.status }}.</b>
               {{ project.status === 'paused'
                 ? 'Pages and threads stay readable; new threads and runs wait until it is resumed.'
-                : 'It is hidden from the index; restore it to start new threads and runs.' }}
+                : 'It is archived; restore it to start new threads and runs.' }}
             </p>
 
             <ProjectRunsSection :slug="slug" :project="project" />
@@ -453,7 +451,7 @@ function onThreadCreated(thread) {
               its runs, memory and context links. Artifacts on the shelf and every file inside linked folders stay on disk.
             </p>
             <p v-else-if="confirmKind === 'archive'" class="confirm-lead">
-              Everything is kept on disk and its pages stay reachable; the project is hidden from the index until restored.
+              Everything is kept on disk and its pages stay reachable; the project is marked archived until restored.
               New threads and runs stop while it is archived.
             </p>
             <p v-else class="confirm-lead">

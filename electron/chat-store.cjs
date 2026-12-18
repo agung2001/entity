@@ -3645,6 +3645,12 @@ async function send({
   const record = workspaces.open(workspace)
   const thread = readThread(record, id)
   if (!thread || !canAccess(thread)) throw new Error('That thread no longer exists.')
+  if (thread.project) {
+    const project = projectStore.exists({ workspace, slug: thread.project })
+    if (!project) throw new Error('That project no longer exists.')
+    if (project.status === 'paused') throw new Error(`${project.name} is paused — resume it before sending another message.`)
+    if (project.status === 'archived') throw new Error(`${project.name} is archived — restore it before sending another message.`)
+  }
   /* Two turns on one file, and the second one used to win silently: it took the
      same `sending` key and both harnesses wrote the transcript. A send that
      arrives while a turn is running is refused **here** — before the archive is

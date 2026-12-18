@@ -153,12 +153,15 @@ function setEveryUnit(unit) {
   const prev = every.value.unit === 'hours' ? 'hours' : 'minutes'
   if (next === prev) return
   const current = Number(every.value.value) || 0
+  const old = everyBounds(prev)
+  /* Convert only a value that was valid in the old unit. A number typed before
+     picking the unit (e.g. 90, about to become minutes) is read in the new unit
+     instead of being multiplied as hours and clamped to 24 h. */
+  const wasValid = Number.isFinite(current) && current >= old.min && current <= old.max
   const minutes = prev === 'hours' ? current * 60 : current
+  const raw = wasValid ? (next === 'hours' ? minutes / 60 : minutes) : current
   const { min, max } = everyBounds(next)
-  const value =
-    next === 'hours'
-      ? Math.min(max, Math.max(min, Math.round(minutes / 60) || min))
-      : Math.min(max, Math.max(min, Math.round(minutes)))
+  const value = Math.min(max, Math.max(min, Math.round(raw) || min))
   patch({ every: { value, unit: next } })
 }
 

@@ -13,12 +13,13 @@
  * its cell to Tasks).
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import NavIcon from '@/components/NavIcon.vue'
 import { hub } from '@/stores/hub'
 import { isActive as isActiveNav, linkFor, navGroups } from '@/lib/nav'
 
 const route = useRoute()
+const router = useRouter()
 const track = ref(null)
 const groups = computed(() => navGroups())
 
@@ -40,7 +41,17 @@ function onTab(item, event) {
   hub.rail.artifacts = false
 }
 
-function openPanel(item) {
+function openPanel(item, event) {
+  if (route.meta.rail === false) {
+    event?.preventDefault?.()
+    hub.rail.entities = false
+    hub.rail.artifacts = false
+    hub.rail.drawer = false
+    if (item.panel === 'artifacts') {
+      router.push({ name: 'artifacts', params: { workspace: hub.workspace } })
+    }
+    return
+  }
   hub.rail.entities = item.panel === 'entities'
   hub.rail.artifacts = item.panel === 'artifacts'
   hub.rail.drawer = true
@@ -95,7 +106,7 @@ watch(() => route.fullPath, revealActive)
               type="button"
               :data-nav="item.view"
               :aria-current="isActive(item) ? 'page' : undefined"
-              @click="openPanel(item)"
+              @click="openPanel(item, $event)"
             >
               <NavIcon :name="item.icon" />
               <span class="tab-lb">

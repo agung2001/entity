@@ -385,6 +385,8 @@ function newProject() {
 }
 
 function newProjectThread() {
+  const project = openProject.value
+  if (project && project.status !== 'active') return
   threadRail.value?.newThread()
 }
 
@@ -536,7 +538,12 @@ const backLabel = computed(() => {
         v-else-if="section.id === 'project'"
         class="rail-t2-add"
         type="button"
-        title="New thread in this project"
+        :disabled="Boolean(openProject && openProject.status !== 'active')"
+        :title="
+          openProject && openProject.status !== 'active'
+            ? `Resume ${openProject.name} to start a thread`
+            : 'New thread in this project'
+        "
         aria-label="New thread in this project"
         data-sfx="spark"
         @click="newProjectThread"

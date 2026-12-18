@@ -112,7 +112,14 @@ async function runNow(record) {
         <button
           class="btn btn-sm btn-primary"
           type="button"
-          :disabled="!!busy || record.status !== 'active'"
+          :disabled="!!busy || record.status !== 'active' || (project && project.status !== 'active')"
+          :title="
+            project?.status === 'paused'
+              ? 'Resume the project before running it'
+              : project?.status === 'archived'
+                ? 'Restore the project before running it'
+                : undefined
+          "
           @click="runNow(record)"
         >{{ busy === record.id ? 'Starting…' : 'Run now' }}</button>
       </div>

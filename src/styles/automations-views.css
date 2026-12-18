@@ -1104,6 +1104,7 @@
 }
 @media (max-width: 720px) {
   .automations-calendar-view .calbox {
+    flex: 0 0 auto;
     height: auto;
     min-height: 0;
   }
@@ -1114,6 +1115,7 @@
     display: none;
   }
   .automations-calendar-view .agenda {
+    flex: 0 0 auto;
     display: block;
     padding: 0 14px 24px;
   }

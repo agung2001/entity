@@ -1400,6 +1400,9 @@ function createRpc({
     },
     'project.setInstructions': (args) => projectStore.setInstructions(args),
     'project.remove': (args) => {
+      /* Remove the threads first: a thread still answering refuses the whole
+         delete before any automation or folder has been touched. */
+      const threads = chats.removeByProject({ workspace: args.workspace, project: args.slug })
       const owned = automationsStore.read({ workspace: args.workspace }).automations.filter(
         (row) => row.project === args.slug,
       )
@@ -1407,7 +1410,6 @@ function createRpc({
       for (const row of owned) {
         try { automationsStore.remove({ workspace: args.workspace, id: row.id }) } catch { /* already gone */ }
       }
-      const threads = chats.removeByProject({ workspace: args.workspace, project: args.slug })
       const removed = projectStore.remove({ ...args, removeRuns: runs })
       return { ...removed, threads: threads.removed, automations: owned.length, keptArtifacts: true }
     },

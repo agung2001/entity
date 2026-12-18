@@ -163,7 +163,19 @@ function openRailPanel(panel) {
   hub.rail.artifacts = panel === 'artifacts'
 }
 
-function onPanelClick(item) {
+function onPanelClick(item, event) {
+  /* A page that declares no second tier has no panel to open: the row goes to
+     the shelf's own page instead of painting a phantom panel over the page. */
+  if (route.meta.rail === false) {
+    event?.preventDefault?.()
+    hub.rail.entities = false
+    hub.rail.artifacts = false
+    expandRail()
+    if (item.panel === 'artifacts') {
+      router.push({ name: 'artifacts', params: { workspace: hub.workspace } })
+    }
+    return
+  }
   if (isActive(item)) toggleRail()
   else openRailPanel(item.panel)
 }
@@ -290,14 +302,11 @@ const onOverview = computed(() => route.name === 'overview')
    route that says so itself in `meta.rail`. The second one exists because the
    first is a blocklist — `news` arrived and inherited a machine list beside it,
    and the phone drew a drawer button that opened nothing. */
-/* An explicitly opened panel (Artifacts/Entities) is not the route's default
-   second tier: it must render even on a route that carries `rail: false`. */
 const showContext = computed(
   () =>
     !onWorkspaces.value &&
-    (hub.rail.entities ||
-      hub.rail.artifacts ||
-      (route.meta.rail !== false && (!onOverview.value || hub.rail.drawer))),
+    route.meta.rail !== false &&
+    (!onOverview.value || hub.rail.entities || hub.rail.artifacts || hub.rail.drawer),
 )
 
 /* The tab index is the destination the current address belongs to. Two panels
@@ -387,7 +396,7 @@ function leave() {
                 :aria-label="item.label"
                 :data-tip="item.label"
                 data-sfx="nav"
-                @click="onPanelClick(item)"
+                @click="onPanelClick(item, $event)"
               >
                 <NavIcon :name="item.icon" />
                 <span v-if="item.count && item.count()" class="rail-badge">{{ item.count() }}</span>

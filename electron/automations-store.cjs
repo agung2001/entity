@@ -450,6 +450,8 @@ function recordOf(raw) {
   if (!id || !name) return null
   const trigger = triggerOf(raw.trigger)
   if (!trigger) return null
+  const project = typeof raw.project === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(raw.project) ? raw.project : ''
+  const projectArtifact = text(raw.projectArtifact, 300)
   return {
     id,
     name,
@@ -463,9 +465,10 @@ function recordOf(raw) {
     machine: text(raw.machine, 120),
     model: text(raw.model, 120),
     /* project-owned runs (ENTITY-114): the project they report to and the one
-       pinned artifact path they rewrite; absent on ordinary automations */
-    project: typeof raw.project === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(raw.project) ? raw.project : '',
-    projectArtifact: text(raw.projectArtifact, 300),
+       pinned artifact path they rewrite; absent on ordinary automations so a
+       read/write never adds empty keys to an existing personal row. */
+    ...(project ? { project } : {}),
+    ...(projectArtifact ? { projectArtifact } : {}),
     catchUp: catchUpOf(raw.catchUp),
     catchUpWindow: catchUpWindowOf(raw.catchUpWindow),
     /* `null` until a person opens Properties → Dispatch; a file without it loads unchanged */
