@@ -11,13 +11,13 @@
  * `?view=month&month=YYYY-MM`, validated against the shape so a shared link opens
  * the range it names.
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationsCalendar from '@/components/automation/AutomationsCalendar.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
 import { clockOf, gap, monthDayOf, runsBetween, statusOf } from '@/lib/schedule'
-import { automations, loadAutomations } from '@/stores/automations'
+import { automations, loadAutomations, loadPostingPlan } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
 
 const route = useRoute()
@@ -172,9 +172,27 @@ function reload() {
   loadAutomations(workspace.value).catch(() => {})
 }
 
+/* The posting plan (ENTITY-107): what each post automation posted or is waiting
+   to post. A read; it never publishes and the page draws it beside firings. */
+const posts = ref([])
+async function loadPlan() {
+  try {
+    posts.value = (await loadPostingPlan(workspace.value))?.drafts || []
+  } catch {
+    posts.value = []
+  }
+}
+watch(
+  () => [workspace.value, automations.outboxTick, automations.loaded],
+  () => {
+    if (automations.loaded) loadPlan()
+  },
+)
+
 onMounted(() => {
   loadFleet().catch(() => {})
   if (!automations.loaded || automations.workspace !== workspace.value) loadAutomations(workspace.value)
+  loadPlan()
 })
 </script>
 
@@ -223,6 +241,7 @@ onMounted(() => {
           :entries="rangeEntries"
           :workspace="workspace"
           :now="now"
+          :posts="posts"
           @step="step"
           @view="setView"
         />

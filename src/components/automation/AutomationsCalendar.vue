@@ -14,6 +14,7 @@
 import { computed } from 'vue'
 import { clockOf, whenText } from '@/lib/schedule'
 import { hueStyle } from '@/lib/automationHue'
+import { draftWord } from '@/lib/outbox'
 
 const props = defineProps({
   automations: { type: Array, default: () => [] },
@@ -23,6 +24,9 @@ const props = defineProps({
   entries: { type: Array, default: () => [] },
   workspace: { type: String, default: '' },
   now: { type: Date, default: () => new Date() },
+  /* What every Post to Threads automation posted or is waiting to post
+     (ENTITY-107): the month reads as a posting plan, not only a firing list. */
+  posts: { type: Array, default: () => [] },
 })
 defineEmits(['step', 'view'])
 
@@ -117,6 +121,37 @@ const byDay = computed(() => {
 })
 
 const entriesOf = (day) => byDay.value.get(day.key) || []
+
+/** One posting-plan entry per Outbox draft, on the day it went out or was run. */
+const postsByDay = computed(() => {
+  const map = new Map()
+  for (const entry of props.posts) {
+    const stamp =
+      entry.state === 'published'
+        ? entry.parts?.find((part) => part.postedAt)?.postedAt || entry.publishedAt
+        : ''
+    const when = new Date(stamp || entry.runStartedAt || entry.createdAt)
+    if (!Number.isFinite(when.getTime())) continue
+    const key = keyOf(when)
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(entry)
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) =>
+      String(a.parts?.[0]?.postedAt || a.runStartedAt || a.createdAt).localeCompare(
+        String(b.parts?.[0]?.postedAt || b.runStartedAt || b.createdAt),
+      ),
+    )
+  }
+  return map
+})
+const postsOf = (cell) => postsByDay.value.get(cell.key) || []
+const postText = (entry) => {
+  const first = entry.parts?.[0]?.text || ''
+  const many = entry.parts?.length > 1 ? ` +${entry.parts.length - 1}` : ''
+  return `${first}${many}`
+}
+const postTitle = (entry) => `${draftWord(entry)} — ${entry.parts?.map((part) => part.text).join('\n\n') || ''}`
 
 const linkTo = (record) => ({ name: 'automation', params: { workspace: props.workspace, id: record.id } })
 
@@ -352,6 +387,22 @@ const hourLabels = Array.from({ length: 14 }, (_, index) => {
                   class="mmore"
                   :title="entriesOf(cell).slice(5).map((entry) => entry.record.name).join(', ')"
                 >+{{ entriesOf(cell).length - 5 }}</span>
+                <router-link
+                  v-for="entry in postsOf(cell).slice(0, 2)"
+                  :key="entry.id"
+                  class="cpost"
+                  :class="`is-${entry.state}`"
+                  :to="{ name: 'automation', params: { workspace: props.workspace, id: entry.automation } }"
+                  :title="postTitle(entry)"
+                >
+                  <span class="cpw">{{ draftWord(entry) }}</span>
+                  <span class="cn">{{ postText(entry) }}</span>
+                </router-link>
+                <span
+                  v-if="postsOf(cell).length > 2"
+                  class="mmore"
+                  :title="postsOf(cell).slice(2).map(postText).join(' · ')"
+                >+{{ postsOf(cell).length - 2 }} more posts</span>
               </div>
             </div>
           </div>

@@ -30,7 +30,7 @@ const { createOutbox, postAccounts, FILE, AUTO_POST_CAP } = require('../../elect
 const { createFakeThreads } = require('../support/fake-threads.cjs')
 
 const ROOT = path.join(__dirname, '..', '..')
-const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8')
+const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n')
 
 let seq = 0
 function fresh(t) {
@@ -427,4 +427,36 @@ test('no path reaches publish.cjs but the connector, the Outbox button and the r
   assert.equal([...panel.matchAll(/\bpublishDraft\(/g)].length, 1)
   assert.match(panel, /async function publish\(entry\) \{[\s\S]{0,200}?await publishDraft\(/)
   assert.match(panel, /@click="publish\(entry\)"/)
+})
+
+test('the daily cap is a workspace setting: N automatic posts, then review with the reason', async (t) => {
+  const { workspace, outbox, publisher } = setup(t, { mode: 'auto' })
+  assert.equal(workspaces.open(workspace).autoPostCap, 3, 'default cap is three')
+  const saved = workspaces.setAutoPostCap({ id: workspace, autoPostCap: 1 })
+  assert.equal(saved.autoPostCap, 1)
+  assert.throws(() => workspaces.setAutoPostCap({ id: workspace, autoPostCap: 0 }), /whole number/)
+  writeRun(workspace, 'r_one', ['First automatic post.'], { minutesAgo: 30 })
+  assert.equal((await outbox.autoPublish(workspace, 'r_one')).state, 'published')
+  writeRun(workspace, 'r_two', ['Second automatic post.'], { minutesAgo: 5 })
+  const over = await outbox.autoPublish(workspace, 'r_two')
+  assert.equal(over.state, 'waiting')
+  assert.equal(over.refused.reason, 'cap')
+  assert.match(over.refused.why, /1 automatic posts in 24 hours/)
+  assert.equal(publisher.calls.length, 1)
+  const view = await outbox.outbox({ workspace, ...ask, runIds: ['r_one', 'r_two'] })
+  assert.equal(view.cap, 1)
+})
+
+test('the posting plan lists what each post automation posted or is waiting to post', async (t) => {
+  const { workspace, outbox } = setup(t)
+  writeRun(workspace, 'r_plan', ['Planning the month.'])
+  await outbox.autoPublish(workspace, 'r_plan')
+  const plan = await outbox.postingPlan({ workspace })
+  assert.equal(plan.drafts.length, 1)
+  assert.equal(plan.drafts[0].automation, 'aut_tip1')
+  assert.equal(plan.drafts[0].state, 'waiting')
+  await outbox.publishDraft({ workspace, ...ask, runId: 'r_plan' })
+  const after = await outbox.postingPlan({ workspace })
+  assert.equal(after.drafts[0].state, 'published')
+  assert.match(after.drafts[0].url, /^https:\/\/threads\.example\.test\//)
 })

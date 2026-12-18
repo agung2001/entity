@@ -2509,6 +2509,51 @@
 .automations-page .cev.is-blocked .cn {
   color: var(--danger);
 }
+.automations-page .cpost {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 2px 3px;
+  border-left: 2px solid var(--ok);
+  border-radius: var(--r-2xs);
+  background: color-mix(in oklab, var(--ok) 9%, transparent);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: var(--fs-micro);
+  min-width: 0;
+}
+.automations-page .cpost:hover {
+  background: var(--surface-2);
+}
+.automations-page .cpost .cpw {
+  flex: none;
+  font-family: var(--mono);
+  color: var(--ok-ink);
+}
+.automations-page .cpost.is-waiting {
+  border-left-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 9%, transparent);
+}
+.automations-page .cpost.is-waiting .cpw {
+  color: var(--accent-ink);
+}
+.automations-page .cpost.is-failed {
+  border-left-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 9%, transparent);
+}
+.automations-page .cpost.is-failed .cpw {
+  color: var(--danger);
+}
+.automations-page .cpost.is-discarded {
+  border-left-color: var(--border-strong);
+  background: none;
+}
+.automations-page .cpost .cn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .automations-page .cmore {
   margin-top: 2px;
   padding: 2px 3px;

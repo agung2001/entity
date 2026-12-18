@@ -1,7 +1,7 @@
 <script setup>
 /**
- * The emoji library, and nothing else: one search field, six groups, a grid that
- * the arrow keys walk.
+ * The emoji library, and nothing else: one search field, the standard Unicode
+ * groups, a grid that the arrow keys walk.
  *
  * It was `MarkPicker`'s drawer before it was its own component. It moved out when a
  * second surface wanted exactly this box — the automation's icon — because the
@@ -13,7 +13,7 @@
  * The parent owns where and when it appears, so Esc, the scrim and the focus are
  * the parent's too — this only answers "which emoji".
  */
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { EMOJI_GROUPS } from '@/composables/entityMark'
 import { matchesQuery } from '@/composables/search'
 
@@ -26,20 +26,49 @@ const props = defineProps({
 const emit = defineEmits(['pick'])
 
 const query = ref('')
-const group = ref('all')
+/* Open on the group that holds the chosen glyph so its checked tile is in the
+   first page; with no mark, start on All. */
+const group = ref(EMOJI_GROUPS.find((item) => item.items.some((emoji) => emoji.glyph === props.modelValue))?.id || 'all')
 const root = ref(null)
 const searchInput = ref(null)
+/* The full set is ~4k glyphs. Render it a page at a time so opening the drawer
+   does not mount thousands of buttons; every glyph stays reachable by search or
+   Show more. */
+const PAGE = 160
+const visibleCount = ref(PAGE)
 
 const groups = computed(() => [
   { id: 'all', label: 'All' },
   ...EMOJI_GROUPS.map((item) => ({ id: item.id, label: item.label })),
 ])
 
+function relevance(emoji, q) {
+  const name = emoji.name.toLowerCase()
+  const keywords = emoji.keywords.toLowerCase()
+  if (emoji.glyph === q) return 0
+  if (name === q) return 1
+  if (name.startsWith(q)) return 2
+  if (name.split(/[\s:-]+/).includes(q)) return 3
+  if (name.includes(q)) return 4
+  if (keywords.split(/\s+/).includes(q)) return 5
+  return 6
+}
+
 const results = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return EMOJI_GROUPS.filter((item) => group.value === 'all' || item.id === group.value)
+  /* Search the whole library, whatever group tab is active; the tabs narrow
+     browsing only. */
+  const source = q ? EMOJI_GROUPS : EMOJI_GROUPS.filter((item) => group.value === 'all' || item.id === group.value)
+  const found = source
     .flatMap((item) => item.items.map((emoji) => ({ ...emoji, groupLabel: item.label })))
     .filter((emoji) => !q || emoji.glyph === q || matchesQuery(`${emoji.name} ${emoji.keywords}`, q))
+  return q ? found.sort((a, b) => relevance(a, q) - relevance(b, q)) : found
+})
+
+const shown = computed(() => results.value.slice(0, visibleCount.value))
+
+watch([query, group], () => {
+  visibleCount.value = PAGE
 })
 
 /** The parent opens the box and then asks for the caret; the query stays here. */
@@ -102,7 +131,7 @@ defineExpose({ focus })
 
     <div v-if="results.length" class="mk-emoji-grid" role="radiogroup" :aria-label="label" @keydown="arrowNav">
       <button
-        v-for="item in results"
+        v-for="item in shown"
         :key="item.glyph"
         class="mk-emoji"
         type="button"
@@ -116,5 +145,10 @@ defineExpose({ focus })
       </button>
     </div>
     <p v-else class="mk-none">No emoji matches “{{ query }}”. Try a mood, an animal or a tool.</p>
+    <div v-if="results.length > shown.length" class="mk-cats" role="group" aria-label="More emoji">
+      <button class="mk-cat" type="button" @click="visibleCount += PAGE">
+        Show more · {{ results.length - shown.length }} left
+      </button>
+    </div>
   </div>
 </template>

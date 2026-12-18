@@ -14,11 +14,12 @@
  */
 import { reactive } from 'vue'
 import { SHAPES, shapeById, svgFor } from '../lib/markSvg.js'
+import { EMOJI_GROUPS } from '../data/emoji.js'
 
 /* The drawing lives in src/lib/markSvg.js so the marketing site can render
    the same character without this module's Vue, rAF loop and document.
    Re-exported here: this module is still the app's public surface. */
-export { SHAPES, shapeById }
+export { SHAPES, shapeById, EMOJI_GROUPS }
 
 const DEFAULT_SHAPE = 'squircle'
 
@@ -35,172 +36,8 @@ export const MOODS = [
   { id: 'hype', name: 'Excited', glyph: '🤩' },
 ]
 
-/**
- * The mood drawer. Quick moods are only the shortlist; this is the searchable
- * library behind it, grouped so the drawer can be browsed without typing.
- */
-export const EMOJI_GROUPS = [
-  {
-    id: 'faces',
-    label: 'Faces',
-    items: [
-      { glyph: '😀', name: 'Grinning', keywords: 'smile happy' },
-      { glyph: '😄', name: 'Happy', keywords: 'smile joy grin' },
-      { glyph: '😁', name: 'Beaming', keywords: 'grin smile' },
-      { glyph: '😆', name: 'Laughing', keywords: 'lol grin' },
-      { glyph: '😅', name: 'Relieved', keywords: 'sweat smile' },
-      { glyph: '😂', name: 'Tears of joy', keywords: 'laugh cry' },
-      { glyph: '🙂', name: 'Calm', keywords: 'smile' },
-      { glyph: '🙃', name: 'Upside down', keywords: 'silly' },
-      { glyph: '😉', name: 'Wink', keywords: 'flirt' },
-      { glyph: '😊', name: 'Content', keywords: 'blush smile' },
-      { glyph: '😇', name: 'Angel', keywords: 'innocent' },
-      { glyph: '🥰', name: 'Loved', keywords: 'hearts smile' },
-      { glyph: '😍', name: 'Heart eyes', keywords: 'love' },
-      { glyph: '🤩', name: 'Starstruck', keywords: 'excited hype' },
-      { glyph: '😎', name: 'Cool', keywords: 'shades' },
-      { glyph: '🥳', name: 'Party', keywords: 'celebrate' },
-      { glyph: '🤓', name: 'Nerd', keywords: 'glasses smart' },
-      { glyph: '🧐', name: 'Curious', keywords: 'monocle think' },
-      { glyph: '🤔', name: 'Thinking', keywords: 'hmm' },
-      { glyph: '🤗', name: 'Hug', keywords: 'warm' },
-      { glyph: '🤭', name: 'Giggle', keywords: 'oops' },
-      { glyph: '🤫', name: 'Quiet', keywords: 'shh' },
-      { glyph: '🫡', name: 'Salute', keywords: 'yes sir' },
-      { glyph: '😏', name: 'Smirk', keywords: 'clever' },
-      { glyph: '😌', name: 'Peaceful', keywords: 'calm' },
-      { glyph: '😴', name: 'Sleepy', keywords: 'tired sleep' },
-      { glyph: '😪', name: 'Drowsy', keywords: 'tired' },
-      { glyph: '🤤', name: 'Drooling', keywords: 'hungry' },
-      { glyph: '😮', name: 'Surprised', keywords: 'oh wow' },
-      { glyph: '😲', name: 'Astonished', keywords: 'wow' },
-      { glyph: '🥺', name: 'Pleading', keywords: 'please' },
-      { glyph: '😢', name: 'Sad', keywords: 'cry' },
-      { glyph: '😭', name: 'Sobbing', keywords: 'cry' },
-      { glyph: '😤', name: 'Determined', keywords: 'huff' },
-      { glyph: '😠', name: 'Angry', keywords: 'mad' },
-      { glyph: '🤯', name: 'Mind blown', keywords: 'explode wow' },
-      { glyph: '🥶', name: 'Freezing', keywords: 'cold' },
-      { glyph: '😱', name: 'Scream', keywords: 'fear' },
-      { glyph: '🤖', name: 'Robot', keywords: 'bot ai' },
-      { glyph: '👽', name: 'Alien', keywords: 'space' },
-    ],
-  },
-  {
-    id: 'creatures',
-    label: 'Creatures',
-    items: [
-      { glyph: '🐱', name: 'Cat', keywords: 'kitten pet' },
-      { glyph: '🐶', name: 'Dog', keywords: 'puppy pet' },
-      { glyph: '🦊', name: 'Fox', keywords: 'clever' },
-      { glyph: '🐼', name: 'Panda', keywords: 'bear' },
-      { glyph: '🐨', name: 'Koala', keywords: 'bear calm' },
-      { glyph: '🐸', name: 'Frog', keywords: 'green' },
-      { glyph: '🐙', name: 'Octopus', keywords: 'sea smart' },
-      { glyph: '🦉', name: 'Owl', keywords: 'night wise' },
-      { glyph: '🦄', name: 'Unicorn', keywords: 'magic' },
-      { glyph: '🐝', name: 'Bee', keywords: 'busy honey' },
-      { glyph: '🦋', name: 'Butterfly', keywords: 'transform' },
-      { glyph: '🐢', name: 'Turtle', keywords: 'slow' },
-      { glyph: '🐳', name: 'Whale', keywords: 'sea big' },
-      { glyph: '🦕', name: 'Dinosaur', keywords: 'long neck' },
-      { glyph: '🐲', name: 'Dragon', keywords: 'myth' },
-      { glyph: '🦖', name: 'T-Rex', keywords: 'dinosaur' },
-      { glyph: '🐧', name: 'Penguin', keywords: 'cold' },
-      { glyph: '🦅', name: 'Eagle', keywords: 'bird focus' },
-    ],
-  },
-  {
-    id: 'work',
-    label: 'Work',
-    items: [
-      { glyph: '🧠', name: 'Brain', keywords: 'focus smart think' },
-      { glyph: '💡', name: 'Idea', keywords: 'light bulb' },
-      { glyph: '⚙️', name: 'Gear', keywords: 'settings build' },
-      { glyph: '🛠️', name: 'Tools', keywords: 'fix build' },
-      { glyph: '🚀', name: 'Rocket', keywords: 'ship launch fast' },
-      { glyph: '🧪', name: 'Lab', keywords: 'test experiment' },
-      { glyph: '📦', name: 'Package', keywords: 'box ship' },
-      { glyph: '🔧', name: 'Wrench', keywords: 'fix' },
-      { glyph: '🧭', name: 'Compass', keywords: 'navigate' },
-      { glyph: '🔭', name: 'Telescope', keywords: 'explore' },
-      { glyph: '💻', name: 'Laptop', keywords: 'code work' },
-      { glyph: '⌨️', name: 'Keyboard', keywords: 'type code' },
-      { glyph: '🧰', name: 'Toolbox', keywords: 'fix build' },
-      { glyph: '📚', name: 'Books', keywords: 'read learn' },
-      { glyph: '✏️', name: 'Pencil', keywords: 'write edit' },
-      { glyph: '📝', name: 'Notes', keywords: 'write' },
-      { glyph: '🗂️', name: 'Files', keywords: 'organize' },
-      { glyph: '🔬', name: 'Microscope', keywords: 'inspect detail' },
-    ],
-  },
-  {
-    id: 'nature',
-    label: 'Nature',
-    items: [
-      { glyph: '🌵', name: 'Cactus', keywords: 'desert' },
-      { glyph: '🌲', name: 'Tree', keywords: 'forest' },
-      { glyph: '🌳', name: 'Oak', keywords: 'forest' },
-      { glyph: '🍀', name: 'Clover', keywords: 'luck' },
-      { glyph: '🌸', name: 'Blossom', keywords: 'flower spring' },
-      { glyph: '🌻', name: 'Sunflower', keywords: 'flower sun' },
-      { glyph: '🌈', name: 'Rainbow', keywords: 'color' },
-      { glyph: '☀️', name: 'Sun', keywords: 'day light' },
-      { glyph: '🌙', name: 'Moon', keywords: 'night sleep' },
-      { glyph: '⭐', name: 'Star', keywords: 'favorite' },
-      { glyph: '✨', name: 'Sparkles', keywords: 'magic new' },
-      { glyph: '🔥', name: 'Fire', keywords: 'hot burn' },
-      { glyph: '🌊', name: 'Wave', keywords: 'sea water' },
-      { glyph: '⚡', name: 'Bolt', keywords: 'fast power' },
-      { glyph: '❄️', name: 'Snowflake', keywords: 'cold' },
-      { glyph: '🍂', name: 'Leaves', keywords: 'autumn' },
-      { glyph: '🌍', name: 'Earth', keywords: 'world' },
-    ],
-  },
-  {
-    id: 'food',
-    label: 'Food',
-    items: [
-      { glyph: '☕', name: 'Coffee', keywords: 'drink fuel' },
-      { glyph: '🍵', name: 'Tea', keywords: 'drink calm' },
-      { glyph: '🍕', name: 'Pizza', keywords: 'food' },
-      { glyph: '🍩', name: 'Donut', keywords: 'sweet' },
-      { glyph: '🍪', name: 'Cookie', keywords: 'sweet' },
-      { glyph: '🍎', name: 'Apple', keywords: 'fruit' },
-      { glyph: '🥑', name: 'Avocado', keywords: 'fruit' },
-      { glyph: '🍋', name: 'Lemon', keywords: 'sour' },
-      { glyph: '🍉', name: 'Watermelon', keywords: 'fruit' },
-      { glyph: '🍇', name: 'Grapes', keywords: 'fruit' },
-      { glyph: '🍓', name: 'Strawberry', keywords: 'fruit' },
-      { glyph: '🥨', name: 'Pretzel', keywords: 'snack' },
-      { glyph: '🍿', name: 'Popcorn', keywords: 'movie snack' },
-      { glyph: '🧁', name: 'Cupcake', keywords: 'sweet' },
-    ],
-  },
-  {
-    id: 'symbols',
-    label: 'Symbols',
-    items: [
-      { glyph: '💎', name: 'Gem', keywords: 'diamond value' },
-      { glyph: '🎯', name: 'Target', keywords: 'goal focus' },
-      { glyph: '✅', name: 'Done', keywords: 'check ok' },
-      { glyph: '❗', name: 'Alert', keywords: 'important' },
-      { glyph: '❓', name: 'Question', keywords: 'help' },
-      { glyph: '♻️', name: 'Recycle', keywords: 'loop reuse' },
-      { glyph: '🔒', name: 'Locked', keywords: 'secure' },
-      { glyph: '🔑', name: 'Key', keywords: 'access' },
-      { glyph: '🔔', name: 'Bell', keywords: 'notify' },
-      { glyph: '🎵', name: 'Music', keywords: 'note' },
-      { glyph: '🎨', name: 'Palette', keywords: 'design art' },
-      { glyph: '🏆', name: 'Trophy', keywords: 'win' },
-      { glyph: '🧩', name: 'Puzzle', keywords: 'piece solve' },
-      { glyph: '🪄', name: 'Wand', keywords: 'magic' },
-      { glyph: '💫', name: 'Dizzy', keywords: 'stars' },
-      { glyph: '🫧', name: 'Bubbles', keywords: 'clean' },
-    ],
-  },
-]
-
+/* The searchable emoji library lives in src/data/emoji.js (the standard
+   Unicode emoji set, generated by scripts/build-emoji-data.mjs). */
 const EMOJI_BY_GLYPH = new Map(
   EMOJI_GROUPS.flatMap((group) => group.items.map((item) => [item.glyph, item])),
 )

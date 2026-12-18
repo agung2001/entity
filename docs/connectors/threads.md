@@ -103,9 +103,9 @@ An automation whose Output is **Post to Threads** (ENTITY-107) is the second doo
 block by rule, runs every part through `check()`, and the draft waits in the record's
 **Outbox**, where Publish is a button. The only way a post goes out without a click is
 the record's own `post.mode: 'auto'`, chosen in the automation's dialog with one
-sentence naming the account, and even then a duplicate, a fourth automatic post in 24
-hours, an account that cannot publish or a failed run sends the draft back to the
-Outbox with its reason. A chain posts part 2 as a reply to part 1. A publish that
+sentence naming the account, and even then a duplicate, an automatic post past the
+workspace's daily cap (default 3 per destination), an account that cannot publish or a
+failed run sends the draft back to the Outbox with its reason. A chain posts part 2 as a reply to part 1. A publish that
 failed after its container exists keeps the container id, and Retry finishes that
 container (`publishContainer`) instead of creating a second post. No mention, prompt or
 read reaches this path; `tests/unit/automation-outbox.test.cjs` pins the callers. The
