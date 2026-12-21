@@ -260,6 +260,10 @@ export const runItems = (id, runIds, workspace = hub.workspace) =>
 /** The facts behind Code or General, read now. */
 export const detectDispatch = (id, workspace = hub.workspace) => call('automations.detect', { workspace, automation: id })
 
+/** Read-only match preview before Dispatch: existing/new/needs-choice per item. */
+export const previewDispatch = (id, runId, workspace = hub.workspace) =>
+  call('automations.dispatchPreview', { workspace, automation: id, runId })
+
 /** Can the code executor be reached: `{ rows: [{ id, ok, label, detail }] }`. `server` and `repo` are the unsaved fields. */
 export const dispatchReadiness = (id, { server, repo, checkout }, workspace = hub.workspace) =>
   call('automations.dispatchReadiness', { workspace, automation: id, server, repo, checkout })
@@ -306,13 +310,14 @@ export const reviewOpen = (id, { repo, number, key, action = 'editor' }, workspa
  * (the executor waits for a second click), `true` starts it. A second write files
  * nothing twice — the main process skips every line `dispatches.json` already has.
  */
-export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace, { through } = {}) =>
+export const dispatchRun = (id, runId, itemIds, workspace = hub.workspace, { through, choices } = {}) =>
   call('automations.dispatch', {
     workspace,
     automation: id,
     runId,
     itemIds,
     ...(through === undefined ? {} : { through }),
+    ...(choices ? { choices } : {}),
   })
 
 /** Answer the input dialog an Orca agent is stopped on — a permission prompt on the

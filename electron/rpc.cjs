@@ -741,13 +741,17 @@ function createRpc({
        answer with the whole list, plus what was removed. */
     'automations.deleteRun': automationCall('automations.deleteRun', (args) => runDeleter.deleteRun(args)),
     'automations.clearFailedRuns': automationCall('automations.clearFailedRuns', (args) => runDeleter.clearFailedRuns(args)),
-    /* Dispatch (ENTITY-105). `items` is what each run's report carries — the rule
-       behind `Dispatch N`; `detect` reads the facts behind Code or General;
-       `dispatch` writes the YouTrack parent and issues (the receipt, idempotent
-       per run + item); `dispatches` is the read-only panel, `refresh` reading
-       the issues' State back. */
+    /* Dispatch (ENTITY-105 / ENTITY-140). `items` is what each run's report
+       carries — the rule behind `Dispatch N`; `detect` reads the facts behind
+       Code or General; `dispatchPreview` searches YouTrack read-only for existing
+       open matches; `dispatch` reuses those issues and creates a parent only for
+       fresh issues (the receipt, idempotent per run + item); `dispatches` is the
+       read-only panel, `refresh` reading the issues' State back. */
     'automations.items': (args) => dispatcher.items(args),
     'automations.detect': (args) => dispatcher.detect(args),
+    /* Read-only match preview before the Dispatch click: existing / new /
+       ambiguous per item, from a project-scoped YouTrack search. */
+    'automations.dispatchPreview': (args) => dispatcher.preview(args),
     /* the server half (ssh, the board), then the review half (GitHub, no second loop) */
     'automations.dispatchReadiness': async (args = {}) => {
       const server = await dispatcher.readiness(args)

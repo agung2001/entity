@@ -12,6 +12,8 @@
  *   createIssue   POST /api/issues            a summary and a description in a project
  *   command       POST /api/commands          `relates to <KEY>`, `Priority <value>`
  *   readStates    GET  /api/issues?query=…    State and resolved, for the Dispatches panel
+ *   searchIssues  GET  /api/issues?query=…    read-only project search for existing issues
+ *   readIssue     GET  /api/issues?query=…    read-only validation of one issue key
  *
  * **The tracker comes from the workspace, never from this file.** The REST origin and
  * the `Authorization` header are the ones the read-only connector already uses, from
@@ -37,6 +39,8 @@ const TIMEOUT_MS = 15_000
    names still gets the issue — the priority line says it was not set. */
 const PRIORITY = { critical: 'Critical', high: 'Major', medium: 'Normal', low: 'Minor', info: 'Minor' }
 const KEY = /^[A-Z][A-Z0-9_]*-\d+$/
+const PROJECT = /^[A-Z][A-Z0-9_]{0,19}$/
+const ISSUE_FIELDS = 'idReadable,summary,description,resolved,project(shortName),customFields(name,value(name)),links(direction,linkType(name),issues(idReadable,summary,resolved))'
 
 function coded(code, message, extra = {}) {
   const error = new Error(message)
@@ -137,6 +141,59 @@ function createClient({ base, headers, fetch: send = globalThis.fetch } = {}) {
       .sort((a, b) => a.key.localeCompare(b.key))
   }
 
+  /** One REST issue row, in the small shape dispatch matches against. */
+  function issueView(row) {
+    const key = String(row?.idReadable || '').toUpperCase()
+    const projectValue = row?.project && typeof row.project === 'object' ? row.project.shortName : row?.project
+    const project = String(projectValue || key.split('-')[0] || '').toUpperCase()
+    const state = (row?.customFields || []).find((field) => field?.name === 'State')?.value?.name || ''
+    const links = []
+    for (const link of Array.isArray(row?.links) ? row.links : []) {
+      if (typeof link === 'string') links.push(link.toUpperCase())
+      else for (const issue of Array.isArray(link?.issues) ? link.issues : []) {
+        const linked = typeof issue === 'string' ? issue : issue?.idReadable
+        if (linked) links.push(String(linked).toUpperCase())
+      }
+    }
+    return {
+      key,
+      summary: String(row?.summary || ''),
+      description: String(row?.description || ''),
+      resolved: Boolean(row?.resolved),
+      state: String(state),
+      project,
+      links: [...new Set(links.filter((item) => KEY.test(item)))],
+    }
+  }
+
+  /**
+   * Read-only search in one project. `query` is extra YouTrack search terms; the
+   * project and `#Unresolved` (unless `includeResolved`) are always added here.
+   */
+  async function searchIssues({ project, query = '', includeResolved = false, limit = 200 } = {}) {
+    const key = String(project || '').trim().toUpperCase()
+    if (!PROJECT.test(key)) throw coded('youtrack-project', `“${project || '(empty)'}” is not a YouTrack project key.`)
+    const extra = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 500)
+    const terms = [`project: ${key}`, includeResolved ? '' : '#Unresolved', extra].filter(Boolean).join(' ')
+    const top = Math.min(Math.max(Number(limit) || 200, 1), 200)
+    const rows = await request('GET', '/api/issues', {
+      query: { query: terms, fields: ISSUE_FIELDS, $top: String(top) },
+    })
+    return (Array.isArray(rows) ? rows : []).map(issueView).filter((row) => row.project === key)
+  }
+
+  /** Read one issue for validation — a readable issue key, never a write. */
+  async function readIssue(key) {
+    const wanted = String(key || '').trim().toUpperCase()
+    if (!KEY.test(wanted)) throw coded('youtrack-key', `“${key || '(empty)'}” is not a YouTrack issue key.`)
+    const rows = await request('GET', '/api/issues', {
+      query: { query: `issue id: ${wanted}`, fields: ISSUE_FIELDS, $top: '1' },
+    })
+    const found = (Array.isArray(rows) ? rows : []).map(issueView).find((row) => row.key === wanted)
+    if (!found) throw coded('youtrack-missing-issue', `${wanted} was not found or is not readable in YouTrack.`)
+    return found
+  }
+
   /** One issue. Answers its readable key (`ACME-12`). */
   async function createIssue({ project, summary, description }) {
     const id = await projectId(project)
@@ -186,7 +243,7 @@ function createClient({ base, headers, fetch: send = globalThis.fetch } = {}) {
     return out
   }
 
-  return { createIssue, command, relate, prioritise, readStates, projects }
+  return { createIssue, command, relate, prioritise, readStates, searchIssues, readIssue, projects }
 }
 
 module.exports = { PRIORITY, trackerOf, createClient, saidOf }

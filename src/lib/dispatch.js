@@ -39,6 +39,14 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export const kindWord = (dispatch) =>
   dispatch?.kind === 'code' ? 'Code work' : dispatch?.kind === 'general' ? 'General work' : 'not confirmed'
 
+/** The rule for issues already open in the tracker, in words. */
+export function existingWord(dispatch) {
+  const rule = dispatch?.existing || 'reuse'
+  if (rule === 'ask') return 'ask before reusing an open issue'
+  if (rule === 'create') return 'always create new'
+  return 'reuse open matches'
+}
+
 /** Where the items go after the tracker, in words. */
 export function executorWord(dispatch) {
   const executor = dispatch?.executor || {}
@@ -60,21 +68,54 @@ export function pickWord(pick) {
 }
 
 /**
- * The dialog's one sentence: what the click writes. **Issues only, always** — the
- * executor is a second, explicit verb on the receipt (`Start the agents`), because
- * a click that silently started agents on a server was a surprise with a bill.
- * `Creates 1 parent in ACME + 9 issues in ACME.`
+ * The dialog's one sentence: what the click writes or reuses. **Issues only,
+ * always** — the executor is a second, explicit verb on the receipt (`Start the
+ * agents`), because a click that silently started agents on a server was a
+ * surprise with a bill. `Reuses 2 existing issues in ACME + creates 1 parent in
+ * ACME and 1 new issue.` or all-existing `Reuses 2 existing issues in ACME.
+ * Creates no parent and files nothing new.`
  *
  * The parent needs no second project: it is filed in the same project as the
  * issues (the chosen one), because a sub-issue is related to it by key and the
  * backend creates it on the first click. A person picks one project, not two.
  */
-export function dispatchSentence(dispatch, count, { parentExists = false } = {}) {
-  if (!count) return 'Pick at least one item.'
+export function dispatchSentence(
+  dispatch,
+  count,
+  { parentExists = false, existing = 0, needsChoice = 0, failed = 0, parentReused = false, parentKey = '' } = {},
+) {
   const tracker = dispatch?.tracker || {}
-  const parent = parentExists ? 'Links them to the parent already filed' : `Creates 1 parent in ${tracker.project || '—'}`
-  const issues = `${plural(count, 'issue')} in ${tracker.project || '—'}`
-  return parentExists ? `Files ${issues}. ${parent}.` : `${parent} + ${issues}.`
+  const project = tracker.project || '—'
+  const fresh = Number(count) || 0
+  const reuse = Number(existing) || 0
+  const needs = Number(needsChoice) || 0
+  const errors = Number(failed) || 0
+  if (!fresh && !reuse && !needs && !errors) return 'Pick at least one item.'
+  if (!reuse && !needs && !errors) {
+    const parent = parentExists ? 'Links them to the parent already filed' : `Creates 1 parent in ${project}`
+    const issues = `${plural(fresh, 'issue')} in ${project}`
+    return parentExists ? `Files ${issues}. ${parent}.` : `${parent} + ${issues}.`
+  }
+  const freshBit = parentExists
+    ? `files ${plural(fresh, 'new issue')} in ${project} under the parent already filed`
+    : parentReused
+      ? `links ${plural(fresh, 'new issue')} to existing parent ${parentKey || 'already filed'}`
+      : `creates 1 parent in ${project} and ${plural(fresh, 'new issue')}`
+  const reuseBit = `Reuses ${plural(reuse, 'existing issue')} in ${project}`
+  let sentence = ''
+  if (reuse && fresh) sentence = `${reuseBit} + ${parentReused || parentExists ? freshBit : freshBit.replace(/^creates/, 'creates')}`
+  else if (reuse) sentence = `${reuseBit}. Creates no parent and files nothing new.`
+  else if (fresh) {
+    sentence = parentExists
+      ? `Files ${plural(fresh, 'issue')} in ${project}. Links them to the parent already filed.`
+      : `Creates 1 parent in ${project} + ${plural(fresh, 'issue')} in ${project}.`
+  }
+  if (sentence && !sentence.endsWith('.')) sentence += '.'
+  const notes = []
+  if (needs) notes.push(`${needs} ${needs === 1 ? 'needs' : 'need'} a match choice`)
+  if (errors) notes.push(`${plural(errors, 'item')} could not be checked — nothing will be written for ${errors === 1 ? 'it' : 'them'}`)
+  if (notes.length) sentence += ` ${notes.join(' · ')}.`
+  return sentence.trim()
 }
 
 /** The items a kind's default pick ticks in one report. */
@@ -96,10 +137,20 @@ export function runCell(read) {
   const auto = read.dispatch?.auto
   const filed = (read.dispatch?.items || []).filter((line) => line.key && line.linked).length
   const cell = { kind: 'dispatch', label: `Dispatch ${count}`, note: '', title: `Dispatch the ${plural(count, 'item')} this report names` }
+  const existing = auto?.existing ?? auto?.already ?? 0
+  const needsMatch = auto?.needsMatch || 0
   if (auto?.state === 'over-cap') cell.note = `${auto.count} over the auto limit of ${auto.cap}`
   else if (auto?.state === 'failed') cell.note = 'auto-dispatch failed'
-  else if (auto?.state === 'done') cell.note = `auto-dispatched ${auto.filed}${auto.already ? ` · ${auto.already} already filed` : ''}`
-  else if (filed) cell.note = `${filed} filed`
+  else if (auto?.state === 'needs-match') {
+    cell.note = `auto-dispatched ${auto.filed || 0}${existing ? ` · ${existing} existing` : ''} · ${needsMatch} ${needsMatch === 1 ? 'needs' : 'need'} a match choice`
+    cell.title = auto.error || cell.title
+  } else if (auto?.state === 'done') {
+    if (auto.existing !== undefined) {
+      cell.note = `auto-dispatched ${auto.filed}${auto.existing ? ` · ${auto.existing} existing` : ''}${needsMatch ? ` · ${needsMatch} needs a match choice` : ''}`
+    } else {
+      cell.note = `auto-dispatched ${auto.filed}${auto.already ? ` · ${auto.already} already filed` : ''}`
+    }
+  } else if (filed) cell.note = `${filed} filed`
   cell.retry = auto?.state === 'failed'
   return cell
 }
@@ -130,31 +181,60 @@ export function receiptLines(entry) {
   if (!entry) return { lines: [], retry: false }
   const lines = []
   const parent = entry.parent || {}
-  lines.push({
-    id: 'parent',
-    label: parent.title || 'The parent issue',
-    state: parent.key ? 'ok' : parent.error ? 'failed' : 'waiting',
-    detail: parent.key || parent.error || 'not written',
-  })
+  if (parent.skipped && !parent.key) {
+    lines.push({
+      id: 'parent',
+      label: 'No parent filed',
+      state: 'ok',
+      detail: parent.why || 'Every picked item already exists.',
+    })
+  } else {
+    lines.push({
+      id: 'parent',
+      label: parent.title || (parent.reused ? `Existing parent ${parent.key || ''}`.trim() : 'The parent issue'),
+      state: parent.key ? 'ok' : parent.error ? 'failed' : 'waiting',
+      detail: parent.key || parent.error || 'not written',
+    })
+  }
   for (const line of entry.items || []) {
-    if (line.already) {
+    if (line.match === 'existing' || line.existingKey) {
+      const key = line.existingKey || line.key
+      const ok = Boolean(key && !line.error)
+      const extra = line.matchWhy ? ` · ${line.matchWhy}` : ''
+      const skipped = line.linkSkipped ? ` · link skipped (${line.linkSkipped})` : ''
+      lines.push({
+        id: line.id,
+        label: `${line.id} · ${line.title}`,
+        state: ok ? 'ok' : line.error ? 'failed' : 'waiting',
+        detail: ok ? `existing ${key}${extra}${skipped}` : line.error || 'not written',
+      })
+    } else if (line.already) {
       lines.push({ id: line.id, label: `${line.id} · ${line.title}`, state: 'ok', detail: `already ${line.already}` })
       continue
+    } else if (line.match === 'needs-match') {
+      lines.push({
+        id: line.id,
+        label: `${line.id} · ${line.title}`,
+        state: 'waiting',
+        detail: line.error || 'Needs a match choice — pick an existing issue or choose Create new.',
+      })
+    } else {
+      const ok = Boolean(line.key && line.linked && !line.error)
+      lines.push({
+        id: line.id,
+        label: `${line.id} · ${line.title}`,
+        state: ok ? 'ok' : line.error ? 'failed' : 'waiting',
+        detail: ok ? `${line.key}${line.priorityNote ? ` · ${line.priorityNote}` : ''}` : line.error || (parent.key ? 'not written' : 'waits for the parent'),
+      })
     }
-    const ok = line.key && line.linked && !line.error
-    lines.push({
-      id: line.id,
-      label: `${line.id} · ${line.title}`,
-      state: ok ? 'ok' : line.error ? 'failed' : 'waiting',
-      detail: ok ? `${line.key}${line.priorityNote ? ` · ${line.priorityNote}` : ''}` : line.error || (parent.key ? 'not written' : 'waits for the parent'),
-    })
     const exec = line.executor
     if (exec?.type === 'entity') {
+      const reused = exec.state === 'reused'
       lines.push({
         id: `${line.id}:run`,
         label: `run on ${exec.entity}`,
-        state: exec.state === 'failed' ? 'failed' : exec.state === 'ok' ? 'ok' : 'waiting',
-        detail: exec.state === 'failed' ? exec.error || 'the run failed' : exec.state,
+        state: exec.state === 'failed' ? 'failed' : exec.state === 'ok' || reused ? 'ok' : 'waiting',
+        detail: exec.state === 'failed' ? exec.error || 'the run failed' : reused ? exec.detail || 'existing issue — not started' : exec.state,
       })
     }
   }

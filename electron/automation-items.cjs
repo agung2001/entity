@@ -39,6 +39,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_BLOCK_BYTES = 256 * 1024
 const MAX_ITEMS = 100
 const FIELD_MAX = { id: 64, title: 240, kind: 40, description: 8000, acceptance: 4000, location: 300 }
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-[0-9]+$/
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 /* `path:line` (or `path:line:col`) — the code signal, and the location an item may carry */
 const LOCATION = /[\w./\\-]+\.[\w]+:\d+/
@@ -111,6 +112,15 @@ function itemOf(raw, index) {
     item.location = raw.location.trim()
   } else {
     item.location = ''
+  }
+  const rawKey = raw.issueKey !== undefined ? raw.issueKey : raw.issue
+  if (rawKey !== undefined && rawKey !== null && rawKey !== '') {
+    if (typeof rawKey !== 'string') return `${at}'s issueKey is not text`
+    const key = rawKey.trim().toUpperCase()
+    if (key.length > 64 || !ISSUE_KEY.test(key)) return `${at}'s issueKey “${rawKey}” is not a YouTrack issue key`
+    item.issueKey = key
+  } else {
+    item.issueKey = ''
   }
   return item
 }

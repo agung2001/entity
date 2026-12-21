@@ -209,6 +209,7 @@ const form = reactive({
   copy: '.env*',
   setup: '',
   pick: [],
+  existing: 'reuse',
   auto: false,
   through: false,
   cap: 10,
@@ -229,6 +230,7 @@ function seed() {
   form.copy = stored?.executor?.copy ?? '.env*'
   form.setup = stored?.executor?.setup || ''
   form.pick = [...(stored?.pick || [])]
+  form.existing = stored?.existing || 'reuse'
   form.auto = stored?.auto?.enabled === true
   form.through = stored?.auto?.through === true
   form.cap = stored?.auto?.cap || 10
@@ -372,6 +374,7 @@ const draft = computed(() => ({
       setup: form.setup.trim(),
     },
   pick: PRIORITIES.filter((p) => form.pick.includes(p)),
+  existing: form.existing,
   auto: { enabled: form.auto, cap: Number(form.cap) || 10, through: form.through },
 }))
 const gaps = computed(() => dispatchGaps(draft.value))
@@ -490,9 +493,37 @@ async function save() {
             <button class="btn btn-sm btn-ghost" type="button" @click="readProjects">Ask again</button>
           </span>
           <span v-else class="hint">
-            One YouTrack issue per item, in this project. The report's parent issue is created in the same project on the first
-            dispatch, and every sub-issue is related to it — there is nothing else to pick.
+            One YouTrack issue per item, in this project. A parent issue is created only when at least one new issue is
+            created, and every new or reused sub-issue may be related to it — there is nothing else to pick.
           </span>
+        </div>
+
+        <div class="fld">
+          <label>Existing issues</label>
+          <div class="radios" role="radiogroup" aria-label="Existing issues rule">
+            <button class="radio" type="button" role="radio" :aria-checked="form.existing === 'reuse' ? 'true' : 'false'" @click="form.existing = 'reuse'">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Reuse open matches</b>
+                <span>Search {{ form.project || 'the project' }} for an unresolved issue with the same repository, location and title. One match is reused; several matches ask for a choice.</span>
+              </span>
+            </button>
+            <button class="radio" type="button" role="radio" :aria-checked="form.existing === 'ask' ? 'true' : 'false'" @click="form.existing = 'ask'">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Ask before reusing</b>
+                <span>Show any open match in Dispatch and make a person pick the existing issue or choose Create new.</span>
+              </span>
+            </button>
+            <button class="radio" type="button" role="radio" :aria-checked="form.existing === 'create' ? 'true' : 'false'" @click="form.existing = 'create'">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="tx">
+                <b>Always create new</b>
+                <span>Skip the search and file every picked item as a new issue. A report item with an explicit issueKey still reuses that issue.</span>
+              </span>
+            </button>
+          </div>
+          <span class="hint">Resolved issues are never reused automatically. An explicit <span class="mono">issueKey</span> on a report item forces reuse after validating the key belongs to the project and is readable.</span>
         </div>
 
         <div class="fld">
@@ -683,8 +714,8 @@ async function save() {
             <span v-else>
               The default pick is filed without a click. More than
               <input v-model.number="form.cap" class="win-sel" type="number" min="1" max="50" aria-label="Auto limit" :disabled="!form.auto" />
-              new items in one run waits for a person; an unreadable block never dispatches; an item already filed and
-              unresolved is linked, not filed again.
+              new items in one run waits for a person; an unreadable block never dispatches; open matches, already filed
+              items and existing issues from elsewhere are reused instead of duplicated and do not count toward the limit.
             </span>
           </span>
         </label>

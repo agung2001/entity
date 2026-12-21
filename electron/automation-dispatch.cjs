@@ -1,30 +1,37 @@
 /**
- * Dispatch (ENTITY-105): a report's work items become a YouTrack parent and its
- * issues, then — when the automation says so — go to an executor.
+ * Dispatch (ENTITY-105 / ENTITY-140): a report's work items become YouTrack issues,
+ * reusing open issues that already track the same work, then — when the automation
+ * says so — go to an executor.
  *
  * Three layers that never depend on each other:
  *
- *   items     what the run's report names (`automation-items.cjs`, deterministic)
- *   tracker   YouTrack: one new parent per report, one issue per item, each issue
- *             **relates to** the parent (`connectors/youtrack/write.cjs`)
+ *   items     what the run's report names (`automation-items.cjs`, deterministic);
+ *             an item may carry an explicit `issueKey`/`issue`
+ *   tracker   YouTrack: search the project read-only first; reuse a unique open
+ *             match, ask on ambiguity, validate explicit keys; create a parent only
+ *             when fresh issues exist; each new or reused issue may **relate to**
+ *             the parent (`connectors/youtrack/write.cjs`)
  *   executor  nobody · one run per item on an entity · a spawn on the server's
  *             orca-board, through Entity's own ssh tunnel (`orca-server.cjs`)
  *
  * **`<ws>/dispatches.json` is the receipt and the idempotence.** One entry per run
- * (`<automation>:<runId>`), one line per item: the parent's key, each item's key, the
- * executor's run or job. Every write is saved the moment it lands, so a crash, a
- * refusal or a 9router timeout halfway leaves a file that says exactly which lines
- * were written — and a retry writes only the lines that are not. Re-dispatching the
- * same run never files an issue twice; a new run makes a new parent, because
- * orca-board re-fetches every unresolved child of a parent it spawns again.
+ * (`<automation>:<runId>`), one line per item: the parent's key, each item's key,
+ * match state/reason, executor's run or job. Every write is saved the moment it
+ * lands, so a crash, a refusal or a 9router timeout halfway leaves a file that says
+ * exactly which lines were written — and a retry writes only the lines that are not.
+ * Re-dispatching the same run never files an issue twice; a mixed report creates a
+ * parent only for fresh items, an all-existing report creates none, and an old parent
+ * associated with reused work is reused after a live read.
  *
  * **Auto dispatch is the same dispatch minus the click.** After a run of an
  * automation that opted in settles (the runner's exit, heard here for every run), the
- * default pick is filed through the same path. Three refusals are written down
- * instead of guessed past: an unreadable block never auto-dispatches; more fresh items
- * than the cap waits for a person (`over-cap`); an item whose fingerprint already has
- * an unresolved issue from an earlier run is linked to it (`already ACME-160`) and not
- * filed again. A failure is recorded (`failed`) and never retried on its own.
+ * default pick is filed through the same path. Refusals are written down instead of
+ * guessed past: an unreadable block never auto-dispatches; more fresh items than the
+ * cap waits for a person (`over-cap`); ambiguous items become `needs-match` and are
+ * neither filed nor retried forever; search failure records the tracker sentence and
+ * writes nothing for the item; an item already filed/reused open is linked, not
+ * duplicated, and does not consume the cap. A failure is recorded (`failed`) and
+ * never retried on its own.
  *
  * The entity executor queues: the runner allows one turn per entity, so items wait
  * as `queued` in the file and start one at a time — the file is the queue, so a
@@ -55,14 +62,113 @@ function refusal(message, code = 'dispatch') {
 }
 
 const clean = (value) => String(value || '').toLowerCase().replace(/\s+/g, ' ').trim()
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]*-\d+$/
+const LOCATION_HINT = /[\w./\\-]+\.[\w]+:\d+(?::\d+)?/
+const RESOLVED_CLUSTER = /^(done|merged|closed|failed|cancelled|canceled|complete|completed)$/i
 
-/**
- * The same work, across runs: title + location for code, title + kind otherwise.
- * A weekly audit that finds the same three issues every Monday files them once.
- */
-function fingerprintOf(item, kind) {
+const normalizeTitle = (value) => String(value || '').toLowerCase().replace(/\s+/g, ' ').trim()
+const normalizeRepo = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/^git@github\.com:/i, '')
+    .replace(/\.git$/i, '')
+    .toLowerCase()
+const normalizePath = (value) => {
+  const raw = String(value || '').trim().replace(/\\/g, '/').replace(/:\d+(?::\d+)?$/, '')
+  return raw.replace(/^\.\/+/, '').replace(/\/+/g, '/').replace(/^\/+/, '').toLowerCase()
+}
+
+function legacyFingerprintOf(item, kind) {
   const basis = kind === 'code' ? `${clean(item.title)}|${clean(item.location)}` : `${clean(item.title)}|${clean(item.kind)}`
   return crypto.createHash('sha1').update(basis).digest('hex').slice(0, 16)
+}
+
+/**
+ * The same work, across runs: repository + path + title for code, title + kind
+ * otherwise. The repository is part of the code identity so the same file in two
+ * repositories never collides.
+ */
+function fingerprintOf(item, kind, repo = '') {
+  const basis =
+    kind === 'code'
+      ? `${normalizeRepo(repo)}|${normalizePath(item.location)}|${normalizeTitle(item.title)}`
+      : `${normalizeTitle(item.title)}|${clean(item.kind)}`
+  return crypto.createHash('sha1').update(basis).digest('hex').slice(0, 16)
+}
+
+function markerOf(description, name) {
+  const re = new RegExp(`^\\s*${name}\\s*:\\s*\`?([^\\n\`]+?)\`?\\s*$`, 'im')
+  const match = re.exec(String(description || ''))
+  return match ? match[1].trim() : ''
+}
+
+/** What an existing tracker issue says about itself, for deterministic matching. */
+function issueFactsOf(issue) {
+  const key = String(issue?.key || issue?.idReadable || '').toUpperCase()
+  const summary = String(issue?.summary || '')
+  const description = String(issue?.description || '')
+  const text = `${summary}
+${description}`
+  const markedRepo = markerOf(description, 'Repository') || markerOf(description, 'Repo')
+  let repo = normalizeRepo(markedRepo)
+  if (!repo) {
+    const gh = /github\.com[/:]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i.exec(text)
+    if (gh) repo = normalizeRepo(gh[1])
+  }
+  const located = markerOf(description, 'Location') || (LOCATION_HINT.exec(text) || [])[0] || ''
+  return {
+    key,
+    summary,
+    description,
+    resolved: Boolean(issue?.resolved),
+    state: String(issue?.state || ''),
+    project: String(issue?.project || key.split('-')[0] || '').toUpperCase(),
+    links: [...new Set((Array.isArray(issue?.links) ? issue.links : []).map((item) => String(item).toUpperCase()).filter((item) => ISSUE_KEY.test(item)))],
+    repo,
+    location: normalizePath(located),
+    kind: markerOf(description, 'Kind').toLowerCase(),
+    text,
+  }
+}
+
+function repoMatches(want, facts) {
+  const repo = normalizeRepo(want)
+  if (!repo) return false
+  if (facts.repo) return facts.repo === repo
+  const escaped = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^a-z0-9_.-])${escaped}([^a-z0-9_.-]|$)`, 'i').test(facts.text)
+}
+
+function matchesItem(facts, item, kind, repo) {
+  if (normalizeTitle(facts.summary) !== normalizeTitle(item.title)) return false
+  if (kind === 'code') {
+    if (!repoMatches(repo, facts)) return false
+    const wantPath = normalizePath(item.location)
+    if (wantPath && facts.location !== wantPath) return false
+    return true
+  }
+  if (facts.kind && item.kind && facts.kind !== String(item.kind).toLowerCase()) return false
+  return true
+}
+
+function matchWhyOf(item, kind, repo) {
+  if (kind === 'code') {
+    const parts = [`repo ${normalizeRepo(repo) || 'unknown'}`]
+    const path = normalizePath(item.location)
+    if (path) parts.push(path)
+    parts.push(`title “${normalizeTitle(item.title)}”`)
+    return parts.join(' · ')
+  }
+  return `title “${normalizeTitle(item.title)}”${item.kind ? ` · kind ${String(item.kind).toLowerCase()}` : ''}`
+}
+
+const quoteQuery = (value) => `"${String(value || '').replace(/"/g, ' ').replace(/\s+/g, ' ').trim()}"`
+
+function searchQueryOf(item, kind, repo) {
+  const title = quoteQuery(normalizeTitle(item.title))
+  if (kind === 'code') return [normalizeRepo(repo), title].filter(Boolean).join(' ')
+  return title
 }
 
 /* ── the file ──────────────────────────────────────────────────────── */
@@ -133,14 +239,16 @@ function safeOption(waiting) {
   return options.includes('Allow once') ? 'Allow once' : ''
 }
 
-function itemSpec(item, entry, record) {
+function itemSpec(item, entry, record, { kind = '', repo = '' } = {}) {
   const lines = [
     String(item.description || ''),
     '',
     '**Acceptance**',
     String(item.acceptance || ''),
   ]
+  if (kind) lines.push('', `Kind: \`${kind}\``)
   if (item.location) lines.push('', `Location: \`${item.location}\``)
+  if (repo) lines.push('', `Repository: \`${repo}\``)
   lines.push('', `_Filed by Entity from the automation “${record.name}”, run ${entry.runId}, item ${item.id}._`)
   return lines.join('\n')
 }
@@ -340,7 +448,7 @@ ${itemSpec(line, entry, record)}`,
   }
 
   /** The executor step of one entry, for the lines that are filed. */
-  async function execute(workspace, entry, record) {
+  async function execute(workspace, entry, record, { explicitExisting = true } = {}) {
     const settings = record.dispatch.executor
     if (settings.type === 'entity') {
       for (const id of entry.order) {
@@ -348,6 +456,26 @@ ${itemSpec(line, entry, record)}`,
         if (!line?.key || line.error) continue
         const state = line.executor?.state
         if (state === 'queued' || state === 'running' || state === 'ok') continue
+        if (line.match === 'existing') {
+          if (!explicitExisting) {
+            if (!line.executor) {
+              line.executor = { type: 'entity', entity: settings.entity, state: 'reused', runId: '', error: '', detail: 'existing issue — not started' }
+            }
+            continue
+          }
+          const active = await activeDownstream(workspace, line.key, { links: line.links || [], record })
+          if (active) {
+            line.executor = {
+              type: 'entity',
+              entity: settings.entity,
+              state: 'reused',
+              runId: '',
+              error: '',
+              detail: `already active — ${active}`,
+            }
+            continue
+          }
+        }
         line.executor = { type: 'entity', entity: settings.entity, state: 'queued', runId: '', error: '' }
       }
       saveEntry(workspace, entry)
@@ -357,6 +485,12 @@ ${itemSpec(line, entry, record)}`,
     }
     if (settings.type === 'orca') {
       if (entry.executor?.job) return
+      if (!entry.parent?.key) return
+      const hasFresh = entry.order.some((id) => {
+        const line = entry.items[id]
+        return Boolean(line?.key && !line.error && line.match !== 'existing')
+      })
+      if (!hasFresh) return
       /* the revise half is a switch on the board, and this is the moment it has to be
          on: these pull requests come back as `orca:changes-requested`, and a paused
          loop sits on them for hours. Read first, resume only when it is off. */
@@ -372,14 +506,316 @@ ${itemSpec(line, entry, record)}`,
     }
   }
 
+  /* ── planning against existing tracker issues ───────────────────── */
+
+  function clientFor(workspace) {
+    return createClient({ ...tracker(workspace), fetch: send })
+  }
+
+  async function repoFor(workspace, record, found, settings) {
+    if (found?.repo) return normalizeRepo(found.repo)
+    if (settings?.kind !== 'code') return ''
+    try {
+      const detected = await detector.detect({ workspace, record, items: found })
+      if (detected?.repo) return normalizeRepo(detected.repo)
+    } catch {
+      /* detection is a suggestion; the configured repository is the fallback */
+    }
+    return normalizeRepo(settings?.executor?.repo || '')
+  }
+
+  function candidateOf(facts, why = '') {
+    return {
+      key: facts.key,
+      summary: facts.summary,
+      state: facts.state || (facts.resolved ? 'Resolved' : 'Open'),
+      resolved: Boolean(facts.resolved),
+      matchWhy: why,
+    }
+  }
+
+  function applyPlanToLine(line, plan, settings, repo) {
+    line.repo = settings.kind === 'code' ? normalizeRepo(repo) : ''
+    line.matchWhy = plan.matchWhy || ''
+    line.links = Array.isArray(plan.links) ? [...plan.links] : []
+    if (plan.action === 'existing') {
+      line.key = plan.key
+      line.existingKey = plan.key
+      line.match = 'existing'
+      if (plan.cached) line.already = plan.key
+      line.error = ''
+    } else if (plan.action === 'needs-choice') {
+      line.key = ''
+      line.existingKey = ''
+      line.match = 'needs-match'
+      line.error = plan.error || 'Needs a match choice — pick an existing issue or choose Create new.'
+    } else if (plan.action === 'error') {
+      line.key = ''
+      line.existingKey = ''
+      line.match = 'error'
+      line.error = plan.error || 'YouTrack lookup failed.'
+    } else {
+      line.key = ''
+      line.existingKey = ''
+      line.match = 'new'
+      line.error = ''
+    }
+  }
+
+  async function priorParentFor(workspace, keys, project, excludeId, client) {
+    const wanted = new Set((keys || []).filter(Boolean).map((key) => String(key).toUpperCase()))
+    if (!wanted.size) return null
+    const found = new Map()
+    for (const entry of readFile(workspace).dispatches) {
+      if (entry.id === excludeId) continue
+      const parentKey = String(entry.parent?.key || '').toUpperCase()
+      if (!ISSUE_KEY.test(parentKey) || parentKey.split('-')[0] !== project) continue
+      for (const line of Object.values(entry.items || {})) {
+        const lineKey = String(line?.key || line?.already || '').toUpperCase()
+        if (wanted.has(lineKey)) found.set(parentKey, entry.parent?.title || '')
+      }
+    }
+    if (found.size !== 1) return null
+    const [[key, title]] = [...found.entries()]
+    try {
+      const parent = await client.readIssue(key)
+      if (parent.project !== project || parent.resolved) return null
+      return { key, title: title || parent.summary || `Parent ${key}` }
+    } catch {
+      return null
+    }
+  }
+
+  function activeLocal(workspace, key) {
+    let data
+    try {
+      data = readFile(workspace)
+    } catch {
+      return false
+    }
+    const wanted = String(key || '').toUpperCase()
+    for (const entry of data.dispatches) {
+      for (const line of Object.values(entry.items || {})) {
+        if (String(line?.key || '').toUpperCase() === wanted && ['queued', 'running'].includes(line?.executor?.state)) {
+          return 'local execution'
+        }
+      }
+      if (entry.executor?.type === 'orca' && ['spawning', 'spawned'].includes(entry.executor?.state)) {
+        if (String(entry.parent?.key || '').toUpperCase() === wanted) return 'local server job'
+        const cluster = (entry.executor.clusters || []).find((row) =>
+          (row.issues || []).map((item) => String(item).toUpperCase()).includes(wanted),
+        )
+        if (cluster && !RESOLVED_CLUSTER.test(String(cluster.status || ''))) return 'local server cluster'
+      }
+    }
+    return ''
+  }
+
+  async function activeDownstream(workspace, key, { links = [], record } = {}) {
+    const local = activeLocal(workspace, key)
+    if (local) return local
+    const executor = record?.dispatch?.executor
+    if (executor?.type !== 'orca' || !executor.server) return ''
+    try {
+      const read = await server.state({ server: executor.server })
+      const activeParents = new Set((read.running || []).map((row) => String(row.parent || '').toUpperCase()).filter(Boolean))
+      const linked = new Set([String(key || '').toUpperCase(), ...(links || []).map((item) => String(item).toUpperCase())])
+      if ([...linked].some((item) => activeParents.has(item))) return 'server board cluster'
+    } catch {
+      /* fail closed: an unreadable board state cannot prove the issue is idle */
+      return 'server board state could not be read'
+    }
+    return ''
+  }
+
+  async function reuseKeyPlan({ client, project, key, why }) {
+    const wanted = String(key || '').trim().toUpperCase()
+    if (!ISSUE_KEY.test(wanted)) {
+      return { action: 'error', state: 'error', key: '', matchWhy: '', error: `“${key || '(empty)'}” is not a YouTrack issue key.`, candidates: [] }
+    }
+    try {
+      const issue = await client.readIssue(wanted)
+      if (issue.project !== project) {
+        return {
+          action: 'error',
+          state: 'error',
+          key: '',
+          matchWhy: '',
+          error: `${wanted} belongs to ${issue.project || 'another project'}, not ${project}.`,
+          candidates: [],
+        }
+      }
+      const facts = issueFactsOf(issue)
+      return {
+        action: 'existing',
+        state: 'existing',
+        key: facts.key,
+        matchWhy: why,
+        links: facts.links,
+        resolved: facts.resolved,
+        error: '',
+        candidates: [candidateOf(facts, why)],
+      }
+    } catch (error) {
+      return { action: 'error', state: 'error', key: '', matchWhy: '', error: String(error?.message || error), candidates: [] }
+    }
+  }
+
+  async function planItem({ client, project, settings, repo, item, cachedKey = '', choice = null, includeResolved = false } = {}) {
+    const explicit = String(item.issueKey || '').trim().toUpperCase()
+    if (explicit) return reuseKeyPlan({ client, project, key: explicit, why: 'issue key named in the report' })
+    if (choice) {
+      const chosen = typeof choice === 'string' ? (choice === 'create' ? { action: 'create' } : { action: 'reuse', key: choice }) : choice
+      if (chosen.action === 'create') {
+        return { action: 'create', state: 'new', key: '', matchWhy: 'chosen in the Dispatch dialog', error: '', candidates: [] }
+      }
+      if (chosen.action === 'reuse') {
+        return reuseKeyPlan({ client, project, key: chosen.key, why: 'chosen in the Dispatch dialog' })
+      }
+    }
+    const rule = settings.existing || 'reuse'
+    if (rule === 'create') {
+      return { action: 'create', state: 'new', key: '', matchWhy: 'existing issues rule: always create', error: '', candidates: [] }
+    }
+    if (cachedKey && ISSUE_KEY.test(cachedKey)) {
+      try {
+        const issue = await client.readIssue(cachedKey)
+        if (issue.project === project && !issue.resolved) {
+          const facts = issueFactsOf(issue)
+          const why = 'earlier dispatch receipt'
+          return {
+            action: 'existing',
+            state: 'existing',
+            key: facts.key,
+            matchWhy: why,
+            links: facts.links,
+            resolved: false,
+            cached: true,
+            error: '',
+            candidates: [candidateOf(facts, why)],
+          }
+        }
+      } catch (error) {
+        if (error?.code !== 'youtrack-missing-issue') {
+          return { action: 'error', state: 'error', key: '', matchWhy: '', error: String(error?.message || error), candidates: [] }
+        }
+      }
+    }
+    if (settings.kind === 'code' && !repo) {
+      return { action: 'create', state: 'new', key: '', matchWhy: 'no repository identity to match — creating new', error: '', candidates: [] }
+    }
+    let rows
+    try {
+      rows = await client.searchIssues({ project, query: searchQueryOf(item, settings.kind, repo), includeResolved })
+    } catch (error) {
+      return { action: 'error', state: 'error', key: '', matchWhy: '', error: String(error?.message || error), candidates: [] }
+    }
+    const byKey = new Map()
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const facts = issueFactsOf(row)
+      if (!facts.key || byKey.has(facts.key)) continue
+      if (matchesItem(facts, item, settings.kind, repo)) byKey.set(facts.key, facts)
+    }
+    const matches = [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key))
+    const open = matches.filter((facts) => !facts.resolved)
+    const resolved = matches.filter((facts) => facts.resolved)
+    const why = matchWhyOf(item, settings.kind, repo)
+    const candidates = matches.map((facts) => candidateOf(facts, why))
+    if (rule === 'ask' && open.length) {
+      return {
+        action: 'needs-choice',
+        state: 'needs-choice',
+        key: '',
+        matchWhy: '',
+        error: 'An open issue matches — pick one or choose Create new.',
+        candidates,
+      }
+    }
+    if (open.length === 1) {
+      const facts = open[0]
+      return { action: 'existing', state: 'existing', key: facts.key, matchWhy: why, links: facts.links, resolved: false, error: '', candidates }
+    }
+    if (open.length > 1) {
+      return {
+        action: 'needs-choice',
+        state: 'needs-choice',
+        key: '',
+        matchWhy: '',
+        error: `Needs a match choice — ${open.map((facts) => facts.key).join(', ')} match.`,
+        candidates,
+      }
+    }
+    return {
+      action: 'create',
+      state: 'new',
+      key: '',
+      matchWhy: resolved.length ? `resolved match not reused: ${resolved.map((facts) => facts.key).join(', ')}` : '',
+      error: '',
+      candidates,
+    }
+  }
+
+  async function planRun({ workspace, record, run, found, itemIds, choices = {}, includeResolved = false, client = null } = {}) {
+    const settings = record.dispatch
+    const repo = await repoFor(workspace, record, found, settings)
+    const ids = new Set((Array.isArray(itemIds) ? itemIds : found.items.map((item) => item.id)).map(String))
+    let api = client
+    if (!api) {
+      try {
+        api = clientFor(workspace)
+      } catch (error) {
+        return { repo, plans: new Map(), client: null, error: String(error?.message || error) }
+      }
+    }
+    const cache = filedBefore(workspace, record, run.runId, { kind: settings.kind, repo })
+    const plans = new Map()
+    for (const item of found.items) {
+      if (!ids.has(item.id)) continue
+      const cachedKey =
+        cache.get(fingerprintOf(item, settings.kind, repo)) || cache.get(legacyFingerprintOf(item, settings.kind)) || ''
+      const plan = await planItem({
+        client: api,
+        project: settings.tracker.project,
+        settings,
+        repo,
+        item,
+        cachedKey,
+        choice: choices ? choices[item.id] : null,
+        includeResolved,
+      })
+      plans.set(item.id, plan)
+    }
+    return { repo, plans, client: api, error: '' }
+  }
+
   /* ── the write ───────────────────────────────────────────────────── */
 
-  /**
-   * `automations.dispatch { workspace, automation, runId, itemIds, through? }` → the
-   * receipt: the run's entry, with one line per write. Idempotent: a line already
-   * written is skipped, a failed line is retried, and nothing is written twice.
-   */
-  async function dispatch({ workspace, automation, runId, itemIds, through, auto = null } = {}) {
+  function settleAuto(entry) {
+    if (!entry?.auto || !['failed', 'needs-match'].includes(entry.auto.state)) return
+    const ids = entry.order?.length ? entry.order : Object.keys(entry.items || {})
+    const lines = ids.map((id) => entry.items?.[id]).filter(Boolean)
+    if (!lines.length) return
+    const ok = (line) => {
+      if (line.match === 'existing') return Boolean(line.key && !line.error)
+      if (line.match === 'created') return Boolean(line.key && !line.error && (line.linked || !entry.parent?.key))
+      return false
+    }
+    if (lines.every(ok)) {
+      const existing = lines.filter((line) => line.match === 'existing').length
+      entry.auto = {
+        ...entry.auto,
+        state: 'done',
+        error: '',
+        filed: lines.filter((line) => line.match === 'created').length,
+        existing,
+        already: existing,
+        needsMatch: 0,
+        failed: 0,
+      }
+    }
+  }
+
+  async function runDispatch({ workspace, automation, runId, itemIds, through, auto = null, choices = {} } = {}, internal = {}) {
     const record = recordOf(workspace, automation)
     const gaps = automations.dispatchGaps(record.dispatch)
     if (gaps.length) throw refusal(`Dispatch is not set up yet — ${gaps.join(', ')} in Properties.`, 'invalid')
@@ -405,7 +841,7 @@ ${itemSpec(line, entry, record)}`,
           updatedAt: '',
           kind: settings.kind,
           project: settings.tracker.project,
-          parent: { key: '', title: '', error: '' },
+          parent: { key: '', title: '', error: '', skipped: false, reused: false },
           order: [],
           items: {},
           executor: null,
@@ -413,6 +849,20 @@ ${itemSpec(line, entry, record)}`,
         }
       }
       if (auto) entry.auto = { ...auto }
+
+      let client = internal.client || null
+      if (!client) {
+        try {
+          client = clientFor(workspace)
+        } catch (error) {
+          entry.parent.error = String(error?.message || error)
+          saveEntry(workspace, entry)
+          return viewOf(entry)
+        }
+      }
+      const repo = internal.repo !== undefined ? internal.repo : await repoFor(workspace, record, found, settings)
+      const cache = internal.plans ? null : filedBefore(workspace, record, run.runId, { kind: settings.kind, repo })
+
       for (const itemId of wanted) {
         if (!entry.order.includes(itemId)) entry.order.push(itemId)
         const item = byId.get(itemId)
@@ -425,60 +875,132 @@ ${itemSpec(line, entry, record)}`,
           location: item.location,
           description: item.description,
           acceptance: item.acceptance,
-          fingerprint: fingerprintOf(item, settings.kind),
+          issueKey: item.issueKey || line.issueKey || '',
+          fingerprint: fingerprintOf(item, settings.kind, repo),
+          repo: settings.kind === 'code' ? repo : '',
           key: line.key || '',
+          existingKey: line.existingKey || '',
+          match: line.match || '',
+          matchWhy: line.matchWhy || '',
+          links: Array.isArray(line.links) ? line.links : [],
           linked: line.linked === true,
+          linkSkipped: line.linkSkipped || '',
           priorityNote: line.priorityNote || '',
+          priorityTried: line.priorityTried === true,
           already: line.already || '',
           error: '',
           state: line.state || '',
           resolved: line.resolved === true,
           executor: line.executor || null,
         }
+        const current = entry.items[itemId]
+        if (current.already && !current.key) {
+          current.key = current.already
+          current.match = current.match || 'existing'
+          current.existingKey = current.existingKey || current.already
+        }
       }
 
-      let client
-      try {
-        client = createClient({ ...tracker(workspace), fetch: send })
-      } catch (error) {
-        entry.parent.error = String(error?.message || error)
-        saveEntry(workspace, entry)
-        return viewOf(entry)
-      }
-
-      /* the parent: one per report, created once */
-      if (!entry.parent.key) {
-        const date = String(run.startedAt || entry.createdAt).slice(0, 10)
-        entry.parent.title = `${record.name} — ${date}`
-        try {
-          entry.parent.key = await client.createIssue({
+      for (const itemId of wanted) {
+        const line = entry.items[itemId]
+        if (line.key || line.already) continue
+        const item = byId.get(itemId)
+        let plan = internal.plans?.get(itemId)
+        if (!plan) {
+          const cachedKey = cache
+            ? cache.get(fingerprintOf(item, settings.kind, repo)) || cache.get(legacyFingerprintOf(item, settings.kind)) || ''
+            : ''
+          plan = await planItem({
+            client,
             project: settings.tracker.project,
-            summary: entry.parent.title,
-            description: [
-              `Work items from the automation “${record.name}”, run ${run.runId}${found.artifact ? ` (report \`${found.artifact}\`)` : ''}.`,
-              '',
-              'Each item is an issue that relates to this one. Filed by Entity.',
-            ].join('\n'),
+            settings,
+            repo,
+            item,
+            cachedKey,
+            choice: choices ? choices[itemId] : null,
+            includeResolved: false,
           })
-          entry.parent.error = ''
-        } catch (error) {
-          entry.parent.error = String(error?.message || error)
+        }
+        applyPlanToLine(line, plan, settings, repo)
+      }
+
+      const pendingCreate = wanted.filter((itemId) => {
+        const line = entry.items[itemId]
+        return line?.match === 'new' && !line.key && !line.error
+      })
+      const reused = wanted.filter((itemId) => {
+        const line = entry.items[itemId]
+        return line?.key && line.match === 'existing' && !line.error
+      })
+      const needsParent = pendingCreate.length > 0
+      if (needsParent && !entry.parent.key) {
+        const prior = await priorParentFor(
+          workspace,
+          reused.map((itemId) => entry.items[itemId].key),
+          settings.tracker.project,
+          entry.id,
+          client,
+        )
+        if (prior) {
+          entry.parent = { ...entry.parent, key: prior.key, title: prior.title || `Parent ${prior.key}`, error: '', skipped: false, reused: true, why: '' }
+        } else {
+          const date = String(run.startedAt || entry.createdAt).slice(0, 10)
+          entry.parent.title = `${record.name} — ${date}`
+          try {
+            entry.parent.key = await client.createIssue({
+              project: settings.tracker.project,
+              summary: entry.parent.title,
+              description: [
+                `Work items from the automation “${record.name}”, run ${run.runId}${found.artifact ? ` (report \`${found.artifact}\`)` : ''}.`,
+                '',
+                'Each item is an issue that relates to this one. Filed by Entity.',
+              ].join('\n'),
+            })
+            entry.parent.error = ''
+            entry.parent.skipped = false
+            entry.parent.reused = false
+            entry.parent.why = ''
+          } catch (error) {
+            entry.parent.error = String(error?.message || error)
+          }
+        }
+        saveEntry(workspace, entry)
+      } else if (!needsParent && !entry.parent.key) {
+        const everyExisting = wanted.every((itemId) => {
+          const line = entry.items[itemId]
+          return Boolean(line?.key && line.match === 'existing' && !line.error) || Boolean(line?.already)
+        })
+        entry.parent = {
+          ...entry.parent,
+          key: '',
+          title: '',
+          error: '',
+          skipped: true,
+          reused: false,
+          why: everyExisting ? 'Every picked item already exists — no parent filed.' : 'No issue will be created.',
         }
         saveEntry(workspace, entry)
       }
-      if (!entry.parent.key) return viewOf(entry)
+      if (needsParent && !entry.parent.key) return viewOf(entry)
 
-      /* one issue per picked item, each saved before the next is asked */
       for (const itemId of wanted) {
         const line = entry.items[itemId]
-        if (line.already) continue
+        if (!line) continue
+        if (line.match === 'needs-match' || line.match === 'error') {
+          saveEntry(workspace, entry)
+          continue
+        }
         if (!line.key) {
+          if (line.match !== 'new') continue
           try {
             line.key = await client.createIssue({
               project: settings.tracker.project,
               summary: line.title,
-              description: itemSpec(line, entry, record),
+              description: itemSpec(line, entry, record, { kind: settings.kind, repo }),
             })
+            line.match = 'created'
+            line.matchWhy = 'no open issue matched — created new'
+            line.existingKey = ''
             line.error = ''
           } catch (error) {
             line.error = String(error?.message || error)
@@ -487,37 +1009,50 @@ ${itemSpec(line, entry, record)}`,
           }
           saveEntry(workspace, entry)
         }
-        if (!line.linked) {
+        if (entry.parent.key && !line.linked) {
+          if (line.match === 'existing') {
+            const active = await activeDownstream(workspace, line.key, { links: line.links || [], record })
+            if (active) {
+              line.linkSkipped = `active downstream execution (${active})`
+              line.error = ''
+              saveEntry(workspace, entry)
+              continue
+            }
+            if ((line.links || []).map((key) => String(key).toUpperCase()).includes(entry.parent.key)) {
+              line.linked = true
+              line.linkSkipped = ''
+              line.error = ''
+              saveEntry(workspace, entry)
+              continue
+            }
+          }
           try {
             await client.relate(line.key, entry.parent.key)
             line.linked = true
+            line.linkSkipped = ''
             line.error = ''
           } catch (error) {
-            line.error = `filed ${line.key}, but the link to ${entry.parent.key} failed — ${String(error?.message || error)}`
+            line.error = `${line.match === 'existing' ? 'reused' : 'filed'} ${line.key}, but the link to ${entry.parent.key} failed — ${String(error?.message || error)}`
             saveEntry(workspace, entry)
             continue
           }
+          saveEntry(workspace, entry)
+        }
+        if (line.match === 'created' && line.linked && !line.priorityTried) {
           const set = await client.prioritise(line.key, line.priority)
           line.priorityNote = set ? '' : 'priority not set'
+          line.priorityTried = true
           saveEntry(workspace, entry)
         }
       }
 
-      /* the executor, for what is filed — a click goes through, auto only when opted in */
       const go = through === undefined ? true : through === true
       if (go && settings.executor.type !== 'none') {
-        await execute(workspace, entry, record)
+        await execute(workspace, entry, record, { explicitExisting: !auto })
         entry = readFile(workspace).dispatches.find((row) => row.id === id) || entry
       }
-
-      /* an auto dispatch a person retried by hand is settled by the retry */
-      if (entry.auto?.state === 'failed') {
-        const picked = entry.auto.picked || []
-        if (picked.every((itemId) => entry.items[itemId]?.key && entry.items[itemId]?.linked)) {
-          entry.auto = { ...entry.auto, state: 'done', error: '', filed: picked.length }
-          saveEntry(workspace, entry)
-        }
-      }
+      settleAuto(entry)
+      saveEntry(workspace, entry)
       return viewOf(entry)
     })
     if (!queues.has(workspace)) return view
@@ -525,15 +1060,122 @@ ${itemSpec(line, entry, record)}`,
     return viewOf(readFile(workspace).dispatches.find((row) => row.id === view.id)) || view
   }
 
+  /**
+   * `automations.dispatch { workspace, automation, runId, itemIds, through?, choices? }`
+   * → the receipt: the run's entry, with one line per item. Idempotent: a line
+   * already written is skipped, a failed line is retried, and nothing is written
+   * twice. Open YouTrack issues are reused instead of duplicated; ambiguous
+   * matches wait for a choice in `choices` (`'create'` or an issue key).
+   */
+  const dispatch = (args) => runDispatch(args)
+
+  /**
+   * `automations.dispatchPreview { workspace, automation, runId }` — the per-item
+   * match state before the click: `existing` with a key, `new`, `needs-choice`, or
+   * `error`. Read-only: it searches YouTrack but writes nothing.
+   */
+  async function preview({ workspace, automation, runId, itemIds } = {}) {
+    const record = recordOf(workspace, automation)
+    const gaps = automations.dispatchGaps(record.dispatch)
+    if (gaps.length) throw refusal(`Dispatch is not set up yet — ${gaps.join(', ')} in Properties.`, 'invalid')
+    const run = runOf(workspace, record, runId)
+    const found = await itemsOfRun({ workspace, run })
+    if (found.state === 'unreadable') throw refusal(`The report's items block is unreadable (line ${found.line}: ${found.why}).`, 'invalid')
+    if (found.state !== 'items') throw refusal('This run wrote no work items to dispatch.', 'invalid')
+    const settings = record.dispatch
+    const byId = new Map(found.items.map((item) => [item.id, item]))
+    const wanted = (Array.isArray(itemIds) ? [...new Set(itemIds.map(String))] : found.items.map((item) => item.id)).filter((id) => byId.has(id))
+    if (!wanted.length) return { rule: settings.existing || 'reuse', repo: '', items: [], error: '' }
+    let client
+    try {
+      client = clientFor(workspace)
+    } catch (error) {
+      const message = String(error?.message || error)
+      return {
+        rule: settings.existing || 'reuse',
+        repo: '',
+        error: message,
+        items: wanted.map((id) => ({ id, state: 'error', action: 'error', key: '', matchWhy: '', error: message, candidates: [] })),
+      }
+    }
+    const repo = await repoFor(workspace, record, found, settings)
+    const cache = filedBefore(workspace, record, run.runId, { kind: settings.kind, repo })
+    const entry = readFile(workspace).dispatches.find((row) => row.id === `${record.id}:${run.runId}`)
+    const plans = new Map()
+    for (const itemId of wanted) {
+      const item = byId.get(itemId)
+      const line = entry?.items?.[itemId]
+      const recordedKey = line ? line.key || line.already : ''
+      if (recordedKey && line.match !== 'needs-match' && line.match !== 'error') {
+        const candidate = {
+          key: recordedKey,
+          summary: line.title || item.title,
+          state: line.state || (line.resolved ? 'Resolved' : 'Open'),
+          resolved: line.resolved === true,
+          matchWhy: line.matchWhy || 'already recorded on this run',
+        }
+        plans.set(itemId, {
+          action: 'existing',
+          state: 'existing',
+          key: recordedKey,
+          matchWhy: line.matchWhy || (line.match === 'created' ? 'created on this run' : 'already recorded on this run'),
+          error: '',
+          candidates: [candidate],
+        })
+        continue
+      }
+      const cachedKey =
+        cache.get(fingerprintOf(item, settings.kind, repo)) || cache.get(legacyFingerprintOf(item, settings.kind)) || ''
+      const plan = await planItem({
+        client,
+        project: settings.tracker.project,
+        settings,
+        repo,
+        item,
+        cachedKey,
+        choice: null,
+        includeResolved: true,
+      })
+      plans.set(itemId, plan)
+    }
+    return {
+      rule: settings.existing || 'reuse',
+      repo,
+      error: '',
+      items: wanted.map((id) => {
+        const plan = plans.get(id) || { action: 'error', state: 'error', error: 'No match could be read.', candidates: [] }
+        return {
+          id,
+          state: plan.state || (plan.action === 'create' ? 'new' : plan.action),
+          action: plan.action,
+          key: plan.key || '',
+          matchWhy: plan.matchWhy || '',
+          error: plan.error || '',
+          candidates: Array.isArray(plan.candidates) ? plan.candidates : [],
+        }
+      }),
+    }
+  }
+
   /* ── auto dispatch ───────────────────────────────────────────────── */
 
   /** Fingerprints this automation already filed and nobody resolved, → the key. */
-  function filedBefore(workspace, record, runId) {
+  function filedBefore(workspace, record, runId, { kind = 'code', repo = '' } = {}) {
     const out = new Map()
     for (const entry of readFile(workspace).dispatches) {
       if (entry.automation !== record.id || entry.runId === runId) continue
       for (const line of Object.values(entry.items || {})) {
-        if (line?.key && line.linked && !line.resolved && line.fingerprint) out.set(line.fingerprint, line.key)
+        const key = String(line?.key || line?.already || '').toUpperCase()
+        if (!key || line?.resolved) continue
+        const lineItem = { title: line.title || '', location: line.location || '', kind: line.kind || '' }
+        const lineRepo = normalizeRepo(line.repo || '')
+        const wantRepo = normalizeRepo(repo)
+        if (kind === 'code' && lineRepo && wantRepo && lineRepo !== wantRepo) continue
+        out.set(fingerprintOf(lineItem, kind, repo), key)
+        if (kind !== 'code' || !lineRepo || !wantRepo || lineRepo === wantRepo) {
+          out.set(legacyFingerprintOf(lineItem, kind), key)
+        }
+        if (line.fingerprint) out.set(line.fingerprint, key)
       }
     }
     return out
@@ -563,10 +1205,6 @@ ${itemSpec(line, entry, record)}`,
     if (found.state !== 'items') return null
     const picked = found.items.filter((item) => settings.pick.includes(item.priority))
     if (!picked.length) return null
-    const before = filedBefore(workspace, record, run.runId)
-    const already = picked.filter((item) => before.has(fingerprintOf(item, settings.kind)))
-    const fresh = picked.filter((item) => !before.has(fingerprintOf(item, settings.kind)))
-    const base = { at: new Date().toISOString(), picked: fresh.map((item) => item.id), already: already.length, through: settings.auto.through }
 
     const stub = () => ({
       id,
@@ -577,14 +1215,52 @@ ${itemSpec(line, entry, record)}`,
       updatedAt: '',
       kind: settings.kind,
       project: settings.tracker.project,
-      parent: { key: '', title: '', error: '' },
+      parent: { key: '', title: '', error: '', skipped: false, reused: false },
       order: [],
       items: {},
       executor: null,
       auto: null,
     })
 
-    /* a cap, then a person */
+    let planned
+    try {
+      planned = await planRun({
+        workspace,
+        record,
+        run,
+        found,
+        itemIds: picked.map((item) => item.id),
+        includeResolved: false,
+      })
+    } catch (error) {
+      const entry = stub()
+      entry.auto = { at: new Date().toISOString(), picked: picked.map((item) => item.id), through: settings.auto.through, state: 'failed', filed: 0, error: String(error?.message || error).slice(0, 300) }
+      saveEntry(workspace, entry)
+      changed(workspace, { id: record.id, outcome: 'dispatched', runId: run.runId })
+      return entry
+    }
+    if (planned.error) {
+      const entry = stub()
+      entry.auto = { at: new Date().toISOString(), picked: picked.map((item) => item.id), through: settings.auto.through, state: 'failed', filed: 0, error: planned.error.slice(0, 300) }
+      saveEntry(workspace, entry)
+      changed(workspace, { id: record.id, outcome: 'dispatched', runId: run.runId })
+      return entry
+    }
+
+    const planOf = (itemId) => planned.plans.get(itemId) || { action: 'error', state: 'error', error: 'No match could be read.' }
+    const isExisting = (item) => planOf(item.id).action === 'existing'
+    const isNeeds = (item) => planOf(item.id).action === 'needs-choice'
+    const fresh = picked.filter((item) => planOf(item.id).action === 'create')
+    const base = {
+      at: new Date().toISOString(),
+      picked: picked.filter((item) => !isExisting(item) && !isNeeds(item)).map((item) => item.id),
+      already: picked.filter(isExisting).length,
+      existing: picked.filter(isExisting).length,
+      needsMatch: picked.filter(isNeeds).length,
+      through: settings.auto.through,
+    }
+
+    /* a cap, then a person — reused existing issues do not consume the cap */
     if (fresh.length > settings.auto.cap) {
       const entry = stub()
       entry.auto = { ...base, state: 'over-cap', count: fresh.length, cap: settings.auto.cap, filed: 0 }
@@ -593,62 +1269,62 @@ ${itemSpec(line, entry, record)}`,
       return entry
     }
 
-    let entry
     try {
-      if (fresh.length) {
-        entry = await dispatch({
+      await runDispatch(
+        {
           workspace,
           automation: record.id,
           runId: run.runId,
-          itemIds: fresh.map((item) => item.id),
+          itemIds: picked.map((item) => item.id),
           through: settings.auto.through,
           auto: { ...base, state: 'running', filed: 0 },
-        })
-      } else {
-        entry = stub()
-      }
+        },
+        { plans: planned.plans, repo: planned.repo, client: planned.client },
+      )
     } catch (error) {
-      entry = readFile(workspace).dispatches.find((row) => row.id === id) || stub()
+      const entry = readFile(workspace).dispatches.find((row) => row.id === id) || stub()
       entry.auto = { ...base, state: 'failed', filed: 0, error: String(error?.message || error).slice(0, 300) }
       saveEntry(workspace, entry)
       changed(workspace, { id: record.id, outcome: 'dispatched', runId: run.runId })
-      return entry
+      return viewOf(entry)
     }
 
-    /* the stored entry, not the view: record the already-filed links on it */
     const stored = readFile(workspace).dispatches.find((row) => row.id === id) || stub()
-    for (const item of already) {
-      if (!stored.order.includes(item.id)) stored.order.push(item.id)
-      stored.items[item.id] = {
-        id: item.id,
-        title: item.title,
-        priority: item.priority,
-        kind: item.kind,
-        location: item.location,
-        description: item.description,
-        acceptance: item.acceptance,
-        fingerprint: fingerprintOf(item, settings.kind),
-        key: '',
-        linked: false,
-        priorityNote: '',
-        already: before.get(fingerprintOf(item, settings.kind)),
-        error: '',
-        state: '',
-        resolved: false,
-        executor: null,
-      }
-    }
-    const filed = fresh.filter((item) => stored.items[item.id]?.key && stored.items[item.id]?.linked).length
-    const failed = fresh.length - filed
+    const lines = picked.map((item) => stored.items?.[item.id]).filter(Boolean)
+    const createdOk = lines.filter((line) => line.match === 'created' && line.key && !line.error && (line.linked || !stored.parent?.key)).length
+    const existingOk = lines.filter((line) => line.match === 'existing' && line.key && !line.error).length
+    const needsMatch = lines.filter((line) => line.match === 'needs-match').length
+    const plannedCreate = picked.filter((item) => planOf(item.id).action === 'create')
+    const freshFailed = plannedCreate.filter((item) => {
+      const line = stored.items?.[item.id]
+      return !(line && line.match === 'created' && line.key && !line.error && (line.linked || !stored.parent?.key))
+    }).length
+    const lookupErrors = lines.filter((line) => line.match === 'error').length
+    const existingFailed = lines.filter((line) => line.match === 'existing' && line.error).length
+    const failed = freshFailed + lookupErrors + existingFailed
+    const firstError = stored.parent?.error || lines.find((line) => line.error)?.error || ''
+    let state = 'done'
+    if (failed) state = 'failed'
+    else if (needsMatch) state = 'needs-match'
     stored.auto = {
       ...base,
-      state: failed ? 'failed' : 'done',
-      filed,
-      error: failed ? stored.parent.error || 'some lines were not written' : '',
+      state,
+      filed: createdOk,
+      existing: existingOk,
+      already: existingOk,
+      needsMatch,
+      failed,
+      error: failed
+        ? String(firstError || 'some lines were not written').slice(0, 300)
+        : needsMatch
+          ? String(lines.find((line) => line.match === 'needs-match')?.error || 'Needs a match choice.').slice(0, 300)
+          : '',
     }
     saveEntry(workspace, stored)
     changed(workspace, { id: record.id, outcome: 'dispatched', runId: run.runId })
-    log(`automation ${workspace}/${record.id}: auto-dispatched ${filed} · ${already.length} already filed${failed ? ` · ${failed} failed` : ''}`)
+    log(
+      `automation ${workspace}/${record.id}: auto-dispatched ${createdOk}${existingOk ? ` · ${existingOk} existing` : ''}${needsMatch ? ` · ${needsMatch} needs a match choice` : ''}${failed ? ` · ${failed} failed` : ''}`,
+    )
     return viewOf(stored)
   }
 
@@ -880,7 +1556,7 @@ ${itemSpec(line, entry, record)}`,
     return createClient({ ...tracker(workspace), fetch: send }).projects()
   }
 
-  return { items, detect, readiness, dispatch, dispatches, boardAnswer, sweepBoard, autoDispatch, onRunEvent, drain, projects }
+  return { items, detect, preview, readiness, dispatch, dispatches, boardAnswer, sweepBoard, autoDispatch, onRunEvent, drain, projects }
 }
 
 module.exports = { createDispatcher, fingerprintOf, FILE }
