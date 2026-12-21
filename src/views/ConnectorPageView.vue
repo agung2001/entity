@@ -96,9 +96,11 @@ const row = computed(() => installedRow.value || catalogRow.value)
    page offers. A custom row that was removed lands here with no catalog entry
    and is therefore not reinstatable — the `!row` note below covers it. */
 const notInstalled = computed(() => !installedRow.value && Boolean(catalogRow.value))
-/* The catalog's provider is on the entry; the installed row does not carry it, so
-   the account card's provider is read from the row the catalog answered. */
-const rowProvider = computed(() => String(catalogRow.value?.provider || ''))
+/* Both the installed row and the catalog entry carry the provider. Reading the
+   installed row first matters when the page is reached from the roster: the
+   catalog excludes installed entries, and falling back to the async provider
+   lookup left the accounts card mounted as Google. */
+const rowProvider = computed(() => String(installedRow.value?.provider || catalogRow.value?.provider || ''))
 /* Which page this address is: the row's own kind. Only a *known* cli/rest row
    gets the smaller page — an unknown id stays on the MCP page, because that one
    already draws the states an unknown id can be in (`not attached · <harness>
@@ -219,20 +221,29 @@ const onAccountsChanged = async () => {
 /* The provider a connector authenticates against, from the provider table in main
    — never re-derived from the id here, where it would drift the moment a second
    provider is added. */
-const provider = ref('google')
-watch(id, async () => {
+const provider = ref(rowProvider.value || 'google')
+/* The account card must not mount under the default provider while a custom row's
+   provider is still being asked for. */
+const providerReady = ref(Boolean(rowProvider.value))
+watch(id, async (nextId) => {
   /* A catalog entry that names its provider answers without a round-trip; only an
      installed row the catalog does not ship (`oauth: true`, no entry) needs the
      call table's answer. */
   if (rowProvider.value) {
     provider.value = rowProvider.value
+    providerReady.value = true
     return
   }
+  providerReady.value = false
   try {
-    provider.value = await providerOf(id.value)
+    const resolved = await providerOf(nextId)
+    if (id.value !== nextId) return
+    provider.value = resolved || 'google'
   } catch {
+    if (id.value !== nextId) return
     provider.value = 'google'
   }
+  providerReady.value = true
 }, { immediate: true })
 
 /* Reading the roster is the only way to know the kind, so this is the one thing
@@ -243,7 +254,9 @@ const pending = computed(() => !connectors.loaded && !connectors.error)
 /* A catalog row's `provider` lands after the roster read, so the watch above runs
    once more when it arrives. */
 watch(rowProvider, (next) => {
-  if (next) provider.value = next
+  if (!next) return
+  provider.value = next
+  providerReady.value = true
 })
 const builtIn = computed(() => Boolean(row.value?.builtIn))
 /* The same banner the MCP page opens with — one recipe, one derived colour, so a
@@ -1229,7 +1242,8 @@ useDialogDismiss({ active: () => confirming.value, close: () => (confirming.valu
                own page. A component of its own because every account-bearing
                connector needs it and nothing about it is Gmail-specific. -->
           <ConnectorAccountsCard
-            v-if="isOAuth && !notInstalled"
+            v-if="isOAuth && !notInstalled && providerReady"
+            :key="`${id}:${provider}`"
             ref="accountsCard"
             :connector="id"
             :provider="provider"

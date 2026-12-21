@@ -7,6 +7,8 @@
  */
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 
 const threads = require('../../electron/connectors/threads/api.cjs')
 
@@ -73,4 +75,15 @@ test('the growth series is one bucket per day, zero-filled, and only the window'
   assert.deepEqual(series[1], { date: '2026-11-26', posts: 2, views: 150, likes: 7, replies: 1, reposts: 1 })
   assert.equal(series.reduce((sum, row) => sum + row.views, 0), 180)
   assert.deepEqual(threads.dailySeries([], {}), [], 'a window with no ends has no days')
+})
+
+test('an installed Threads page reads its provider from the installed row, not a stale Google default', () => {
+  const root = path.join(__dirname, '..', '..')
+  const view = fs.readFileSync(path.join(root, 'src', 'views', 'ConnectorPageView.vue'), 'utf8')
+  const card = fs.readFileSync(path.join(root, 'src', 'components', 'ConnectorAccountsCard.vue'), 'utf8')
+  assert.match(view, /installedRow\.value\?\.provider \|\| catalogRow\.value\?\.provider/)
+  assert.match(view, /providerReady/)
+  assert.match(view, /v-if="isOAuth && !notInstalled && providerReady"/)
+  assert.match(view, /:key="`\$\{id\}:\$\{provider\}`"/)
+  assert.match(card, /watch\([\s\S]*?\(\) => props\.provider[\s\S]*?readClient\(\)/)
 })

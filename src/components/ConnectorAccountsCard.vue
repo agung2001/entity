@@ -18,7 +18,7 @@
  *      nothing (`DESIGN.md`).
  *   4. **A non-owner sees the list and no verbs**, with the foot saying who can.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ago, hub, toast } from '@/stores/hub'
 import { accountColumn } from '@/connectors/accountColumns'
 import {
@@ -72,7 +72,9 @@ const canConnect = computed(() => hub.session?.role === 'owner')
    here — the app never ships one, and the renderer reads back a hint only. */
 const client = ref({ configured: false, hint: '', consoleUrl: '' })
 /* The provider's own name: an X page must not offer to "Connect Google account". */
-const providerLabel = ref('Google')
+const initialLabel = (provider) =>
+  provider === 'threads' ? 'Threads' : provider === 'x' ? 'X' : provider === 'fitbit' ? 'Fitbit' : provider === 'habitify' ? 'Habitify' : 'Google'
+const providerLabel = ref(initialLabel(props.provider))
 const clientForm = ref({ clientId: '', clientSecret: '' })
 const clientOpen = ref(false)
 const clientBusy = ref(false)
@@ -483,6 +485,22 @@ const showColumn = computed(() => Boolean(column.value))
    would get `[object Object]` instead of the sentence. */
 defineExpose({ accountsFact: () => accountsFact.value })
 
+watch(
+  () => props.provider,
+  async (next, was) => {
+    if (!next || next === was) return
+    /* A provider that changes while the card stays mounted must not keep the
+       Google client form or a half-typed pasted token. */
+    tokenOpen.value = false
+    tokenForm.value = { token: '', secret: '' }
+    tokenError.value = ''
+    clientOpen.value = false
+    clientError.value = ''
+    dropPicked()
+    providerLabel.value = initialLabel(next)
+    await readClient()
+  },
+)
 
 onMounted(async () => {
   /* The client first: with none saved, `Connect` opens the form instead of asking
