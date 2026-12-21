@@ -1074,11 +1074,13 @@ function create({ workspace, automation, probes, actor = null } = {}) {
  * because the rotate confirmation asks a person to type that name.
  */
 function update({ workspace, id, patch, probes, actor = null } = {}) {
-  const records = readRecords(workspace)
+  let records = readRecords(workspace)
   const at = records.findIndex((entry) => entry.id === String(id || ''))
   if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
   const record = { ...records[at] }
   const by = ownerOf(actor)
+  const wasShared = record.scope === 'shared'
+  let scopeMove = ''
   if (record.sourceId) {
     throw refusal('This local runner follows its workspace automation — edit the workspace definition instead.', 'forbidden')
   }
@@ -1126,7 +1128,8 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
   if (patch?.scope !== undefined) {
     if (!SCOPES.includes(String(patch.scope))) throw refusal('That is not who an automation can be for.', 'invalid')
     const next = String(patch.scope)
-    if (next === 'shared' && record.scope !== 'shared') {
+    if (next === 'shared' && !wasShared) {
+      scopeMove = 'to-shared'
       /* the person who shared it owns the shared record, unless it already had one */
       record.owner = record.owner || by
       /* the runs it made on this machine stay here, so a firing they answered
@@ -1135,6 +1138,8 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
         Number.isFinite(Date.parse(value || '')),
       )
       record.answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
+    } else if (next !== 'shared' && wasShared) {
+      scopeMove = 'to-personal'
     }
     record.scope = next
     if (next !== 'shared') record.assignees = []
@@ -1190,7 +1195,102 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
       writeTokens(workspace, tokens)
     }
   }
-  records[at] = record
+  if (scopeMove === 'to-shared') {
+    /* Sharing an existing personal automation keeps it running here: a new shared
+       definition is minted, and the existing local row becomes its linked runner
+       with the same id, runtime and webhook URL. A plain move would drop the
+       automation out of Local and stop it until somebody enabled it by hand. */
+    const sharedId = newId()
+    const shared = { ...record, id: sharedId, scope: 'shared', owner: record.owner || by }
+    if (shared.trigger?.kind === 'webhook') {
+      shared.trigger = { ...shared.trigger, url: urlOf(sharedId), tokenRef: `${TOKEN_FILE}#${sharedId}` }
+      const tokens = readTokens(workspace)
+      if (!tokens[sharedId]) {
+        tokens[sharedId] = newToken()
+        writeTokens(workspace, tokens)
+      }
+    }
+    const runner = runnerRow(shared, {
+      id: record.id,
+      by,
+      owner: record.owner || by,
+      createdAt: record.createdAt,
+      createdBy: record.createdBy,
+      status: record.status,
+      statusAt: record.statusAt,
+      lastRun: record.lastRun,
+      lastFiring: record.lastFiring,
+      answeredUntil: record.answeredUntil,
+      deliveries: record.deliveries,
+    })
+    records[at] = runner
+    records.push(shared)
+  } else if (scopeMove === 'to-personal') {
+    /* Moving a definition back to Just me on a machine that already runs it detaches
+       that local runner instead of leaving an orphan beside the new personal row.
+       The runner keeps its id, history and token; the definition file goes away. */
+    const linked = records
+      .map((entry, index) => ({ entry, index }))
+      .filter(({ entry, index }) => index !== at && entry.sourceId === record.id)
+    if (linked.length) {
+      const survivor = linked[0].entry
+      const detached = {
+        ...record,
+        id: survivor.id,
+        scope: 'personal',
+        owner: survivor.owner || record.owner || by,
+        status: survivor.status,
+        statusAt: survivor.statusAt,
+        lastRun: survivor.lastRun || null,
+        lastFiring: survivor.lastFiring || null,
+        answeredUntil: survivor.answeredUntil || '',
+        deliveries: survivor.deliveries || [],
+        createdAt: survivor.createdAt || record.createdAt,
+        createdBy: survivor.createdBy || record.createdBy,
+      }
+      if (detached.trigger?.kind === 'webhook') {
+        detached.trigger = {
+          ...detached.trigger,
+          url: urlOf(detached.id),
+          tokenRef: `${TOKEN_FILE}#${detached.id}`,
+        }
+      }
+      const linkedAt = new Set(linked.map(({ index }) => index))
+      const survivorAt = linked[0].index
+      const next = []
+      records.forEach((entry, index) => {
+        if (index === at) return
+        if (index === survivorAt) {
+          next.push(detached)
+          return
+        }
+        if (linkedAt.has(index)) return
+        next.push(entry)
+      })
+      records = next
+      const tokens = readTokens(workspace)
+      let touched = false
+      if (tokens[record.id]) {
+        delete tokens[record.id]
+        touched = true
+      }
+      for (const { entry } of linked.slice(1)) {
+        if (tokens[entry.id]) {
+          delete tokens[entry.id]
+          touched = true
+        }
+      }
+      if (detached.trigger?.kind === 'webhook' && !tokens[detached.id]) {
+        tokens[detached.id] = newToken()
+        touched = true
+      }
+      if (touched) writeTokens(workspace, tokens)
+    } else {
+      records[at] = record
+    }
+  } else {
+    records[at] = record
+  }
   writeRecords(workspace, records)
   return read({ workspace, probes })
 }
@@ -1264,6 +1364,54 @@ function token({ workspace, id } = {}) {
   return { url: `https://${secret}@${HOOK_HOST}/automations/${record.id.replace(/^aut_/, '')}` }
 }
 
+/** One local runner row linked to a workspace definition (ENTITY-139/141). */
+function runnerRow(source, {
+  id,
+  by = null,
+  owner = null,
+  createdAt = '',
+  createdBy = '',
+  status = 'active',
+  statusAt = '',
+  lastRun = null,
+  lastFiring = null,
+  answeredUntil = '',
+  deliveries = [],
+} = {}) {
+  const trigger = source.trigger?.kind === 'webhook'
+    ? { ...source.trigger, url: urlOf(id), tokenRef: `${TOKEN_FILE}#${id}` }
+    : { ...source.trigger }
+  return {
+    id,
+    name: source.name,
+    entity: source.entity,
+    prompt: source.prompt,
+    output: source.output,
+    icon: source.icon,
+    trigger,
+    status: STATUSES.includes(String(status)) ? String(status) : 'active',
+    machine: source.machine || '',
+    model: source.model || '',
+    ...(source.project ? { project: source.project } : {}),
+    ...(source.projectArtifact ? { projectArtifact: source.projectArtifact } : {}),
+    catchUp: source.catchUp,
+    catchUpWindow: source.catchUpWindow,
+    dispatch: source.dispatch,
+    post: source.post,
+    scope: 'personal',
+    owner: owner || by,
+    sourceId: source.id,
+    assignees: [],
+    lastRun: lastRun || null,
+    lastFiring: lastFiring || null,
+    answeredUntil: answeredUntil || '',
+    deliveries: Array.isArray(deliveries) ? deliveries : [],
+    createdBy: createdBy || by?.name || source.createdBy || '',
+    createdAt: createdAt || source.createdAt || new Date().toISOString(),
+    statusAt: statusAt || '',
+  }
+}
+
 /**
  * Enable a workspace automation on this machine (ENTITY-139): a local runner row
  * in `automations.json` with `sourceId` pointing at the workspace definition.
@@ -1280,39 +1428,13 @@ function enableLocal({ workspace, id, probes, actor = null } = {}) {
   const by = ownerOf(actor) || ownerOf({ name: source.createdBy })
   const localId = newId()
   const now = new Date().toISOString()
-  const trigger = source.trigger?.kind === 'webhook'
-    ? { ...source.trigger, url: urlOf(localId), tokenRef: `${TOKEN_FILE}#${localId}` }
-    : { ...source.trigger }
-  const runner = {
+  const runner = runnerRow(source, {
     id: localId,
-    name: source.name,
-    entity: source.entity,
-    prompt: source.prompt,
-    output: source.output,
-    icon: source.icon,
-    trigger,
-    status: 'active',
-    machine: source.machine || '',
-    model: source.model || '',
-    ...(source.project ? { project: source.project } : {}),
-    ...(source.projectArtifact ? { projectArtifact: source.projectArtifact } : {}),
-    catchUp: source.catchUp,
-    catchUpWindow: source.catchUpWindow,
-    dispatch: source.dispatch,
-    post: source.post,
-    scope: 'personal',
-    owner: by,
-    sourceId: source.id,
-    assignees: [],
-    lastRun: null,
-    lastFiring: null,
-    answeredUntil: '',
-    deliveries: [],
-    createdBy: by?.name || source.createdBy || '',
+    by,
     createdAt: now,
-    statusAt: '',
-  }
-  if (trigger.kind === 'webhook') {
+    createdBy: by?.name || source.createdBy || '',
+  })
+  if (runner.trigger?.kind === 'webhook') {
     const tokens = readTokens(workspace)
     tokens[localId] = newToken()
     writeTokens(workspace, tokens)

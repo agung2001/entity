@@ -474,7 +474,13 @@ async function submit() {
         ...payload,
         machine: form.machine === 'local' ? '' : form.machine,
       })
-      const saved = (answer?.automations || []).find((row) => row.id === seed.id) || null
+      const rows = Array.isArray(answer?.automations) ? answer.automations : []
+      const saved =
+        rows.find((row) => row.id === seed.id) ||
+        /* Moving a shared definition back to Just me on a machine that runs it
+           detaches its local runner, whose id is not the definition's id. */
+        rows.find((row) => row.scope !== 'shared' && !row.sourceId && row.name === name.value) ||
+        null
       emit('saved', saved)
     } else {
       const answer = await props.create({
