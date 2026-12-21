@@ -81,7 +81,7 @@ count — and every write answers with the whole list, so the four cannot disagr
 | `scope` | `personal` (the default, and every record written before the field) or `shared` — *Who it is for*. See [Shared automations](#shared-automations) |
 | `owner` | `{ name, email }` — the account the main process saw create the record (or share it), never a name the window sent. A shared record's edit and token rights compare against it; `createdBy` stays the display name |
 | `post` | `null` unless the Output is (or was) *Send a message*, then `{ account, mode }` for Threads or `{ connector, destination, mode }` for Discord/Telegram: the destination and `review` (the default) or `auto` — see [Post to Threads](#post-to-threads). A file without it loads unchanged; `output: 'post'` with no destination is refused |
-| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). A file without it loads unchanged, and one written before `parentProject` was dropped still loads: that key is read and ignored |
+| `dispatch` | `null` until Properties → Dispatch is saved, then `{ kind, confirmedBy, confirmedAt, tracker: { project }, executor: { type, entity, server, repo }, pick, existing, auto: { enabled, cap, through } }` — see [Dispatch](#dispatch). `existing` is `reuse` (default), `ask` or `create`. A file without it loads unchanged (as `reuse`), and one written before `parentProject` was dropped still loads: that key is read and ignored |
 | `icon` | an emoji; the five legacy `NavIcon` keys are still read |
 | `trigger` | the reason — see below |
 | `status` | `active` · `paused` · `archived`. Pausing does not touch the trigger |
@@ -267,7 +267,8 @@ stays (the runs it already started).
 | `automations.deleteRun` | `{ workspace, automation, runId, deleteArtifacts?, artifacts? }` → the whole list, plus `removed: { runIds, artifacts }`. Refuses a run whose log does not carry `automation: <id>` (a chat's run, another record's, a log older than the field), a run still going (`running` — Stop first), and a run id that is not a filename. Removes `<ws>/runs/<runId>.jsonl`; with `deleteArtifacts` it also removes the shelf files `artifactsInRun` derives for that run — the list the dialog showed — and refuses the whole delete if `artifacts` names a file the run did not write or a path that leaves the shelf. `lastRun` follows the newest run that is left |
 | `automations.items` | `{ workspace, automation, runIds }` → `{ runs: { [runId]: { state, items, repo, line, why, artifact, dispatch } } }` — what each run's report carries (`items` · `empty` · `unreadable` · `none`), and the dispatch entry it already has |
 | `automations.detect` | `{ workspace, automation }` → `{ suggest, repo, signals }` — the five Code-or-General signals, read now |
-| `automations.dispatch` | `{ workspace, automation, runId, itemIds }` → the run's entry (the receipt). Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item |
+| `automations.dispatchPreview` | `{ workspace, automation, runId, itemIds? }` → `{ rule, repo, items: [{ id, state, action, key, matchWhy, error, candidates }], error }` — read-only per-item match preview (`existing` · `new` · `needs-choice` · `error`) from a project-scoped YouTrack search |
+| `automations.dispatch` | `{ workspace, automation, runId, itemIds, through?, choices? }` → the run's entry (the receipt). `choices` maps an item id to `{ action: 'reuse', key }` or `{ action: 'create' }` for a person's ambiguity/override decision. Refuses before writing when the settings have a gap, the run is not this record's or its block is unreadable; idempotent per run + item; reuses open existing issues before creating |
 | `automations.dispatches` | `{ workspace, automation, refresh? }` → `{ dispatches, error, readAt }` — the panel; `refresh` reads each issue's State back, and the server's job for the server executor |
 | `automations.dispatchReadiness` | `{ workspace, automation, server?, repo? }` → `{ rows: [{ id, ok, label, detail }] }` — can the server executor be reached: the ssh host, the server board, GitHub as the signed-in login, and no other review loop on this machine |
 | `automations.reviewLoop` | `{ workspace, automation }` → `{ enabled, maxParallel, blocked, reviewer, repo, rows, rounds, error, readAt }` — the Review loop panel: one row per PR this loop has a line for (or whose `orca-meta` names a parent it filed), and each review run's outcome. Its own line is enough: a PR the server's spawner opened from an issue carries no `orca-meta`, and filtering on that made a running round invisible |
@@ -301,8 +302,8 @@ layers, each with one job, none depending on the next:
 
 | layer | what it is | where it lives |
 | --- | --- | --- |
-| **items** | what the report names — read deterministically, never by a model | `electron/automation-items.cjs` |
-| **tracker** | YouTrack: one new parent per report, one issue per item, each issue **relates to** the parent | `electron/connectors/youtrack/write.cjs` |
+| **items** | what the report names — read deterministically, never by a model; an item may carry an explicit `issueKey`/`issue` | `electron/automation-items.cjs` |
+| **tracker** | YouTrack: search open issues first and reuse matches; create a parent only when new issues are created; each new or reused issue may **relate to** the parent | `electron/connectors/youtrack/write.cjs` |
 | **executor** | nobody · one run per item on an entity · server agents (the server's orca-board, through Entity's own ssh tunnel) with Entity reviewing | `electron/automation-dispatch.cjs`, `electron/orca-server.cjs` |
 
 ```mermaid
@@ -311,7 +312,8 @@ flowchart LR
   I -->|"≥ 1 item"| D["Dispatch N<br/>(run row)"]
   I -->|"0 items"| E["0 items"]
   I -->|"does not parse"| U["unreadable · l.12"]
-  D --> Y["YouTrack: parent + issues in ACME<br/>sub-issues relate to it"]
+  D --> S["YouTrack search: project + repository/path/title<br/>reuse open matches; ask on ambiguity"]
+  S --> Y["only fresh items: parent + issues in ACME<br/>reused existing issues linked, never duplicated"]
   Y --> X{"executor"}
   X -->|"none"| N["issues wait for a person"]
   X -->|"entity"| EN["one run per item,<br/>queued per entity"]
@@ -320,7 +322,7 @@ flowchart LR
 
 ### When Dispatch appears
 
-On the record's page, Dispatch is **its own panel**, not four rows inside Properties:
+On the record's page, Dispatch is **its own panel**, not rows inside Properties:
 *Properties* is what the turn does — entity, model, machine, Output, trigger — and
 *Dispatch* is where the items a report names go afterwards (kind, tracker, executor,
 auto). One panel per question, so reading what an automation does does not mean walking
@@ -336,6 +338,7 @@ past the tracker it files into; the panel's head says what a click still needs
    <script type="application/json" id="entity-items">
    {"schema":1,"repo":"acme/storefront","items":[{"id":"F-1","title":"…","priority":"high","kind":"bug",
      "description":"…","acceptance":"…","location":"src/cart.js:42"}]}
+   <!-- an item may instead force an existing issue: "issueKey":"ACME-142" (or "issue") -->
    </script>
    ```
 
@@ -354,8 +357,10 @@ past the tracker it files into; the panel's head says what a click still needs
 The reader refuses rather than cuts: 100 items, a 256 KB block and per-field limits
 (title 240, description 8 000, acceptance 4 000 characters) are ceilings; a priority
 off `critical · high · medium · low · info`, a schema other than `1` or a `repo` that
-is not `owner/name` is `unreadable` with the reason. A raw `</script>` inside a
-string ends the element, as a browser would — the rule asks for `</script>`.
+is not `owner/name` is `unreadable` with the reason. An optional `issueKey` (or its
+alias `issue`) must be a YouTrack key shape (`ACME-142`); it is validated again at
+dispatch time. A raw `</script>` inside a string ends the element, as a browser
+would — the rule asks for `</script>`.
 
 ### Code or general
 
@@ -379,25 +384,77 @@ timeout; a missing `git` or `orca` is a signal that says so. The suggestion is n
 applied: the person flips `Code | General` and the stored `dispatch.kind` is what
 dispatch uses. A suggestion that differs from the stored answer is said, not applied.
 
+### Existing issues — reuse, never duplicate (ENTITY-140)
+
+Before creating anything, Dispatch searches the configured tracker project for an
+issue that already tracks the same work. The search is **read-only** and scoped to
+that project (no cross-project search); it never writes a comment, state, assignee or
+any other field.
+
+| lookup | rule |
+| --- | --- |
+| project | `project: <tracker.project>` always — an issue in another project is never a candidate |
+| open vs resolved | normal lookup asks `#Unresolved`; a resolved issue is never reused automatically. The manual picker can still show a resolved candidate so a person may explicitly choose it |
+| code identity | repository (`entity-items.repo`, else the record/prompt/configured repository detected by the five signals) + normalized path (`/` separators, no leading `./`, line number ignored) + normalized title (case and whitespace collapsed) |
+| general identity | normalized title + kind when the existing issue carries a `Kind:` marker |
+| explicit key | an item's `issueKey`/`issue` (or a person's choice) is read back and must be readable and belong to the target project; it forces reuse even if resolved, and an invalid key is an error — never a blind create |
+| ambiguity | two or more open issues matching equally well are never guessed: manual Dispatch marks the item **Needs a match choice** (pick a candidate or **Create new**); auto dispatch records `needs-match` and does not file that item or retry it forever |
+| search failure | the tracker's own sentence is recorded on that item (`match: 'error'`); nothing is written for it and there is no fallback create |
+
+The existing-issue rule lives in Properties → Dispatch:
+
+- **Reuse open matches** (default) — one open match is reused; several ask for a choice;
+- **Ask before reusing** — any open match becomes Needs a match choice in the dialog;
+- **Always create new** — skips the search for automatic matching (an explicit item
+  `issueKey` still forces reuse; a person can still pick an existing issue in the
+  dialog).
+
+A reused issue is recorded with `key`, `existingKey`, `match: 'existing'` and
+`matchWhy` (for example `repo acme/storefront · src/cart.js · title “Fix cart”`);
+nothing is created and its title, description and human-written fields are **never
+overwritten**. Its priority is left untouched too — only freshly created issues get
+the priority command. When a mixed report has a parent, a reused issue is related to
+that parent (`relates to`) if the link is not already present; it is not related twice.
+If the reused issue already has an active downstream execution/PR/cluster (local or on
+the server board), the link is skipped so the board cannot spawn it a second time —
+the line records `linkSkipped` and stays `existing`. If every picked item resolves to
+an existing issue, **no parent is created** and no POST is sent at all. If an associated parent can be identified safely from an earlier
+dispatch receipt — readable, in the target project, and still unresolved — a mixed
+report reuses that parent instead of creating another one; a resolved or unreadable
+old parent is not reused.
+
+A **Dispatch dialog** click previews the match state first via
+`automations.dispatchPreview`: every item is labelled `Existing · KEY`,
+`New · will create`, `Needs a match choice` or `Lookup failed`, with a select to pick
+a different candidate or **Create new**. The footer sentence states what will actually
+happen: `Reuses 2 existing issues in ACME + creates 1 parent in ACME and 1 new issue.`
+or `Reuses 2 existing issues in ACME. Creates no parent and files nothing new.`
+
 ### The settings, and the dialog
 
 Set once in Properties → Dispatch and read back by the dialog as facts with
 *Change in Properties*: kind, **tracker project** (one picker over the workspace's
-YouTrack projects, `automations.trackerProjects` — a key is never typed), executor,
-and the **default pick** — Critical–Medium for code, High–Medium for general. No
-board, sprint or project key is a constant in the code; the project is the record's.
+YouTrack projects, `automations.trackerProjects` — a key is never typed), the
+**existing issues rule**, executor, and the **default pick** — Critical–Medium for
+code, High–Medium for general. No board, sprint or project key is a constant in the
+code; the project is the record's.
 
 **One project, not two.** The parent issue of a report is filed in the same project
-as the items, by the backend, on the first click: the person picks where the work
-goes and nothing else, and every sub-issue is related to that parent by key. There is
-no *parent project* field and no gap for it — a record written before the change keeps
-the key it stored, and dispatch ignores it.
+as the items, by the backend, on the first click — and only when at least one new
+issue is created. The person picks where the work goes and nothing else, and every
+new or reused sub-issue may be related to that parent by key. There is no *parent
+project* field and no gap for it — a record written before the change keeps the key
+it stored, and dispatch ignores it.
 
 The **Dispatch dialog** ticks the default pick, lists every item (priority · id ·
-title · kind · location), and says in one sentence what the click writes —
-`Creates 1 parent in ACME + 9 issues in ACME.` After the click it is the **receipt**:
-one line per write (`DEMO-1`, `ACME-14`), a failed line names its cause, and
-**Retry failed lines** writes only those.
+title · kind · location) with its existing-issue match state and choice, and says in
+one sentence what the click writes — `Creates 1 parent in ACME + 9 issues in ACME.`,
+`Reuses 2 existing issues in ACME + creates 1 parent in ACME and 1 new issue.` or
+`Reuses 2 existing issues in ACME. Creates no parent and files nothing new.` After the
+click it is the **receipt**: one line per write (`DEMO-1`, `ACME-14`) or reuse
+(`existing ACME-14 · repo acme/storefront · …`), a failed line names its cause, and
+**Retry failed lines** writes only those. For an all-existing report the receipt says
+`No parent filed` and lists the reused keys.
 
 **A manual click files and stops.** The issues are written, the executor is not
 started, and the receipt says so (*The issues are filed. Nothing runs until you say
@@ -415,28 +472,38 @@ stops at YouTrack, `true` starts, and it applies only to a dispatch nobody click
 
 | step | REST call | notes |
 | --- | --- | --- |
-| the parent | `POST /api/issues` in the chosen project | `<automation name> — <run date>`; one per report, created once, never in a second project |
-| each item | `POST /api/issues` in the tracker project | summary = title; description = description + **Acceptance** + location + where it came from |
+| the lookup | `GET /api/issues?query=project: <KEY> #Unresolved …` | read-only candidate search; `automations.dispatchPreview` includes resolved candidates for an explicit picker choice, automatic dispatch asks unresolved only |
+| the parent | `POST /api/issues` in the chosen project | `<automation name> — <run date>`; only when at least one new issue is created, created once, never in a second project, and skipped entirely for an all-existing report (an associated parent from a local receipt may be reused) |
+| each new item | `POST /api/issues` in the tracker project | summary = title; description = description + **Acceptance** + kind + location + repository + where it came from |
+| each reused item | no create, no field mutation | `relates to <parent>` may be sent if a parent exists and the link is absent; priority, title, description, state and assignees are left untouched |
 | the link | `POST /api/commands` `relates to <parent>` | the shape orca-board reads |
-| the priority | `POST /api/commands` `Priority <value>` | critical → Critical, high → Major, medium → Normal, low/info → Minor. Best-effort: a tracker whose Priority holds other names keeps the issue, and the line says `priority not set` |
+| the priority | `POST /api/commands` `Priority <value>` | new issues only: critical → Critical, high → Major, medium → Normal, low/info → Minor. Best-effort: a tracker whose Priority holds other names keeps the issue, and the line says `priority not set` |
 
 The base URL and the token are the YouTrack connector's own (`<ws>/mcp.json`'s
 `youtrack` server: the REST origin of its `url`, its `Authorization` header). No
 reply, error or log line carries the token. Nothing here sets `tutorial-video`, a
-state, a comment or an assignee.
+state, a comment or an assignee, and nothing overwrites a reused issue.
 
 ### `<ws>/dispatches.json` — the receipt and the idempotence
 
 `{ schema: 1, dispatches: [...] }`, one entry per run, `id: "<automation>:<runId>"`:
-`parent { key, title, error }`, `order`, `items { [itemId]: { key, linked,
-fingerprint, already, error, state, resolved, executor } }`, the orca `executor`
-`{ server, repo, job, state, error }` — plus `jobStatus`, `clusters`, `readAt` and
-`readError` once Refresh has read the job back — and `auto`. Every write is saved the moment it
-lands, so a refusal or a crash halfway leaves a file that says which lines exist:
+`parent { key, title, error, skipped?, reused?, why? }`, `order`, `items { [itemId]: {
+key, existingKey, match, matchWhy, links, linked, linkSkipped, fingerprint, repo,
+issueKey, already, priorityTried, error, state, resolved, executor } }`, the orca
+`executor` `{ server, repo, job, state, error }` — plus `jobStatus`, `clusters`,
+`readAt` and `readError` once Refresh has read the job back — and `auto`. `match` is
+`existing` · `created` · `needs-match` · `error` (an old entry without it still
+reads). Every write is saved the moment it lands, so a refusal or a crash halfway
+leaves a file that says which lines exist:
 
 - a retry **never duplicates** — a line with a key is skipped, a filed issue whose
-  link failed retries only the link, a parent is created once;
+  link failed retries only the link, an existing link is not related twice, a parent
+  is created once, a priority command is sent once, and a lookup error retries its
+  lookup;
 - a **failed line retries alone**;
+- a reused existing key is kept on the line (`existingKey`, `match: 'existing'`,
+  `matchWhy`) and an ambiguous item stays `needs-match` until a person picks a
+  candidate or Create new;
 - a file that does not parse is refused, never read as empty (an empty receipt is
   how one click files everything twice).
 
@@ -445,8 +512,8 @@ lands, so a refusal or a crash halfway leaves a file that says which lines exist
 | executor | what happens | the Dispatches panel's last column |
 | --- | --- | --- |
 | `none` | the issues wait for a person | — |
-| `entity` | one run per filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait | **Run** — `queued · running · ok · failed` |
-| `orca` — *Server agents · Entity review* (code only, **off by default**) | one `POST /api/spawn` per parent to the server's orca-board, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`, through an ssh tunnel Entity opens for the call (`ssh -N -L 127.0.0.1:<free port>:127.0.0.1:17768 <server>`) and closes after. `server` is an ssh host from `~/.ssh/config`; `reviewer` is the entity whose runs review the pull requests (ENTITY-111). A server that does not answer is a line with ssh's own sentence: *build-1 could not be reached over ssh — …* | **Server** — the item's cluster and its state (`checkout · pr-opened`), and **PR** — `#214`, both read back by Refresh (`GET /api/spawn/:id`) |
+| `entity` | one run per **fresh** filed item on the chosen entity, through `runner.start` — `queued` in the file, started one at a time because the runner allows one turn per entity; the file is the queue, so a restart only loses the wait. A reused existing item is skipped when it already has an active local execution (or the auto path is running), shown as `reused`; a person's explicit Start runs may start it only when no downstream run is active | **Run** — `queued · running · ok · failed` (or `reused`) |
+| `orca` — *Server agents · Entity review* (code only, **off by default**) | one `POST /api/spawn` per parent to the server's orca-board, headers `Content-Type: application/json` + `X-Orca-Board: 1`, body `{ parent, repo }`, through an ssh tunnel Entity opens for the call (`ssh -N -L 127.0.0.1:<free port>:127.0.0.1:17768 <server>`) and closes after. An all-existing report has no parent and never spawns; a matched existing issue with an active local execution/PR/cluster or a server board cluster is reused/linked without spawning a second job. `server` is an ssh host from `~/.ssh/config`; `reviewer` is the entity whose runs review the pull requests (ENTITY-111). A server that does not answer is a line with ssh's own sentence: *build-1 could not be reached over ssh — …* | **Server** — the item's cluster and its state (`checkout · pr-opened`), and **PR** — `#214`, both read back by Refresh (`GET /api/spawn/:id`) |
 
 The server's orca-board clusters the issues itself (`autoSpawn`). No orca-board runs
 on this machine — Entity is its local half (below); the Orca app is needed only for
@@ -504,17 +571,26 @@ process on the run's exit (`dispatcher.onRunEvent`, fed every runner event besid
 scheduler), so it follows `Run now`, a catch-up and a clock firing alike:
 
 - the **default pick** chooses the items;
-- **never the same work twice across runs**: an item whose fingerprint (title +
-  location for code, title + kind otherwise) already has a filed, linked and
-  unresolved issue from an earlier run is linked to it (`already ACME-160`) and not
-  filed. *Resolved* is what the panel's last **Refresh** read from YouTrack;
-- **a cap, then a person**: more fresh items than the cap (default **10**) writes
-  nothing and the row says `Dispatch 23 · 23 over the auto limit of 10`;
+- **never the same work twice across runs**: local receipts are a fast cache, but
+  the lookup also searches YouTrack for open matches. A local cached key is read back
+  from YouTrack first; a resolved issue no longer matches and is filed fresh, even if
+  the panel has not been Refreshed. Code fingerprints include repository + path +
+  title; general fingerprints use title + kind. Matched existing issues are reused
+  (`existing ACME-160` / `already ACME-160`), never duplicated, and can supply their
+  previously associated parent to a mixed report;
+- **a cap, then a person**: only items that will create **new** issues count toward
+  the cap (default **10**); reused existing issues do not. More fresh items than the
+  cap writes nothing and the row says `Dispatch 23 · 23 over the auto limit of 10`;
+- **ambiguity waits**: ambiguous items are recorded as `needs-match` with the reason
+  and are not filed or retried on their own; a person resolves them in the dialog.
+  A search failure records the tracker's sentence and writes nothing for that item;
 - **never on an unreadable block**;
 - **YouTrack only** by default; *Go through to the executor* is a second opt-in, and
-  it governs auto dispatch alone — a person's own dispatch always stops at YouTrack;
-- the row says `auto-dispatched 8 · 2 already filed`, or `auto-dispatch failed ·
-  Retry` — a failure is never retried on its own and never blocks the next run.
+  it governs auto dispatch alone — a person's own dispatch always stops at YouTrack.
+  Auto through starts only fresh items; reused existing issues are not started again;
+- the row says `auto-dispatched 3 · 2 existing` (created vs reused), `auto-dispatched
+  1 · 1 existing · 1 needs a match choice`, or `auto-dispatch failed · Retry` — a
+  failure is never retried on its own and never blocks the next run.
 
 ### The Dispatches panel
 
@@ -525,8 +601,10 @@ older ones are behind *Show N older reports*, because a daily automation files a
 a day and a flat table grew without end; nothing is deleted, nothing is reordered. Each
 YouTrack key — the parent's and every item's — is a link built from the tracker's own
 origin, which the main process puts on the payload (`tracker.base`), never a host the
-window guessed. It draws `dispatches.json` on open (no network); **Refresh** is the one
-read that asks YouTrack for each issue's State (`GET /api/issues?query=issue id: …`).
+window guessed. A reused existing key is prefixed `existing` (and an all-existing
+report shows `no new parent`), so created and reused lines read differently. It draws
+`dispatches.json` on open (no network); **Refresh** is the one read that asks YouTrack
+for each issue's State (`GET /api/issues?query=issue id: …`).
 
 ### The review loop — Entity reviews the server's pull requests
 
@@ -1010,10 +1088,10 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | a trigger that fires once on a date | works — fires once (on time or caught up), then reads `done`; a past date is refused at save |
 | deleting a run, and clearing failed runs | works — from the record page's Runs panel; the artifact goes only when ticked |
 | Output *Write a report with work items*, and `Dispatch N` / `0 items` / `unreadable · l.N` on the run row | works — read deterministically from the report the run wrote |
-| Dispatch to YouTrack (parent + issues, relates to), the receipt, retry of failed lines | works — idempotent per run + item in `dispatches.json` |
+| Dispatch to YouTrack with existing-issue lookup (reuse open matches, repo + path + title, explicit `issueKey`, ambiguity choice, all-existing no parent), the receipt, retry of failed lines | works — idempotent per run + item in `dispatches.json`; search failures write nothing for the item |
 | Code or General detection and the Dispatch settings | works — five signals, a person confirms |
 | executor: an entity (one run per item, queued) · server agents (spawn through Entity's own ssh tunnel, off by default) | works — nothing of orca-board runs on this machine; Check says whether the host and its board answer |
-| auto dispatch after a run | works — opt-in, capped at 10, fingerprint de-duplication, YouTrack only unless opted through |
+| auto dispatch after a run | works — opt-in, capped at 10 fresh items (reused existing issues do not count), remote + local lookup, ambiguity recorded as `needs-match`, YouTrack only unless opted through |
 | the server job read back (each item's cluster and pull request) | works — on Refresh |
 | Entity's own review loop for the server's pull requests: claim, worktree, a reviewer run, the verdict and label by rule, round limit, re-queue on an untrusted round, the guard against a second loop | works — off until turned on per workspace |
 | placing issues on a board or sprint | not implemented — the issue lands in the project; the board is the project's own |

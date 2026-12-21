@@ -2,10 +2,11 @@
  * A fake YouTrack, as an injectable `fetch` — the dispatch tests write issues to
  * this and never to a network.
  *
- * It answers the four REST calls `electron/connectors/youtrack/write.cjs` makes
- * (project lookup, create, command, state read) against an in-memory tracker, and
- * records every request so a test can count writes. `fail` lets a test refuse one
- * kind of call (`create`, `command`, `relate`) a fixed number of times.
+ * It answers the REST calls `electron/connectors/youtrack/write.cjs` makes
+ * (project lookup, create, command, state read, search/read existing) against an
+ * in-memory tracker, and records every request so a test can count writes. `fail`
+ * lets a test refuse one kind of call (`create`, `command`, `relate`, `search`,
+ * `read`) a fixed number of times.
  *
  * The data is invented: projects `ACME` and `DEMO`, an origin under `example.test`.
  */
@@ -29,6 +30,43 @@ function createFakeYouTrack({ projects = ['ACME', 'DEMO'], fail = {} } = {}) {
     return false
   }
 
+  const nextKey = (project) => {
+    let n = counters[project] || 0
+    do n += 1
+    while (issues.has(`${project}-${n}`))
+    counters[project] = n
+    return `${project}-${n}`
+  }
+
+  /** Seed an existing issue, as a teammate or another tool would have filed it. */
+  function seedIssue({ project = 'ACME', key = '', summary = '', description = '', resolved = null, state = '', links = [], priority = '' } = {}) {
+    const idReadable = key ? String(key).toUpperCase() : nextKey(project)
+    const prefix = idReadable.split('-')[0]
+    const n = Number(idReadable.split('-')[1]) || 0
+    counters[prefix] = Math.max(counters[prefix] || 0, n)
+    const issue = {
+      idReadable,
+      summary,
+      description,
+      links: [...links],
+      priority,
+      state: state || (resolved ? 'Resolved' : 'Submitted'),
+      resolved: resolved || null,
+    }
+    issues.set(idReadable, issue)
+    return issue
+  }
+
+  const rowOf = (issue) => ({
+    idReadable: issue.idReadable,
+    summary: issue.summary,
+    description: issue.description,
+    resolved: issue.resolved,
+    links: issue.links,
+    project: { shortName: issue.idReadable.split('-')[0] },
+    customFields: [{ name: 'State', value: { name: issue.state } }],
+  })
+
   async function fetch(input, init = {}) {
     const url = new URL(String(input))
     const method = String(init.method || 'GET').toUpperCase()
@@ -48,9 +86,8 @@ function createFakeYouTrack({ projects = ['ACME', 'DEMO'], fail = {} } = {}) {
     if (method === 'POST' && url.pathname === '/api/issues') {
       if (take('create')) return reply(500, { error: 'server_error', error_description: 'the tracker is down' })
       const key = projects[Number(String(body.project.id).split('-')[1])]
-      counters[key] = (counters[key] || 0) + 1
-      const idReadable = `${key}-${counters[key]}`
-      issues.set(idReadable, { idReadable, summary: body.summary, description: body.description, links: [], priority: '', state: 'Submitted', resolved: null })
+      const idReadable = nextKey(key)
+      issues.set(idReadable, { idReadable, summary: body.summary, description: body.description || '', links: [], priority: '', state: 'Submitted', resolved: null })
       return reply(200, { id: `2-${issues.size}`, idReadable })
     }
     if (method === 'POST' && url.pathname === '/api/commands') {
@@ -62,7 +99,7 @@ function createFakeYouTrack({ projects = ['ACME', 'DEMO'], fail = {} } = {}) {
       const relates = /^relates to (\S+)$/.exec(query)
       if (relates) {
         if (take('relate')) return reply(500, { error: 'link refused' })
-        issue.links.push(relates[1])
+        if (!issue.links.includes(relates[1])) issue.links.push(relates[1])
         return reply(200, {})
       }
       const priority = /^Priority (.+)$/.exec(query)
@@ -73,20 +110,25 @@ function createFakeYouTrack({ projects = ['ACME', 'DEMO'], fail = {} } = {}) {
       return reply(400, { error: 'unknown command' })
     }
     if (method === 'GET' && url.pathname === '/api/issues') {
-      const keys = String(url.searchParams.get('query') || '').replace(/^issue id:\s*/, '').split(/,\s*/)
-      return reply(
-        200,
-        keys.filter((key) => issues.has(key)).map((key) => {
-          const issue = issues.get(key)
-          return { idReadable: key, resolved: issue.resolved, customFields: [{ name: 'State', value: { name: issue.state } }] }
-        }),
-      )
+      const query = String(url.searchParams.get('query') || '')
+      if (/^issue id:\s*/.test(query)) {
+        if (take('read')) return reply(500, { error: 'server_error', error_description: 'the issue read is down' })
+        const keys = query.replace(/^issue id:\s*/, '').split(/,\s*/).map((key) => key.toUpperCase())
+        return reply(200, keys.filter((key) => issues.has(key)).map((key) => rowOf(issues.get(key))))
+      }
+      if (take('search')) return reply(500, { error: 'server_error', error_description: 'search is down' })
+      const project = /(?:^|\s)project:\s*([A-Z][A-Z0-9_]*)/i.exec(query)?.[1]?.toUpperCase() || ''
+      const unresolvedOnly = /#Unresolved/i.test(query)
+      const rows = [...issues.values()]
+        .filter((issue) => !project || issue.idReadable.startsWith(`${project}-`))
+        .filter((issue) => !unresolvedOnly || !issue.resolved)
+      return reply(200, rows.map(rowOf))
     }
     return reply(404, { error: 'no such route' })
   }
 
   const writes = () => requests.filter((request) => request.method === 'POST')
-  return { fetch, issues, requests, writes, failing }
+  return { fetch, issues, requests, writes, failing, seedIssue }
 }
 
 /** The tracker as `trackerOf` would answer it from `mcp.json`, minus the file. */

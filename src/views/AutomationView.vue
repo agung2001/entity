@@ -46,7 +46,7 @@ import { ask, openAsk } from '@/connectors/ask/useAsk'
 import PixelBackdrop from '@/components/PixelBackdrop.vue'
 import EntityMark from '@/components/EntityMark.vue'
 import { artifactsInRun, noteFor, runsOfAutomation } from '@/lib/runlog'
-import { dispatchGaps, executorWord, kindWord, pickWord, prStageWord, PRIORITY_WORDS, reviewRunCell, runCell, serverCell } from '@/lib/dispatch'
+import { dispatchGaps, existingWord, executorWord, kindWord, pickWord, prStageWord, PRIORITY_WORDS, reviewRunCell, runCell, serverCell } from '@/lib/dispatch'
 import AutomationReviewLoop from '@/components/automation/AutomationReviewLoop.vue'
 import { AUTO_POST_CAP, postCell } from '@/lib/outbox'
 import { artifacts, loadArtifacts } from '@/stores/artifacts'
@@ -586,7 +586,19 @@ const trackerBase = computed(() => {
 const issueUrl = (key) => (trackerBase.value && key ? `${trackerBase.value}/issue/${encodeURIComponent(key)}` : '')
 
 /** A cell's YouTrack fact: the word before the key, the key to link, what follows. */
-const trackerParts = (line) => {
+const trackerParts = (line, entry = null) => {
+  if (line.match === 'existing' || line.existingKey) {
+    const key = line.existingKey || line.key
+    const state = line.state ? ` · ${line.state}` : ''
+    const link = line.linked
+      ? ''
+      : line.linkSkipped
+        ? ` · link skipped (${line.linkSkipped})`
+        : entry?.parent?.key
+          ? ' · not linked'
+          : ''
+    return { lead: 'existing ', key, tail: `${state}${link}` }
+  }
   const after = (state, linked) => `${state ? ` · ${state}` : ''}${linked ? '' : ' · not linked'}`
   if (line.already) return { lead: 'already ', key: line.already, tail: '' }
   if (line.key) return { lead: '', key: line.key, tail: after(line.state, line.linked) }
@@ -719,9 +731,18 @@ function onDispatchClosed() {
   loadItems()
 }
 
-/** The failed auto dispatch's Retry: the same pick, through the same idempotent write. */
+/** The failed auto dispatch's Retry: every line that is not settled, through the same idempotent write. */
 async function retryAuto(run) {
-  const picked = dispatchOf(run)?.dispatch?.auto?.picked || []
+  const entry = dispatchOf(run)?.dispatch || null
+  const lines = entry?.items || []
+  const retryable = lines.filter((line) => {
+    if (line.already && !line.error) return false
+    if (line.match === 'existing') return !line.key || Boolean(line.error)
+    if (line.match === 'created') return !line.linked || Boolean(line.error)
+    if (line.match === 'needs-match') return true
+    return !line.key || Boolean(line.error)
+  })
+  const picked = (retryable.length ? retryable : lines).map((line) => line.id)
   if (!picked.length) return openDispatch(run)
   try {
     /* the retry follows the record's own opt-in: YouTrack only unless *Go through to
@@ -1190,6 +1211,7 @@ onMounted(() => {
                 <div v-for="group in shownReports" :key="group.id" class="disp-group" data-report>
                   <div class="disp-h">
                     <span class="mono">{{ group.at ? monthDayOf(group.at) : 'this report' }}</span>
+                    <span v-if="!group.parent && group.items.some((row) => row.line.match === 'existing')" class="sm">no new parent</span>
                     <span v-if="group.parent" class="par">
                       Parent
                       <a
@@ -1234,19 +1256,19 @@ onMounted(() => {
                     </span>
                     <span class="why"><span class="why-txt" :title="row.line.title">{{ row.line.title }}</span></span>
                     <span class="run-yt-cell" :title="row.line.error || ''">
-                      <template v-if="trackerParts(row.line).key">
-                        <span v-if="trackerParts(row.line).lead" class="mono">{{ trackerParts(row.line).lead }}</span>
+                      <template v-if="trackerParts(row.line, row.entry).key">
+                        <span v-if="trackerParts(row.line, row.entry).lead" class="mono">{{ trackerParts(row.line, row.entry).lead }}</span>
                         <a
-                          v-if="issueUrl(trackerParts(row.line).key)"
-                          :href="issueUrl(trackerParts(row.line).key)"
+                          v-if="issueUrl(trackerParts(row.line, row.entry).key)"
+                          :href="issueUrl(trackerParts(row.line, row.entry).key)"
                           target="_blank"
                           rel="noreferrer noopener"
-                          :title="`${trackerParts(row.line).key} on YouTrack`"
-                        >{{ trackerParts(row.line).key }}</a>
-                        <span v-else class="mono">{{ trackerParts(row.line).key }}</span>
-                        <span v-if="trackerParts(row.line).tail" class="mono">{{ trackerParts(row.line).tail }}</span>
+                          :title="`${trackerParts(row.line, row.entry).key} on YouTrack`"
+                        >{{ trackerParts(row.line, row.entry).key }}</a>
+                        <span v-else class="mono">{{ trackerParts(row.line, row.entry).key }}</span>
+                        <span v-if="trackerParts(row.line, row.entry).tail" class="mono">{{ trackerParts(row.line, row.entry).tail }}</span>
                       </template>
-                      <template v-else>{{ trackerParts(row.line).lead }}</template>
+                      <template v-else>{{ trackerParts(row.line, row.entry).lead }}</template>
                     </span>
                     <span v-if="panelExecutor === 'orca'" :title="serverCell(row.entry, row.line).title">
                       {{ serverCell(row.entry, row.line).label }}
@@ -1379,6 +1401,14 @@ onMounted(() => {
                             ? `issues in ${dispatchSettings.tracker.project}`
                             : 'not set'
                         }}
+                      </button>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Existing issues</dt>
+                    <dd>
+                      <button class="prop-open" type="button" :disabled="locked" @click="dispatchSettingsOpen = true">
+                        {{ existingWord(dispatchSettings) }}
                       </button>
                     </dd>
                   </div>

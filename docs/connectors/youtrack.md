@@ -36,10 +36,15 @@ definition that syncs from another machine arrives **parked** with the secret re
 
 Everything above is a read. The connector has exactly one write, and it is not
 reached from a chat: an automation's **Dispatch** (see
-[Automations → Dispatch](../automations.md#dispatch)) files a report's work items as a
-parent issue plus one issue per item, each **relates to** the parent. It lives in its
-own file, `electron/connectors/youtrack/write.cjs`, and can only create an issue, run
-a `relates to` / `Priority` command, and read State back.
+[Automations → Dispatch](../automations.md#dispatch)) first searches the configured
+project for open issues that already track the work; only fresh items become new
+issues, a parent is created only when there is at least one fresh item, and reused
+existing issues are linked without overwriting their fields. It lives in its own file,
+`electron/connectors/youtrack/write.cjs`, and can create an issue, run a `relates to` /
+`Priority` command, read State back, and search/read issues in one project
+(`searchIssues`, `readIssue`) for the reuse check. Searches are read-only: no comment,
+state, assignee or field is written for a reused issue, and a lookup failure writes
+nothing for that item.
 
 It uses this connector's own binding — the REST origin of the `url` in `mcp.json` and
 its `Authorization` header — so there is no second credential, and pointing the

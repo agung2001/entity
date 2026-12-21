@@ -199,6 +199,9 @@ test('a link that fails keeps the issue and retries only the link', async (t) =>
   assert.equal(first.items[0].key, 'ACME-2')
   assert.equal(first.items[0].linked, false)
   assert.match(first.items[0].error, /filed ACME-2, but the link to ACME-1 failed/)
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(preview.items[0].state, 'existing')
+  assert.equal(preview.items[0].key, 'ACME-2', 'a line already holding a key is shown as recorded, not searched again')
   const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
   assert.equal(second.items[0].key, 'ACME-2', 'no second issue for a failed link')
   assert.equal(second.items[0].linked, true)
@@ -277,9 +280,17 @@ test('auto dispatch never files the same work twice across runs', async (t) => {
   assert.equal(entry.auto.already, 2)
   assert.equal(entry.items.find((line) => line.id === 'G-1').already, 'ACME-2')
   assert.equal(entry.items.find((line) => line.id === 'F-2').already, 'ACME-3')
-  /* two parents and three issues: the same work was filed once, the new one once */
-  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('ACME')).length, 5)
+  /* one parent reused, three issues: the same work was filed once, the new one once */
+  assert.equal(entry.parent.key, 'ACME-1', 'the existing parent associated with the reused work is reused')
+  assert.equal(entry.parent.reused, true)
+  assert.equal([...youtrack.issues.keys()].filter((key) => key.startsWith('ACME')).length, 4)
+  assert.equal([...youtrack.issues.values()].filter((issue) => /^Code audit — /.test(issue.summary)).length, 1)
   assert.equal(fingerprintOf(item('A', 'high', { title: ' fix  THIS ', location: 'a.js:1' }), 'code'), fingerprintOf(item('B', 'low', { title: 'fix this', location: 'a.js:1' }), 'code'))
+  assert.notEqual(
+    fingerprintOf(item('A', 'high', { title: 'fix this', location: 'a.js:1' }), 'code', 'acme/storefront'),
+    fingerprintOf(item('A', 'high', { title: 'fix this', location: 'a.js:1' }), 'code', 'acme/other'),
+    'the repository is part of the code identity',
+  )
 })
 
 test('a resolved issue does not hold back the next run’s finding', async (t) => {
@@ -294,6 +305,25 @@ test('a resolved issue does not hold back the next run’s finding', async (t) =
   writeRun(workspace, 'r_next', [item('F-1')])
   const entry = await dispatcher.autoDispatch(workspace, 'r_next')
   assert.equal(entry.auto.filed, 1, 'it came back after it was fixed, so it is filed again')
+})
+
+test('a resolved remote issue is not reused from the local cache even before Refresh', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_1', [item('F-1')], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.auto.filed, 1)
+  const oldKey = first.items[0].key
+  youtrack.issues.get(oldKey).resolved = 1765000000000
+  youtrack.issues.get(oldKey).state = 'Fixed'
+  /* no panel Refresh: the cached key itself is read back and found resolved */
+  writeRun(workspace, 'r_2', [item('F-1')], { minutesAgo: 5 })
+  const second = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(second.auto.state, 'done')
+  assert.equal(second.auto.filed, 1, 'the resolved cached issue does not suppress the new finding')
+  assert.equal(second.auto.existing, 0)
+  assert.notEqual(second.items[0].key, oldKey)
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 2)
+  assert.equal(youtrack.issues.get(oldKey).resolved, 1765000000000, 'the resolved issue is left untouched')
 })
 
 test('over the cap waits for a person; an unreadable block never auto-dispatches', async (t) => {
@@ -724,4 +754,573 @@ test('code or general is read from facts', async (t) => {
   assert.equal(general.suggest, 'general')
   assert.equal(general.repo, '')
   assert.match(general.signals.find((signal) => signal.n === 2).detail, /orca is not installed/)
+})
+
+/* ── existing YouTrack issues (ENTITY-140) ─────────────────────────── */
+
+const issueIn = (summary, { repo = 'acme/storefront', location = 'src/f-1.js:12', kind = 'bug', ...extra } = {}) =>
+  `The path ignores the discount.\n\nKind: \`${kind}\`\nLocation: \`${location}\`\nRepository: \`${repo}\``
+
+test('an open existing issue is reused: no parent, no writes, no field edits', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const existing = youtrack.seedIssue({
+    project: 'ACME',
+    summary: 'Fix F-1',
+    description: issueIn('Fix F-1', { priority: 'Minor' }),
+    priority: 'Minor',
+  })
+  writeRun(workspace, 'r_1', [item('F-1')])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(preview.items[0].state, 'existing')
+  assert.equal(preview.items[0].key, existing.idReadable)
+  assert.match(preview.items[0].matchWhy, /acme\/storefront.*src\/f-1\.js.*fix f-1/i)
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(receipt.parent.key, '')
+  assert.equal(receipt.parent.skipped, true)
+  assert.equal(receipt.items[0].key, existing.idReadable)
+  assert.equal(receipt.items[0].existingKey, existing.idReadable)
+  assert.equal(receipt.items[0].match, 'existing')
+  assert.match(receipt.items[0].matchWhy, /acme\/storefront/)
+  assert.equal(youtrack.writes().length, 0, 'reusing files nothing: no parent, child, link or priority command')
+  assert.equal(youtrack.issues.get(existing.idReadable).priority, 'Minor', 'existing priority left untouched')
+  assert.equal(youtrack.issues.get(existing.idReadable).summary, 'Fix F-1', 'existing title left untouched')
+  assert.equal(youtrack.issues.get(existing.idReadable).description.includes('Acceptance'), false, 'existing description left untouched')
+
+  const again = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(youtrack.writes().length, 0, 'a retry stays idempotent')
+  assert.equal(again.items[0].key, existing.idReadable)
+})
+
+test('a report where every picked item exists creates no parent and no issues', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const a = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  const b = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-2', description: issueIn('Fix F-2', { location: 'src/f-2.js:8' }) })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2', 'high', { location: 'src/f-2.js:8' })])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.deepEqual(preview.items.map((row) => [row.id, row.state, row.key]), [
+    ['F-1', 'existing', a.idReadable],
+    ['F-2', 'existing', b.idReadable],
+  ])
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
+  assert.equal(receipt.parent.key, '')
+  assert.equal(receipt.parent.skipped, true)
+  assert.deepEqual(receipt.items.map((line) => line.existingKey), [a.idReadable, b.idReadable])
+  assert.equal(youtrack.writes().length, 0)
+  assert.equal([...youtrack.issues.values()].length, 2)
+})
+
+test('a mixed report creates only fresh issues and links reused ones safely', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const existing = youtrack.seedIssue({
+    project: 'ACME',
+    summary: 'Fix F-1',
+    description: issueIn('Fix F-1'),
+    priority: 'Minor',
+  })
+  writeRun(workspace, 'r_1', [item('F-1', 'critical'), item('F-2', 'high')])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  const byId = Object.fromEntries(preview.items.map((row) => [row.id, row]))
+  assert.equal(byId['F-1'].state, 'existing')
+  assert.equal(byId['F-2'].state, 'new')
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
+  assert.equal(receipt.parent.key, 'ACME-2', 'only the fresh item needs a parent')
+  const reused = receipt.items.find((line) => line.id === 'F-1')
+  const created = receipt.items.find((line) => line.id === 'F-2')
+  assert.equal(reused.key, existing.idReadable)
+  assert.equal(reused.match, 'existing')
+  assert.equal(reused.linked, true)
+  assert.equal(created.match, 'created')
+  assert.equal(created.key, 'ACME-3')
+  assert.deepEqual(youtrack.issues.get(existing.idReadable).links, ['ACME-2'])
+  assert.equal(youtrack.issues.get(existing.idReadable).priority, 'Minor', 'reused priority is never overwritten')
+  assert.equal(youtrack.issues.get(existing.idReadable).description, issueIn('Fix F-1'))
+  assert.deepEqual(youtrack.issues.get('ACME-3').links, ['ACME-2'])
+  assert.equal(youtrack.issues.get('ACME-3').priority, 'Major')
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 1, 'no duplicate for the existing issue')
+
+  const writes = youtrack.writes().length
+  const again = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
+  assert.equal(youtrack.writes().length, writes, 'a retry neither files nor links twice')
+  assert.equal(again.parent.key, 'ACME-2')
+  assert.equal(again.items.find((line) => line.id === 'F-1').linked, true)
+})
+
+test('matching uses repository + normalized path/title and does not reuse resolved issues', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const otherRepo = youtrack.seedIssue({
+    project: 'ACME',
+    summary: 'Fix F-1',
+    description: issueIn('Fix F-1', { repo: 'acme/other' }),
+  })
+  const resolved = youtrack.seedIssue({
+    project: 'ACME',
+    summary: 'Fix F-2',
+    description: issueIn('Fix F-2', { location: 'src/f-2.js:12' }),
+    resolved: 1765000000000,
+  })
+  const spaced = youtrack.seedIssue({
+    project: 'ACME',
+    summary: '  FIX   F-3 ',
+    description: 'Repository: https://github.com/ACME/Storefront.git\nLocation: ./SRC/F-3.js:99\nKind: BUG',
+  })
+  writeRun(workspace, 'r_1', [
+    item('F-1'),
+    item('F-2', 'high', { location: 'src/f-2.js:12' }),
+    item('F-3', 'high', { title: 'Fix F-3', location: 'src/f-3.js:12' }),
+  ])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  const byId = Object.fromEntries(preview.items.map((row) => [row.id, row]))
+  assert.equal(byId['F-1'].state, 'new', 'the same title/location in another repository is not a match')
+  assert.equal(byId['F-2'].state, 'new', 'a resolved-only match is not reused automatically')
+  assert.match(byId['F-2'].matchWhy, /resolved match not reused/)
+  assert.ok(byId['F-2'].candidates.some((row) => row.key === resolved.idReadable && row.resolved))
+  assert.equal(byId['F-3'].state, 'existing', 'case and whitespace are normalized')
+  assert.equal(byId['F-3'].key, spaced.idReadable)
+  assert.match(byId['F-3'].matchWhy, /src\/f-3\.js/)
+  assert.equal(byId['F-1'].candidates.length, 0, 'another repository is not even a candidate')
+  assert.ok(youtrack.requests.some((request) => request.method === 'GET' && request.path === '/api/issues' && /project:\s*ACME/.test(request.query?.query || '')))
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'], through: false })
+  assert.equal(receipt.items.find((line) => line.id === 'F-1').match, 'created')
+  assert.equal(receipt.items.find((line) => line.id === 'F-2').match, 'created')
+  assert.equal(receipt.items.find((line) => line.id === 'F-3').match, 'existing')
+  assert.equal(receipt.items.find((line) => line.id === 'F-3').key, spaced.idReadable)
+  assert.equal(youtrack.issues.get(resolved.idReadable).links.length, 0, 'the resolved issue is left untouched')
+  const searches = youtrack.requests.filter((request) => request.path === '/api/issues' && !/^issue id:/.test(request.query?.query || ''))
+  assert.ok(searches.some((request) => /#Unresolved/.test(request.query.query)), 'automatic lookup asks for open issues')
+})
+
+test('an explicit issueKey or issue alias forces reuse and validates project and readability', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const forced = youtrack.seedIssue({
+    project: 'ACME',
+    summary: 'Different wording entirely',
+    description: issueIn('Different wording entirely', { location: 'src/other.js:1' }),
+    resolved: 1765000000000,
+  })
+  const other = youtrack.seedIssue({ project: 'DEMO', summary: 'Fix F-2', description: issueIn('Fix F-2') })
+  writeRun(workspace, 'r_1', [
+    item('F-1', 'high', { issue: forced.idReadable }),
+    item('F-2', 'high', { issueKey: other.idReadable }),
+    item('F-3', 'high', { issueKey: 'ACME-999' }),
+  ])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  const byId = Object.fromEntries(preview.items.map((row) => [row.id, row]))
+  assert.equal(byId['F-1'].state, 'existing')
+  assert.equal(byId['F-1'].key, forced.idReadable, 'an explicit key forces even a resolved issue')
+  assert.match(byId['F-1'].matchWhy, /issue key named in the report/)
+  assert.equal(byId['F-2'].state, 'error')
+  assert.match(byId['F-2'].error, /belongs to DEMO, not ACME/)
+  assert.equal(byId['F-3'].state, 'error')
+  assert.match(byId['F-3'].error, /ACME-999 was not found or is not readable/)
+
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2', 'F-3'], through: false })
+  assert.equal(receipt.parent.skipped, true)
+  assert.equal(receipt.items.find((line) => line.id === 'F-1').match, 'existing')
+  assert.equal(receipt.items.find((line) => line.id === 'F-1').key, forced.idReadable)
+  assert.equal(receipt.items.find((line) => line.id === 'F-2').match, 'error')
+  assert.equal(receipt.items.find((line) => line.id === 'F-3').match, 'error')
+  assert.equal(youtrack.writes().length, 0, 'an invalid explicit key never falls back to blind creation')
+})
+
+test('ambiguous matches need a choice; a person can pick existing, force create, or the rule can ask', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const a = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  const b = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1')])
+
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(preview.items[0].state, 'needs-choice')
+  assert.deepEqual(preview.items[0].candidates.map((row) => row.key), [a.idReadable, b.idReadable])
+
+  const blocked = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(blocked.items[0].match, 'needs-match')
+  assert.match(blocked.items[0].error, /Needs a match choice/)
+  assert.equal(blocked.parent.skipped, true)
+  assert.equal(youtrack.writes().length, 0, 'ambiguity never creates a duplicate')
+
+  const chosen = await dispatcher.dispatch({
+    workspace,
+    automation: 'aut_audit1',
+    runId: 'r_1',
+    itemIds: ['F-1'],
+    through: false,
+    choices: { 'F-1': { action: 'reuse', key: b.idReadable } },
+  })
+  assert.equal(chosen.items[0].match, 'existing')
+  assert.equal(chosen.items[0].key, b.idReadable)
+  assert.equal(youtrack.writes().length, 0)
+
+  /* a unique match can still be forced to Create new explicitly */
+  const c = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-2', description: issueIn('Fix F-2', { location: 'src/f-2.js:12' }) })
+  writeRun(workspace, 'r_2', [item('F-2', 'high', { location: 'src/f-2.js:12' })], { minutesAgo: 20 })
+  const created = await dispatcher.dispatch({
+    workspace,
+    automation: 'aut_audit1',
+    runId: 'r_2',
+    itemIds: ['F-2'],
+    through: false,
+    choices: { 'F-2': { action: 'create' } },
+  })
+  assert.equal(created.items[0].match, 'created')
+  assert.notEqual(created.items[0].key, c.idReadable)
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-2').length, 2)
+
+  const ask = setup(t, { dispatch: { ...SETTINGS, existing: 'ask' } })
+  const asked = ask.youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(ask.workspace, 'r_1', [item('F-1')])
+  const askPreview = await ask.dispatcher.preview({ workspace: ask.workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(askPreview.items[0].state, 'needs-choice')
+  const askBlocked = await ask.dispatcher.dispatch({ workspace: ask.workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(askBlocked.items[0].match, 'needs-match')
+  assert.equal(ask.youtrack.writes().length, 0)
+  const askChosen = await ask.dispatcher.dispatch({
+    workspace: ask.workspace,
+    automation: 'aut_audit1',
+    runId: 'r_1',
+    itemIds: ['F-1'],
+    through: false,
+    choices: { 'F-1': { action: 'reuse', key: asked.idReadable } },
+  })
+  assert.equal(askChosen.items[0].match, 'existing')
+
+  const createOnly = setup(t, { dispatch: { ...SETTINGS, existing: 'create' } })
+  createOnly.youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(createOnly.workspace, 'r_1', [item('F-1')])
+  const createPreview = await createOnly.dispatcher.preview({ workspace: createOnly.workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(createPreview.items[0].state, 'new')
+  const createReceipt = await createOnly.dispatcher.dispatch({ workspace: createOnly.workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(createReceipt.items[0].match, 'created')
+  assert.equal(
+    createOnly.youtrack.requests.filter((request) => request.path === '/api/issues' && /project:/.test(request.query?.query || '')).length,
+    0,
+    'the always-create rule does not even search',
+  )
+})
+
+test('a YouTrack search failure writes nothing for that item and never falls back to blind creation', async (t) => {
+  const manual = setup(t, { fail: { search: 1 } })
+  writeRun(manual.workspace, 'r_1', [item('F-1')])
+  const preview = await manual.dispatcher.preview({ workspace: manual.workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(preview.items[0].state, 'error')
+  assert.match(preview.items[0].error, /YouTrack answered 500 — search is down/)
+
+  manual.youtrack.failing.search = 1
+  const failed = await manual.dispatcher.dispatch({ workspace: manual.workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(failed.items[0].match, 'error')
+  assert.match(failed.items[0].error, /search is down/)
+  assert.equal(failed.parent.skipped, true)
+  assert.equal(manual.youtrack.writes().length, 0, 'a lookup failure never creates a duplicate')
+
+  const recovered = await manual.dispatcher.dispatch({ workspace: manual.workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(recovered.items[0].match, 'created')
+  assert.equal([...manual.youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 1)
+
+  const auto = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } }, fail: { search: 1 } })
+  writeRun(auto.workspace, 'r_1', [item('F-1')])
+  const entry = await auto.dispatcher.autoDispatch(auto.workspace, 'r_1')
+  assert.equal(entry.auto.state, 'failed')
+  assert.match(entry.auto.error, /search is down/)
+  assert.equal(entry.items[0].match, 'error')
+  assert.equal(auto.youtrack.writes().length, 0)
+  assert.equal(await auto.dispatcher.autoDispatch(auto.workspace, 'r_1'), null, 'a failed auto dispatch is not retried forever')
+  auto.youtrack.failing.search = 0
+  const retried = await auto.dispatcher.dispatch({
+    workspace: auto.workspace,
+    automation: 'aut_audit1',
+    runId: 'r_1',
+    itemIds: entry.auto.picked,
+    through: false,
+  })
+  assert.equal(retried.items[0].match, 'created')
+})
+
+test('auto dispatch uses remote lookup, reuses existing issues, caps only fresh items and reuses the matched parent', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true, cap: 2 } } })
+  const existing = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [
+    item('F-1', 'critical'),
+    item('F-2', 'high'),
+    item('F-3', 'medium'),
+    item('F-4', 'low'),
+  ], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.auto.state, 'done')
+  assert.equal(first.auto.filed, 2, 'F-2 and F-3 are fresh; F-1 is existing and F-4 is below the pick')
+  assert.equal(first.auto.existing, 1)
+  assert.equal(first.auto.already, 1)
+  assert.equal(first.auto.picked.includes('F-1'), false, 'reused items are not in the retry pick')
+  assert.equal(first.items.find((line) => line.id === 'F-1').key, existing.idReadable)
+  assert.deepEqual(youtrack.issues.get(existing.idReadable).links, [first.parent.key])
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 1)
+
+  writeRun(workspace, 'r_2', [
+    item('G-1', 'high', { title: 'Fix F-1', location: 'src/f-1.js:12' }),
+    item('F-9', 'high'),
+  ], { minutesAgo: 10 })
+  const second = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(second.auto.state, 'done')
+  assert.equal(second.auto.filed, 1)
+  assert.equal(second.auto.existing, 1)
+  assert.equal(second.parent.key, first.parent.key, 'the parent associated with the reused work is reused')
+  assert.equal(second.parent.reused, true)
+  assert.equal([...youtrack.issues.values()].filter((issue) => /^Code audit — /.test(issue.summary)).length, 1)
+  assert.ok(second.items.find((line) => line.id === 'G-1').already)
+
+  writeRun(workspace, 'r_3', [
+    item('H-1', 'high', { title: 'Fix F-1', location: 'src/f-1.js:12' }),
+    item('F-10', 'high'),
+    item('F-11', 'high'),
+    item('F-12', 'high'),
+  ], { minutesAgo: 5 })
+  const over = await dispatcher.autoDispatch(workspace, 'r_3')
+  assert.equal(over.auto.state, 'over-cap')
+  assert.equal(over.auto.count, 3, 'only the three fresh items count toward the cap of 2')
+  assert.equal(Object.keys(over.items || {}).length, 0)
+})
+
+test('auto dispatch records ambiguity as needs-match and never files or retries it on its own', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(entry.auto.state, 'needs-match')
+  assert.equal(entry.auto.needsMatch, 1)
+  assert.equal(entry.auto.filed, 0)
+  assert.equal(entry.items[0].match, 'needs-match')
+  assert.match(entry.items[0].error, /Needs a match choice/)
+  assert.equal(youtrack.writes().length, 0)
+  assert.equal(await dispatcher.autoDispatch(workspace, 'r_1'), null, 'it does not retry on its own forever')
+
+  /* a person resolves it in the dialog: the entry settles to done */
+  const settled = await dispatcher.dispatch({
+    workspace,
+    automation: 'aut_audit1',
+    runId: 'r_1',
+    itemIds: ['F-1'],
+    through: false,
+    choices: { 'F-1': { action: 'create' } },
+  })
+  assert.equal(settled.auto.state, 'done')
+  assert.equal(settled.auto.needsMatch, 0)
+
+  /* a mixed run still files fresh items while an ambiguous item waits */
+  youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-2', description: issueIn('Fix F-2', { location: 'src/f-2.js:12' }) })
+  youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-2', description: issueIn('Fix F-2', { location: 'src/f-2.js:12' }) })
+  writeRun(workspace, 'r_2', [item('F-2', 'high', { location: 'src/f-2.js:12' }), item('F-9')], { minutesAgo: 5 })
+  const mixed = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(mixed.auto.state, 'needs-match')
+  assert.equal(mixed.auto.filed, 1)
+  assert.equal(mixed.auto.needsMatch, 1)
+  assert.equal(mixed.items.find((line) => line.id === 'F-2').match, 'needs-match')
+  assert.equal(mixed.items.find((line) => line.id === 'F-9').match, 'created')
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-2').length, 2, 'no new issue for the ambiguous item')
+})
+
+test('the executor does not start a duplicate run for an existing issue that is already active', async (t) => {
+  const settings = { ...SETTINGS, executor: { type: 'entity', entity: 'blake' } }
+  const { workspace, youtrack, runner, dispatcher } = setup(t, { dispatch: settings })
+  const existing = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1')], { minutesAgo: 20 })
+  const first = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: true })
+  assert.equal(first.items[0].key, existing.idReadable)
+  assert.equal(first.items[0].executor.state, 'running')
+  assert.equal(runner.started.length, 1)
+  assert.match(runner.started[0].prompt, new RegExp(`^${existing.idReadable}:`))
+
+  writeRun(workspace, 'r_2', [item('F-1')], { minutesAgo: 5 })
+  const second = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_2', itemIds: ['F-1'], through: true })
+  assert.equal(second.items[0].key, existing.idReadable)
+  assert.equal(second.items[0].executor.state, 'reused')
+  assert.match(second.items[0].executor.detail, /already active/)
+  assert.equal(runner.started.length, 1, 'no second agent or run for the already-active existing issue')
+})
+
+test('an existing issue with an active server cluster is not linked or spawned a second time', async (t) => {
+  const spawns = []
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({ loop: { enabled: true }, inProgress: [{ job: 7, parent: 'ACME-0', name: 'cart', status: 'running', waitingInput: null }] }), { status: 200 })
+    }
+    if (init.method === 'POST' && path === '/api/spawn') {
+      spawns.push(JSON.parse(init.body))
+      return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    }
+    return new Response('{}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  const existing = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  youtrack.issues.get(existing.idReadable).links.push('ACME-0')
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: true })
+  const reused = receipt.items.find((line) => line.id === 'F-1')
+  assert.equal(reused.match, 'existing')
+  assert.match(reused.linkSkipped, /server board cluster/)
+  assert.equal(youtrack.issues.get(existing.idReadable).links.includes(receipt.parent.key), false, 'not linked into a fresh parent that would spawn it again')
+  assert.equal(spawns.length, 1)
+  assert.equal(spawns[0].parent, receipt.parent.key)
+  assert.notEqual(receipt.parent.key, 'ACME-0')
+  assert.equal(receipt.items.find((line) => line.id === 'F-2').match, 'created')
+
+  writeRun(workspace, 'r_2', [item('F-1')], { minutesAgo: 5 })
+  const allExisting = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_2', itemIds: ['F-1'], through: true })
+  assert.equal(allExisting.parent.skipped, true)
+  assert.equal(spawns.length, 1, 'an all-existing report spawns no job at all')
+})
+
+test('auto through starts only fresh items and never matched existing issues', async (t) => {
+  const settings = {
+    ...SETTINGS,
+    executor: { type: 'entity', entity: 'blake' },
+    auto: { enabled: true, through: true },
+  }
+  const { workspace, youtrack, runner, dispatcher } = setup(t, { dispatch: settings })
+  const existing = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+  const entry = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(entry.auto.state, 'done')
+  assert.equal(entry.auto.filed, 1)
+  assert.equal(entry.auto.existing, 1)
+  const reused = entry.items.find((line) => line.id === 'F-1')
+  assert.equal(reused.key, existing.idReadable)
+  assert.equal(reused.executor.state, 'reused')
+  assert.equal(runner.started.length, 1)
+  assert.doesNotMatch(runner.started[0].prompt, new RegExp(`^${existing.idReadable}:`))
+  assert.equal(entry.items.find((line) => line.id === 'F-2').match, 'created')
+  assert.ok(['running', 'queued'].includes(entry.items.find((line) => line.id === 'F-2').executor.state))
+})
+
+test('existing-issue search is scoped to the configured project', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t)
+  const other = youtrack.seedIssue({ project: 'DEMO', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  const preview = await dispatcher.preview({ workspace, automation: 'aut_audit1', runId: 'r_1' })
+  assert.equal(preview.items[0].state, 'new')
+  const search = youtrack.requests
+    .filter((request) => request.method === 'GET' && request.path === '/api/issues' && !/^issue id:/.test(request.query?.query || ''))
+    .at(-1)
+  assert.match(search.query.query, /project:\s*ACME/)
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'], through: false })
+  assert.equal(receipt.items[0].match, 'created')
+  assert.notEqual(receipt.items[0].key, other.idReadable)
+  assert.equal(youtrack.issues.get(other.idReadable).links.length, 0)
+})
+
+test('a resolved previous parent is not reused for fresh work', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_1', [item('F-1')], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.parent.key, 'ACME-1')
+  youtrack.issues.get('ACME-1').resolved = 1765000000000
+  youtrack.issues.get('ACME-1').state = 'Resolved'
+  writeRun(workspace, 'r_2', [item('F-1'), item('F-9')], { minutesAgo: 5 })
+  const second = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(second.auto.state, 'done')
+  assert.equal(second.parent.reused, false)
+  assert.notEqual(second.parent.key, 'ACME-1', 'a resolved parent is not reused for fresh work')
+  assert.equal([...youtrack.issues.values()].filter((issue) => /^Code audit — /.test(issue.summary)).length, 2)
+})
+
+test('an unreadable board state fails closed for an existing issue link', async (t) => {
+  const boardFetch = async (url) => {
+    const path = new URL(String(url)).pathname
+    if (path === '/api/state') return new Response('{"error":"state unavailable"}', { status: 500 })
+    return new Response('{}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')])
+  const receipt = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1', 'F-2'], through: false })
+  const reused = receipt.items.find((line) => line.id === 'F-1')
+  assert.equal(reused.match, 'existing')
+  assert.match(reused.linkSkipped, /server board state could not be read/)
+  assert.equal(youtrack.issues.get('ACME-1').links.length, 0, 'the existing issue is not linked when the board cannot prove it idle')
+  assert.equal(receipt.items.find((line) => line.id === 'F-2').match, 'created')
+})
+
+test('a cached receipt key that cannot be read fails the auto dispatch instead of creating a duplicate', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, { dispatch: { ...SETTINGS, auto: { enabled: true } } })
+  writeRun(workspace, 'r_1', [item('F-1')], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.auto.filed, 1)
+  youtrack.failing.read = 1
+  writeRun(workspace, 'r_2', [item('F-1')], { minutesAgo: 5 })
+  const failed = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(failed.auto.state, 'failed')
+  assert.match(failed.auto.error, /issue read is down/)
+  assert.equal(failed.items[0].match, 'error')
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 1, 'no blind duplicate on a read failure')
+  const retried = await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_2', itemIds: ['F-1'], through: false })
+  assert.equal(retried.items[0].match, 'existing')
+  assert.equal(retried.items[0].key, first.items[0].key)
+  assert.equal(youtrack.writes().filter((request) => request.path === '/api/issues').length, 2, 'only the first run created parent + issue')
+})
+
+test('a cached receipt whose link failed is still read back and reused on a later run', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, {
+    dispatch: { ...SETTINGS, auto: { enabled: true } },
+    fail: { relate: 1 },
+  })
+  writeRun(workspace, 'r_1', [item('F-1')], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.auto.state, 'failed')
+  assert.equal(first.items[0].key, 'ACME-2')
+  assert.equal(first.items[0].linked, false)
+  assert.match(first.items[0].error, /link to ACME-1 failed/)
+
+  writeRun(workspace, 'r_2', [item('F-1')], { minutesAgo: 5 })
+  const second = await dispatcher.autoDispatch(workspace, 'r_2')
+  assert.equal(second.auto.state, 'done')
+  assert.equal(second.auto.filed, 0)
+  assert.equal(second.auto.existing, 1)
+  assert.equal(second.items[0].key, 'ACME-2', 'the open issue from the failed-link receipt is reused')
+  assert.equal([...youtrack.issues.values()].filter((issue) => issue.summary === 'Fix F-1').length, 1)
+})
+
+test('a mixed auto dispatch whose existing link failed settles when every un-settled line is retried', async (t) => {
+  const { workspace, youtrack, dispatcher } = setup(t, {
+    dispatch: { ...SETTINGS, auto: { enabled: true } },
+    fail: { relate: 1 },
+  })
+  const existing = youtrack.seedIssue({ project: 'ACME', summary: 'Fix F-1', description: issueIn('Fix F-1') })
+  writeRun(workspace, 'r_1', [item('F-1'), item('F-2')], { minutesAgo: 20 })
+  const first = await dispatcher.autoDispatch(workspace, 'r_1')
+  assert.equal(first.auto.state, 'failed')
+  assert.equal(first.items.find((line) => line.id === 'F-1').match, 'existing')
+  assert.match(first.items.find((line) => line.id === 'F-1').error, new RegExp(`link to ${first.parent.key} failed`))
+  assert.equal(first.auto.picked.includes('F-1'), false, 'auto.picked stays the fresh-item pick')
+
+  const retried = await dispatcher.dispatch({
+    workspace,
+    automation: 'aut_audit1',
+    runId: 'r_1',
+    itemIds: ['F-1'],
+    through: false,
+  })
+  assert.equal(retried.auto.state, 'done')
+  assert.equal(retried.auto.filed, 1)
+  assert.equal(retried.auto.existing, 1)
+  assert.equal(retried.items.find((line) => line.id === 'F-1').linked, true)
+  assert.deepEqual(youtrack.issues.get(existing.idReadable).links, [first.parent.key])
+})
+
+test('the existing-issue rule defaults to reuse and round-trips ask/create', () => {
+  const base = { kind: 'code', tracker: { project: 'ACME' } }
+  assert.equal(automations.dispatchOf(base).existing, 'reuse', 'an old dispatch record defaults to reuse')
+  assert.equal(automations.dispatchOf({ ...base, existing: 'ask' }).existing, 'ask')
+  assert.equal(automations.dispatchOf({ ...base, existing: 'create' }).existing, 'create')
+  assert.equal(automations.dispatchOf({ ...base, existing: 'bogus' }).existing, 'reuse')
+  assert.deepEqual(automations.EXISTING_RULES, ['reuse', 'ask', 'create'])
 })

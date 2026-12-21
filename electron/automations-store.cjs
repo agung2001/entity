@@ -317,9 +317,13 @@ const catchUpWindowOf = (value) => (CATCH_UP_WINDOWS.includes(Number(value)) ? N
  *   command run in it before the reviewer (ENTITY-112). Empty `checkout` means
  *   Entity's own clone.
  * - `pick` is the default selection, as the priorities ticked.
+ * - `existing` is the rule for issues already open in the tracker: reuse a
+ *   unique open match (the default), ask before reusing anything, or always
+ *   create new. An explicit `issueKey` on a report item still forces reuse.
  * - `auto` is the opt-in that dispatches without the click, capped.
  */
 const DISPATCH_KINDS = ['code', 'general']
+const EXISTING_RULES = ['reuse', 'ask', 'create']
 const EXECUTORS = ['none', 'entity', 'orca']
 const PRIORITIES = ['critical', 'high', 'medium', 'low', 'info']
 const AUTO_CAP = 10
@@ -349,6 +353,7 @@ function dispatchOf(raw) {
   )
   const auto = raw.auto && typeof raw.auto === 'object' ? raw.auto : {}
   const cap = Math.round(Number(auto.cap))
+  const existing = EXISTING_RULES.includes(String(raw.existing)) ? String(raw.existing) : 'reuse'
   return {
     kind,
     confirmedBy: text(raw.confirmedBy, 200),
@@ -369,6 +374,7 @@ function dispatchOf(raw) {
       setup: type === 'orca' ? text(executor.setup, 400) : '',
     },
     pick: pick.length ? PRIORITIES.filter((p) => pick.includes(p)) : kind ? defaultPick(kind) : [],
+    existing,
     auto: {
       enabled: auto.enabled === true,
       cap: Number.isInteger(cap) && cap >= 1 && cap <= 50 ? cap : AUTO_CAP,
@@ -1499,6 +1505,7 @@ module.exports = {
   summaries,
   writeSummary,
   PRIORITIES,
+  EXISTING_RULES,
   EXECUTORS,
   AUTO_CAP,
   ICONS,
