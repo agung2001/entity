@@ -71,7 +71,9 @@ test('the call table refuses a member’s write before anything is written', () 
     )
     assert.doesNotThrow(() => access.guard(fn, { id: SHARED.id, automation: SHARED.id }, { records, actor: ADMIN }), fn)
   }
-  assert.doesNotThrow(() => access.guard('automations.ran', { id: SHARED.id }, { records, actor: MEMBER }), 'any member runs it')
+  assert.doesNotThrow(() => access.guard('automations.enableLocal', { id: SHARED.id }, { records, actor: MEMBER }), 'any member enables a local runner')
+  assert.throws(() => access.guard('automations.assign', { id: SHARED.id }, { records, actor: MEMBER }), (error) => error.code === 'forbidden')
+  assert.doesNotThrow(() => access.guard('automations.assign', { id: SHARED.id }, { records, actor: ADMIN }), 'an admin assigns')
   assert.doesNotThrow(() => access.guard('automations.read', {}, { records, actor: MEMBER }))
   assert.throws(() => access.guard('automations.token', { id: SHARED.id }, { records, actor: ADMIN }), /webhook token/)
   assert.throws(() => access.guard('automations.rotate', { id: SHARED.id }, { records, actor: MEMBER }), /webhook token/)
@@ -110,12 +112,11 @@ test('a shared record keeps its owner by email, never by the name it was stamped
 test('every row says what this account may do, and where it fires', () => {
   const answer = { automations: [SHARED, PERSONAL], unreadable: [] }
   const laptop = access.decorate(answer, { actor: MEMBER, host: false, connected: true })
-  assert.equal(laptop.automations[0].firesOn, 'server')
+  assert.equal(laptop.automations[0].firesOn, 'definition', 'a workspace record is a live definition, not a server job')
   assert.equal(laptop.automations[0].can.edit, false)
   assert.equal(laptop.automations[1].firesOn, 'here')
-  assert.deepEqual(laptop.sharedServer, { here: false, connected: true })
-  assert.equal(access.decorate(answer, { actor: MEMBER }).automations[0].firesOn, 'nowhere', 'no shared server — it does not fire')
-  assert.equal(access.decorate(answer, { actor: MEMBER, host: true }).automations[0].firesOn, 'here')
+  assert.equal(laptop.actor.email, 'casey@example.test', 'the actor carries the email for assignment/runner state')
+  assert.equal(access.decorate(answer, { actor: MEMBER, host: true }).automations[0].firesOn, 'definition')
 })
 
 test('the shared server’s sync route applies the same rights to a pushed file', () => {
@@ -128,12 +129,11 @@ test('the shared server’s sync route applies the same rights to a pushed file'
   /* a new shared record must name the account that pushed it */
   assert.equal(access.syncWriteAllowed({ rel, role: 'member', user: user('avery@example.test'), incoming: definition }), true)
   assert.equal(access.syncWriteAllowed({ rel, role: 'member', user: user('casey@example.test'), incoming: definition }), false)
-  /* the receipt is the server's alone; a summary is any member's to add */
+  /* only the definition (including assignment metadata) travels under automations/ */
   assert.equal(access.syncWriteAllowed({ rel: `automations/${SHARED.id}/firing.json`, role: 'owner', user: user('ada@example.test') }), false)
   const summary = `automations/${SHARED.id}/runs/run_1.json`
-  assert.equal(access.syncWriteAllowed({ rel: summary, role: 'member', user: user('casey@example.test') }), true)
-  assert.equal(access.syncWriteAllowed({ rel: summary, role: 'member', user: user('casey@example.test'), deleting: true, definition }), false)
-  assert.equal(access.syncWriteAllowed({ rel: summary, role: 'member', user: user('avery@example.test'), deleting: true, definition }), true)
+  assert.equal(access.syncWriteAllowed({ rel: summary, role: 'member', user: user('casey@example.test') }), false)
+  assert.equal(access.syncWriteAllowed({ rel: summary, role: 'owner', user: user('ada@example.test') }), false)
   assert.equal(access.syncWriteAllowed({ rel: 'entities/ada.md', role: 'member', user: user('casey@example.test') }), true, 'other scopes are not this rule’s')
 })
 
@@ -153,11 +153,7 @@ test('shared rows travel with the workspace; personal rows, tokens and run logs 
   try {
     const built = await manifest.buildManifest(root, {})
     const paths = built.files.map((entry) => entry.path).filter((rel) => !manifest.isVirtual(rel))
-    assert.deepEqual(paths.sort(), [
-      `automations/${SHARED.id}.json`,
-      `automations/${SHARED.id}/firing.json`,
-      `automations/${SHARED.id}/runs/run_1.json`,
-    ])
+    assert.deepEqual(paths.sort(), [`automations/${SHARED.id}.json`], 'only the workspace definition travels; nested runtime files do not')
     assert.ok(built.scopes.includes('automations'), 'the manifest advertises the scope')
     for (const body of built.files.map((entry) => entry.path)) assert.ok(!/tokens|whk_/.test(body))
     assert.equal(manifest.safeRel('automations.json'), null)

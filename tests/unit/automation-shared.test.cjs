@@ -1,18 +1,16 @@
 /**
- * Shared automations (ENTITY-108): who a record is for, where it lives, and the
- * one runner that fires it.
+ * Workspace automations as live definitions with linked local runners
+ * (ENTITY-139). The bugs this pins:
  *
- * The bugs this pins:
- *
- * - **an older build losing a row.** `automations.json` must stay the shape an
- *   older build reads — personal rows only — and a file written before `scope`
- *   existed must load as personal, unchanged.
- * - **five members, five runs.** A shared record syncs to every laptop; only the
- *   shared server's clock may fire it, and a second tick or a restarted server
- *   must not fire one occurrence twice.
- * - **an edit colliding with the clock.** The definition, the server's firing
- *   receipt and each run's summary are three files with three writers, so an
- *   owner's edit and the 08:00 firing never write the same file.
+ * - **workspace automation never runs on a server.** A `scope: 'shared'` record is
+ *   a definition: no clock fires it and `ran`/`fired` refuse it.
+ * - **pulling is not a detached copy.** Enabling locally creates a runner row with
+ *   `sourceId`; prompt/settings are overlaid live from the workspace definition, so
+ *   a synced edit reaches every local runner automatically.
+ * - **local runtime stays local.** Scheduler, credentials, webhook token, run logs
+ *   and last run belong to the runner, not the workspace file.
+ * - **assignment is management metadata.** Owner/admin can assign members; every
+ *   member can enable a local runner.
  */
 const fs = require('node:fs')
 const os = require('node:os')
@@ -48,6 +46,7 @@ const draft = (extra = {}) => ({
 })
 
 const AVERY = { name: 'Avery', email: 'avery@example.test' }
+const BLAKE = { name: 'Blake', email: 'blake@example.test' }
 
 test('a file written before scope existed loads as personal, unchanged', (t) => {
   const workspace = fresh(t)
@@ -104,59 +103,148 @@ test('a record moves to the workspace and back, and the move is the only write',
   assert.equal(shared.scope, 'shared')
   assert.equal(readJson(personalFile(workspace)).automations.length, 0, 'it left the personal file')
   assert.ok(fs.existsSync(sharedFile(workspace, created.id)))
-  assert.equal(shared.answeredUntil, '2026-03-04T08:00:05.000Z', 'the firing its local run answered stays answered')
 
   const back = automations.update({ workspace, id: created.id, patch: { scope: 'personal' }, actor: AVERY })
-  assert.equal(back.automations[0].scope, 'personal')
+  assert.equal(back.automations.find((row) => row.id === created.id).scope, 'personal')
   assert.equal(fs.existsSync(sharedFile(workspace, created.id)), false, 'the shared copy goes, and a sync carries the delete')
   assert.throws(() => automations.update({ workspace, id: created.id, patch: { scope: 'everyone' } }), /who an automation can be for/)
 })
 
-test('the clock and a run write the receipt and a summary — never the definition', (t) => {
+test('enabling a workspace automation creates a linked local runner, not a detached copy', (t) => {
+  const workspace = fresh(t)
+  const shared = automations.create({ workspace, automation: draft({ scope: 'shared', prompt: 'First prompt.' }), actor: AVERY }).automations[0]
+
+  const enabled = automations.enableLocal({ workspace, id: shared.id, actor: AVERY })
+  const runner = enabled.automations.find((row) => row.sourceId === shared.id)
+  assert.ok(runner, 'a local runner row exists')
+  assert.equal(runner.scope, 'personal', 'it is a local row, not a second shared definition')
+  assert.equal(runner.prompt, 'First prompt.')
+  assert.equal(runner.source.name, 'Weekly KPIs')
+  assert.equal(enabled.automations.filter((row) => row.id === shared.id).length, 1, 'the workspace definition stays one row')
+
+  /* idempotent: enabling twice does not create a second runner */
+  const again = automations.enableLocal({ workspace, id: shared.id, actor: AVERY })
+  assert.equal(again.automations.filter((row) => row.sourceId === shared.id).length, 1)
+
+  /* workspace prompt/settings update flows to the linked runner automatically */
+  automations.update({ workspace, id: shared.id, patch: { prompt: 'Updated prompt.', icon: '🚀' }, actor: AVERY })
+  const refreshed = automations.read({ workspace }).automations.find((row) => row.id === runner.id)
+  assert.equal(refreshed.prompt, 'Updated prompt.', 'prompt syncs from workspace definition')
+  assert.equal(refreshed.icon, '🚀', 'settings sync from workspace definition')
+  assert.equal(refreshed.sourceId, shared.id)
+
+  /* local runner workspace-owned fields are read-only; only status is local */
+  assert.throws(() => automations.update({ workspace, id: runner.id, patch: { prompt: 'local edit' }, actor: AVERY }), /workspace definition/i)
+  automations.setStatus({ workspace, id: runner.id, status: 'paused' })
+  assert.equal(automations.read({ workspace }).automations.find((row) => row.id === runner.id).status, 'paused', 'local pause stays local')
+  assert.equal(automations.read({ workspace }).automations.find((row) => row.id === shared.id).status, 'active', 'the definition is not paused')
+
+  /* the workspace file never stores local runtime/runner state */
+  const onDisk = readJson(sharedFile(workspace, shared.id)).automation
+  assert.ok(!('sourceId' in onDisk) && !('lastRun' in onDisk) && !('localRunner' in onDisk))
+})
+
+test('assignment is management metadata and preserves de-duplicated members', (t) => {
+  const workspace = fresh(t)
+  const shared = automations.create({ workspace, automation: draft({ scope: 'shared' }), actor: AVERY }).automations[0]
+
+  const assigned = automations.assign({ workspace, id: shared.id, assignees: [AVERY, BLAKE, { name: 'Blake', email: 'BLAKE@example.test' }, { name: '', email: '' }], actor: AVERY })
+  const row = assigned.automations.find((entry) => entry.id === shared.id)
+  assert.deepEqual(row.assignees.map((entry) => entry.email), ['avery@example.test', 'blake@example.test'])
+  assert.deepEqual(row.assignees[1].assignedBy, AVERY)
+  assert.ok(Number.isFinite(Date.parse(row.assignees[0].assignedAt)))
+
+  const cleared = automations.assign({ workspace, id: shared.id, assignees: [], actor: AVERY })
+  assert.equal(cleared.automations.find((entry) => entry.id === shared.id).assignees, undefined)
+
+  const personal = automations.create({ workspace, automation: draft({ name: 'Mine' }), actor: AVERY }).automations.find((entry) => entry.name === 'Mine')
+  assert.throws(() => automations.assign({ workspace, id: personal.id, assignees: [BLAKE], actor: AVERY }), /workspace automation/i)
+})
+
+test('a webhook token is minted per local runner, never synced in the definition', (t) => {
+  const workspace = fresh(t)
+  const shared = automations.create({
+    workspace,
+    automation: draft({ scope: 'shared', name: 'On push', trigger: { kind: 'webhook', events: ['push'] } }),
+    actor: AVERY,
+  }).automations.find((entry) => entry.name === 'On push')
+  const enabled = automations.enableLocal({ workspace, id: shared.id, actor: AVERY })
+  const runner = enabled.automations.find((row) => row.sourceId === shared.id)
+  assert.equal(runner.trigger.kind, 'webhook')
+  assert.notEqual(runner.trigger.tokenRef, shared.trigger.tokenRef)
+  const url = automations.token({ workspace, id: runner.id }).url
+  assert.match(url, new RegExp(runner.id.replace(/^aut_/, '')))
+  const tokens = JSON.parse(fs.readFileSync(path.join(dir(workspace), automations.TOKEN_FILE), 'utf8')).tokens
+  assert.ok(tokens[runner.id])
+  const onDisk = readJson(sharedFile(workspace, shared.id)).automation
+  assert.ok(!JSON.stringify(onDisk).includes(tokens[runner.id]), 'the local token never enters the synced definition')
+})
+
+test('workspace definitions are never fired by any clock; local runners fire on their machine', async (t) => {
+  const workspace = fresh(t)
+  const shared = automations.create({
+    workspace,
+    automation: draft({ scope: 'shared', output: 'artifact' }),
+    actor: AVERY,
+  }).automations[0]
+  /* written before the clock's occurrence, so 08:00 is owed if anything runs it */
+  fs.writeFileSync(
+    sharedFile(workspace, shared.id),
+    JSON.stringify({ schema: 1, automation: { ...readJson(sharedFile(workspace, shared.id)).automation, createdAt: '2026-03-01T00:00:00.000Z' } }),
+  )
+  const now = () => new Date('2026-03-04T08:00:20.000Z')
+
+  const laptop = fakeRunner()
+  await createScheduler({ runner: laptop, now, host: false }).tick()
+  await createScheduler({ runner: laptop, now, host: true }).tick()
+  assert.equal(laptop.starts.length, 0, 'a workspace definition never fires, even in the server process')
+
+  /* enabling locally creates a scheduler-owned runner that fires here, once */
+  automations.enableLocal({ workspace, id: shared.id, actor: AVERY })
+  /* the runner was enabled after the test's fixed clock; stamp its creation before
+     the occurrence so 08:00 is owed, as it would be for a real long-lived runner */
+  const stored = readJson(personalFile(workspace))
+  const row = stored.automations.find((entry) => entry.sourceId === shared.id)
+  row.createdAt = '2026-03-01T00:00:00.000Z'
+  fs.writeFileSync(personalFile(workspace), JSON.stringify(stored, null, 2))
+  const runnerClock = createScheduler({ runner: laptop, now, host: false })
+  await runnerClock.tick()
+  assert.equal(laptop.starts.length, 1)
+  assert.match(laptop.starts[0].prompt, /Measure the week\./)
+  assert.ok(!laptop.starts[0].note.includes('shared'), 'a local runner writes locally, not through a server shelf rule')
+
+  await runnerClock.tick()
+  await createScheduler({ runner: laptop, now: () => new Date('2026-03-04T08:01:00.000Z'), host: false }).tick()
+  assert.equal(laptop.starts.length, 1, 'one occurrence, one local run')
+})
+
+test('a local runner whose workspace definition was removed stands down safely', async (t) => {
+  const workspace = fresh(t)
+  const shared = automations.create({ workspace, automation: draft({ scope: 'shared' }), actor: AVERY }).automations[0]
+  const enabled = automations.enableLocal({ workspace, id: shared.id, actor: AVERY })
+  const runner = enabled.automations.find((row) => row.sourceId === shared.id)
+  automations.remove({ workspace, id: shared.id })
+  const orphan = automations.read({ workspace }).automations.find((row) => row.id === runner.id)
+  assert.equal(orphan.sourceMissing, true)
+  assert.equal(orphan.prompt, 'Measure the week.', 'the cached copy still renders')
+  const laptop = fakeRunner()
+  await createScheduler({ runner: laptop, now: () => new Date('2026-03-04T08:00:20.000Z') }).tick()
+  assert.equal(laptop.starts.length, 0, 'a source-removed runner does not fire')
+})
+
+test('old server firing receipts and run summaries are ignored on read and never attached', (t) => {
   const workspace = fresh(t)
   const record = automations.create({ workspace, automation: draft({ scope: 'shared' }), actor: AVERY }).automations[0]
-  const definition = fs.readFileSync(sharedFile(workspace, record.id), 'utf8')
-
-  automations.fired({
-    workspace,
-    id: record.id,
-    firing: { occurrence: '2026-03-04T08:00:00.000Z', at: '2026-03-04T08:00:03.000Z', outcome: 'started', runId: 'run_srv1' },
-    lastRun: { runId: 'run_srv1', at: '2026-03-04T08:00:03.000Z', ok: true, ms: 0 },
-  })
-  automations.ran({
-    workspace,
-    id: record.id,
-    lastRun: { runId: 'run_srv1', at: '2026-03-04T08:00:03.000Z', ok: true, ms: 41_000, exit: 0 },
-    where: 'server',
-  })
-  assert.equal(fs.readFileSync(sharedFile(workspace, record.id), 'utf8'), definition, 'the owner’s file was not touched')
-
-  const firing = readJson(path.join(dir(workspace), 'automations', record.id, 'firing.json'))
-  assert.equal(firing.lastFiring.occurrence, '2026-03-04T08:00:00.000Z')
-  const [summary] = automations.summaries({ workspace, id: record.id })
-  assert.equal(summary.runId, 'run_srv1')
-  assert.equal(summary.state, 'ok')
-  assert.equal(summary.ms, 41_000)
-  assert.equal(summary.where, 'server')
-
-  const read = automations.read({ workspace }).automations[0]
-  assert.equal(read.lastRun.runId, 'run_srv1', 'lastRun is the newest summary')
-  assert.equal(read.lastFiring.occurrence, '2026-03-04T08:00:00.000Z')
-  assert.equal(read.summaries.length, 1)
-
-  /* a member's Run now on a laptop leaves its own summary beside it */
-  automations.ran({ workspace, id: record.id, lastRun: { runId: 'run_lap1', at: '2026-03-04T09:00:00.000Z', ms: 0 }, by: AVERY })
-  const running = automations.summaries({ workspace, id: record.id })[0]
-  assert.equal(running.runId, 'run_lap1')
-  assert.equal(running.state, 'running', 'a start stamp reads running until its exit')
-  assert.deepEqual(running.by, AVERY)
-  assert.equal(running.where, 'member')
-
-  /* deleting the newest summary moves lastRun back and keeps its firing answered */
-  automations.forgetRuns({ workspace, id: record.id, runIds: ['run_lap1'] })
-  const after = automations.read({ workspace }).automations[0]
-  assert.equal(after.lastRun.runId, 'run_srv1')
-  assert.equal(after.answeredUntil, '2026-03-04T09:00:00.000Z')
+  const home = path.join(dir(workspace), 'automations', record.id)
+  fs.mkdirSync(path.join(home, 'runs'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'firing.json'), JSON.stringify({ schema: 1, lastFiring: { occurrence: '2026-03-04T08:00:00.000Z', at: '2026-03-04T08:00:03.000Z', outcome: 'started', runId: 'run_srv1' } }))
+  fs.writeFileSync(path.join(home, 'runs', 'run_srv1.json'), JSON.stringify({ schema: 1, runId: 'run_srv1', at: '2026-03-04T08:00:03.000Z', ok: true, ms: 10, state: 'ok', where: 'server', wrote: [] }))
+  const read = automations.read({ workspace }).automations.find((entry) => entry.id === record.id)
+  assert.equal(read.lastRun, null)
+  assert.equal(read.lastFiring, null)
+  assert.equal(read.summaries, undefined)
+  assert.throws(() => automations.ran({ workspace, id: record.id, lastRun: { runId: 'run_x', at: '2026-03-04T08:00:03.000Z', ms: 1 } }), /enable it on a machine/i)
+  assert.throws(() => automations.fired({ workspace, id: record.id, firing: { occurrence: '2026-03-04T08:00:00.000Z', outcome: 'started' } }), /enable it on a machine/i)
 })
 
 test('summaries are capped, and a file that does not parse is named and never removed', (t) => {
@@ -179,8 +267,6 @@ test('summaries are capped, and a file that does not parse is named and never re
   assert.ok(fs.existsSync(broken), 'a write never removes a file it could not read')
 })
 
-/* ── the one runner ────────────────────────────────────────────────────── */
-
 function fakeRunner() {
   const starts = []
   return {
@@ -193,42 +279,6 @@ function fakeRunner() {
   }
 }
 
-const at = (iso) => () => new Date(iso)
-
-test('a laptop never fires a shared record; the shared server fires it once', async (t) => {
-  const workspace = fresh(t)
-  const record = automations.create({
-    workspace,
-    automation: draft({ scope: 'shared', output: 'artifact' }),
-    actor: AVERY,
-  }).automations[0]
-  /* written before the clock's occurrence, so 08:00 is owed */
-  fs.writeFileSync(
-    sharedFile(workspace, record.id),
-    JSON.stringify({ schema: 1, automation: { ...readJson(sharedFile(workspace, record.id)).automation, createdAt: '2026-03-01T00:00:00.000Z' } }),
-  )
-  const now = at('2026-03-04T08:00:20.000Z')
-
-  const laptop = fakeRunner()
-  await createScheduler({ runner: laptop, now }).tick()
-  await createScheduler({ runner: laptop, now, host: false }).tick()
-  assert.equal(laptop.starts.length, 0, 'a member’s machine never fires a shared record')
-
-  const server = fakeRunner()
-  const clock = createScheduler({ runner: server, now, host: true })
-  await clock.tick()
-  assert.equal(server.starts.length, 1)
-  const { noteFor } = await import('../../electron/automation-firing.mjs')
-  assert.equal(server.starts[0].note, noteFor({ ...record, scope: 'shared' }), 'the shared shelf rule rides on the note')
-  assert.match(server.starts[0].note, /automations\/weekly-kpis\//)
-
-  await clock.tick()
-  /* a restarted server is a new clock reading the same receipt */
-  await createScheduler({ runner: server, now: at('2026-03-04T08:01:00.000Z'), host: true }).tick()
-  assert.equal(server.starts.length, 1, 'one occurrence, one run, whoever wakes up next')
-  assert.equal(createScheduler({ runner: server, host: true }).status().host, true)
-})
-
 test('a personal record still fires on the machine that holds it', async (t) => {
   const workspace = fresh(t)
   fs.writeFileSync(
@@ -239,30 +289,30 @@ test('a personal record still fires on the machine that holds it', async (t) => 
     }),
   )
   const laptop = fakeRunner()
-  await createScheduler({ runner: laptop, now: at('2026-03-04T08:00:20.000Z') }).tick()
+  await createScheduler({ runner: laptop, now: () => new Date('2026-03-04T08:00:20.000Z') }).tick()
   assert.equal(laptop.starts.length, 1)
 })
 
-test('a shared run that ran elsewhere is deleted as its summary', async (t) => {
-  const { createRunDeleter } = require('../../electron/automation-runs.cjs')
-  const workspace = fresh(t)
-  const record = automations.create({ workspace, automation: draft({ scope: 'shared' }), actor: AVERY }).automations[0]
-  automations.writeSummary({ workspace, id: record.id, runId: 'run_srv1', patch: { at: '2026-03-04T08:00:03.000Z', ok: true, ms: 10, state: 'ok' } })
-  automations.writeSummary({ workspace, id: record.id, runId: 'run_srv2', patch: { at: '2026-03-05T08:00:03.000Z', ok: false, ms: 10, exit: 1, state: 'failed' } })
-  automations.writeSummary({ workspace, id: record.id, runId: 'run_srv3', patch: { at: '2026-03-06T08:00:03.000Z', ok: true, ms: 0, state: 'running' } })
-  /* this machine has none of the logs: the runs ran on the shared server */
-  const runner = {
-    read: () => {
-      throw new Error('no such run')
-    },
-    list: () => [],
-    snapshot: () => null,
-  }
-  const deleter = createRunDeleter({ runner })
-  await assert.rejects(deleter.deleteRun({ workspace, automation: record.id, runId: 'run_srv3' }), /still going/)
-  const answer = await deleter.deleteRun({ workspace, automation: record.id, runId: 'run_srv1' })
-  assert.deepEqual(answer.removed.runIds, ['run_srv1'])
-  const cleared = deleter.clearFailedRuns({ workspace, automation: record.id })
-  assert.deepEqual(cleared.removed.runIds, ['run_srv2'])
-  assert.deepEqual(automations.summaries({ workspace, id: record.id }).map((entry) => entry.runId), ['run_srv3'])
+test('the surfaces have Workspace/Local tabs, Enable on this machine, and assignment', () => {
+  const root = path.join(__dirname, '..', '..')
+  const list = fs.readFileSync(path.join(root, 'src', 'views', 'AutomationsView.vue'), 'utf8')
+  const view = fs.readFileSync(path.join(root, 'src', 'views', 'AutomationView.vue'), 'utf8')
+  const row = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationRow.vue'), 'utf8')
+  const dialog = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationAssignDialog.vue'), 'utf8')
+  const rpc = fs.readFileSync(path.join(root, 'electron', 'rpc.cjs'), 'utf8')
+  assert.match(list, /role="tablist" aria-label="Automation scope"/)
+  assert.match(list, /setScopeTab\('workspace'\)/)
+  assert.match(list, /setScopeTab\('local'\)/)
+  assert.match(list, /enableAutomationLocal/)
+  assert.match(list, /ASSIGNMENT_FACETS/)
+  assert.match(list, /Assigned to me/)
+  assert.match(list, /groupOf/)
+  assert.match(view, /Enable on this machine/)
+  assert.match(view, /AutomationAssignDialog/)
+  assert.match(view, /synced from workspace/)
+  assert.match(row, /enableLocal/)
+  assert.match(row, /From workspace/)
+  assert.match(dialog, /useDialogDismiss/)
+  assert.match(rpc, /'automations\.enableLocal'/)
+  assert.match(rpc, /'automations\.assign'/)
 })

@@ -63,8 +63,8 @@ function createScheduler({
   now = () => new Date(),
   probe = localData.probeSshHost,
   intervalMs = INTERVAL_MS,
-  /* True only in the shared server process (`server/index.cjs` builds the call
-     table with `host: true`). A shared record fires here and nowhere else. */
+  /* True in the shared server process (`server/index.cjs`); kept on the status
+     for the caller, but workspace definitions never fire there either (ENTITY-139). */
   /* One more thing per workspace per pass: whatever else has a clock that is not
      the record's own. Dispatch uses it to answer a `/tmp` permission on the
      server's agents, which would otherwise hold a cluster until someone looked. */
@@ -184,11 +184,10 @@ function createScheduler({
           }
           const probes = new Map()
           for (const record of records) {
-            /* One runner for a shared record (ENTITY-108): the shared server. A
-               member's laptop reads the same synced record and never fires it —
-               five members must not be five runs, and two clocks owning one
-               occurrence is a double run waiting for a race. */
-            if (record.scope === 'shared' && !host) continue
+            /* Workspace automations are live definitions, never jobs (ENTITY-139).
+               Only local runners (rows with `sourceId`) and personal records fire;
+               a runner whose workspace source was removed stands down safely. */
+            if (record.scope === 'shared' || record.sourceMissing) continue
             /* `blocked` is the renderer's derivation from its probes; here the
                probe is asked directly, and only for a record that is due */
             const owed = lib.owedFiring({ ...record, blocked: false }, at)

@@ -50,8 +50,8 @@ export const automations = reactive({
   /* where a shared record fires, from this machine's point of view: `here` is the
      shared server's own window, `connected` a workspace with a server to fire it */
   sharedServer: { here: false, connected: false },
-  /* this account in this workspace: `{ name, role }` — what the controls are drawn for */
-  actor: { name: '', role: '' },
+  /* this account in this workspace: `{ name, email, role }` — what the controls are drawn for */
+  actor: { name: '', email: '', role: '' },
 })
 
 export const resetAutomations = () => {
@@ -358,20 +358,28 @@ export const loadPostingPlan = (workspace = hub.workspace) =>
 /** Who it is for, read off the record: a row written before the field is personal. */
 export const isShared = (record) => record?.scope === 'shared'
 
+/** A local runner follows a workspace definition (ENTITY-139). */
+export const isLocalRunner = (record) => Boolean(record?.sourceId)
+
 /** What this account may do on one row — the main process decided it; a personal row is all yours. */
 export const rightsOf = (record) => record?.can || { read: true, run: true, edit: true, token: true }
 
 /**
- * Where a record fires, in the words the row and the page print. A personal
- * record fires on this machine's clock; a shared one only on the shared server —
- * so a laptop says so, and says when there is no server to do it.
+ * What a workspace definition is, in the words the row and the page print: it is
+ * a synced definition, never a server job — a member enables a local runner.
  */
 export function firesOnWords(record) {
   if (!isShared(record)) return ''
-  if (record.firesOn === 'here') return 'fires here — this is the shared server'
-  if (record.firesOn === 'server') return 'fires on the shared server'
-  return 'no shared server — this record does not fire'
+  return 'a workspace definition — enable it on a machine to run it locally'
 }
+
+/** Enable a workspace automation as a linked local runner on this machine. */
+export const enableAutomationLocal = (id, workspace = hub.workspace) =>
+  write('automations.enableLocal', { id }, workspace)
+
+/** Assign a workspace automation to workspace members `[{ name, email }]`. */
+export const assignAutomation = (id, assignees, workspace = hub.workspace) =>
+  write('automations.assign', { id, assignees }, workspace)
 
 /** Delete the saved turn and its webhook token. Runs already started stay in the
     entity's history — this removes the reason to run, not what it did. */

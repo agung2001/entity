@@ -119,21 +119,13 @@ const form = reactive({
   projectArtifact: seed?.projectArtifact || '',
 })
 
-/* The four consequences of *The workspace*, stated as facts before the click:
-   where it fires, where its output lands, what members can do, what the runs
-   panel shares. The first one depends on this workspace having a shared server. */
+/* The facts of *The workspace* before the click (ENTITY-139): a live definition
+   synced to every local runner, never executed by a server. */
 const sharedFacts = computed(() => [
-  {
-    k: 'Fires on',
-    v: automations.sharedServer?.here
-      ? 'this shared server — one run per firing'
-      : automations.sharedServer?.connected
-        ? 'the shared server — never a member’s laptop'
-        : 'the shared server — none yet, so it will not fire',
-  },
-  { k: 'Output', v: 'the shared shelf, artifacts/automations/<name>/' },
-  { k: 'Members', v: 'read and Run now; you and admins edit; the token stays yours' },
-  { k: 'Runs panel', v: 'a summary per run, never the transcript' },
+  { k: 'Runs on', v: 'each member’s machine — enable a local runner there' },
+  { k: 'Synced', v: 'prompt and settings update every linked local runner automatically' },
+  { k: 'Members', v: 'read and enable locally; you and admins edit; the token stays yours' },
+  { k: 'Runs panel', v: 'each local runner keeps its own local run history' },
 ])
 
 const errors = reactive({ name: '', entity: '', prompt: '', time: '', post: '' })
@@ -849,7 +841,7 @@ onMounted(() =>
               <span class="dot" aria-hidden="true"></span>
               <span class="tx">
                 <b>The workspace</b>
-                <span>One record the whole team sees, fired once for the team by the shared server.</span>
+                <span>A synced definition the team can enable on their own machines — prompt and settings stay in sync, execution stays local.</span>
               </span>
             </button>
           </div>

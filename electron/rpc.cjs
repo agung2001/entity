@@ -711,6 +711,14 @@ function createRpc({
        started stay in the entity's own history. */
     'automations.delete': automationCall('automations.delete', (args) => automationsStore.remove(args)),
     'automations.status': automationCall('automations.status', (args) => automationsStore.setStatus(args)),
+    /* Enable a workspace definition as a linked local runner on this machine (ENTITY-139). */
+    'automations.enableLocal': automationCall('automations.enableLocal', (args, actor) =>
+      automationsStore.enableLocal({ ...args, actor: { name: actor.name, email: actor.email } }),
+    ),
+    /* Assign a workspace automation to workspace members (ENTITY-139). */
+    'automations.assign': automationCall('automations.assign', (args, actor) =>
+      automationsStore.assign({ ...args, actor: { name: actor.name, email: actor.email } }),
+    ),
     /* the webhook token is a credential: on a shared record only its owner holds it */
     'automations.rotate': automationCall('automations.rotate', (args) => automationsStore.rotate(args)),
     'automations.token': automationCall('automations.token', (args) => automationsStore.token(args)),

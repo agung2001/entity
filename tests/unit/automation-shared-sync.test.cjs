@@ -112,33 +112,38 @@ test('a shared record travels both ways; the personal list and the token never l
   try {
     const { record } = await remoteSync.connect({ serverUrl: url, email: OWNER.email, password: 'secret-password' })
     automations.create({ workspace: record.id, automation: draft({ name: 'Just mine' }), actor: OWNER })
-    const shared = automations.create({ workspace: record.id, automation: draft({ scope: 'shared' }), actor: OWNER }).automations.find(
+    const shared = automations.create({ workspace: record.id, automation: draft({ scope: 'shared', prompt: 'First prompt.' }), actor: OWNER }).automations.find(
       (row) => row.scope === 'shared',
     )
+    const runner = automations.enableLocal({ workspace: record.id, id: shared.id, actor: OWNER }).automations.find((row) => row.sourceId === shared.id)
+    assert.ok(runner, 'the local runner lives in the personal file')
     const pass = await remoteSync.sync({ id: record.id, reason: 'test' })
     assert.equal(pass.ok, true)
 
     const there = (rel) => fs.existsSync(path.join(remote.path, ...rel.split('/')))
-    assert.ok(there(`automations/${shared.id}.json`), 'the shared record is on the server')
-    assert.equal(there('automations.json'), false, 'the personal list stays on the laptop')
+    assert.ok(there(`automations/${shared.id}.json`), 'the workspace definition is on the server')
+    assert.equal(there('automations.json'), false, 'the personal list and local runner stay on the laptop')
     assert.equal(there('automations.tokens.json'), false, 'a webhook token never travels')
 
-    /* the server fires it: its receipt and the run's summary come back */
+    /* a workspace definition edit on the server pulls back and reaches the local runner */
+    const remoteFile = path.join(remote.path, 'automations', `${shared.id}.json`)
+    const definition = JSON.parse(fs.readFileSync(remoteFile, 'utf8'))
+    definition.automation.prompt = 'Updated on the server.'
+    definition.automation.assignees = [{ name: 'Avery', email: OWNER.email, assignedBy: OWNER, assignedAt: '2026-03-04T00:00:00.000Z' }]
+    fs.writeFileSync(remoteFile, JSON.stringify(definition))
+    /* old server runtime files are ignored and never attached */
     const home = path.join(remote.path, 'automations', shared.id)
     fs.mkdirSync(path.join(home, 'runs'), { recursive: true })
-    fs.writeFileSync(
-      path.join(home, 'firing.json'),
-      JSON.stringify({ schema: 1, lastFiring: { occurrence: '2026-03-04T08:00:00.000Z', at: '2026-03-04T08:00:02.000Z', outcome: 'started', runId: 'run_srv1' } }),
-    )
-    fs.writeFileSync(
-      path.join(home, 'runs', 'run_srv1.json'),
-      JSON.stringify({ schema: 1, runId: 'run_srv1', at: '2026-03-04T08:00:02.000Z', ok: true, ms: 41000, state: 'ok', where: 'server', wrote: [] }),
-    )
+    fs.writeFileSync(path.join(home, 'firing.json'), JSON.stringify({ schema: 1, lastFiring: { occurrence: '2026-03-04T08:00:00.000Z', outcome: 'started' } }))
+    fs.writeFileSync(path.join(home, 'runs', 'run_srv1.json'), JSON.stringify({ schema: 1, runId: 'run_srv1', at: '2026-03-04T08:00:02.000Z', ok: true, ms: 10, state: 'ok' }))
     await remoteSync.sync({ id: record.id, reason: 'test' })
-    const read = automations.read({ workspace: record.id }).automations.find((row) => row.id === shared.id)
-    assert.equal(read.lastRun.runId, 'run_srv1')
-    assert.equal(read.lastFiring.occurrence, '2026-03-04T08:00:00.000Z')
-    assert.equal(read.summaries[0].where, 'server')
+    const read = automations.read({ workspace: record.id }).automations
+    const pulled = read.find((row) => row.id === shared.id)
+    const linked = read.find((row) => row.id === runner.id)
+    assert.equal(pulled.prompt, 'Updated on the server.', 'workspace definition syncs back')
+    assert.equal(pulled.assignees[0].email, OWNER.email, 'assignment metadata travels with the definition')
+    assert.equal(linked.prompt, 'Updated on the server.', 'the linked local runner follows the synced definition automatically')
+    assert.equal(pulled.lastRun, null, 'old server runtime files are not attached')
     await remoteSync.disconnect({ id: record.id })
   } finally {
     stop(server)

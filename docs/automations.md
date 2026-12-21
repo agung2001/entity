@@ -197,12 +197,7 @@ for `Run now`. The window hears `automations-changed` on the event stream and re
 | the entity is busy with another turn, or a bound machine does not answer its probe | a **wait**, not a refusal: nothing is written and the next tick inside the window runs it |
 | the runner refuses the start (no such entity, a disabled harness) | recorded `lastFiring: failed` with the runner's own words, and not retried every tick |
 
-**One runner for a shared record.** The clock skips every `scope: 'shared'` record unless
-it runs in the shared server's process (`server/index.cjs` builds the call table with
-`host: true`, and the scheduler is created with it). A member's laptop reads the same
-synced record and never fires it — five members are not five runs — and its page says
-`fires on the shared server`, or `no shared server — this record does not fire` when the
-workspace has no connection to one. See [Shared automations](#shared-automations).
+**Workspace definitions never fire; local runners do.** The clock skips every `scope: 'shared'` record everywhere (`host` included): a workspace automation is a live definition, not a job. A member enables it on their machine and gets a linked local runner row (`sourceId`) that fires locally with that machine's scheduler, credentials and run history. See [Shared automations](#shared-automations).
 
 A fired occurrence is never fired again: the record's `lastRun.at` and
 `lastFiring.occurrence` mark everything before them as answered, so a second tick, a
@@ -251,16 +246,19 @@ stays (the runs it already started).
 | `<ws>/runs/<runId>.jsonl` | the runs — the entity's own history, not this feature's file. The state line carries `automation`, the id of the record that started it |
 | `<ws>/dispatches.json` | the dispatch receipts, one entry per run — see [Dispatch](#dispatch) |
 | `<ws>/outbox.json` | the Threads drafts, one entry per run — see [Post to Threads](#post-to-threads) |
-| `<ws>/automations/<id>.json` | one **shared** record's definition, `{ schema: 1, automation }` — synced |
-| `<ws>/automations/<id>/firing.json` | the shared server's firing receipt for it, `{ schema: 1, lastFiring }` — synced, written only by the server |
-| `<ws>/automations/<id>/runs/<runId>.json` | one summary per shared run (the newest 60 are kept) — synced |
+| `<ws>/automations/<id>.json` | one **workspace** automation definition, `{ schema: 1, automation }` — synced; assignment metadata, never runtime state |
+| `<ws>/automations.json` | personal automations **and** linked local runners (`sourceId` points at a workspace definition) — local only |
+| `<ws>/automations/<id>/firing.json` | old server runtime from ENTITY-108 — ignored on read and not synced by this build |
+| `<ws>/automations/<id>/runs/<runId>.json` | old shared run summaries from ENTITY-108 — ignored on read and not synced by this build |
 
 | verb | what it answers |
 | --- | --- |
 | `automations.read` | the whole list, `blocked` already derived from the probes, and `unreadable`: the rows on disk it could not draw |
 | `automations.create` | the whole list, after the record and (for a webhook) its token |
-| `automations.update` | the whole list — name, entity, prompt, model, output, machine, trigger. A switch to a webhook writes its token if none is on file; an existing one is never replaced |
-| `automations.status` | the whole list — `active`, `paused`, `archived` |
+| `automations.update` | the whole list — name, entity, prompt, model, output, machine, trigger. A switch to a webhook writes its token if none is on file; an existing one is never replaced. A local runner's workspace-owned fields are refused (edit the workspace definition instead) |
+| `automations.status` | the whole list — `active`, `paused`, `archived` (on a local runner this pauses/resumes that runner locally) |
+| `automations.enableLocal` | the whole list — creates (or returns) the linked local runner for a workspace definition on this machine |
+| `automations.assign` | the whole list — sets which workspace members a workspace automation is assigned to (owner/admin edit right) |
 | `automations.delete` | the whole list, minus the record and its token |
 | `automations.rotate` | the whole list, with a new token in the token file |
 | `automations.token` | the full URL, at click time |
@@ -767,107 +765,79 @@ connector page, and posts land there (`GET /__posts` lists them; `POST
 
 ## Shared automations
 
-An automation can belong to the workspace, not only to one person on one machine
-(ENTITY-108). *Who it is for* is a field of the dialog — **Just me** (the default; every
-record written before the field reads this way) or **The workspace** — and choosing the
-workspace shows its four consequences as facts before the click:
+An automation can belong to the whole workspace (ENTITY-139). *Who it is for* in the
+dialog is **Just me** (the default; every personal record) or **The workspace**: a live
+definition that syncs like an entity, while execution stays local on each member's
+machine.
 
-| | personal (*Just me*) | shared (*The workspace*) |
-| --- | --- | --- |
-| the record | a row in `<ws>/automations.json`, on this machine | its own file, `<ws>/automations/<id>.json`, carried by remote sync beside `entities/` |
-| fires on | this machine's clock | **the shared server only**. No shared server → the record does not fire, and says so |
-| output | the personal shelf (the artifacts brief) | the shared shelf, `artifacts/automations/<slug>/…`, claimed at the run's exit so it syncs |
-| runs panel | this machine's run logs | the run logs this machine holds, plus a **summary** per run from the team — never a transcript |
-| who edits | whoever opens the app | the owner and workspace owners/admins; any member reads it and runs it; the webhook token stays the owner's |
+| | personal (*Just me*) | workspace definition (*The workspace*) | local runner |
+| --- | --- | --- | --- |
+| where it lives | `<ws>/automations.json` | `<ws>/automations/<id>.json` (synced) | `<ws>/automations.json` row with `sourceId` (local) |
+| executes on | this machine | **nowhere** — it is a definition | the machine that enabled it |
+| prompt/settings | local | workspace source of truth | overlaid live from the definition, read-only |
+| runtime (lastRun, logs, secrets) | local | never stored | local |
+| in Automations | **Local** tab | **Workspace** tab | **Local** tab (`From workspace` mark) |
 
-The list wears a **Workspace** mark on a shared row, its subtitle says where it fires,
-and the record shows *Who it is for*. Properties has a *Who it is for* fact, and the
-hero a *for the workspace* chip.
+### Workspace definition, local runner
 
-### Where a shared record lives, and why three files
+A workspace definition contains the reusable setup: name, icon, entity, prompt, output,
+dispatch/post/dashboard settings, trigger and assignment metadata. It contains no
+`lastRun`, `lastFiring`, server receipt or run summaries — old ENTITY-108
+`firing.json`/`runs/*.json` files are ignored on read and skipped by sync.
 
-```
-<ws>/automations.json                     personal rows only — what an older build reads
-<ws>/automations/<id>.json                { schema, automation }   the definition
-<ws>/automations/<id>/firing.json         { schema, lastFiring }   the shared server's receipt
-<ws>/automations/<id>/runs/<runId>.json   one summary per run
-```
+Enabling a workspace automation on a machine (`Enable on this machine` /
+`automations.enableLocal`) adds a linked **local runner** row in that machine's
+`automations.json` with `sourceId` pointing at the definition. It is not a detached
+copy: every read overlays the live definition's prompt/settings onto the runner, so an
+edit synced to the workspace definition reaches every linked runner automatically — no
+manual update step and no detach. Only the runner's local id, status (pause/resume on
+this machine), last run, run history, artifacts/output and local secrets belong to the
+runner.
 
-The personal file keeps its shape and holds only personal rows, so an older build still
-reads every row it knows and never meets one it would have to drop (and the newer build
-never writes a shared row into it). Shared rows go in their own folder rather than in a
-flag on the old file because remote sync carries **files**: a marked row inside
-`automations.json` would need a merge rule the sync does not have, and would carry every
-personal row with it.
+If the workspace definition is deleted, linked runners show `source removed`, keep their
+cached copy for display, stand down from the scheduler and offer Delete.
 
-A shared record is three kinds of file because three processes write them. The
-definition is written only by an edit; the receipt only by the shared server's clock;
-each summary only by the process that ran that run (a run id is unique, so two summaries
-are never one file). An owner fixing a prompt on a laptop and the server stamping the
-08:00 firing therefore never write the same file — on one file, the next sync would have
-turned one of them into a conflict copy. `lastRun` (the newest summary) and `lastFiring`
-(the receipt) are attached on every read and never stored in the definition. One record
-is still one write: an edit rewrites its definition and nothing else, and a write that
-changes nothing on disk writes nothing (so the sync has nothing to push).
+### The clock and local execution
 
-Moving a record between the two is an edit of *Who it is for*: personal → shared moves the
-row into its own file (the sharer becomes its owner, and `answeredUntil` keeps the
-firings its local runs answered); shared → personal moves it back into the mover's
-`automations.json` and removes the shared files, which the next sync carries to everyone.
+The scheduler fires only personal records and local runners. It skips every
+`scope: 'shared'` definition on every process (the shared server included) and skips a
+runner whose `sourceMissing` is true. A runner fires once per occurrence on its own
+machine with local timezone, harness, model login, connectors and credentials; five
+members are five independent local runners. The shared server is storage + sync only.
 
-Secrets never travel: the webhook token stays in `automations.tokens.json` on the machine
-that minted it, and only its owner can `Copy` or `Rotate` it.
+### Assignment and permissions
 
-### The one runner
-
-Decided by the product owner: **a shared automation needs a shared server**, and a shared
-run uses **the runner's** credentials — the harness, model login and connectors of the
-process that runs it. The scheduler fires a shared record only in the shared server's
-process; everywhere else it is skipped. Idempotence is the clock's own (`lastFiring`):
-the server is the only owner of the occurrence, its receipt is the synced `firing.json`,
-and a restart or a second tick reads it and starts nothing.
-
-`Run now` belongs to every member: on a laptop it runs **there**, with that member's own
-credentials, writes to the shared shelf, and leaves a summary that names who ran it. On
-the server's own web page it runs on the server.
-
-### Run summaries
-
-The process that ran a shared run writes its summary on the run's `exit`
-(`electron/automation-shared.cjs`, fed every runner event beside the scheduler, the
-dispatcher and the outbox): `{ runId, at, endedAt, state (running · ok · failed ·
-stopped), ok, ms, exit, canceled, stoppedBy, caughtUpFrom, by, where (server · member),
-wrote }`. The start stamp writes `running`; the exit settles it. `wrote` is the
-files the run wrote under `artifacts/automations/` (the same window derivation as the
-`Wrote` cell), and those files are claimed in the shelf's scope index right then — a file
-the index has not claimed does not travel. The Runs panel draws a summary as a row with
-no timeline to open (`· on the shared server` or `· by Casey`), its `Wrote` cell from the
-summary's own list. Deleting a summary row (owner/admin) deletes the summary, and its
-files only when ticked.
-
-### Who may do what
+Workspace owners/admins (and the definition's author) can assign a definition to
+workspace members through `Assign…` (`automations.assign`). Assignment is management
+metadata and an inbox entry in the assignee's **Workspace** tab, not remote execution.
+Every member reads definitions, can enable a local runner, and edits only their local
+runner's runtime state; changing the definition needs the owner/admin edit right. A
+local runner's workspace-owned fields are read-only in the UI and refused by
+`automations.update`; webhook tokens are minted per local runner and never synced.
 
 | right | who | verbs |
 | --- | --- | --- |
 | read | every member | `automations.read`, `items`, `outbox`, `dispatches` |
-| run | every member | `Run now` (`automations.ran`) |
-| edit | the record's owner, workspace owners and admins | `update` (fields, Dispatch settings, *Who it is for*), `status` (pause, resume, archive), `delete`, `deleteRun`, `clearFailedRuns`, `dispatch`, `editDraft`, `publishDraft`, `discardDraft` |
-| token | the record's owner only | `token`, `rotate` |
+| run/enable | every member | `automations.enableLocal`, local `Run now` on a runner they own |
+| edit definition / assign | record owner, workspace owners/admins | `update`, `status`, `delete`, `assign`, dispatch/outbox settings |
+| token | the definition/runner owner on that machine | `token`, `rotate` |
 
-The account is the one the main process trusts (`currentUser`: the desktop's account, or
-the signed-in server user), its role the workspace roster's (`members.json`); on a clone
-the email is the one the connection signed in with, the same one the server checks.
-`electron/automation-access.cjs` holds the table: the call table refuses with
-`forbidden` before writing, every row carries `can` so the page hides what would be
-refused (a member sees the prompt read-only, no Pause, no Delete, no Danger panel, no
-webhook URL), and the shared server's sync route applies the same rights to a pushed
-`automations/` file — a laptop's file edited by hand is not a way around the window.
+The main-process call table (`electron/automation-access.cjs`) enforces the same table
+as the shared server's sync route; a workspace definition is a file pushed by its
+editor and refused to everyone else.
+
+### Two tabs in Automations
+
+The index has **Workspace | Local** tabs: **Workspace** lists synced definitions and
+assignment state (no next firing or server runs), **Local** lists personal automations
+and linked local runners. The record page shows a workspace definition's prompt/settings
+editor, assigned members and `Enable on this machine`; a local runner shows a `Source`
+panel, read-only synced prompt/settings and local Run now, Pause and run history.
 
 ### Open decisions, answered here
 
-- **A prompt is visible to every member** — it is part of the synced record. Only the
-  transcript stays private.
-- **Notifying a member when a shared run finishes or a KPI turns off track** is not
+- **A prompt is visible to every member** — it is part of the synced definition.
+- **Notifying a member when a local run finishes or a KPI turns off track** is not
   implemented (ENTITY-101 #9).
 
 ## Dashboard output
@@ -1059,13 +1029,12 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
 | switching a record from schedule to webhook | works — the token is written with the switch |
 | a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
-| *Who it is for* — a shared record, synced beside `entities/`, the Workspace mark, and the scope fact on the record (the index rail's four facets are Status · Cadence · Entity · Firings) | works (ENTITY-108) |
-| a shared record firing once for the team | works — only the shared server's clock fires it; a laptop says `fires on the shared server`, or `no shared server — this record does not fire` |
-| a shared run's output on the shared shelf, and its summary for every member | works — `artifacts/automations/<slug>/`, claimed at the run's exit; one summary per run, synced |
-| edit/run/token rights on a shared record | works — owner + admins edit, every member reads and runs, the owner alone holds the token; refused in the call table and on the server's sync route |
+| *Who it is for* — a workspace definition synced beside `entities/`, the Workspace mark, and the Workspace/Local tabs | works (ENTITY-139) |
+| workspace definition prompt/settings syncing to linked local runners | works — each read overlays the live definition; runners fire locally on their own machine |
+| assignment to workspace members | works — owner/admin assigns; assignee sees it in Workspace tab; enabling creates a local runner in Local tab |
+| a workspace definition firing on a server | **removed** — definitions never execute; enabling locally is the only path |
 | Output *Dashboard*: target lines in the prompt, the dashboard rule, the deterministic reader, and a `.dashboard` artifact page with tiles, trend, status and source list | works |
-| a shared automation firing on a named member machine when there is no server | **not implemented** — decided: a shared record needs a shared server |
-| telling a member a shared run finished or a KPI turned off track | not implemented (ENTITY-101 #9) |
+| telling a member a local run finished or a KPI turned off track | not implemented (ENTITY-101 #9) |
 | an off-track KPI becoming a Dispatch item | not implemented — a follow-up |
 
 Until the **not implemented** row is closed, a webhook automation is a **saved turn with a
@@ -1084,10 +1053,8 @@ one-click start**; a schedule fires on its own.
 - **The month view is a posting plan**: every Post to Threads automation's day cell also shows each Outbox draft's outcome (`posted`, `waiting for review`, `refused · duplicate`, `failed`, `discarded`) on the day it went out or was run, derived from `automations.postingPlan` — a read that never publishes.
 - **A publish that dies between Meta's answer and the file write** can leave a container this app never recorded; Retry then creates a new one. The window is one request long.
 - **Resolved is what Refresh last read.** Auto dispatch's de-duplication treats an issue as unresolved until the panel's Refresh read it resolved.
-- **A shared summary arrives on the next sync**, not live: the server writes it at the run's exit, and a laptop pulls it on its next pass (a local edit, the six-hour poll, or *Sync now*).
-- **A shared record's folder on the shelf is its name, folded** (`automations/weekly-kpis/`): a rename starts a new folder. Each summary keeps the paths its own run wrote.
-- **A summary left `running`** by a shared server that died mid-run stays `running` until that run's log is settled on the server; a laptop cannot settle a run it does not have.
-- **Deleting a member's Run now summary** does not move `answeredUntil` on the server until the edit syncs, so a firing that run discharged may be owed again on the server in between.
+- **Workspace definition edits reach local runners on the next sync**, like an entity file: the runner reads are overlaid from the live definition, so there is no copy to update or detach.
+- **A local runner follows one workspace definition** (`sourceId`); its schedule, credentials and run history stay on its machine, and deleting the definition makes it stand down safely.
 - **One trigger per record.** Two reasons to run are two automations.
 - **Names are unique**, case-insensitively: the rotate confirmation types the name back.
 - **Five deliveries, seven days.** The panel is a window on the recent past, not an audit
