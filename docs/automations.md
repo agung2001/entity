@@ -872,6 +872,13 @@ manual update step and no detach. Only the runner's local id, status (pause/resu
 this machine), last run, run history, artifacts/output and local secrets belong to the
 runner.
 
+Sharing an existing personal automation (`Just me` → `The workspace`) is the same
+relationship in one write: a new workspace definition is created, and the existing
+local row becomes its linked runner with its id, status, runtime and webhook URL
+intact. It therefore stays in the **Local** tab as `From workspace` and keeps firing;
+moving that definition back to `Just me` on the same machine detaches the runner again
+instead of leaving an orphan.
+
 If the workspace definition is deleted, linked runners show `source removed`, keep their
 cached copy for display, stand down from the scheduler and offer Delete.
 

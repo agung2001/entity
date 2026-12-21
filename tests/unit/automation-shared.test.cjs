@@ -11,6 +11,9 @@
  *   and last run belong to the runner, not the workspace file.
  * - **assignment is management metadata.** Owner/admin can assign members; every
  *   member can enable a local runner.
+ * - **sharing a personal automation keeps it running here.** The local row becomes
+ *   a linked runner in the same write (ENTITY-141), with its id, status, runtime and
+ *   webhook URL intact; moving the definition back detaches that runner again.
  */
 const fs = require('node:fs')
 const os = require('node:os')
@@ -93,21 +96,91 @@ test('a shared record lives in its own synced file, and automations.json keeps o
   assert.throws(() => automations.create({ workspace, automation: draft({ name: 'weekly kpis' }) }), /already exists/)
 })
 
-test('a record moves to the workspace and back, and the move is the only write', (t) => {
+test('sharing a personal automation keeps a linked local runner on this machine', (t) => {
   const workspace = fresh(t)
   const created = automations.create({ workspace, automation: draft(), actor: AVERY }).automations[0]
   automations.ran({ workspace, id: created.id, lastRun: { runId: 'run_local1', at: '2026-03-04T08:00:05.000Z', ms: 900 } })
 
-  const moved = automations.update({ workspace, id: created.id, patch: { scope: 'shared' }, actor: AVERY })
-  const shared = moved.automations.find((row) => row.id === created.id)
-  assert.equal(shared.scope, 'shared')
-  assert.equal(readJson(personalFile(workspace)).automations.length, 0, 'it left the personal file')
-  assert.ok(fs.existsSync(sharedFile(workspace, created.id)))
+  const moved = automations.update({
+    workspace,
+    id: created.id,
+    patch: { scope: 'shared', prompt: 'Shared prompt.' },
+    actor: AVERY,
+  })
+  const shared = moved.automations.find((row) => row.scope === 'shared')
+  const runner = moved.automations.find((row) => row.sourceId === shared.id)
+  assert.ok(shared && runner)
+  assert.notEqual(shared.id, created.id, 'the definition has its own id')
+  assert.equal(runner.id, created.id, 'the local runner keeps the old id, history and webhook URL')
+  assert.equal(runner.scope, 'personal')
+  assert.equal(runner.localRunner, true)
+  assert.equal(runner.prompt, 'Shared prompt.')
+  assert.equal(runner.lastRun.runId, 'run_local1')
 
-  const back = automations.update({ workspace, id: created.id, patch: { scope: 'personal' }, actor: AVERY })
-  assert.equal(back.automations.find((row) => row.id === created.id).scope, 'personal')
-  assert.equal(fs.existsSync(sharedFile(workspace, created.id)), false, 'the shared copy goes, and a sync carries the delete')
+  const personal = readJson(personalFile(workspace)).automations
+  assert.equal(personal.length, 1, 'the personal row stays as the linked runner')
+  assert.equal(personal[0].id, created.id)
+  assert.equal(personal[0].sourceId, shared.id)
+  assert.equal(personal[0].lastRun.runId, 'run_local1')
+  const definition = readJson(sharedFile(workspace, shared.id)).automation
+  assert.equal(definition.scope, 'shared')
+  assert.equal(definition.prompt, 'Shared prompt.')
+  assert.ok(!('lastRun' in definition) && !('sourceId' in definition) && !('localRunner' in definition))
+
+  /* workspace edits still reach the local runner live */
+  automations.update({ workspace, id: shared.id, patch: { prompt: 'Updated prompt.' }, actor: AVERY })
+  assert.equal(automations.read({ workspace }).automations.find((row) => row.id === created.id).prompt, 'Updated prompt.')
+
+  /* moving the definition back detaches the runner instead of leaving an orphan */
+  const back = automations.update({ workspace, id: shared.id, patch: { scope: 'personal' }, actor: AVERY })
+  assert.equal(back.automations.length, 1)
+  assert.equal(back.automations[0].id, created.id)
+  assert.equal(back.automations[0].scope, 'personal')
+  assert.equal(back.automations[0].sourceId, undefined)
+  assert.equal(back.automations[0].prompt, 'Updated prompt.')
+  assert.equal(back.automations[0].lastRun.runId, 'run_local1')
+  assert.equal(fs.existsSync(sharedFile(workspace, shared.id)), false, 'the shared copy goes, and a sync carries the delete')
   assert.throws(() => automations.update({ workspace, id: created.id, patch: { scope: 'everyone' } }), /who an automation can be for/)
+})
+
+test('sharing preserves a paused status and keeps its webhook URL on the local runner', (t) => {
+  const workspace = fresh(t)
+  const created = automations.create({
+    workspace,
+    automation: draft({ name: 'On push', trigger: { kind: 'webhook', events: ['push'] } }),
+    actor: AVERY,
+  }).automations[0]
+  const beforeUrl = automations.token({ workspace, id: created.id }).url
+  const beforeToken = JSON.parse(fs.readFileSync(path.join(dir(workspace), automations.TOKEN_FILE), 'utf8')).tokens[created.id]
+  automations.setStatus({ workspace, id: created.id, status: 'paused' })
+
+  const moved = automations.update({ workspace, id: created.id, patch: { scope: 'shared' }, actor: AVERY })
+  const shared = moved.automations.find((row) => row.scope === 'shared')
+  const runner = moved.automations.find((row) => row.sourceId === shared.id)
+  assert.equal(runner.id, created.id)
+  assert.equal(runner.status, 'paused', 'the local pause survives the share')
+  assert.equal(automations.token({ workspace, id: runner.id }).url, beforeUrl, 'the webhook sender URL does not move')
+  const tokens = JSON.parse(fs.readFileSync(path.join(dir(workspace), automations.TOKEN_FILE), 'utf8')).tokens
+  assert.equal(tokens[runner.id], beforeToken)
+  assert.ok(tokens[shared.id], 'the shared definition has its own token entry')
+  assert.notEqual(tokens[shared.id], tokens[runner.id])
+  const definition = readJson(sharedFile(workspace, shared.id)).automation
+  assert.ok(!JSON.stringify(definition).includes(tokens[runner.id]), 'the runner token never enters the synced definition')
+})
+
+test('a personal automation shared to the workspace still fires locally through its runner', async (t) => {
+  const workspace = fresh(t)
+  const created = automations.create({ workspace, automation: draft({ output: 'artifact' }), actor: AVERY }).automations[0]
+  const stored = readJson(personalFile(workspace))
+  stored.automations[0].createdAt = '2026-03-01T00:00:00.000Z'
+  fs.writeFileSync(personalFile(workspace), JSON.stringify(stored, null, 2))
+  automations.update({ workspace, id: created.id, patch: { scope: 'shared' }, actor: AVERY })
+
+  const laptop = fakeRunner()
+  await createScheduler({ runner: laptop, now: () => new Date('2026-03-04T08:00:20.000Z'), host: false }).tick()
+  assert.equal(laptop.starts.length, 1, 'the linked runner fires at the schedule the shared definition never fires')
+  assert.equal(laptop.starts[0].automation, created.id)
+  assert.ok(!laptop.starts[0].note.includes('shared'), 'it runs as a local runner, not a shared server job')
 })
 
 test('enabling a workspace automation creates a linked local runner, not a detached copy', (t) => {
@@ -299,6 +372,7 @@ test('the surfaces have Workspace/Local tabs, Enable on this machine, and assign
   const view = fs.readFileSync(path.join(root, 'src', 'views', 'AutomationView.vue'), 'utf8')
   const row = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationRow.vue'), 'utf8')
   const dialog = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationAssignDialog.vue'), 'utf8')
+  const editDialog = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationDialog.vue'), 'utf8')
   const rpc = fs.readFileSync(path.join(root, 'electron', 'rpc.cjs'), 'utf8')
   assert.match(list, /role="tablist" aria-label="Automation scope"/)
   assert.match(list, /setScopeTab\('workspace'\)/)
@@ -310,9 +384,11 @@ test('the surfaces have Workspace/Local tabs, Enable on this machine, and assign
   assert.match(view, /Enable on this machine/)
   assert.match(view, /AutomationAssignDialog/)
   assert.match(view, /synced from workspace/)
+  assert.match(view, /saved\.id !== id\.value/)
   assert.match(row, /enableLocal/)
   assert.match(row, /From workspace/)
   assert.match(dialog, /useDialogDismiss/)
+  assert.match(editDialog, /row\.name === name\.value/)
   assert.match(rpc, /'automations\.enableLocal'/)
   assert.match(rpc, /'automations\.assign'/)
 })

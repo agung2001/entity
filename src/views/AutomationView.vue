@@ -351,9 +351,17 @@ const openEdit = () => {
 /** The dialog owns the fields; this is the write it awaits. */
 const saveAutomation = (patch) => updateAutomation(id.value, patch, workspace.value)
 
-function onSaved() {
+function onSaved(saved) {
   editing.value = false
   toast('Automation saved')
+  /* Moving a workspace definition back to Just me on a machine that runs it
+     detaches that local runner, whose id is not the definition's id. Follow the
+     record the write answered with so the page does not land on a gone row. */
+  if (saved?.id && saved.id !== id.value) {
+    router.replace({ name: 'automation', params: { workspace: workspace.value, id: saved.id } })
+  } else if (!saved) {
+    router.replace({ name: 'automations', params: { workspace: workspace.value } })
+  }
 }
 
 async function setStatus(next) {
