@@ -39,6 +39,63 @@ const INTERRUPTED = new Set([
   143, // SIGTERM
 ])
 
+/* The harness is told to name what it saved as `artifact://<relative-path>`.
+   Those references are the run's own evidence of authorship, so the journal
+   reader keeps them beside the summary and the runner stamps the origin once
+   the process ends. Two overlapping runs must not take each other's file just
+   because both mtimes fall inside the same clock window. */
+function artifactRefsIn(value) {
+  const refs = new Set()
+  for (const match of String(value || '').matchAll(/artifact:\/\/([^\s)\]"'<>]+)/g)) {
+    let id = match[1]
+    try {
+      id = decodeURIComponent(id)
+    } catch {
+      /* an unescaped reference is still a path */
+    }
+    id = id.replace(/^\/+/, '').replace(/[.,;:!?]+$/, '')
+    if (id.startsWith('artifacts/')) id = id.slice('artifacts/'.length)
+    if (id && !id.includes('..')) refs.add(id)
+  }
+  return [...refs]
+}
+
+function noteArtifactRefs(run, value) {
+  if (!run.artifactRefs) run.artifactRefs = new Set()
+  const combined = `${run.refTail || ''}${String(value || '')}`
+  for (const id of artifactRefsIn(combined)) run.artifactRefs.add(id)
+  /* a token may be split across two stdout chunks: keep enough tail to finish it */
+  run.refTail = combined.slice(-400)
+}
+
+function stampRunArtifacts(run) {
+  const refs = [...(run.artifactRefs || [])]
+  if (!refs.length) return []
+  let items = []
+  try {
+    items = artifacts.list({ workspace: run.workspace }).items
+  } catch {
+    return []
+  }
+  const ids = new Set()
+  for (const ref of refs) {
+    const exact = items.filter((item) => item.id === ref)
+    if (exact.length === 1) {
+      ids.add(exact[0].id)
+      continue
+    }
+    const byName = items.filter((item) => item.name === ref)
+    if (byName.length === 1) ids.add(byName[0].id)
+  }
+  if (!ids.size) return []
+  try {
+    return artifacts.stampOrigins({ workspace: run.workspace, threadId: run.runId, ids: [...ids] })
+  } catch {
+    /* authorship is best-effort: the journal's own references still answer */
+    return []
+  }
+}
+
 /** Did this exit happen because something signalled the process? */
 function endedAs({ code = null, signal = null, run = null } = {}) {
   const killed = signal === 'SIGTERM' || INTERRUPTED.has(code)
@@ -284,6 +341,7 @@ function readRunFile(record, file, isActive) {
   let exit = null
   let lastAt = null
   let lastError = ''
+  let stdout = ''
 
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue
@@ -303,6 +361,8 @@ function readRunFile(record, file, isActive) {
         exit = event.data || {}
         status = exitStatus(exit)
       }
+    } else if (event.kind === 'stdout') {
+      stdout += String(event.data || '')
     }
   }
 
@@ -338,6 +398,7 @@ function readRunFile(record, file, isActive) {
     stoppedBy: stoppedByOf(exit),
     error: lastError || meta.error || '',
     note,
+    artifactRefs: artifactRefsIn(stdout),
   }
 }
 
@@ -385,8 +446,12 @@ function createRunner({ emit = () => {} } = {}) {
     const buffer = kind === 'stdout' ? run.outBuf : run.errBuf
     if (!buffer.length) return
     const text = buffer.join('')
-    if (kind === 'stdout') run.outBuf = []
-    else run.errBuf = []
+    if (kind === 'stdout') {
+      noteArtifactRefs(run, text)
+      run.outBuf = []
+    } else {
+      run.errBuf = []
+    }
     publish(run, kind, text)
   }
 
@@ -434,6 +499,7 @@ function createRunner({ emit = () => {} } = {}) {
     }
     flush(run, 'stdout')
     flush(run, 'stderr')
+    stampRunArtifacts(run)
 
     const endedAt = new Date().toISOString()
     const ms = run.startedAt ? Date.now() - run.startedMs : 0
@@ -516,6 +582,8 @@ function createRunner({ emit = () => {} } = {}) {
       status: 'running',
       outBuf: [],
       errBuf: [],
+      artifactRefs: new Set(),
+      refTail: '',
       outTimer: null,
       errTimer: null,
       killTimer: null,
@@ -791,6 +859,7 @@ function createRunner({ emit = () => {} } = {}) {
       canceled: exitStatus(exit) === 'canceled',
       stoppedBy: stoppedByOf(exit),
       stdout: out.join(''),
+      artifactRefs: artifactRefsIn(out.join('')),
       stderr: err.join(''),
       events,
     }

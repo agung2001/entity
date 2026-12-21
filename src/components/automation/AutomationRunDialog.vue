@@ -10,7 +10,8 @@
  * `stderr` chunk an *error*, and the silence between them is a *thinking* step, which
  * is precisely the bar that explains a three-minute run.
  *
- * The shelf section is a derivation, not a claim by the log (`src/lib/runlog.js`).
+ * The shelf section is a derivation from the run's own `artifact://` references and
+ * origin stamp first, with the clock window only as fallback (`src/lib/runlog.js`).
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'

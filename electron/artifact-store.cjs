@@ -567,7 +567,9 @@ function list({ workspace } = {}) {
   /* One id names one file: sharing moves it between the roots, so a duplicate
      can only be a half-finished move. Yours is the one you can see. */
   const seen = new Set()
-  const items = rows.filter((row) => (seen.has(row.id) ? false : seen.add(row.id)))
+  const items = rows
+    .filter((row) => (seen.has(row.id) ? false : seen.add(row.id)))
+    .map((row) => ({ ...row, origin: origins[row.id] || '' }))
   items.sort((a, b) => String(b.modifiedAt).localeCompare(String(a.modifiedAt)))
   const counts = { personal: 0, shared: 0 }
   for (const item of items) counts[item.scope] += 1
