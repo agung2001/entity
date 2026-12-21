@@ -1130,10 +1130,13 @@ one-click start**; a schedule fires on its own.
 - **No cron.** A time, several times of day, a set of days (or one date), or an interval of 15–1440 minutes.
 - **No manual-only trigger.** A record that exists only to be started by `Run now` still
   carries a clock; a once-trigger that has run is the closest thing (it stays `done`).
-- **What a run wrote is a time window, not a recorded list.** `Also delete what it
-  wrote` removes the shelf files modified inside the run's window — the same files the
-  run dialog lists — because the log records the process, not the files.
-- **A dispatch reads the report by the run's time window**, like `Wrote`: two reports written inside one run's window are read newest first, and the first with a block is the report. A run does not stamp the artifact it wrote yet.
+- **A run's own `artifact://` references and stamped origin own its files.**
+  `Also delete what it wrote` removes only those files (and a silent legacy run
+  falls back to the files modified inside its window, excluding files stamped to
+  another run) — the same derivation the run dialog and Wrote cell use.
+- **A dispatch reads the report the run wrote**, like `Wrote`: the run's own
+  references and origin stamp are checked first, then the time window as fallback
+  for a legacy run; a report stamped to another concurrent run is never read.
 - **A post's day is 24 hours, not a calendar day**: the cap counts automatic posts whose first part went out in the last 24 hours.
 - **The month view is a posting plan**: every Post to Threads automation's day cell also shows each Outbox draft's outcome (`posted`, `waiting for review`, `refused · duplicate`, `failed`, `discarded`) on the day it went out or was run, derived from `automations.postingPlan` — a read that never publishes.
 - **A publish that dies between Meta's answer and the file write** can leave a container this app never recorded; Retry then creates a new one. The window is one request long.

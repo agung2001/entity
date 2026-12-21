@@ -1,16 +1,11 @@
 /**
- * What a run touched on the shelf.
+ * What a run wrote on the shelf.
  *
- * A harness writes files wherever its prompt says, and the run log records the
- * *process*, not the files: `runs/<runId>.jsonl` has the output and the exit, never
- * "this run wrote that page". So the honest derivation is the shelf's own clock —
- * an artifact whose `modifiedAt` falls inside the run's window was written (or
- * rewritten) while it was open — and it is labelled that way in the dialog rather
- * than pretending the log said so.
- *
- * ponytail: a time window, not a recorded list. The upgrade path is the run writer
- * stamping the artifact ids it sees under `<ws>/artifacts/` between start and exit,
- * which needs a watcher this feature does not have yet.
+ * The run's own `artifact://` references in its journal and the artifact's
+ * stamped origin are evidence of authorship and win even when two automations
+ * overlap their clock windows. The shelf's clock is only the fallback for a
+ * legacy or silent run that left no reference: an artifact whose `modifiedAt`
+ * falls inside the run's window, excluding any file stamped to another run.
  */
 
 /* What an automation that writes is told lives beside the scheduler, so the clock

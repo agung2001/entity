@@ -503,26 +503,66 @@ export function onceState(record, now = new Date()) {
 /** ±5 s of slack: a turn's last write can land after its exit line. */
 const SLACK_MS = 5_000
 
+/** The `artifact://` references a run named in its output — its own evidence. */
+function artifactRefsOf(run) {
+  const refs = new Set()
+  const add = (value) => {
+    let id = String(value || '').trim().replace(/^\/+/, '')
+    if (!id) return
+    if (id.startsWith('artifacts/')) id = id.slice('artifacts/'.length)
+    if (id && !id.includes('..')) refs.add(id)
+  }
+  for (const ref of Array.isArray(run?.artifactRefs) ? run.artifactRefs : []) add(ref)
+  if (run?.stdout) {
+    for (const match of String(run.stdout).matchAll(/artifact:\/\/([^\s)\]"'<>]+)/g)) {
+      add(match[1].replace(/[.,;:!?]+$/, ''))
+    }
+  }
+  return refs
+}
+
 /**
- * What a run touched on the shelf: the artifacts whose `modifiedAt` falls inside
- * the run's window. The log records the process, not the files, so this is the
- * shelf's own clock read honestly — and it is shared because two readers ask it:
- * the run dialog lists it, and `automations.deleteRun` deletes *only* what this
- * answers, never a path a caller names on its own.
+ * What a run wrote on the shelf.
+ *
+ * **Evidence first:** the run's own `artifact://` references and the origin
+ * stamp (`artifact.list` carries it) belong to the run even when another run
+ * overlaps its clock window. Another run's stamped file never does. The time
+ * window is only the fallback for a legacy or silent run that left no evidence —
+ * the log records the process, not the files, so the shelf's clock is honest
+ * only when there is no rival to mistake it for.
  */
 export function artifactsInRun(run, items) {
+  const list = items || []
+  const id = String(run?.id || run?.runId || '')
+  const refs = artifactRefsOf(run)
+  const names = new Map()
+  for (const item of list) {
+    const name = String(item?.name || '')
+    if (name) names.set(name, (names.get(name) || 0) + 1)
+  }
+  const named = (item) => refs.has(item.id) || (refs.has(item.name) && names.get(item.name) === 1)
+  const mine = (item) => Boolean(id && item?.origin && item.origin === id)
+  const theirs = (item) => Boolean(id && item?.origin && item.origin !== id)
+  const sort = (rows) => rows.sort((a, b) => String(a.modifiedAt).localeCompare(String(b.modifiedAt)))
+
+  if (refs.size) {
+    return sort(list.filter((item) => named(item) || mine(item)))
+  }
+
   const start = Date.parse(run?.startedAt || '')
-  if (!Number.isFinite(start)) return []
+  if (!Number.isFinite(start)) return sort(list.filter(mine))
   const end = Date.parse(run?.endedAt || '')
   const finish = Number.isFinite(end) ? end : Number.isFinite(run?.ms) ? start + run.ms : start
   const from = start - 1_000
   const to = finish + SLACK_MS
-  return (items || [])
-    .filter((item) => {
+  return sort(
+    list.filter((item) => {
+      if (mine(item)) return true
+      if (theirs(item)) return false
       const at = Date.parse(item?.modifiedAt || '')
       return Number.isFinite(at) && at >= from && at <= to
-    })
-    .sort((a, b) => String(a.modifiedAt).localeCompare(String(b.modifiedAt)))
+    }),
+  )
 }
 
 /**
