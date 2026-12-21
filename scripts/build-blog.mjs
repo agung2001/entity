@@ -53,13 +53,13 @@ const RSS_LIMIT = 50
    feed that points at a site nobody owns is worse than one that points at nothing. */
 const SITE_URL = process.env.WEBSITE_URL || 'https://entity.example.com'
 
-/* Analytics is opt-in at build time: the real GA4 measurement ID lives in the host's
-   untracked .env / deploy environment, never in this public repository. Unset or
-   invalid leaves the head byte-for-byte as it was. */
+/* Analytics is opt-in at build time: the real GA4 / Google Tag / GTM id lives in the
+   host's untracked .env / deploy environment, never in this public repository. Unset
+   or invalid leaves the head byte-for-byte as it was. */
 const GA_ID = process.env.WEBSITE_GA_ID || ''
 const analytics = analyticsHead(GA_ID)
 if (GA_ID.trim() && !analytics) {
-  console.warn('[website] WEBSITE_GA_ID is not a valid G-… or GT-… id; building without analytics')
+  console.warn('[website] WEBSITE_GA_ID is not a valid G-…, GT-… or GTM-… id; building without analytics')
 }
 const analyticsTag = analytics ? `${analytics}\n` : ''
 

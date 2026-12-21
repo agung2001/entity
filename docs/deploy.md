@@ -68,7 +68,8 @@ checkout, and let the backup job cover them. The container's healthcheck fails u
 first successful publish, which is the honest state for an empty site.
 
 Google Analytics 4 is opt-in at build time: set `WEBSITE_GA_ID=G-…` (or a `GT-…`
-Google Tag ID) in the host's untracked `.env` before `npm run website:publish`.
+Google Tag ID, or a `GTM-…` Google Tag Manager container ID) in the host's untracked
+`.env` before `npm run website:publish`.
 Leave it empty to ship no tag; an invalid value is ignored with a warning. The ID is
 never committed to this public repository. If a Content-Security-Policy is ever added
 to `website/nginx.conf`, allow `https://www.googletagmanager.com` for scripts and

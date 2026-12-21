@@ -37,14 +37,26 @@ const escJs = (value) => JSON.stringify(String(value)).replace(/</g, '\\u003c')
 /** GA4 measurement ID (`G-…`) or Google Tag ID (`GT-…`): bounded, alphanumeric. */
 export const GA_ID_PATTERN = /^(?:G|GT)-[A-Za-z0-9]{4,32}$/
 
+/** Google Tag Manager container ID (`GTM-…`): bounded, alphanumeric. */
+export const GTM_ID_PATTERN = /^GTM-[A-Za-z0-9]{4,32}$/
+
 /**
- * The standard GA4 gtag snippet, or an empty string when the build was given no
- * measurement ID (or an invalid one). Pure and deterministic: no clock, no
- * filesystem, no network — the same env value always writes the same bytes.
+ * The analytics head snippet, or an empty string when the build was given no
+ * ID (or an invalid one). `G-`/`GT-` gets the standard gtag.js snippet;
+ * `GTM-` gets the Google Tag Manager container snippet. Pure and deterministic:
+ * no clock, no filesystem, no network — the same env value always writes the
+ * same bytes.
  */
 export function analyticsHead(gaId) {
   const id = String(gaId ?? '').trim()
-  if (!id || !GA_ID_PATTERN.test(id)) return ''
+  if (!id) return ''
+  if (GTM_ID_PATTERN.test(id)) {
+    return [
+      `<script async src="https://www.googletagmanager.com/gtm.js?id=${esc(id)}"></script>`,
+      `<script>\n  window.dataLayer = window.dataLayer || [];\n  function gtag(){dataLayer.push(arguments);}\n  gtag('js', new Date());\n</script>`,
+    ].join('\n')
+  }
+  if (!GA_ID_PATTERN.test(id)) return ''
   return [
     `<script async src="https://www.googletagmanager.com/gtag/js?id=${esc(id)}"></script>`,
     `<script>window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', ${escJs(id)});</script>`,

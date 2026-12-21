@@ -312,6 +312,21 @@ test('analytics head is inert without an id and emits one gtag snippet when set'
   assert.match(analyticsHead('GT-TEST12345'), /GT-TEST12345/, 'a Google Tag ID is accepted too')
 })
 
+test('analytics supports a GTM container id with the configured snippet', async () => {
+  const { analyticsHead } = await import(siteHead)
+  const head = analyticsHead('GTM-TEST12345')
+  assert.match(
+    head,
+    /^<script async src="https:\/\/www\.googletagmanager\.com\/gtm\.js\?id=GTM-TEST12345"><\/script>\n<script>/,
+  )
+  assert.match(head, /window\.dataLayer = window\.dataLayer \|\| \[\]/)
+  assert.match(head, /function gtag\(\)\{dataLayer\.push\(arguments\);\}/)
+  assert.match(head, /gtag\('js', new Date\(\)\);/)
+  assert.equal((head.match(/GTM-TEST12345/g) || []).length, 1)
+  assert.equal(analyticsHead('GTM-TEST12345'), head, 'same id, same bytes')
+  assert.doesNotMatch(head, /ns\.html/, 'the configured snippet is head-only')
+})
+
 test('analytics rejects malformed ids instead of injecting them', async () => {
   const { analyticsHead } = await import(siteHead)
   const bad = [
@@ -322,6 +337,9 @@ test('analytics rejects malformed ids instead of injecting them', async () => {
     'UA-12345',
     'gt-TEST12345',
     'G-abc_def',
+    'GTM-',
+    'GTM-abc def',
+    'GTM-<script>alert(1)</script>',
     `G-${'A'.repeat(64)}`,
   ]
   for (const value of bad) {
@@ -344,7 +362,7 @@ test('the build injects analytics into every page head from WEBSITE_GA_ID only',
 test('no real GA measurement ID is committed to the public repo', () => {
   const { execFileSync } = require('node:child_process')
   /* Only the clearly fake test ids are allowed anywhere in tracked files. */
-  const allowed = new Set(['G-TEST12345', 'GT-TEST12345'])
+  const allowed = new Set(['G-TEST12345', 'GT-TEST12345', 'GTM-TEST12345'])
   const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
@@ -357,7 +375,7 @@ test('no real GA measurement ID is committed to the public repo', () => {
       continue
     }
     if (text.includes('\0')) continue
-    for (const match of text.matchAll(/\b(?:G|GT)-[A-Z0-9]{8,}\b/g)) {
+    for (const match of text.matchAll(/\b(?:G|GT|GTM)-[A-Z0-9]{8,}\b/g)) {
       if (!allowed.has(match[0])) hits.push(`${file}: ${match[0].slice(0, 2)}…`)
     }
   }
