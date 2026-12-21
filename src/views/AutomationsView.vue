@@ -32,6 +32,8 @@ import { noteFor } from '@/lib/runlog'
 import {
   automate,
   automations,
+  enableAutomationLocal,
+  isShared,
   loadAutomations,
   setAutomationStatus,
   stampRun,
@@ -68,6 +70,15 @@ const FIRING_FACETS = [
   { id: 'stopped', label: 'Stopped' },
   { id: 'blocked', label: 'Blocked' },
 ]
+const ASSIGNMENT_FACETS = [
+  { id: 'mine', label: 'Assigned to me' },
+  { id: 'others', label: 'Assigned to others' },
+  { id: 'none', label: 'Unassigned' },
+]
+const ORIGIN_FACETS = [
+  { id: 'workspace', label: 'From workspace' },
+  { id: 'personal', label: 'Personal' },
+]
 const VIEWS = [
   { id: 'all', label: 'All', status: [] },
   { id: 'active', label: 'Active', status: ['active'] },
@@ -76,7 +87,8 @@ const VIEWS = [
   { id: 'done', label: 'Done', status: ['done'] },
 ]
 
-const selected = reactive({ status: [], cadence: [], entity: [], firings: [] })
+const selected = reactive({ status: [], cadence: [], entity: [], firings: [], assignment: [], origin: [] })
+const scopeTab = ref('local')
 const query = ref('')
 const searchEl = ref(null)
 const searchKey = shortcutLabel('inventory-search')
@@ -118,6 +130,25 @@ function entityKey(row) {
   return row.entity || '__none'
 }
 
+function assignedToMe(row) {
+  const email = String(automations.actor?.email || '').toLowerCase()
+  const name = String(automations.actor?.name || '').toLowerCase()
+  return (row.assignees || []).some((entry) => {
+    const entryEmail = String(entry.email || '').toLowerCase()
+    const entryName = String(entry.name || '').toLowerCase()
+    return (email && entryEmail === email) || (!entryEmail && name && entryName === name)
+  })
+}
+
+function assignmentKey(row) {
+  if (assignedToMe(row)) return 'mine'
+  return (row.assignees || []).length ? 'others' : 'none'
+}
+
+function originKey(row) {
+  return row.sourceId ? 'workspace' : 'personal'
+}
+
 function firingKey(row) {
   if (row.blocked) return 'blocked'
   if (statusOf(row) === 'missed') return 'missed'
@@ -128,21 +159,37 @@ function firingKey(row) {
   return 'ok'
 }
 
+const scopedItems = computed(() =>
+  automations.items.filter((row) => (scopeTab.value === 'workspace' ? isShared(row) : !isShared(row))),
+)
+const workspaceCount = computed(() => automations.items.filter((row) => isShared(row)).length)
+const localCount = computed(() => automations.items.filter((row) => !isShared(row)).length)
+const sortLabel = computed(() => (scopeTab.value === 'workspace' ? 'Assignments' : 'Next firing'))
+
 const entityOptions = computed(() => {
   const seen = new Map()
-  for (const row of automations.items) {
+  for (const row of scopedItems.value) {
     const id = entityKey(row)
     if (!seen.has(id)) seen.set(id, { id, label: row.entity || 'No entity' })
   }
   return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label))
 })
 
-const facets = computed(() => [
-  { id: 'status', label: 'Status', options: STATUS_FACETS, key: statusKey },
-  { id: 'cadence', label: 'Cadence', options: CADENCE_FACETS, key: cadenceKey },
-  { id: 'entity', label: 'Entity', options: entityOptions.value, key: entityKey },
-  { id: 'firings', label: 'Firings', options: FIRING_FACETS, key: firingKey },
-])
+const facets = computed(() => {
+  const base = [
+    { id: 'status', label: 'Status', options: STATUS_FACETS, key: statusKey },
+    { id: 'cadence', label: 'Cadence', options: CADENCE_FACETS, key: cadenceKey },
+    { id: 'entity', label: 'Entity', options: entityOptions.value, key: entityKey },
+  ]
+  if (scopeTab.value === 'workspace') {
+    return [...base, { id: 'assignment', label: 'Assignment', options: ASSIGNMENT_FACETS, key: assignmentKey }]
+  }
+  return [
+    ...base,
+    { id: 'origin', label: 'Origin', options: ORIGIN_FACETS, key: originKey },
+    { id: 'firings', label: 'Firings', options: FIRING_FACETS, key: firingKey },
+  ]
+})
 
 const needle = computed(() => query.value.trim().toLowerCase())
 
@@ -172,8 +219,8 @@ function matchesExcept(row, skipId) {
   return true
 }
 
-const rowsFiltered = computed(() => automations.items.filter((row) => matchesExcept(row, null)))
-const total = computed(() => automations.items.length)
+const rowsFiltered = computed(() => scopedItems.value.filter((row) => matchesExcept(row, null)))
+const total = computed(() => scopedItems.value.length)
 const shownCount = computed(() => rowsFiltered.value.length)
 
 const facetGroups = computed(() =>
@@ -185,7 +232,7 @@ const facetGroups = computed(() =>
       count:
         reading.value || automations.error
           ? '—'
-          : automations.items.filter((row) => matchesExcept(row, facet.id) && facet.key(row) === option.id).length,
+          : scopedItems.value.filter((row) => matchesExcept(row, facet.id) && facet.key(row) === option.id).length,
     })),
   })),
 )
@@ -201,6 +248,12 @@ function applyView(view) {
   for (const axis of Object.keys(selected)) selected[axis] = []
   query.value = ''
   if (view.status.length) selected.status = [...view.status]
+}
+
+function setScopeTab(next) {
+  if (scopeTab.value === next) return
+  scopeTab.value = next
+  for (const axis of Object.keys(selected)) selected[axis] = []
 }
 
 function isView(view) {
@@ -224,8 +277,9 @@ const chips = computed(() => {
   const out = []
   const q = query.value.trim()
   if (q) out.push({ id: 'query', label: `Search: ${q}`, remove: () => (query.value = '') })
-  for (const axis of ['status', 'cadence', 'entity', 'firings']) {
-    for (const id of selected[axis]) {
+  for (const facet of facets.value) {
+    const axis = facet.id
+    for (const id of selected[axis] || []) {
       out.push({
         id: `${axis}:${id}`,
         label: `${axisLabel(axis)}: ${optionLabel(axis, id)}`,
@@ -249,6 +303,12 @@ function nextMoment(row, now) {
 }
 
 function groupOf(row, now) {
+  if (row.scope === 'shared') {
+    if (assignedToMe(row)) return { id: 'workspace-mine', label: 'Assigned to you', rank: -2 }
+    if ((row.assignees || []).length) return { id: 'workspace-others', label: 'Assigned to others', rank: -1.5 }
+    return { id: 'workspace', label: 'Workspace library', rank: -1 }
+  }
+  if (row.sourceMissing) return { id: 'orphan', label: 'Workspace definition removed', rank: 0.5 }
   if (row.blocked) return { id: 'blocked', label: 'Waiting for a machine', rank: 0 }
   if (row.status === 'paused') return { id: 'paused', label: 'Paused', rank: 3e13 }
   if (row.status === 'archived') return { id: 'archived', label: 'Archived', rank: 4e13 }
@@ -299,6 +359,7 @@ async function create(form) {
 function onCreated(record) {
   dialog.value = false
   template.value = null
+  if (record) scopeTab.value = isShared(record) ? 'workspace' : 'local'
   fresh.value = record?.id || ''
   window.setTimeout(() => (fresh.value = ''), 240)
 }
@@ -328,8 +389,20 @@ async function runNow(record) {
   }
 }
 
+async function enableLocal(record) {
+  if (!record) return
+  try {
+    await enableAutomationLocal(record.id, workspace.value)
+    scopeTab.value = 'local'
+    toast(`Enabled locally — ${record.name}`)
+  } catch (problem) {
+    toast(problem?.message || 'That automation could not be enabled locally.')
+  }
+}
+
 function onAction(action, record) {
   if (action === 'run') return runNow(record)
+  if (action === 'enableLocal') return enableLocal(record)
   if (action === 'bind') return router.push({ name: 'machines', params: { workspace: workspace.value } })
   if (action === 'pause') return onStatus(record.id, 'paused')
   if (action === 'resume') return onStatus(record.id, 'active')
@@ -464,6 +537,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         </aside>
 
         <div class="amain">
+          <div class="sk-tabs" role="tablist" aria-label="Automation scope">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="scopeTab === 'workspace' ? 'true' : 'false'"
+              @click="setScopeTab('workspace')"
+            >
+              Workspace <span class="n">{{ reading ? '—' : workspaceCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="scopeTab === 'local' ? 'true' : 'false'"
+              @click="setScopeTab('local')"
+            >
+              Local <span class="n">{{ reading ? '—' : localCount }}</span>
+            </button>
+          </div>
           <section class="afilter" aria-label="Search and filter automations">
             <div class="afilter-top">
               <label class="ent-search afilter-search">
@@ -483,7 +574,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
                 />
                 <kbd class="search-kbd" aria-hidden="true">{{ searchKey }}</kbd>
               </label>
-              <span class="asort">Sort · <b>Next firing</b></span>
+              <span class="asort">Sort · <b>{{ sortLabel }}</b></span>
               <span class="acount">{{ reading ? '—' : `${shownCount} ${word(shownCount, 'automation', 'automations')}` }}</span>
             </div>
             <div v-if="chips.length" class="afilter-chips">
@@ -577,7 +668,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
       v-if="dialog"
       :workspace="workspace"
       :template="template"
-      :taken="automations.items.map((row) => row.name)"
+      :taken="automations.items.filter((row) => !row.sourceId).map((row) => row.name)"
       :create="create"
       @close="dialog = false"
       @created="onCreated"

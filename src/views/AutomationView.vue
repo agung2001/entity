@@ -31,6 +31,7 @@ import AutomationDialog from '@/components/automation/AutomationDialog.vue'
 import DeliveryLog from '@/components/automation/DeliveryLog.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
+import AutomationAssignDialog from '@/components/automation/AutomationAssignDialog.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
 import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDeleteDialog.vue'
@@ -56,8 +57,10 @@ import {
   automations,
   clearFailedAutomationRuns,
   dispatchRun,
+  enableAutomationLocal,
   firesOnWords,
   firingsOf,
+  isLocalRunner,
   isShared,
   rightsOf,
   answerBoardPrompt,
@@ -107,7 +110,12 @@ const promptDraft = ref('')
 const savingPrompt = ref(false)
 
 /* the same word the list prints — `Done` for a once-trigger that ran (ENTITY-106) */
-const status = computed(() => (record.value ? statusOf(record.value) : ''))
+const status = computed(() => {
+  const rec = record.value
+  if (!rec) return ''
+  if (shared.value) return rec.status === 'archived' ? 'archived' : rec.status === 'paused' ? 'paused' : 'active'
+  return statusOf(rec)
+})
 const statusWord = computed(() => STATUS_WORDS[status.value] || '')
 const once = computed(() => (record.value ? onceState(record.value) : ''))
 const readOnly = computed(() => record.value?.status === 'archived')
@@ -115,12 +123,25 @@ const readOnly = computed(() => record.value?.status === 'archived')
    record's rights are the main process's answer; the page draws only the verbs
    it would accept, so a member reads, runs, and sees no Edit. */
 const shared = computed(() => isShared(record.value))
+const localRunner = computed(() => isLocalRunner(record.value))
+const sourceMissing = computed(() => Boolean(record.value?.sourceMissing))
 const can = computed(() => rightsOf(record.value))
-const locked = computed(() => readOnly.value || !can.value.edit)
+const locked = computed(() => readOnly.value || !can.value.edit || localRunner.value)
+const localCopy = computed(() =>
+  shared.value ? automations.items.find((row) => row.sourceId === id.value) || null : null,
+)
 const webhook = computed(() => record.value?.trigger?.kind === 'webhook')
 const firings = computed(() => (readOnly.value || record.value?.blocked ? [] : firingsOf(record.value, 3)))
 const prompt = computed(() => String(record.value?.prompt || ''))
 const chars = computed(() => new Intl.NumberFormat('en-GB').format(promptDraft.value.length))
+const promptMeta = computed(() => {
+  if (sourceMissing.value) return 'definition removed'
+  if (localRunner.value) return 'synced from workspace · read-only'
+  return readOnly.value ? 'archived' : locked.value ? 'read only' : 'sent verbatim'
+})
+const assigneeNames = computed(() =>
+  (record.value?.assignees || []).map((entry) => entry.name || entry.email).filter(Boolean).join(' · '),
+)
 /* The rich editor serialises a trailing blank line on its own; that is not a
    person's edit, so compare the text the prompt actually carries. */
 const promptDirty = computed(() =>
@@ -271,6 +292,54 @@ const heroColor = computed(() => {
   return colorById(mark.color, mark.custom).hex
 })
 const scheduleSentence = computed(() => previewSentence(record.value?.trigger))
+const heroEyebrow = computed(() => {
+  if (shared.value) return 'Workspace automation · for the team'
+  if (localRunner.value) return 'Local runner · from workspace'
+  return `Automation · ${record.value?.trigger?.kind === 'webhook' ? 'on a webhook' : 'on a clock'}`
+})
+const heroDesc = computed(() => {
+  if (shared.value) return `${scheduleSentence.value} · shared definition; runs locally on each enabled machine.`
+  if (localRunner.value) {
+    return sourceMissing.value
+      ? 'The workspace definition was removed — this local runner does not fire.'
+      : `${scheduleSentence.value} · runs on this machine; prompt and settings stay synced.`
+  }
+  return scheduleSentence.value
+})
+const enabling = ref(false)
+const assignOpen = ref(false)
+
+async function enableLocal() {
+  if (!record.value || enabling.value || !shared.value) return
+  if (localCopy.value) return openLocalCopy()
+  enabling.value = true
+  failure.value = ''
+  try {
+    await enableAutomationLocal(id.value, workspace.value)
+    toast(`Enabled locally — ${record.value.name}`)
+  } catch (problem) {
+    failure.value = problem?.message || 'That automation could not be enabled locally.'
+  } finally {
+    enabling.value = false
+  }
+}
+
+function openLocalCopy() {
+  if (localCopy.value) {
+    router.push({ name: 'automation', params: { workspace: workspace.value, id: localCopy.value.id } })
+  }
+}
+
+function openSource() {
+  if (record.value?.sourceId && !sourceMissing.value) {
+    router.push({ name: 'automation', params: { workspace: workspace.value, id: record.value.sourceId } })
+  }
+}
+
+function onAssigned(count) {
+  assignOpen.value = false
+  toast(`Assigned to ${count} ${count === 1 ? 'member' : 'members'}`)
+}
 /* Editing the record's own fields stays in the one dialog the list opens; the
    rail is for asking about this record and never replaces that write path. */
 const editing = ref(false)
@@ -304,7 +373,7 @@ function onDeleted(record) {
 }
 
 async function runNow() {
-  if (!record.value || record.value.blocked || readOnly.value || !can.value.run) return
+  if (!record.value || record.value.blocked || readOnly.value || !can.value.run || shared.value || sourceMissing.value) return
   starting.value = true
   failure.value = ''
   try {
@@ -700,7 +769,7 @@ onMounted(() => {
         <button v-if="record && !locked" class="btn btn-sm" type="button" @click="openEdit">Edit</button>
         <AskButton v-if="record" subject="this automation" />
         <button
-          v-if="!record?.blocked && !readOnly && can.edit"
+          v-if="!shared && !record?.blocked && !readOnly && can.edit && !sourceMissing"
           class="btn btn-sm"
           type="button"
           @click="setStatus(record.status === 'paused' ? 'active' : 'paused')"
@@ -708,31 +777,50 @@ onMounted(() => {
           {{ record?.status === 'paused' ? 'Resume' : 'Pause' }}
         </button>
         <button
-          v-if="record?.blocked"
+          v-if="shared"
           class="btn btn-sm btn-primary"
           type="button"
-          @click="router.push({ name: 'machines', params: { workspace } })"
+          :disabled="enabling"
+          @click="localCopy ? openLocalCopy() : enableLocal()"
         >
-          Bind a machine
+          {{ enabling ? 'Enabling…' : localCopy ? 'Open local runner' : 'Enable on this machine' }}
         </button>
-        <button
-          v-else-if="readOnly && can.edit"
-          class="btn btn-sm btn-primary"
-          type="button"
-          @click="setStatus('active')"
-        >
-          Restore
-        </button>
-        <button
-          v-else-if="!readOnly"
-          class="btn btn-sm btn-primary"
-          type="button"
-          :disabled="starting"
-          :title="record?.blocked ? 'Bind a machine first — a blocked automation has nowhere to run.' : undefined"
-          @click="runNow"
-        >
-          {{ starting ? 'Starting…' : 'Run now' }}
-        </button>
+        <template v-else>
+          <button
+            v-if="record?.blocked"
+            class="btn btn-sm btn-primary"
+            type="button"
+            @click="router.push({ name: 'machines', params: { workspace } })"
+          >
+            Bind a machine
+          </button>
+          <button
+            v-else-if="readOnly && can.edit"
+            class="btn btn-sm btn-primary"
+            type="button"
+            @click="setStatus('active')"
+          >
+            Restore
+          </button>
+          <button
+            v-else-if="sourceMissing"
+            class="btn btn-sm"
+            type="button"
+            disabled
+          >
+            Source removed
+          </button>
+          <button
+            v-else-if="!readOnly"
+            class="btn btn-sm btn-primary"
+            type="button"
+            :disabled="starting"
+            :title="record?.blocked ? 'Bind a machine first — a blocked automation has nowhere to run.' : undefined"
+            @click="runNow"
+          >
+            {{ starting ? 'Starting…' : 'Run now' }}
+          </button>
+        </template>
       </div>
     </div>
 
@@ -764,18 +852,20 @@ onMounted(() => {
             <header class="entp-idhead">
               <span class="automation-face" aria-hidden="true"><AutomationIcon :icon="record.icon" /></span>
               <div class="entp-title">
-                <p class="eyebrow">Automation · {{ record.trigger?.kind === 'webhook' ? 'on a webhook' : 'on a clock' }}</p>
+                <p class="eyebrow">{{ heroEyebrow }}</p>
                 <h1>{{ record.name }}</h1>
-                <p class="entp-desc">{{ scheduleSentence }}</p>
+                <p class="entp-desc">{{ heroDesc }}</p>
                 <div class="entp-chips">
-                  <span class="state" :data-s="record.blocked ? 'fail' : record.status === 'active' && status !== 'done' ? 'ok' : 'sleep'">
-                    <i aria-hidden="true"></i>{{ statusWord }}
+                  <span class="state" :data-s="record.blocked || sourceMissing ? 'fail' : record.status === 'active' && status !== 'done' ? 'ok' : 'sleep'">
+                    <i aria-hidden="true"></i>{{ sourceMissing ? 'Stopped' : statusWord }}
                   </span>
                   <span class="entp-chip">{{ outputWord(record.output, record.post?.connector || 'threads') }}</span>
-                  <span v-if="shared" class="entp-chip" :title="firesOnWords(record)">for the workspace</span>
+                  <span v-if="shared" class="entp-chip" :title="firesOnWords(record)">workspace definition</span>
+                  <span v-if="shared && record.assignees?.length" class="entp-chip">{{ record.assignees.length }} assigned</span>
+                  <span v-if="localRunner" class="entp-chip">{{ sourceMissing ? 'source removed' : `from workspace · ${record.source?.name || record.name}` }}</span>
                   <span class="entp-chip"><EntityMark mini :entity="record.entity" :workspace="workspace" />{{ record.entity }}</span>
-                  <span class="entp-chip">{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
-                  <span v-if="failedRunCount" class="entp-chip">{{ failedRunCount }} failed</span>
+                  <span v-if="!shared" class="entp-chip">{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
+                  <span v-if="!shared && failedRunCount" class="entp-chip">{{ failedRunCount }} failed</span>
                 </div>
               </div>
             </header>
@@ -784,6 +874,7 @@ onMounted(() => {
                  entity page's level geometry. No level, no XP — this page's unit
                  is a clock, and the badge states how long is left. -->
             <aside
+              v-if="!shared"
               class="entp-xp automation-xp automation-countdown"
               :aria-label="countdown.aria"
             >
@@ -811,6 +902,18 @@ onMounted(() => {
                 </div>
               </div>
             </aside>
+            <aside v-else class="entp-xp automation-xp" :aria-label="`Assigned to ${assigneeNames || 'nobody yet'}`">
+              <div class="entp-lv"><span>FOR</span><b>TEAM</b></div>
+              <div class="entp-xp-main">
+                <div class="entp-xp-head">
+                  <span>Assigned to</span>
+                  <b>{{ record.assignees?.length || 0 }} {{ record.assignees?.length === 1 ? 'member' : 'members' }}</b>
+                </div>
+                <div class="entp-xp-foot">
+                  <span>{{ assigneeNames || 'nobody assigned yet' }}</span>
+                </div>
+              </div>
+            </aside>
           </div>
         </section>
 
@@ -820,7 +923,7 @@ onMounted(() => {
               <div class="panel-h">
                 <span class="t">Prompt</span>
                 <span class="pact">
-                  <span class="sm">{{ chars }} chars · {{ readOnly ? 'archived' : locked ? 'read only' : 'sent verbatim' }}</span>
+                  <span class="sm">{{ chars }} chars · {{ promptMeta }}</span>
                   <button class="btn btn-sm automation-ask" type="button" @click="focusAsk">Ask</button>
                 </span>
               </div>
@@ -832,7 +935,11 @@ onMounted(() => {
                   placeholder="Write the turn this automation starts…"
                 />
                 <div class="entp-savebar">
-                  <span v-if="readOnly" class="entp-saved">Archived — restore it to edit.</span>
+                  <span v-if="sourceMissing" class="entp-saved">Workspace definition removed — this local runner does not fire.</span>
+                  <span v-else-if="localRunner" class="entp-saved">
+                    Synced from the workspace definition — prompt and settings are read-only here.
+                  </span>
+                  <span v-else-if="readOnly" class="entp-saved">Archived — restore it to edit.</span>
                   <span v-else-if="locked" class="entp-saved">
                     A workspace automation — {{ record.owner?.name || record.createdBy || 'its owner' }} or a workspace admin edits it.
                   </span>
@@ -861,7 +968,7 @@ onMounted(() => {
               </div>
             </section>
 
-            <section class="panel">
+            <section v-if="!shared" class="panel">
               <div class="panel-h">
                 <span class="t">Runs</span>
                 <span class="pact">
@@ -1164,6 +1271,75 @@ onMounted(() => {
           </div>
 
           <div class="dcol">
+            <section v-if="localRunner" class="panel">
+              <div class="panel-h">
+                <span class="t">Source</span>
+                <span class="sm">{{ sourceMissing ? 'definition removed' : 'synced from workspace' }}</span>
+              </div>
+              <div class="panel-b">
+                <dl class="props">
+                  <div class="prop">
+                    <dt>Workspace definition</dt>
+                    <dd>
+                      <button v-if="record.sourceId && !sourceMissing" class="prop-open" type="button" @click="openSource">
+                        {{ record.source?.name || record.name }}
+                        <span class="prop-sub">owned by {{ record.source?.owner?.name || record.source?.createdBy || 'the workspace' }}</span>
+                      </button>
+                      <span v-else>
+                        {{ record.source?.name || record.name || 'Removed' }}
+                        <span class="prop-sub">removed from the workspace</span>
+                      </span>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Sync</dt>
+                    <dd>
+                      {{ sourceMissing ? 'Source removed' : 'Prompt and settings sync automatically' }}
+                      <span class="prop-sub">scheduler, credentials and run history stay on this machine</span>
+                    </dd>
+                  </div>
+                </dl>
+                <p class="ctx-note">
+                  Workspace-owned fields are read-only here. Edit the workspace definition and this runner picks up the change on the next sync.
+                </p>
+              </div>
+            </section>
+
+            <section v-if="shared" class="panel">
+              <div class="panel-h">
+                <span class="t">Assigned to</span>
+                <span class="pact">
+                  <span class="sm">{{ record.assignees?.length ? `${record.assignees.length} ${record.assignees.length === 1 ? 'member' : 'members'}` : 'nobody yet' }}</span>
+                  <button v-if="can.edit" class="btn btn-sm" type="button" @click="assignOpen = true">Assign…</button>
+                </span>
+              </div>
+              <div class="panel-b">
+                <dl class="props">
+                  <div class="prop">
+                    <dt>Members</dt>
+                    <dd>{{ assigneeNames || 'Nobody assigned yet.' }}</dd>
+                  </div>
+                  <div class="prop">
+                    <dt>On this machine</dt>
+                    <dd>
+                      {{ localCopy ? 'Local runner enabled' : 'No local runner yet' }}
+                      <span class="prop-sub">each member enables it on their own machine</span>
+                    </dd>
+                  </div>
+                  <div class="prop">
+                    <dt>Sync</dt>
+                    <dd>
+                      Live definition
+                      <span class="prop-sub">prompt and settings edits reach every linked local runner automatically</span>
+                    </dd>
+                  </div>
+                </dl>
+                <p class="ctx-note">
+                  Assigning puts this definition in their Workspace tab. Nothing runs until they enable a local runner; prompt and settings stay read from this definition.
+                </p>
+              </div>
+            </section>
+
             <!-- Dispatch is its own panel, not four rows in Properties (ENTITY-105).
                  Nothing here is a fact about the turn: Output says a report carries
                  work items, and these four say where those items go afterwards.
@@ -1245,8 +1421,13 @@ onMounted(() => {
                   <button class="btn btn-sm btn-danger" type="button" @click="deleteOpen = true">Delete…</button>
                 </div>
                 <p class="ctx-note">
-                  Deleting removes the saved turn and its webhook token for good. The runs it already started stay
-                  in the entity's history.
+                  <template v-if="localRunner">
+                    Deleting this local runner removes it from this machine. The workspace definition and its other runners stay.
+                  </template>
+                  <template v-else>
+                    Deleting removes the saved turn and its webhook token for good. The runs it already started stay
+                    in the entity's history.
+                  </template>
                 </p>
               </div>
             </section>
@@ -1271,7 +1452,7 @@ onMounted(() => {
       v-if="editing && record"
       :workspace="workspace"
       :automation="record"
-      :taken="automations.items.filter((row) => row.id !== record.id).map((row) => row.name)"
+      :taken="automations.items.filter((row) => row.id !== record.id && !row.sourceId).map((row) => row.name)"
       :create="automate"
       :update="saveAutomation"
       @close="editing = false"
@@ -1314,6 +1495,14 @@ onMounted(() => {
       :workspace="workspace"
       @saved="onDispatchSaved"
       @close="dispatchSettingsOpen = false"
+    />
+
+    <AutomationAssignDialog
+      :open="assignOpen"
+      :automation="record"
+      :workspace="workspace"
+      @close="assignOpen = false"
+      @saved="onAssigned"
     />
 
     <AutomationDeleteDialog

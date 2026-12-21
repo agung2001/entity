@@ -29,22 +29,18 @@ end — milliseconds, not a re-upload.
 | attached skill **bodies** under `skills/` | machine capability snapshots (they describe local machines) |
 | the MCP set, with every secret replaced by `***` | any MCP secret |
 | workspace metadata: label, context, strictness, members, the artifact-retention rule | the workspace id and path, archive dates and opened stamps |
-| shared automations under `automations/`: the record, the shared server's firing receipt, one summary per run | personal automations (`automations.json`), every webhook token (`automations.tokens.json`) and the run transcripts |
+| workspace automation definitions under `automations/<id>.json` (including assignment metadata) | personal automations and linked local runners (`automations.json`), every webhook token (`automations.tokens.json`), run transcripts and old server receipt/summary files |
 
-**Shared automations** ([Automations → Shared automations](automations.md#shared-automations))
-are the one part of the automations feature that travels. A record whose *Who it is for*
-is *The workspace* lives in its own file, `automations/<id>.json`, beside `entities/`;
-the shared server writes its firing receipt (`automations/<id>/firing.json`) and every
-run leaves a summary (`automations/<id>/runs/<runId>.json`) — start, result, duration,
-what it wrote, never the transcript. Three files because three
-writers: an owner's edit and the server's 08:00 firing never touch one file, so neither
-becomes the other's conflict copy. The pages a shared run writes under
-`artifacts/automations/<name>/` are claimed in the scope index when the run exits, so
-they travel like any shared file. A server that does not list `automations` in its
-manifest's `scopes` keeps them local (the pass says so), exactly as `skills/` does on an
-older server. On the shared server the sync route applies the record's own rights to a
-push: only its owner or a workspace admin changes the record, nobody but the server
-writes the receipt, and a member may add the summary of a run they ran.
+**Workspace automations** ([Automations → Shared automations](automations.md#shared-automations))
+travel as **definitions only** (ENTITY-139). A record whose *Who it is for* is *The
+workspace* lives in `automations/<id>.json` beside `entities/` and carries its prompt,
+settings and assignment metadata. Nested runtime files (`firing.json`, `runs/*.json`)
+are never written by this build and are skipped on the wire; a member's local runners
+live in the local `automations.json` and never leave that machine. On the shared server
+the sync route applies the definition's rights to a push: only its owner or a workspace
+admin changes the record. A server that does not list `automations` in its manifest's
+`scopes` keeps them local (the pass says so), exactly as `skills/` does on an older
+server.
 
 ## The rules that keep it honest
 

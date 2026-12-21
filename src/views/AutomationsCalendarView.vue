@@ -84,6 +84,9 @@ const rangeEntries = computed(() => {
   const { from, to } = range.value
   const out = []
   for (const record of automations.items) {
+    /* workspace definitions are not jobs; local runners (sourceId) and personal
+       records are what actually fire (ENTITY-139) */
+    if (record.scope === 'shared' || record.sourceMissing) continue
     if (record.status !== 'active' && !record.blocked) continue
     if (record.trigger?.kind === 'webhook') {
       for (const delivery of record.deliveries || []) {

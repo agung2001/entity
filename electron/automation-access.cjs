@@ -114,6 +114,8 @@ const NEEDS = {
   'automations.publishDraft': 'edit',
   'automations.discardDraft': 'edit',
   'automations.ran': 'run',
+  'automations.enableLocal': 'run',
+  'automations.assign': 'edit',
 }
 
 /** The record a verb's arguments name — `id` for the record verbs, `automation` for the rest. */
@@ -147,14 +149,10 @@ function guard(fn, args, { records = [], actor } = {}) {
  * `connected` is this workspace having a shared server connection on this machine.
  */
 function decorate(answer, { actor, host = false, connected = false } = {}) {
-  const firesOn = (record) => {
-    if (!shared(record)) return 'here'
-    if (host) return 'here'
-    return connected ? 'server' : 'nowhere'
-  }
+  const firesOn = (record) => (shared(record) ? 'definition' : 'here')
   return {
     ...answer,
-    actor: { name: actor?.name || '', role: actor?.role || '' },
+    actor: { name: actor?.name || '', email: actor?.email || '', role: actor?.role || '' },
     sharedServer: { here: Boolean(host), connected: Boolean(host || connected) },
     automations: (answer?.automations || []).map((record) => ({
       ...record,
@@ -185,17 +183,10 @@ function syncWriteAllowed({ rel, role, user, current = null, incoming = null, de
     const after = parseDefinition(incoming)
     return Boolean(after) && (owns(after, actor) || isAdmin(actor))
   }
-  if (parts.length === 3 && parts[2] === 'firing.json') return false
-  if (parts.length === 4 && parts[2] === 'runs') {
-    if (!role) return false
-    /* a summary goes with a deleted run, which is an edit of the record */
-    if (deleting) {
-      const record = parseDefinition(definition)
-      return isAdmin(actor) || (Boolean(record) && owns(record, actor))
-    }
-    return true
-  }
-  return isAdmin(actor)
+  /* The definition (including assignment metadata) is the only thing that
+     travels under automations/ now (ENTITY-139): nested receipts and run
+     summaries are never written by this build and refused on the route. */
+  return false
 }
 
 function parseDefinition(buffer) {

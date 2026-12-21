@@ -442,6 +442,29 @@ function ownerOf(raw) {
   return email || name ? { name, email } : null
 }
 
+/** Workspace members an automation is assigned to (ENTITY-139). */
+function assigneesOf(raw) {
+  if (!Array.isArray(raw)) return []
+  const out = []
+  const seen = new Set()
+  for (const entry of raw) {
+    const person = ownerOf(entry)
+    if (!person) continue
+    const key = String(person.email || person.name).toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const by = ownerOf(entry.assignedBy)
+    const at = Number.isFinite(Date.parse(String(entry.assignedAt || ''))) ? String(entry.assignedAt) : ''
+    out.push({ ...person, ...(by ? { assignedBy: by } : {}), ...(at ? { assignedAt: at } : {}) })
+  }
+  return out.slice(0, 100)
+}
+
+const isRunnerSource = (raw) => {
+  const id = text(raw, 80)
+  return /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : ''
+}
+
 /** One stored record. A row with no name, entity or prompt is not a row. */
 function recordOf(raw) {
   if (!raw || typeof raw !== 'object') return null
@@ -478,6 +501,9 @@ function recordOf(raw) {
     /* who it is for; a row written before the field existed is personal (ENTITY-108) */
     scope: scopeOf(raw.scope),
     owner: ownerOf(raw.owner),
+    /* A local runner points at the workspace definition it follows (ENTITY-139). */
+    ...(isRunnerSource(raw.sourceId) ? { sourceId: isRunnerSource(raw.sourceId) } : {}),
+    ...(assigneesOf(raw.assignees).length ? { assignees: assigneesOf(raw.assignees) } : {}),
     lastRun: lastRunOf(raw.lastRun),
     lastFiring: lastFiringOf(raw.lastFiring),
     /* the run a person deleted had answered a firing; this keeps it answered */
@@ -743,25 +769,77 @@ function readShared(workspace) {
       })
       continue
     }
-    const runs = readSummaries(workspace, id)
-    summaries.set(id, runs)
-    const firing = readJsonFile(sharedPaths(workspace, id).firing)
+    /* Workspace records are definitions only (ENTITY-139): old server summaries
+       and firing receipts are ignored on read and never attached. */
+    const assigned = assigneesOf(row.assignees)
     records.push({
       ...record,
       scope: 'shared',
-      /* attached, never stored in the definition: see the comment above */
-      lastRun: runs[0] ? lastRunOf(runs[0]) : null,
-      lastFiring: lastFiringOf(firing?.lastFiring),
+      sourceId: '',
+      ...(assigned.length ? { assignees: assigned } : {}),
+      lastRun: null,
+      lastFiring: null,
     })
   }
   return { records, unreadable, summaries }
 }
 
+/**
+ * A local runner is a row in `automations.json` linked to a workspace definition
+ * (`sourceId`). On every read its prompt/settings are overlaid from the live
+ * workspace definition, so a synced edit reaches every runner without a manual
+ * update step; only its local id, state, runs and secrets stay local.
+ */
+function resolveRunner(record, sharedById) {
+  if (!record.sourceId) return record
+  const source = sharedById.get(record.sourceId)
+  if (!source) {
+    return {
+      ...record,
+      localRunner: true,
+      sourceMissing: true,
+      source: null,
+    }
+  }
+  const merged = {
+    ...source,
+    id: record.id,
+    scope: 'personal',
+    status: record.status,
+    statusAt: record.statusAt,
+    machine: source.machine || '',
+    owner: record.owner || source.owner,
+    lastRun: record.lastRun,
+    lastFiring: record.lastFiring,
+    answeredUntil: record.answeredUntil,
+    deliveries: record.deliveries,
+    createdAt: record.createdAt || source.createdAt,
+    createdBy: record.createdBy || source.createdBy,
+    sourceId: source.id,
+    source: {
+      id: source.id,
+      name: source.name,
+      owner: source.owner,
+      createdBy: source.createdBy,
+      createdAt: source.createdAt,
+    },
+    localRunner: true,
+    sourceMissing: false,
+    assignees: [],
+  }
+  if (source.trigger?.kind === 'webhook') {
+    merged.trigger = { ...source.trigger, url: urlOf(record.id), tokenRef: `${TOKEN_FILE}#${record.id}` }
+  }
+  return merged
+}
+
 function readFile(workspace) {
   const personal = readPersonal(workspace)
   const shared = readShared(workspace)
+  const sharedById = new Map(shared.records.map((record) => [record.id, record]))
+  const resolved = personal.records.map((record) => resolveRunner(record, sharedById))
   return {
-    records: [...personal.records, ...shared.records],
+    records: [...resolved, ...shared.records],
     kept: personal.kept,
     body: personal.body,
     sharedUnreadable: shared.unreadable,
@@ -773,16 +851,16 @@ function readRecords(workspace) {
   return readFile(workspace).records
 }
 
-/** The definition a shared file holds: the record minus what is attached on read. */
+/** The definition a workspace file holds: the record minus local/runtime state. */
 function definitionOf(record) {
-  const { lastRun, lastFiring, summaries, blocked, ...definition } = record
+  const { lastRun, lastFiring, summaries, blocked, deliveries, answeredUntil, localRunner, source, sourceMissing, synced, sourceId, ...definition } = record
   return { ...definition, scope: 'shared' }
 }
 
 function writeRecords(workspace, automations) {
   const personal = automations
     .filter((record) => record.scope !== 'shared')
-    .map(({ summaries, blocked, ...record }) => ({ ...record, scope: 'personal' }))
+    .map(({ summaries, blocked, localRunner, source, sourceMissing, synced, ...record }) => ({ ...record, scope: 'personal' }))
   const shared = automations.filter((record) => record.scope === 'shared')
   /* The rows this build could not read go back exactly as they were: a person
      can fix a hand-edited `25:00`, and a newer build may read what this one
@@ -873,9 +951,11 @@ function read({ workspace, probes } = {}) {
     .map((record) => ({
       ...record,
       blocked: blockedOf(record, probes),
-      /* a shared record's runs, as every member sees them — the Runs panel's rows
-         when the run log is on another machine (ENTITY-108) */
-      ...(record.scope === 'shared' ? { summaries: (summaries.get(record.id) || []).slice(0, 12) } : {}),
+      /* Workspace definitions carry no runtime summaries (ENTITY-139); old
+         summary files are not attached. */
+      ...(record.scope === 'shared' && (summaries.get(record.id) || []).length
+        ? { summaries: (summaries.get(record.id) || []).slice(0, 12) }
+        : {}),
     }))
     .sort(compare)
   /* `unreadable` names every row the list could not draw — its position in the
@@ -918,7 +998,7 @@ function create({ workspace, automation, probes, actor = null } = {}) {
   if (!name) throw refusal('An automation needs a name.', 'invalid')
   /* Names are unique because the rotate confirmation asks the member to type one:
      two `Morning brief`s make that check meaningless (§10.6). */
-  if (records.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) {
+  if (records.some((entry) => !entry.sourceId && entry.name.toLowerCase() === name.toLowerCase())) {
     throw refusal(`An automation called “${name}” already exists.`, 'conflict')
   }
   const entity = text(automation?.entity, 200)
@@ -993,11 +1073,14 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
   if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
   const record = { ...records[at] }
   const by = ownerOf(actor)
+  if (record.sourceId) {
+    throw refusal('This local runner follows its workspace automation — edit the workspace definition instead.', 'forbidden')
+  }
 
   if (patch?.name !== undefined) {
     const name = text(patch.name, NAME_MAX)
     if (!name) throw refusal('An automation needs a name.', 'invalid')
-    if (records.some((entry, index) => index !== at && entry.name.toLowerCase() === name.toLowerCase())) {
+    if (records.some((entry, index) => index !== at && !entry.sourceId && entry.name.toLowerCase() === name.toLowerCase())) {
       throw refusal(`An automation called “${name}” already exists.`, 'conflict')
     }
     record.name = name
@@ -1013,6 +1096,7 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
     record.prompt = prompt
   }
   if (patch?.model !== undefined) record.model = text(patch.model, 120)
+  if (patch?.icon !== undefined) record.icon = iconOf(patch.icon)
   if (patch?.project !== undefined) {
     const project = projectOfRecord(workspace, patch.project, { strict: true })
     if (project) record.project = project
@@ -1047,6 +1131,7 @@ function update({ workspace, id, patch, probes, actor = null } = {}) {
       record.answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
     }
     record.scope = next
+    if (next !== 'shared') record.assignees = []
   }
   if (patch?.machine !== undefined) record.machine = text(patch.machine, 120)
   if (patch?.dispatch !== undefined) {
@@ -1173,6 +1258,93 @@ function token({ workspace, id } = {}) {
   return { url: `https://${secret}@${HOOK_HOST}/automations/${record.id.replace(/^aut_/, '')}` }
 }
 
+/**
+ * Enable a workspace automation on this machine (ENTITY-139): a local runner row
+ * in `automations.json` with `sourceId` pointing at the workspace definition.
+ * Prompt/settings stay resolved live from the definition; this row owns only the
+ * local id, state, runs and secrets. Idempotent: one runner per definition.
+ */
+function enableLocal({ workspace, id, probes, actor = null } = {}) {
+  const records = readRecords(workspace)
+  const sourceId = String(id || '')
+  const existing = records.find((entry) => entry.sourceId === sourceId)
+  if (existing) return read({ workspace, probes })
+  const source = records.find((entry) => entry.id === sourceId && entry.scope === 'shared')
+  if (!source) throw refusal('Only a workspace automation can be enabled on this machine.', 'invalid')
+  const by = ownerOf(actor) || ownerOf({ name: source.createdBy })
+  const localId = newId()
+  const now = new Date().toISOString()
+  const trigger = source.trigger?.kind === 'webhook'
+    ? { ...source.trigger, url: urlOf(localId), tokenRef: `${TOKEN_FILE}#${localId}` }
+    : { ...source.trigger }
+  const runner = {
+    id: localId,
+    name: source.name,
+    entity: source.entity,
+    prompt: source.prompt,
+    output: source.output,
+    icon: source.icon,
+    trigger,
+    status: 'active',
+    machine: source.machine || '',
+    model: source.model || '',
+    ...(source.project ? { project: source.project } : {}),
+    ...(source.projectArtifact ? { projectArtifact: source.projectArtifact } : {}),
+    catchUp: source.catchUp,
+    catchUpWindow: source.catchUpWindow,
+    dispatch: source.dispatch,
+    post: source.post,
+    scope: 'personal',
+    owner: by,
+    sourceId: source.id,
+    assignees: [],
+    lastRun: null,
+    lastFiring: null,
+    answeredUntil: '',
+    deliveries: [],
+    createdBy: by?.name || source.createdBy || '',
+    createdAt: now,
+    statusAt: '',
+  }
+  if (trigger.kind === 'webhook') {
+    const tokens = readTokens(workspace)
+    tokens[localId] = newToken()
+    writeTokens(workspace, tokens)
+  }
+  writeRecords(workspace, [...records, runner])
+  return read({ workspace, probes })
+}
+
+/** Assign a workspace automation to workspace members (ENTITY-139). */
+function assign({ workspace, id, assignees = [], probes, actor = null } = {}) {
+  const records = readRecords(workspace)
+  const at = records.findIndex((entry) => entry.id === String(id || ''))
+  if (at < 0) throw refusal('That automation is not in this workspace.', 'not_found')
+  const record = records[at]
+  if (record.scope !== 'shared') throw refusal('Only a workspace automation can be assigned to members.', 'invalid')
+  const by = ownerOf(actor)
+  const previous = record.assignees || []
+  const seen = new Set()
+  const next = []
+  const now = new Date().toISOString()
+  for (const entry of Array.isArray(assignees) ? assignees : []) {
+    const person = ownerOf(entry)
+    if (!person) continue
+    const key = String(person.email || person.name).toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    const old = previous.find((item) => String(item.email || item.name).toLowerCase() === key)
+    next.push({
+      ...person,
+      ...((old?.assignedBy || by) ? { assignedBy: old?.assignedBy || by } : {}),
+      assignedAt: old?.assignedAt || now,
+    })
+  }
+  records[at] = { ...record, assignees: next }
+  writeRecords(workspace, records)
+  return read({ workspace, probes })
+}
+
 function patch({ workspace, id, change, probes } = {}) {
   const records = readRecords(workspace)
   const at = records.findIndex((entry) => entry.id === String(id || ''))
@@ -1223,23 +1395,7 @@ function ran({ workspace, id, lastRun, probes, by = null, where = 'member' } = {
   const record = readRecords(workspace).find((row) => row.id === String(id || ''))
   if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
   if (record.scope === 'shared') {
-    /* a shared record's last run is its newest summary: the stamp lands there, so
-       every member reads it after a sync, and the definition stays the owner's */
-    if (entry.runId) {
-      const settled = settledOf(entry)
-      writeSummary({
-        workspace,
-        id: record.id,
-        runId: entry.runId,
-        patch: {
-          ...entry,
-          state: stateOf(entry, settled),
-          ...(by ? { by: ownerOf(by) } : {}),
-          where: where === 'server' ? 'server' : 'member',
-        },
-      })
-    }
-    return read({ workspace, probes })
+    throw refusal('A workspace automation does not run directly — enable it on a machine first.', 'invalid')
   }
   return patch({
     workspace,
@@ -1270,13 +1426,7 @@ function fired({ workspace, id, firing, lastRun, probes } = {}) {
   const record = readRecords(workspace).find((row) => row.id === String(id || ''))
   if (!record) throw refusal('That automation is not in this workspace.', 'not_found')
   if (record.scope === 'shared') {
-    /* the receipt is the runner's own file, and the run it started is a summary:
-       a firing never rewrites the definition an owner may be editing */
-    writeSynced(sharedPaths(workspace, record.id).firing, { schema: 1, lastFiring: entry })
-    if (run?.runId) {
-      writeSummary({ workspace, id: record.id, runId: run.runId, patch: { ...run, state: 'running', where: 'server' } })
-    }
-    return read({ workspace, probes })
+    throw refusal('A workspace automation does not run directly — enable it on a machine first.', 'invalid')
   }
   return patch({
     workspace,
@@ -1344,6 +1494,7 @@ module.exports = {
   OUTPUTS,
   scopeOf,
   ownerOf,
+  assigneesOf,
   summaryOf,
   summaries,
   writeSummary,
@@ -1362,6 +1513,8 @@ module.exports = {
   update,
   remove,
   setStatus,
+  enableLocal,
+  assign,
   rotate,
   token,
   recordDelivery,

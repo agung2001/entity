@@ -567,6 +567,9 @@ async function walkDir(base, diskRel, manifestRel, files, skipped, depth, follow
        prefix the manifest uses (`artifacts/hero/index.html`) — and `.scope.json`
        is the claim list itself, so it always travels (see `safeRel`). */
     if (claimed && rel !== SCOPE_REL && !claimed.has(rel.slice('artifacts/'.length))) continue
+    /* Workspace automations are definitions only (ENTITY-139): nested receipts and
+       run summaries are local runtime and never travel. */
+    if (rel.startsWith('automations/') && rel.split('/').length !== 2) continue
     let stat
     try {
       stat = fs.statSync(full)

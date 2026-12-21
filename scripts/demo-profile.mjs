@@ -1199,6 +1199,75 @@ function seedSharedKpis(workspaceId) {
 
 seedSharedKpis(studio.id)
 
+/* ── two more workspace definitions (ENTITY-139): a reusable audit and a ──
+   weekly team brief; the brief is assigned to the demo owner so the
+   Workspace tab shows assignment state beside the library item. */
+function seedWorkspaceAutomations(workspaceId) {
+  const dir = workspaces.open(workspaceId).path
+  const definitions = [
+    {
+      id: 'aut_repoaudit1',
+      name: 'Repo issue audit',
+      entity: 'line-editor',
+      icon: '🧭',
+      output: 'items',
+      scope: 'shared',
+      owner: OWNER,
+      status: 'active',
+      createdBy: DEMO.name,
+      createdAt: daysAgoDate(18),
+      prompt: [
+        '1. Read the latest commits on the letterpress theme and the open pull requests.',
+        '2. Find regressions, broken links or missing tests a person should fix.',
+        '3. Write artifacts/automations/repo-issue-audit/<date>.html with one entity-items block: {"schema":1,"repo":"northwind-studio/letterpress","items":[{"id":"F-1","title":"…","priority":"high","kind":"bug","description":"…","acceptance":"…","location":"src/file.js:42"}]}.',
+        '4. If nothing needs work, write "items": [].',
+      ].join(String.fromCharCode(10)),
+      trigger: { kind: 'schedule', time: { kind: 'at', time: '07:00' }, days: { kind: 'weekly', daysOfWeek: [1] }, tz: 'Asia/Jakarta' },
+      catchUp: true,
+      catchUpWindow: 24,
+      dispatch: null,
+      post: null,
+      deliveries: [],
+      statusAt: '',
+    },
+    {
+      id: 'aut_teambrief1',
+      name: 'Team weekly brief',
+      entity: 'campaign-writer',
+      icon: '🗞️',
+      output: 'artifact',
+      scope: 'shared',
+      owner: OWNER,
+      status: 'active',
+      createdBy: DEMO.name,
+      createdAt: daysAgoDate(12),
+      prompt: [
+        '1. Read what the studio shipped this week and the three decisions still open.',
+        '2. Write a short team brief: what moved, what is blocked and what happens next week.',
+        '3. Save it as artifacts/automations/team-weekly-brief/<date>.html and link the sources you used.',
+      ].join(String.fromCharCode(10)),
+      trigger: { kind: 'schedule', time: { kind: 'at', time: '07:00' }, days: { kind: 'weekly', daysOfWeek: [5] }, tz: 'Asia/Jakarta' },
+      catchUp: true,
+      catchUpWindow: 24,
+      dispatch: null,
+      post: null,
+      assignees: [{ ...OWNER, assignedBy: OWNER, assignedAt: daysAgoDate(4) }],
+      deliveries: [],
+      statusAt: '',
+    },
+  ]
+  mkdirSync(path.join(dir, 'automations'), { recursive: true })
+  for (const record of definitions) {
+    writeFileSync(
+      path.join(dir, 'automations', `${record.id}.json`),
+      `${JSON.stringify({ schema: 1, automation: record }, null, 2)}
+`,
+    )
+  }
+}
+
+seedWorkspaceAutomations(studio.id)
+
 /* ── a year of quiet activity, so the charts are not one lonely bar ─ */
 const BEATS = [
   { entity: 'campaign-writer', title: 'A line for the window card' },

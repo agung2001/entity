@@ -21,7 +21,7 @@ import {
   statusOf,
   triggerLine,
 } from '@/lib/schedule'
-import { isShared, rightsOf } from '@/stores/automations'
+import { automations, isLocalRunner, isShared, rightsOf } from '@/stores/automations'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -44,7 +44,14 @@ const DAY_MONTH = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'sho
 const status = computed(() => statusOf(props.automation, now))
 const archived = computed(() => props.automation.status === 'archived')
 const shared = computed(() => isShared(props.automation))
+const localRunner = computed(() => isLocalRunner(props.automation))
+const sourceMissing = computed(() => Boolean(props.automation.sourceMissing))
 const can = computed(() => rightsOf(props.automation))
+const assignedToMe = computed(() => {
+  const email = String(automations.actor?.email || '').toLowerCase()
+  if (!email) return false
+  return (props.automation.assignees || []).some((entry) => String(entry?.email || '').toLowerCase() === email)
+})
 
 /** `<rule> · <output>` — the second line that differs row to row. */
 const subtitle = computed(() => {
@@ -57,6 +64,15 @@ const subtitle = computed(() => {
 /** The Next cell: due date, or the reason it cannot be due. */
 const next = computed(() => {
   const row = props.automation
+  if (row.scope === 'shared') {
+    const n = row.assignees?.length || 0
+    return {
+      text: assignedToMe.value ? 'Assigned to you' : n ? `${n} assigned` : 'Workspace library',
+      sub: 'enable locally to run',
+      late: false,
+    }
+  }
+  if (row.sourceMissing) return { text: 'source removed', sub: 'not firing', late: true }
   if (row.blocked) return { text: 'needs a machine', sub: '', late: true }
   if (row.status === 'paused') return { text: 'paused', sub: '', late: true }
   if (row.status === 'archived') return { text: 'archived', sub: '', late: true }
@@ -76,6 +92,13 @@ const next = computed(() => {
 /** The Last cell: the result, or the missed promise in `--late`. */
 const last = computed(() => {
   const row = props.automation
+  if (row.scope === 'shared') {
+    return { when: '—', detail: 'workspace definition', late: false, caught: false }
+  }
+  if (row.sourceMissing) {
+    const run = row.lastRun
+    return { when: run?.at ? lastRunText(row, now).when : '—', detail: run?.at ? lastRunText(row, now).detail : 'definition removed', late: true, caught: false }
+  }
   const base = lastRunText(row, now)
   if (row.blocked) {
     const run = row.lastRun
@@ -109,6 +132,21 @@ const rowLabel = computed(
 )
 
 const actions = computed(() => {
+  if (shared.value) {
+    const list = [{ id: 'enableLocal', label: 'Enable on this machine', disabled: archived.value }]
+    if (can.value.edit) list.push({ id: 'delete', label: 'Delete…', tone: 'danger' })
+    return list
+  }
+  if (localRunner.value) {
+    const list = [{ id: 'run', label: 'Run now', disabled: archived.value || props.automation.blocked || sourceMissing.value }]
+    list.push(
+      props.automation.status === 'paused'
+        ? { id: 'resume', label: 'Resume' }
+        : { id: 'pause', label: 'Pause' },
+    )
+    list.push({ id: 'delete', label: 'Delete…', tone: 'danger' })
+    return list
+  }
   if (!can.value.edit) {
     return [{ id: 'run', label: 'Run now', disabled: archived.value || props.automation.blocked }]
   }
@@ -182,7 +220,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
     <span class="nm">
       <b :title="automation.name">{{ automation.name }}</b>
       <span>
-        <span v-if="shared" class="nm-shared" title="A workspace automation — the whole team sees it">Workspace</span>
+        <span v-if="shared" class="nm-shared" title="A workspace definition — enable a local runner to execute it">Workspace</span>
+        <span v-if="localRunner" class="nm-shared" :title="sourceMissing ? 'The workspace definition was removed' : 'A local runner synced from the workspace definition'">From workspace</span>
         {{ subtitle }}
       </span>
     </span>
