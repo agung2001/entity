@@ -7,7 +7,7 @@
  * search filter bar and the grouped table. Grouping is by when it next fires;
  * status is never a column, it is the word in the Next or Last cell.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AutomationDialog from '@/components/automation/AutomationDialog.vue'
 import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
@@ -29,6 +29,7 @@ import {
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { SAMPLES, samplePrefill } from '@/lib/automationSamples'
 import { noteFor } from '@/lib/runlog'
+import { assigneeKeys, assigneeLabel, assigneeKey, assigneeNames, isAssignedTo } from '@/lib/assignees'
 import {
   automate,
   automations,
@@ -42,6 +43,7 @@ import { loadEntities } from '@/stores/entities'
 import { startRun } from '@/stores/runs'
 import { loadFleet } from '@/stores/fleet'
 import { hub, toast } from '@/stores/hub'
+import { activeWorkspace } from '@/stores/workspaces'
 
 const route = useRoute()
 const router = useRouter()
@@ -70,11 +72,7 @@ const FIRING_FACETS = [
   { id: 'stopped', label: 'Stopped' },
   { id: 'blocked', label: 'Blocked' },
 ]
-const ASSIGNMENT_FACETS = [
-  { id: 'mine', label: 'Assigned to me' },
-  { id: 'others', label: 'Assigned to others' },
-  { id: 'none', label: 'Unassigned' },
-]
+const UNASSIGNED_FILTER = 'unassigned'
 const ORIGIN_FACETS = [
   { id: 'workspace', label: 'From workspace' },
   { id: 'personal', label: 'Personal' },
@@ -130,19 +128,14 @@ function entityKey(row) {
   return row.entity || '__none'
 }
 
-function assignedToMe(row) {
-  const email = String(automations.actor?.email || '').toLowerCase()
-  const name = String(automations.actor?.name || '').toLowerCase()
-  return (row.assignees || []).some((entry) => {
-    const entryEmail = String(entry.email || '').toLowerCase()
-    const entryName = String(entry.name || '').toLowerCase()
-    return (email && entryEmail === email) || (!entryEmail && name && entryName === name)
-  })
+function assignmentKeys(row) {
+  const keys = assigneeKeys(row).map((key) => `member:${key}`)
+  return keys.length ? keys : [UNASSIGNED_FILTER]
 }
 
-function assignmentKey(row) {
-  if (assignedToMe(row)) return 'mine'
-  return (row.assignees || []).length ? 'others' : 'none'
+function facetKeys(facet, row) {
+  const value = facet.keys ? facet.keys(row) : facet.key(row)
+  return Array.isArray(value) ? value : [value]
 }
 
 function originKey(row) {
@@ -166,6 +159,25 @@ const workspaceCount = computed(() => automations.items.filter((row) => isShared
 const localCount = computed(() => automations.items.filter((row) => !isShared(row)).length)
 const sortLabel = computed(() => (scopeTab.value === 'workspace' ? 'Assignments' : 'Next firing'))
 
+const assignmentOptions = computed(() => {
+  const seen = new Map()
+  const add = (entry) => {
+    const key = assigneeKey(entry)
+    if (!key || seen.has(key)) return
+    seen.set(key, { id: `member:${key}`, label: assigneeLabel(entry) || key })
+  }
+  for (const member of activeWorkspace.value?.members || []) add(member)
+  for (const row of scopedItems.value) for (const entry of row.assignees || []) add(entry)
+  const members = [...seen.values()].sort((a, b) => a.label.localeCompare(b.label))
+  return [...members, { id: UNASSIGNED_FILTER, label: 'Unassigned' }]
+})
+
+watch(assignmentOptions, (options) => {
+  const valid = new Set(options.map((option) => option.id))
+  const next = selected.assignment.filter((id) => valid.has(id))
+  if (next.length !== selected.assignment.length) selected.assignment.splice(0, selected.assignment.length, ...next)
+})
+
 const entityOptions = computed(() => {
   const seen = new Map()
   for (const row of scopedItems.value) {
@@ -182,7 +194,7 @@ const facets = computed(() => {
     { id: 'entity', label: 'Entity', options: entityOptions.value, key: entityKey },
   ]
   if (scopeTab.value === 'workspace') {
-    return [...base, { id: 'assignment', label: 'Assignment', options: ASSIGNMENT_FACETS, key: assignmentKey }]
+    return [...base, { id: 'assignment', label: 'Assignment', options: assignmentOptions.value, keys: assignmentKeys }]
   }
   return [
     ...base,
@@ -214,7 +226,9 @@ function matchesExcept(row, skipId) {
   for (const facet of facets.value) {
     if (facet.id === skipId) continue
     const chosen = selected[facet.id]
-    if (chosen.length && !chosen.includes(facet.key(row))) return false
+    if (!chosen.length) continue
+    const keys = facetKeys(facet, row)
+    if (!chosen.some((id) => keys.includes(id))) return false
   }
   return true
 }
@@ -232,7 +246,9 @@ const facetGroups = computed(() =>
       count:
         reading.value || automations.error
           ? '—'
-          : scopedItems.value.filter((row) => matchesExcept(row, facet.id) && facet.key(row) === option.id).length,
+          : scopedItems.value.filter(
+              (row) => matchesExcept(row, facet.id) && facetKeys(facet, row).includes(option.id),
+            ).length,
     })),
   })),
 )
@@ -304,9 +320,14 @@ function nextMoment(row, now) {
 
 function groupOf(row, now) {
   if (row.scope === 'shared') {
-    if (assignedToMe(row)) return { id: 'workspace-mine', label: 'Assigned to you', rank: -2 }
-    if ((row.assignees || []).length) return { id: 'workspace-others', label: 'Assigned to others', rank: -1.5 }
-    return { id: 'workspace', label: 'Workspace library', rank: -1 }
+    const names = assigneeNames(row)
+    if (!names.length) return { id: 'workspace', label: 'Workspace library', rank: -1 }
+    const keys = assigneeKeys(row).sort().join('|')
+    return {
+      id: `workspace:${keys}`,
+      label: `Assigned to ${names.join(' · ')}`,
+      rank: isAssignedTo(row, automations.actor) ? -2 : -1.5,
+    }
   }
   if (row.sourceMissing) return { id: 'orphan', label: 'Workspace definition removed', rank: 0.5 }
   if (row.blocked) return { id: 'blocked', label: 'Waiting for a machine', rank: 0 }
