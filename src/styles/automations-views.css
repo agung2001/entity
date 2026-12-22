@@ -7,6 +7,7 @@
 /* ── the calendar: flush to the content area, fitted, no page scroll ─── */
 .view.detail-view.automations-calendar-view {
   --view-pad: 0px;
+  --auto-rail-w: 236px;
   flex: 1 1 auto;
   width: 100%;
   max-width: none;
@@ -129,14 +130,16 @@
 }
 
 .calbody {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
   overflow: hidden;
 }
 .calrail {
-  width: 236px;
+  width: auto;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   padding: 12px;
@@ -656,7 +659,7 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
 }
 .calsk-rail {
   display: flex;
@@ -679,6 +682,7 @@
 /* ── index: 236 px rail, full-width two-component list ────────────────── */
 .view.detail-view.automations-index-view {
   --view-pad: 20px;
+  --auto-rail-w: 236px;
   padding-bottom: 48px;
 }
 .view.detail-view.automations-index-view > .ent-band.automations-index-band {
@@ -687,22 +691,69 @@
 }
 .automations-index-grid {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
   gap: 28px;
   align-items: start;
 }
-.arail {
+.arail-shell {
   position: sticky;
   top: 72px;
   align-self: start;
-  min-height: calc(100vh - 196px);
+  min-width: 0;
   max-height: calc(100vh - 144px);
+  display: flex;
+}
+.arail {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(100vh - 196px);
+  max-height: inherit;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 0 18px 16px 0;
+  padding: 12px;
   border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* One resize edge for both the list and the calendar sidebar. It is a focusable
+   separator so arrow keys nudge it, and double-click returns it to 236 px. */
+.auto-rail-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 6;
+  width: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.calbody > .auto-rail-resize {
+  left: calc(var(--auto-rail-w, 236px) - 4px);
+  right: auto;
+}
+.auto-rail-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.auto-rail-resize:hover::after,
+.auto-rail-resize:focus-visible::after,
+.auto-rail-resize[data-resizing='1']::after,
+.arail-shell[data-resizing='1'] .auto-rail-resize::after {
+  background: var(--accent);
+}
+.auto-rail-resize:focus-visible {
+  outline: none;
 }
 .apage-head {
   display: flex;
@@ -1060,6 +1111,9 @@
   .calrail {
     display: none;
   }
+  .calbody > .auto-rail-resize {
+    display: none;
+  }
   .calsk-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1072,14 +1126,22 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
-  .arail {
+  .arail-shell {
     position: static;
+    max-height: none;
+    min-height: 0;
+  }
+  .arail-shell .auto-rail-resize {
+    display: none;
+  }
+  .arail {
     min-height: 0;
     max-height: none;
     overflow: visible;
     padding: 0 0 14px;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+    background: transparent;
   }
   .arail-body {
     display: grid;

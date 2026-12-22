@@ -19,11 +19,13 @@ import AutomationsSubnav from '@/components/automation/AutomationsSubnav.vue'
 import { clockOf, gap, monthDayOf, runsBetween, statusOf } from '@/lib/schedule'
 import { automations, loadAutomations, loadPostingPlan } from '@/stores/automations'
 import { loadFleet } from '@/stores/fleet'
+import { useAutomationsRail } from '@/composables/useAutomationsRail'
 
 const route = useRoute()
 const router = useRouter()
 const workspace = computed(() => String(route.params.workspace || ''))
 const now = new Date()
+const { railStyle } = useAutomationsRail()
 
 const pad = (value) => String(value).padStart(2, '0')
 const dayKey = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
@@ -200,7 +202,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="view detail-view automations-calendar-view">
+  <div class="view detail-view automations-calendar-view" :style="railStyle">
     <AutomationsSubnav>
       <template #actions>
         <button class="btn btn-sm btn-primary" type="button" @click="go(monthKey(now))">Today</button>

@@ -44,6 +44,7 @@ import { startRun } from '@/stores/runs'
 import { loadFleet } from '@/stores/fleet'
 import { hub, toast } from '@/stores/hub'
 import { activeWorkspace } from '@/stores/workspaces'
+import { AUTO_RAIL_MAX, AUTO_RAIL_MIN, useAutomationsRail } from '@/composables/useAutomationsRail'
 
 const route = useRoute()
 const router = useRouter()
@@ -95,6 +96,14 @@ const dialog = ref(false)
 const template = ref(null)
 const fresh = ref('')
 const deleting = ref(null)
+const {
+  width: railWidth,
+  resizing: railResizing,
+  railStyle,
+  startResize,
+  nudgeResize,
+  resetWidth,
+} = useAutomationsRail()
 
 const loading = computed(() => !automations.loaded)
 const reading = computed(() => !automations.error && (automations.loading || !automations.loaded))
@@ -467,7 +476,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 </script>
 
 <template>
-  <div class="view detail-view automations-index-view">
+  <div class="view detail-view automations-index-view" :style="railStyle">
     <AutomationsSubnav>
       <template #actions>
         <button
@@ -515,58 +524,66 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
       </div>
 
       <div class="automations-index-grid">
-        <aside class="arail" aria-label="Filters">
-          <header class="apage-head">
-            <h1 id="automations-title">Automations</h1>
-            <span v-if="chips.length" class="ashow">{{ reading ? '—' : `${shownCount} of ${total} shown` }}</span>
-          </header>
+        <div class="arail-shell" :data-resizing="railResizing ? '1' : '0'">
+          <aside class="arail" aria-label="Filters">
+            <header class="apage-head">
+              <h1 id="automations-title">Automations</h1>
+              <span v-if="chips.length" class="ashow">{{ reading ? '—' : `${shownCount} of ${total} shown` }}</span>
+            </header>
 
-          <div class="arail-body">
-            <div class="arail-sec">
-              <p class="arail-h">Views</p>
-              <div class="aviews">
-                <button
-                  v-for="view in VIEWS"
-                  :key="view.id"
-                  type="button"
-                  :aria-pressed="isView(view) ? 'true' : 'false'"
-                  @click="applyView(view)"
-                >
-                  {{ view.label }}
-                </button>
+            <div class="arail-body">
+              <div class="arail-sec">
+                <p class="arail-h">Views</p>
+                <div class="aviews">
+                  <button
+                    v-for="view in VIEWS"
+                    :key="view.id"
+                    type="button"
+                    :aria-pressed="isView(view) ? 'true' : 'false'"
+                    @click="applyView(view)"
+                  >
+                    {{ view.label }}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <fieldset v-for="facet in facetGroups" :key="facet.id" class="afacet">
-              <legend>{{ facet.label }}</legend>
-              <label
-                v-for="option in facet.options"
-                :key="option.id"
-                class="afacet-row"
-                :class="{ 'is-on': selected[facet.id].includes(option.id) }"
-              >
-                <input
-                  type="checkbox"
-                  :checked="selected[facet.id].includes(option.id)"
-                  @change="toggleFacet(facet.id, option.id)"
-                />
-                <span class="afacet-name">{{ option.label }}</span>
-                <span class="afacet-n">{{ option.count }}</span>
-              </label>
-            </fieldset>
-          </div>
-        </aside>
+              <fieldset v-for="facet in facetGroups" :key="facet.id" class="afacet">
+                <legend>{{ facet.label }}</legend>
+                <label
+                  v-for="option in facet.options"
+                  :key="option.id"
+                  class="afacet-row"
+                  :class="{ 'is-on': selected[facet.id].includes(option.id) }"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="selected[facet.id].includes(option.id)"
+                    @change="toggleFacet(facet.id, option.id)"
+                  />
+                  <span class="afacet-name">{{ option.label }}</span>
+                  <span class="afacet-n">{{ option.count }}</span>
+                </label>
+              </fieldset>
+            </div>
+          </aside>
+          <button
+            class="auto-rail-resize"
+            type="button"
+            role="separator"
+            aria-orientation="vertical"
+            :aria-label="`Resize the automation filters sidebar, ${railWidth} pixels`"
+            :aria-valuemin="AUTO_RAIL_MIN"
+            :aria-valuemax="AUTO_RAIL_MAX"
+            :aria-valuenow="railWidth"
+            title="Drag to resize the sidebar · double-click to reset"
+            @pointerdown="startResize"
+            @keydown="nudgeResize"
+            @dblclick="resetWidth"
+          ></button>
+        </div>
 
         <div class="amain">
           <div class="sk-tabs" role="tablist" aria-label="Automation scope">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="scopeTab === 'workspace' ? 'true' : 'false'"
-              @click="setScopeTab('workspace')"
-            >
-              Workspace <span class="n">{{ reading ? '—' : workspaceCount }}</span>
-            </button>
             <button
               type="button"
               role="tab"
@@ -574,6 +591,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
               @click="setScopeTab('local')"
             >
               Local <span class="n">{{ reading ? '—' : localCount }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="scopeTab === 'workspace' ? 'true' : 'false'"
+              @click="setScopeTab('workspace')"
+            >
+              Workspace <span class="n">{{ reading ? '—' : workspaceCount }}</span>
             </button>
           </div>
           <section class="afilter" aria-label="Search and filter automations">
