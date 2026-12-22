@@ -102,6 +102,16 @@ Nothing is written from a pull until it passed the guard:
 
 See [Remote workspaces](remote-sync.md) for the pass itself.
 
+## Remote automation context
+
+A remote automation runtime receives credentials only through explicit per-target
+grants (`runtime-grants.json`, names only). The orchestrator filters connector
+tokens, OAuth accounts/secrets, MCP definitions and named runtime secrets into
+the target workspace's `context/` files mode `0600` over ssh stdin; nothing from
+the local vaults travels by default, and normal workspace sync still redacts MCP
+secrets. Browser cookies/session stores never travel. Revoking a grant rewrites
+the target context files without the removed entries on the next sync.
+
 ## Related
 
 - [Architecture](architecture.md)

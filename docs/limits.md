@@ -12,9 +12,17 @@ plan around it; if it were hidden, you would find out mid-task.
   with the window and catches up within a minute of the next launch.
 - **Remote chat is one ssh turn at a time.** A thread pinned to a machine stages a
   temporary workspace, runs the installed harness there and streams the answer
-  back. The remote directory is deleted after the turn; entity *runs* still execute
-  on the machine whose window started them. The server image has no harness
-  binaries, so remote chat is a desktop feature.
+  back. The remote directory is deleted after the turn.
+- **A remote automation runs on the target, not while the window is open.** A
+  record with `machine` set deploys a small headless runtime to that ssh host and
+  installs one marked crontab block per workspace. The target ticks once a minute
+  and executes due records with its own harness and clock; the desktop syncs
+  definitions and pulls runs/artifacts/receipts back when it reconnects. A target
+  that is unreachable does not fall back to local execution. Remote context is
+  explicit per workspace + target (connectors, OAuth accounts, MCP definitions and
+  named runtime secrets); loopback MCP servers and browser cookies/sessions stay
+  on the laptop. The server image has no harness binaries, so remote chat is a
+  desktop feature.
 - **A stdio MCP server does not travel to a remote turn.** An HTTP server is handed
   over (loopback ones through an ssh reverse tunnel on the same port), but a
   `command` is a program on this machine: the far side does not have it, so the turn

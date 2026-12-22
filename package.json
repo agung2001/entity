@@ -99,6 +99,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "runtime/**/*",
       "server/static.cjs",
       "build/icon.png",
       "package.json"

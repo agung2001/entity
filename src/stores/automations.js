@@ -52,6 +52,9 @@ export const automations = reactive({
   sharedServer: { here: false, connected: false },
   /* this account in this workspace: `{ name, email, role }` — what the controls are drawn for */
   actor: { name: '', email: '', role: '' },
+  /* runtime targets deployed on ssh hosts, alias → state; a deployed target is
+     answering even before the fleet page runs its own probe */
+  runtimeTargets: {},
 })
 
 export const resetAutomations = () => {
@@ -61,6 +64,7 @@ export const resetAutomations = () => {
   automations.workspace = ''
   automations.items = []
   automations.unreadable = []
+  automations.runtimeTargets = {}
 }
 
 /** The rail's number: every automation in the workspace, 0 until a read lands. */
@@ -86,6 +90,7 @@ const blockedFor = (record) => {
   if (record.status !== 'active') return false
   const machine = String(record.machine || '')
   if (!machine) return false
+  if (automations.runtimeTargets?.[machine]?.installed === true) return false
   return (fleet.probes[machine]?.state) !== 'ok'
 }
 
@@ -124,8 +129,22 @@ function listen() {
 }
 
 /** A quiet re-read: no loading state, so a row does not flash when the clock writes. */
+async function runtimeTargetsFor(workspace) {
+  try {
+    const status = await call('automations.runtimeStatus', { workspace })
+    automations.runtimeTargets = status?.targets && typeof status.targets === 'object' ? status.targets : {}
+  } catch {
+    automations.runtimeTargets = {}
+  }
+  return automations.runtimeTargets
+}
+
 async function refresh(workspace) {
-  applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+  const [answer] = await Promise.all([
+    call('automations.read', { workspace, probes: fleet.probes }),
+    runtimeTargetsFor(workspace),
+  ])
+  applyAutomations(workspace, answer)
 }
 
 /** What the page may promise about the clock in this process. */
@@ -190,7 +209,11 @@ export async function loadAutomations(workspace = hub.workspace) {
   automations.loading = true
   automations.error = ''
   try {
-    const answer = applyAutomations(workspace, await call('automations.read', { workspace, probes: fleet.probes }))
+    const [answerRaw] = await Promise.all([
+      call('automations.read', { workspace, probes: fleet.probes }),
+      runtimeTargetsFor(workspace),
+    ])
+    const answer = applyAutomations(workspace, answerRaw)
     /* a stamp written in another window (or before a reload) still has a run to
        learn from; this is the only place the list is read, so it is the one place
        that can correct it */

@@ -1113,7 +1113,7 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | the `tz` on a schedule | works — every firing is computed in the stored zone |
 | a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
 | switching a record from schedule to webhook | works — the token is written with the switch |
-| a schedule bound to an ssh host | fires from this machine once the host answers its probe; which machine *owns* the clock is not modelled yet |
+| a schedule bound to an ssh host | runs on that host from its own crontab-installed runtime; the desktop deploys/syncs definitions and pulls run logs, artifacts and outbox drafts (when present) back on reconnect. Local scheduler never fires a machine-bound record. `Run now` queues an inbound run on the target. |
 | *Who it is for* — a workspace definition synced beside `entities/`, the Workspace mark, and the Workspace/Local tabs | works (ENTITY-139) |
 | workspace definition prompt/settings syncing to linked local runners | works — each read overlays the live definition; runners fire locally on their own machine |
 | assignment to workspace members | works — owner/admin assigns; assignee sees it in Workspace tab; enabling creates a local runner in Local tab |
@@ -1127,7 +1127,8 @@ one-click start**; a schedule fires on its own.
 
 ## Ceilings
 
-- **No cron.** A time, several times of day, a set of days (or one date), or an interval of 15–1440 minutes.
+- **No cron string in the record.** A time, several times of day, a set of days (or one date), or an interval of 15–1440 minutes. Remote targets use an internal crontab marker that ticks the runtime once a minute; the record still has no cron field.
+- **Remote context is explicit.** A remote runtime only receives connectors/OAuth/MCP/custom secrets granted for that workspace + target; nothing from the local vaults travels by default, and browser cookies/sessions never travel. Loopback MCP servers stay laptop-local unless the target has its own equivalent.
 - **No manual-only trigger.** A record that exists only to be started by `Run now` still
   carries a clock; a once-trigger that has run is the closest thing (it stays `done`).
 - **A run's own `artifact://` references and stamped origin own its files.**

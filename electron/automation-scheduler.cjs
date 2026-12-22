@@ -182,22 +182,19 @@ function createScheduler({
             /* an unreadable file is the page's to report; the clock skips it */
             continue
           }
-          const probes = new Map()
           for (const record of records) {
             /* Workspace automations are live definitions, never jobs (ENTITY-139).
                Only local runners (rows with `sourceId`) and personal records fire;
                a runner whose workspace source was removed stands down safely. */
             if (record.scope === 'shared' || record.sourceMissing) continue
+            /* A record bound to a remote machine is owned by that host's own
+               runtime: this clock never fires it locally, even if
+               the target is unreachable or its probe answers. */
+            if (record.machine) continue
             /* `blocked` is the renderer's derivation from its probes; here the
                probe is asked directly, and only for a record that is due */
             const owed = lib.owedFiring({ ...record, blocked: false }, at)
             if (!owed || owed.cause) continue
-            if (record.machine) {
-              if (!probes.has(record.machine)) {
-                probes.set(record.machine, Promise.resolve(probe(record.machine)).catch(() => ({ ok: false })))
-              }
-              if (!(await probes.get(record.machine))?.ok) continue
-            }
             try {
               results.push({ workspace: item.id, id: record.id, outcome: await fire(lib, item.id, record, owed, at) })
             } catch (error) {

@@ -303,6 +303,7 @@ const heroDesc = computed(() => {
       ? 'The workspace definition was removed — this local runner does not fire.'
       : `${scheduleSentence.value} · runs on this machine; prompt and settings stay synced.`
   }
+  if (record.value?.machine) return `${scheduleSentence.value} · runs on ${record.value.machine}.`
   return scheduleSentence.value
 })
 const enabling = ref(false)

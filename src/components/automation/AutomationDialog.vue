@@ -28,6 +28,7 @@ import ScheduleEditor from '@/components/automation/ScheduleEditor.vue'
 import WebhookSection from '@/components/automation/WebhookSection.vue'
 import ModelInput from '@/components/ModelInput.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
+import { call } from '@/composables/localBridge'
 import { SAMPLES, samplePrefill } from '@/lib/automationSamples'
 import { matchesShortcut, shortcutLabel } from '@/lib/shortcuts'
 import {
@@ -281,6 +282,89 @@ const machines = computed(() =>
 /* the machine field's list is the fleet's; a create that never opened it still
    reads the one entry the dialog can name without a probe */
 loadFleet().catch(() => {})
+
+/* Explicit context grants for a remote target. The list is names
+   and hints only; secret values are typed into the main-process vault and never
+   come back in a read. */
+const remoteContext = ref(null)
+const contextError = ref('')
+const secretName = ref('')
+const secretValue = ref('')
+const contextBusy = ref(false)
+const grantField = (kind) => ({ secret: 'secrets', token: 'tokens', oauth: 'oauth', mcp: 'mcp' })[kind]
+const contextRows = computed(() => {
+  const have = remoteContext.value?.available
+  if (!have) return []
+  return [
+    ...(have.secrets || []).map((entry) => ({ key: `secret:${entry.name}`, kind: 'secret', id: entry.name, label: `${entry.name} ${entry.hint || ''}`.trim() })),
+    ...(have.tokens || []).map((entry) => ({ key: `token:${entry.id}`, kind: 'token', id: entry.id, label: `${entry.label} ${entry.hint || ''}`.trim() })),
+    ...(have.oauth || []).map((entry) => ({ key: `oauth:${entry.id}`, kind: 'oauth', id: entry.id, label: entry.label })),
+    ...(have.mcp || []).map((entry) => ({ key: `mcp:${entry.id}`, kind: 'mcp', id: entry.id, label: entry.label })),
+  ]
+})
+const isGranted = (entry) => Boolean(remoteContext.value?.grants?.[grantField(entry.kind)]?.includes(entry.id))
+async function loadRemoteContext() {
+  if (form.machine === 'local' || !props.workspace) {
+    remoteContext.value = null
+    return
+  }
+  contextError.value = ''
+  try {
+    remoteContext.value = await call('automations.runtimeContext', { workspace: props.workspace, alias: form.machine })
+  } catch (problem) {
+    remoteContext.value = null
+    contextError.value = problem?.message || 'The context choices could not be read.'
+  }
+}
+async function saveGrants(next) {
+  contextBusy.value = true
+  contextError.value = ''
+  try {
+    const answer = await call('automations.setRuntimeGrants', {
+      workspace: props.workspace,
+      alias: form.machine,
+      grants: next,
+    })
+    if (remoteContext.value) remoteContext.value = { ...remoteContext.value, grants: answer?.grants || next }
+  } catch (problem) {
+    contextError.value = problem?.message || 'The context grant was not saved.'
+  } finally {
+    contextBusy.value = false
+  }
+}
+function toggleGrant(entry, checked) {
+  if (!remoteContext.value || contextBusy.value) return
+  const field = grantField(entry.kind)
+  const current = Array.isArray(remoteContext.value.grants?.[field]) ? remoteContext.value.grants[field] : []
+  const next = {
+    ...remoteContext.value.grants,
+    [field]: checked ? [...new Set([...current, entry.id])] : current.filter((id) => id !== entry.id),
+  }
+  void saveGrants(next)
+}
+async function saveSecret() {
+  if (contextBusy.value || !secretName.value.trim() || !secretValue.value.trim()) return
+  contextBusy.value = true
+  contextError.value = ''
+  try {
+    await call('automations.saveRuntimeSecret', { workspace: props.workspace, name: secretName.value.trim(), value: secretValue.value })
+    secretName.value = ''
+    secretValue.value = ''
+    await loadRemoteContext()
+  } catch (problem) {
+    contextError.value = problem?.message || 'The runtime secret was not saved.'
+  } finally {
+    contextBusy.value = false
+  }
+}
+watch(
+  () => form.machine,
+  () => {
+    remoteContext.value = null
+    loadRemoteContext().catch(() => {})
+  },
+  { immediate: true },
+)
 const harness = computed(
   () => hub.agents.find((entry) => entry.name === form.entity)?.harness || '',
 )
@@ -415,7 +499,7 @@ const dirty = computed(() => {
         JSON.stringify(normaliseTrigger(now)) !== JSON.stringify(seedCanonical))
     )
   }
-  if (!seed) return Boolean(name.value || form.entity || form.prompt.trim() || form.scope === 'shared')
+  if (!seed) return Boolean(name.value || form.entity || form.prompt.trim() || form.scope === 'shared' || form.machine !== 'local')
   return (
     name.value !== seed.name ||
     form.entity !== seed.entity ||
@@ -443,14 +527,15 @@ async function submit() {
   busy.value = true
   try {
     /* One payload, both verbs: a create carries every field, an edit is the same
-       fields through `automations.update`. `machine` stays out of the create — that
-       door has never written one — and an edit sends '' for this machine. */
+       fields through `automations.update`. `machine` is written by both doors,
+       with '' meaning this desktop. */
     const payload = {
       name: name.value,
       entity: form.entity,
       prompt: form.prompt,
       output: form.output,
       scope: form.scope,
+      machine: form.machine === 'local' ? '' : form.machine,
       /* kept when the Output moves away, so switching back restores the destination */
       ...(form.post.connector === 'threads'
         ? form.post.account
@@ -470,10 +555,7 @@ async function submit() {
     /* the parent owns the write, so it can close this surface before the row
        settles into its sorted position (§F3) */
     if (editing.value) {
-      const answer = await props.update?.({
-        ...payload,
-        machine: form.machine === 'local' ? '' : form.machine,
-      })
+      const answer = await props.update?.(payload)
       const rows = Array.isArray(answer?.automations) ? answer.automations : []
       const saved =
         rows.find((row) => row.id === seed.id) ||
@@ -752,10 +834,48 @@ onMounted(() =>
           <span class="hint">Empty means the entity's own model.</span>
         </div>
 
-        <div v-if="editing" class="fld">
+        <div class="fld">
           <label>Machine</label>
           <PickMenu v-model="form.machine" class="field-select" head="Machine" icons="machine" :options="machines" />
-          <span class="hint">This machine, or an ssh host from your fleet.</span>
+          <span class="hint">
+            {{
+              form.machine === 'local'
+                ? 'This machine starts the run when Entity is open.'
+                : `Runs on ${form.machine} with its own clock and pulls results back when this machine reconnects.`
+            }}
+          </span>
+        </div>
+
+        <div v-if="form.machine !== 'local'" class="fld">
+          <label>Context on {{ form.machine }}</label>
+          <span class="hint">
+            Only ticked items travel to {{ form.machine }}; applied on the next deploy, sync, or Run now.
+            Credentials stay in the main process and are written to the target vault (0600). Saved secrets are exposed on the target as ENTITY_RUNTIME_SECRET_NAME.
+          </span>
+          <div v-if="contextError" class="err">{{ contextError }}</div>
+          <template v-if="remoteContext">
+            <label v-for="entry in contextRows" :key="entry.key">
+              <input
+                type="checkbox"
+                :checked="isGranted(entry)"
+                :disabled="contextBusy"
+                @change="toggleGrant(entry, $event.target.checked)"
+              />
+              {{ entry.label }}
+              <span class="hint">{{ entry.kind }}</span>
+            </label>
+            <div v-if="!contextRows.length" class="hint">
+              No local connector tokens, OAuth accounts, MCP servers or runtime secrets yet.
+            </div>
+            <div class="hint">
+              <input v-model="secretName" placeholder="secret_name" :disabled="contextBusy" />
+              <input v-model="secretValue" type="password" placeholder="value" :disabled="contextBusy" />
+              <button class="btn btn-sm" type="button" :disabled="contextBusy || !secretName.trim() || !secretValue.trim()" @click="saveSecret">
+                Save secret
+              </button>
+            </div>
+          </template>
+          <span v-else class="hint">Reading local context…</span>
         </div>
 
         <div class="fld">

@@ -73,6 +73,8 @@ const { createReviewLoop } = require('./review-loop.cjs')
 const { createOutbox } = require('./automation-outbox.cjs')
 const { createSharedRuns } = require('./automation-shared.cjs')
 const automationAccess = require('./automation-access.cjs')
+const { createAutomationRuntime } = require('./automation-runtime.cjs')
+const runtimeGrants = require('./runtime-grants.cjs')
 
 /**
  * The skills.sh boards, as URLs. One entry per board the page offers; a name
@@ -208,6 +210,7 @@ function createRpc({
   let outbox = null
   let sharedRuns = null
   let reviewLoop = null
+  let automationRuntime = null
   const runner = createRunner({
     emit: (event) => {
       emit(event)
@@ -233,6 +236,8 @@ function createRpc({
   /* Dispatch reads a run's report and writes YouTrack issues, then hands them to
      an executor through the same runner — so it is built beside it too. */
   dispatcher = createDispatcher({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
+  /* Remote automation runtime orchestrator. */
+  automationRuntime = createAutomationRuntime({ emit })
 
   /* Automations fire here, in the process that owns the runner — the desktop
      app, the dev server and the shared server all build this table, so all three
@@ -245,7 +250,18 @@ function createRpc({
     runner,
     emit,
     host,
-    onWorkspace: (workspace) => dispatcher.sweepBoard({ workspace }),
+    onWorkspace: async (workspace) => {
+      try {
+        await dispatcher.sweepBoard({ workspace })
+      } catch (error) {
+        console.log(`[entity] dispatch sweep ${workspace}: ${error?.message || error}`)
+      }
+      try {
+        await automationRuntime.syncTargets({ workspace })
+      } catch (error) {
+        console.log(`[entity] runtime sync ${workspace}: ${error?.message || error}`)
+      }
+    },
     log: (line) => console.log(`[entity] ${line}`),
   })
   scheduler.start()
@@ -353,6 +369,38 @@ function createRpc({
     const answer = await run(args, actor)
     if (!answer || !Array.isArray(answer.automations)) return answer
     return automationAccess.decorate(answer, { actor, host, connected: sharedServerConnected(args.workspace) })
+  }
+
+  /** Deploy a newly created/edited machine-bound record in the background; the record is saved first. */
+  const deployIfRemote = (workspace, row) => {
+    if (!row?.machine || row.scope === 'shared') return
+    void automationRuntime
+      .deploy({ workspace, alias: row.machine, record: row })
+      .then(() =>
+        emit({
+          kind: 'automations-changed',
+          workspace,
+          at: new Date().toISOString(),
+          data: { id: row.id, outcome: 'runtime' },
+        }),
+      )
+      .catch((error) => {
+        const reason = String(error?.message || error).slice(0, 300)
+        emit({
+          kind: 'automations-changed',
+          workspace,
+          at: new Date().toISOString(),
+          data: { id: row.id, name: row.name, outcome: 'failed', reason },
+        })
+      })
+  }
+
+  /** Empty the old target's copy when an automation moves to another machine. */
+  const syncOldTarget = (workspace, previous, next) => {
+    if (!previous?.machine || previous.machine === next?.machine) return
+    void automationRuntime.syncDefinitions({ workspace, alias: previous.machine }).catch(() => {
+      /* the old target may be offline; a later sync repairs it */
+    })
   }
 
   const handlers = {
@@ -699,17 +747,46 @@ function createRpc({
        secret is built here, at click time, and never rides on a read. */
     'automations.read': automationCall('automations.read', (args) => automationsStore.read(args)),
     /* the owner is the account this process trusts, never one the window names */
-    'automations.create': automationCall('automations.create', (args, actor) =>
-      automationsStore.create({ ...args, actor: { name: actor.name, email: actor.email } }),
-    ),
+    'automations.create': automationCall('automations.create', (args, actor) => {
+      let before = new Set()
+      try {
+        before = new Set(automationsStore.read({ workspace: args.workspace }).automations.map((row) => row.id))
+      } catch {
+        before = new Set()
+      }
+      const answer = automationsStore.create({ ...args, actor: { name: actor.name, email: actor.email } })
+      const created = (answer?.automations || []).find((row) => !before.has(row.id))
+      deployIfRemote(args.workspace, created)
+      return answer
+    }),
     /* The page's own edit: prompt, name, entity, model override, output, machine,
        trigger. The dialog still owns "new"; this owns "already exists". */
-    'automations.update': automationCall('automations.update', (args, actor) =>
-      automationsStore.update({ ...args, actor: { name: actor.name, email: actor.email } }),
-    ),
+    'automations.update': automationCall('automations.update', (args, actor) => {
+      let previous = null
+      try {
+        previous = automationsStore.read({ workspace: args.workspace }).automations.find((entry) => entry.id === String(args.id || '')) || null
+      } catch {
+        previous = null
+      }
+      const answer = automationsStore.update({ ...args, actor: { name: actor.name, email: actor.email } })
+      const row = (answer?.automations || []).find((entry) => entry.id === String(args.id || ''))
+      syncOldTarget(args.workspace, previous, row)
+      deployIfRemote(args.workspace, row)
+      return answer
+    }),
     /* A delete is a delete: the record and its token go. The runs it already
        started stay in the entity's own history. */
-    'automations.delete': automationCall('automations.delete', (args) => automationsStore.remove(args)),
+    'automations.delete': automationCall('automations.delete', (args) => {
+      let previous = null
+      try {
+        previous = automationsStore.read({ workspace: args.workspace }).automations.find((entry) => entry.id === String(args.id || '')) || null
+      } catch {
+        previous = null
+      }
+      const answer = automationsStore.remove(args)
+      if (previous?.machine) syncOldTarget(args.workspace, previous, null)
+      return answer
+    }),
     'automations.status': automationCall('automations.status', (args) => automationsStore.setStatus(args)),
     /* Enable a workspace definition as a linked local runner on this machine (ENTITY-139). */
     'automations.enableLocal': automationCall('automations.enableLocal', (args, actor) =>
@@ -736,6 +813,33 @@ function createRpc({
     /* Whether a clock is ticking in this process, and when it last looked — so
        the page can say "a schedule starts one when it fires" and mean it. */
     'automations.schedulerStatus': () => scheduler.status(),
+    /* Remote automation runtime: deploy/sync/run on the selected ssh
+       host, plus explicit context grants (names only; secrets stay main-process). */
+    'automations.runtimeStatus': (args = {}) => automationRuntime.status({ workspace: args.workspace }),
+    'automations.runtimeDeploy': async (args = {}) => {
+      let record = null
+      if (args.id) {
+        record = automationsStore.read({ workspace: args.workspace }).automations.find((row) => row.id === args.id) || null
+      }
+      return automationRuntime.deploy({ workspace: args.workspace, alias: args.alias, record })
+    },
+    'automations.runtimeSync': (args = {}) => automationRuntime.sync({ workspace: args.workspace, alias: args.alias }),
+    'automations.runtimeRemove': (args = {}) => automationRuntime.remove({ workspace: args.workspace, alias: args.alias }),
+    'automations.runtimeContext': (args = {}) => ({
+      target: String(args.alias || ''),
+      grants: runtimeGrants.readGrants(args.workspace, args.alias),
+      available: runtimeGrants.available({ workspace: args.workspace }),
+    }),
+    'automations.setRuntimeGrants': async (args = {}) => {
+      const next = runtimeGrants.setGrants({ workspace: args.workspace, alias: args.alias, grants: args.grants })
+      try {
+        await automationRuntime.syncDefinitions({ workspace: args.workspace, alias: args.alias })
+      } catch {
+        /* the target may be offline; the next deploy/sync applies the grants */
+      }
+      return { target: String(args.alias || ''), grants: next, available: runtimeGrants.available({ workspace: args.workspace }) }
+    },
+    'automations.saveRuntimeSecret': (args = {}) => runtimeGrants.saveSecret({ name: args.name, value: args.value }),
     /* One run of this automation, out of its Runs panel: refused for a run that
        does not name it or is still going; its artifacts only when asked. Both
        answer with the whole list, plus what was removed. */
@@ -1525,15 +1629,21 @@ function createRpc({
          the authority, so a window cannot point the run at another project or
          leave the brief/context/memory behind. */
       let project = String(args.project || '')
+      let found = null
       if (args.automation) {
         try {
-          const found = automationsStore
+          found = automationsStore
             .read({ workspace: args.workspace })
-            .automations.find((row) => row.id === args.automation)
+            .automations.find((row) => row.id === args.automation) || null
           if (found?.project) project = found.project
         } catch {
           /* an unreadable list leaves the explicit project, if any, in place */
         }
+      }
+      /* A machine-bound record is executed by that host's runtime, never by the
+         local runner. The record is authority for the target. */
+      if (found?.machine && found.scope !== 'shared') {
+        return automationRuntime.trigger({ workspace: args.workspace, automationId: found.id, runId: String(args.runId || '') })
       }
       return runner.start({ ...args, project, cwd: '' })
     },
