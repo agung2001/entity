@@ -1781,7 +1781,11 @@ test('the automations pages: calendar box and rail-led index (ENTITY-119/120)', 
   assert.match(grid, /class="wgrid"/, 'week time grid')
   assert.match(grid, /06:00|hourLabels|46/, 'the fitted hour scale')
   assert.match(grid, /class="mgrid"/, 'Month survives in the same box')
-  assert.match(styles, /grid-template-columns:\s*236px minmax\(0, 1fr\)/, 'the rail is 236px')
+  assert.match(
+    styles,
+    /grid-template-columns:\s*var\(--auto-rail-w,\s*236px\) minmax\(0, 1fr\)/,
+    'the rail is 236px by default and reads the shared width',
+  )
   assert.match(styles, /grid-template-rows:\s*44px 24px 644px 24px/, '06–20 at 46px/h with collapsed night')
 
   /* The index: left rail, full-width two-component list, no status tag column. */

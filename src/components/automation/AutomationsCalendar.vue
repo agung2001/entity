@@ -15,6 +15,7 @@ import { computed } from 'vue'
 import { clockOf, whenText } from '@/lib/schedule'
 import { hueStyle } from '@/lib/automationHue'
 import { draftWord } from '@/lib/outbox'
+import { AUTO_RAIL_MAX, AUTO_RAIL_MIN, useAutomationsRail } from '@/composables/useAutomationsRail'
 
 const props = defineProps({
   automations: { type: Array, default: () => [] },
@@ -29,6 +30,14 @@ const props = defineProps({
   posts: { type: Array, default: () => [] },
 })
 defineEmits(['step', 'view'])
+
+const {
+  width: railWidth,
+  resizing: railResizing,
+  startResize,
+  nudgeResize,
+  resetWidth,
+} = useAutomationsRail()
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTHS_LONG = [
@@ -262,6 +271,21 @@ const hourLabels = Array.from({ length: 14 }, (_, index) => {
           <p v-if="!railRows.length" class="calrail-empty">No automations yet.</p>
         </div>
       </aside>
+      <button
+        class="auto-rail-resize"
+        type="button"
+        role="separator"
+        aria-orientation="vertical"
+        :aria-label="`Resize the calendar sidebar, ${railWidth} pixels`"
+        :aria-valuemin="AUTO_RAIL_MIN"
+        :aria-valuemax="AUTO_RAIL_MAX"
+        :aria-valuenow="railWidth"
+        :data-resizing="railResizing ? '1' : '0'"
+        title="Drag to resize the sidebar · double-click to reset"
+        @pointerdown="startResize"
+        @keydown="nudgeResize"
+        @dblclick="resetWidth"
+      ></button>
 
       <div class="calmain">
         <div v-if="!automations.length" class="cal-empty">
