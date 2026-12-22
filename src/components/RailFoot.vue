@@ -32,6 +32,7 @@ const props = defineProps({
      one grows one. */
   showEnhance: { type: Boolean, default: false },
   describedBy: { type: String, default: '' },
+  references: { type: Boolean, default: true },
 })
 const emit = defineEmits(['update:draft', 'update:attachments', 'send'])
 
@@ -60,6 +61,7 @@ defineExpose({ focus })
       :show-enhance="showEnhance"
       :show-attach="showAttach"
       :described-by="describedBy"
+      :references="references"
       @update:draft="emit('update:draft', $event)"
       @update:attachments="emit('update:attachments', $event)"
       @send="emit('send', $event)"

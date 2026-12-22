@@ -1,24 +1,19 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { hub, initials } from '@/stores/hub'
-import EntityMark from '@/components/EntityMark.vue'
 import IntegrationMark from '@/components/IntegrationMark.vue'
-import MessageBody from '@/components/MessageBody.vue'
-import PickMenu from '@/components/PickMenu.vue'
 import RailFoot from '@/components/RailFoot.vue'
+import AskRailFrame from '@/components/ask/AskRailFrame.vue'
+import AskWho from '@/components/ask/AskWho.vue'
+import AskFacts from '@/components/ask/AskFacts.vue'
+import AskMessage from '@/components/ask/AskMessage.vue'
+import AskNote from '@/components/ask/AskNote.vue'
 import { markFor, moodGlyph } from '@/composables/entityMark'
-import { matchesShortcut } from '@/lib/shortcuts'
-import { useDialogDismiss } from '@/composables/useDialog'
 import { call, onRunEvent } from '@/composables/localBridge'
 import {
-  ASK_WIDTH_DEFAULT,
-  ASK_WIDTH_MAX,
-  ASK_WIDTH_MIN,
   ask,
   closeAsk,
   setAskSpeaker,
-  setAskWidth,
-  toggleAsk,
 } from '@/connectors/ask/useAsk'
 import {
   agoText,
@@ -71,7 +66,7 @@ const props = defineProps({
 
 const field = ref('')
 const footEl = ref(null)
-const bodyEl = ref(null)
+const frame = ref(null)
 const turns = ref([])
 /* The turn in flight: its id (every streamed frame carries it), when it
    started, the rows it has shown and the answer as it is being written. */
@@ -119,23 +114,8 @@ const elapsedLabel = computed(() => {
 /* ── the answer as it is written ─────────────────────────────────────────
    Streamed text replaces itself, so the rail follows the newest line — unless
    the person scrolled up to reread something, in which case it stays put. */
-let follow = true
-
-function onBodyScroll() {
-  const el = bodyEl.value
-  if (!el) return
-  follow = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-}
-
-watch(
-  () => live.value?.text,
-  async () => {
-    if (!follow) return
-    await nextTick()
-    const el = bodyEl.value
-    if (el) el.scrollTop = el.scrollHeight
-  },
-)
+watch(() => live.value?.text, () => frame.value?.scrollToEnd())
+watch(() => turns.value.length, () => frame.value?.scrollToEnd({ force: true }))
 
 /* One subscription for the window's one rail. Frames from another rail, or from
    a turn this rail has already replaced, are not this rail's business. */
@@ -410,7 +390,6 @@ async function send(text) {
   turns.value.push({ id: (seq += 1), who: 'me', when, text: question })
   field.value = ''
   failure.value = ''
-  follow = true
   live.value = {
     id: askId,
     speaker,
@@ -456,72 +435,14 @@ async function send(text) {
   }
 }
 
-/* ── the rail's width ────────────────────────────────────────────────────
-   The rail hangs off the right edge, so a drag **left** makes it wider. The
-   width lives in `useAsk` because the page's `padding-right` reads the same
-   property; a drag writes it many times a second, so it is a plain property
-   write until the pointer is released, which is when it is remembered. */
-const resizing = ref(false)
-let dragStartX = 0
-let dragStartWidth = ASK_WIDTH_DEFAULT
-
-function startResize(event) {
-  if (event.button !== 0) return
-  event.preventDefault()
-  resizing.value = true
-  dragStartX = event.clientX
-  dragStartWidth = ask.width
-  document.body.style.cursor = 'col-resize'
-  document.body.style.userSelect = 'none'
-  window.addEventListener('pointermove', onResizeMove)
-  window.addEventListener('pointerup', stopResize)
-}
-
-function onResizeMove(event) {
-  if (!resizing.value) return
-  setAskWidth(dragStartWidth - (event.clientX - dragStartX))
-}
-
-function stopResize() {
-  if (!resizing.value) return
-  resizing.value = false
-  document.body.style.cursor = ''
-  document.body.style.userSelect = ''
-  window.removeEventListener('pointermove', onResizeMove)
-  window.removeEventListener('pointerup', stopResize)
-  setAskWidth(ask.width, { remember: true })
-}
-
-/* A pointer is not the only way in: the handle is a focusable separator, and
-   arrow keys move it by a step. */
-function nudgeResize(event) {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  event.preventDefault()
-  setAskWidth(ask.width + (event.key === 'ArrowLeft' ? 16 : -16), { remember: true })
-}
-
-function resetWidth() {
-  setAskWidth(ASK_WIDTH_DEFAULT, { remember: true })
-}
-
-/* One window listener for the page's one rail; `Esc` is the dismiss stack's. */
-function onKey(event) {
-  if (!matchesShortcut('ask-rail', event)) return
-  event.preventDefault()
-  toggleAsk()
-}
-
 let stopEvents = null
 
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
   stopEvents = onRunEvent(onAskEvent)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey)
   stopEvents?.()
   stopEvents = null
-  stopResize()
   stopClock()
   closeAsk()
 })
@@ -529,12 +450,9 @@ onBeforeUnmount(() => {
 watch(
   () => ask.open,
   async (open) => {
-    if (open) {
-      await nextTick()
-      footEl.value?.focus()
-    } else {
-      document.querySelector('.askbtn')?.focus()
-    }
+    if (!open) return
+    await nextTick()
+    footEl.value?.focus()
   },
 )
 
@@ -552,152 +470,66 @@ watch(
     if (ask.open) closeAsk()
   },
 )
-
-useDialogDismiss({ active: () => ask.open, close: closeAsk })
 </script>
 
+
 <template>
-  <Transition name="ask-slide">
-    <aside
-      v-if="ask.open"
-      id="ask-rail"
-      class="ask-rail"
-      :data-resizing="resizing ? '1' : '0'"
-      aria-labelledby="ask-rail-h"
-    >
-      <!-- The rail's one edge. A button, not a div: it has to be reachable by
-           Tab, understandable by a screen reader, and resettable by a
-           double-click like the app rail's own separator. -->
-      <button
-        class="ar-resize"
-        type="button"
-        role="separator"
-        aria-orientation="vertical"
-        :aria-label="`Resize the ask rail, ${ask.width} pixels`"
-        :aria-valuemin="ASK_WIDTH_MIN"
-        :aria-valuemax="ASK_WIDTH_MAX"
-        :aria-valuenow="ask.width"
-        title="Drag to resize · double-click to reset"
-        @pointerdown="startResize"
-        @keydown="nudgeResize"
-        @dblclick="resetWidth"
-      ></button>
+  <AskRailFrame
+    ref="frame"
+    :title="`${row?.label || 'Connector'} · ${scopeWord}`"
+    :scope="scopeLine"
+  >
+    <template #mark>
+      <IntegrationMark v-if="row?.builtIn" :name="row.builtIn" :size="20" />
+      <span v-else class="ar-initial">{{ (row?.initial || initials(row?.label || '')).toUpperCase() }}</span>
+    </template>
 
-      <div class="ar-head">
-        <span class="ar-mk" aria-hidden="true">
-          <IntegrationMark v-if="props.row?.builtIn" :name="props.row.builtIn" :size="20" />
-          <span v-else class="ar-initial">{{ (props.row?.initial || initials(props.row?.label || '')).toUpperCase() }}</span>
-        </span>
-        <div class="ar-title">
-          <h2 id="ask-rail-h">{{ props.row?.label || 'Connector' }} · {{ scopeWord }}</h2>
-          <span class="ar-scope" :title="scopeLine">{{ scopeLine }}</span>
-        </div>
-        <button class="ar-x" type="button" aria-label="Close this rail" @click="closeAsk">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
+    <template #who>
+      <AskWho
+        caption="Asking"
+        :name="entityName"
+        :harness-label="entity?.harnessLabel || ''"
+        :options="entityOptions"
+        :model-value="entity?.name || ''"
+        :can-pick="answerers.length > 1"
+        @update:model-value="chooseSpeaker"
+      />
+    </template>
 
-      <!-- Who answers, in the goal drawer's shape: a caption line, then one
-           full-width trigger under it. The band used to be one 30 px row with the
-           picker squeezed between the label and the harness, which clipped the
-           name as soon as the rail was narrowed. -->
-      <div class="ar-who">
-        <div class="ar-who-l">
-          <span>Asking</span>
-          <span v-if="entity?.harnessLabel" class="ar-who-h">{{ entity.harnessLabel }}</span>
-        </div>
-        <PickMenu
-          v-if="answerers.length > 1"
-          class="ar-who-pick"
-          head="Who answers"
-          icons="entity"
-          :options="entityOptions"
-          :model-value="entity?.name || ''"
-          @update:model-value="chooseSpeaker"
-        />
-        <!-- One entity is a fact, not a choice: the same row without a menu. -->
-        <span v-else class="ar-who-only">
-          <EntityMark mini :entity="entityName" />
-          <span class="nm">{{ entityName }}</span>
-        </span>
-      </div>
+    <AskFacts :facts="facts" />
 
-      <div ref="bodyEl" class="ar-body" @scroll.passive="onBodyScroll">
-        <div class="ar-facts">
-          <span v-for="fact in facts" :key="fact.id" class="ar-fact" :data-tone="fact.tone">
-            <i aria-hidden="true"></i>{{ fact.text }}
-          </span>
-        </div>
+    <AskMessage
+      v-if="!turns.length && !pending"
+      who="agent"
+      :name="entityName"
+      :entity-name="entityName"
+      :text="greeting"
+      :markdown="false"
+    />
 
-        <article v-if="!turns.length && !pending" class="msg" data-who="agent">
-          <div class="msg-head">
-            <span class="emk" aria-hidden="true">
-              <svg viewBox="0 0 30 30" aria-hidden="true">
-                <rect class="bd" x="6" y="7" width="18" height="17" rx="3.4" />
-                <rect class="eye" x="10.4" y="13" width="3.2" height="4.2" rx="1.1" />
-                <rect class="eye" x="16.4" y="13" width="3.2" height="4.2" rx="1.1" />
-              </svg>
-            </span>
-            <span class="who">{{ entityName }}</span>
-          </div>
-          <div class="msg-body">
-            <p>{{ greeting }}</p>
-          </div>
-        </article>
+    <AskMessage
+      v-for="turn in turns"
+      :key="turn.id"
+      :who="turn.who"
+      :name="turn.who === 'agent' ? turn.by || entityName : ''"
+      :entity-name="turn.who === 'agent' ? turn.by || entityName : ''"
+      :when="turn.when"
+      :text="turn.text"
+    />
 
-        <article v-for="turn in turns" :key="turn.id" class="msg" :data-who="turn.who">
-          <div class="msg-head">
-            <span v-if="turn.who === 'agent'" class="emk" aria-hidden="true">
-              <svg viewBox="0 0 30 30" aria-hidden="true">
-                <rect class="bd" x="6" y="7" width="18" height="17" rx="3.4" />
-                <rect class="eye" x="10.4" y="13" width="3.2" height="4.2" rx="1.1" />
-                <rect class="eye" x="16.4" y="13" width="3.2" height="4.2" rx="1.1" />
-              </svg>
-            </span>
-            <span class="who">{{ turn.who === 'me' ? 'you' : turn.by || entityName }}</span>
-            <span v-if="turn.when" class="when">{{ turn.when }}</span>
-          </div>
-          <!-- The chat's own reader: **bold**, lists and `code` are markup in an
-               answer, not text to be shown raw. -->
-          <MessageBody v-if="turn.who === 'agent'" :text="turn.text" />
-          <div v-else class="msg-body"><p>{{ turn.text }}</p></div>
-        </article>
+    <AskMessage
+      v-if="pending && live"
+      who="agent"
+      :name="entityName"
+      :entity-name="entityName"
+      :when="elapsedLabel"
+      :text="live.text"
+      :pending="true"
+      :steps="live.steps"
+      :waiting="!live.text && !live.steps.length"
+    />
 
-        <!-- The turn in flight. The head counts, the rows say what, the body is
-             the answer being written. Nothing here is a spinner with no words:
-             a slow turn and a broken one have to look different. -->
-        <article v-if="pending && live" class="msg" data-who="agent" role="status">
-          <div class="msg-head">
-            <span class="emk" aria-hidden="true">
-              <svg viewBox="0 0 30 30" aria-hidden="true">
-                <rect class="bd" x="6" y="7" width="18" height="17" rx="3.4" />
-                <rect class="eye" x="10.4" y="13" width="3.2" height="4.2" rx="1.1" />
-                <rect class="eye" x="16.4" y="13" width="3.2" height="4.2" rx="1.1" />
-              </svg>
-            </span>
-            <span class="who">{{ entityName }}</span>
-            <span class="when ar-clock">{{ elapsedLabel }}</span>
-          </div>
-          <ol v-if="live.steps.length" class="ar-live">
-            <li
-              v-for="(step, index) in live.steps"
-              :key="`${index}-${step.tool}`"
-              :data-type="step.type"
-            >
-              <b>{{ step.tool }}</b><span v-if="step.detail">{{ step.detail }}</span>
-            </li>
-          </ol>
-          <MessageBody v-if="live.text" :text="live.text" />
-          <div v-else-if="!live.steps.length" class="ar-wait" aria-hidden="true">
-            <span class="skel"></span>
-            <span class="skel"></span>
-            <span class="skel"></span>
-          </div>
-        </article>
-      </div>
-
+    <template #foot>
       <RailFoot
         ref="footEl"
         class="ar-foot"
@@ -710,14 +542,8 @@ useDialogDismiss({ active: () => ask.open, close: closeAsk })
         @update:draft="field = $event"
         @send="send"
       >
-        <p v-if="failure" class="ar-note bad" role="alert">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 11v5M12 8h.01" />
-          </svg>
-          <span>{{ failure }}</span>
-        </p>
+        <AskNote v-if="failure" tone="bad" :text="failure" />
       </RailFoot>
-    </aside>
-  </Transition>
+    </template>
+  </AskRailFrame>
 </template>
