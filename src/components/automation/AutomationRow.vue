@@ -21,7 +21,8 @@ import {
   statusOf,
   triggerLine,
 } from '@/lib/schedule'
-import { automations, isLocalRunner, isShared, rightsOf } from '@/stores/automations'
+import { isLocalRunner, isShared, rightsOf } from '@/stores/automations'
+import { assigneeNames } from '@/lib/assignees'
 
 const props = defineProps({
   automation: { type: Object, required: true },
@@ -47,11 +48,6 @@ const shared = computed(() => isShared(props.automation))
 const localRunner = computed(() => isLocalRunner(props.automation))
 const sourceMissing = computed(() => Boolean(props.automation.sourceMissing))
 const can = computed(() => rightsOf(props.automation))
-const assignedToMe = computed(() => {
-  const email = String(automations.actor?.email || '').toLowerCase()
-  if (!email) return false
-  return (props.automation.assignees || []).some((entry) => String(entry?.email || '').toLowerCase() === email)
-})
 
 /** `<rule> · <output>` — the second line that differs row to row. */
 const subtitle = computed(() => {
@@ -65,9 +61,9 @@ const subtitle = computed(() => {
 const next = computed(() => {
   const row = props.automation
   if (row.scope === 'shared') {
-    const n = row.assignees?.length || 0
+    const names = assigneeNames(row).join(' · ')
     return {
-      text: assignedToMe.value ? 'Assigned to you' : n ? `${n} assigned` : 'Workspace library',
+      text: names ? `Assigned to ${names}` : 'Workspace library',
       sub: 'enable locally to run',
       late: false,
     }
@@ -232,7 +228,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       </span>
     </span>
     <span class="c-next" :class="{ 'is-late': next.late }">
-      <b class="nx">{{ next.text }}</b>
+      <b class="nx" :title="next.text">{{ next.text }}</b>
       <em v-if="next.sub" :title="next.sub">{{ next.sub }}</em>
     </span>
     <span class="c-last" :class="{ 'is-late': last.late }">

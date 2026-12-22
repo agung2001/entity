@@ -76,6 +76,7 @@ import {
 } from '@/stores/automations'
 import { colorById, markFor } from '@/composables/entityMark'
 import { loadFleet } from '@/stores/fleet'
+import { assigneeNames as namesOf } from '@/lib/assignees'
 import { hub, openArtifactPreview, toast } from '@/stores/hub'
 import {
   anchorOf,
@@ -139,9 +140,7 @@ const promptMeta = computed(() => {
   if (localRunner.value) return 'synced from workspace · read-only'
   return readOnly.value ? 'archived' : locked.value ? 'read only' : 'sent verbatim'
 })
-const assigneeNames = computed(() =>
-  (record.value?.assignees || []).map((entry) => entry.name || entry.email).filter(Boolean).join(' · '),
-)
+const assigneeNames = computed(() => namesOf(record.value).join(' · '))
 /* The rich editor serialises a trailing blank line on its own; that is not a
    person's edit, so compare the text the prompt actually carries. */
 const promptDirty = computed(() =>
@@ -890,7 +889,7 @@ onMounted(() => {
                   </span>
                   <span class="entp-chip">{{ outputWord(record.output, record.post?.connector || 'threads') }}</span>
                   <span v-if="shared" class="entp-chip" :title="firesOnWords(record)">workspace definition</span>
-                  <span v-if="shared && record.assignees?.length" class="entp-chip">{{ record.assignees.length }} assigned</span>
+                  <span v-if="shared && record.assignees?.length" class="entp-chip" :title="assigneeNames">Assigned to {{ assigneeNames }}</span>
                   <span v-if="localRunner" class="entp-chip">{{ sourceMissing ? 'source removed' : `from workspace · ${record.source?.name || record.name}` }}</span>
                   <span class="entp-chip"><EntityMark mini :entity="record.entity" :workspace="workspace" />{{ record.entity }}</span>
                   <span v-if="!shared" class="entp-chip">{{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }}</span>
