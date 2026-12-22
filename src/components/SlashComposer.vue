@@ -54,6 +54,9 @@ const props = defineProps({
   showAttach: { type: Boolean, default: true },
   /* The element that explains a disabled box, when the host has one. */
   describedBy: { type: String, default: '' },
+  /* A host whose backend takes plain guidance (automation Ask) turns off the
+     `/` skill and `@` mention menus instead of offering syntax it cannot resolve. */
+  references: { type: Boolean, default: true },
 })
 const emit = defineEmits(['send', 'stop', 'enhance', 'dismiss', 'update:attachments', 'update:draft'])
 
@@ -605,6 +608,10 @@ watch(
 
 function refresh() {
   if (props.disabled) return
+  if (!props.references) {
+    settle()
+    return
+  }
   harvestAttachments(false)
 
   const typed = typedMention()
