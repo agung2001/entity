@@ -235,6 +235,9 @@ function safeOption(waiting) {
   })
   if (!safe) return ''
   const options = Array.isArray(waiting.options) ? waiting.options : []
+  /* OpenCode asks a second time to confirm "Allow always"; the same /tmp rule
+     covers it, otherwise the agent still waits one click after the first one. */
+  if (options.includes('Confirm') && /always allow/i.test(String(waiting.title || ''))) return 'Confirm'
   if (options.includes('Allow always')) return 'Allow always'
   return options.includes('Allow once') ? 'Allow once' : ''
 }
@@ -1441,7 +1444,16 @@ ${itemSpec(line, entry, record)}`,
         const exec = entry.executor
         if (exec?.type !== 'orca' || exec.server !== alias) continue
         const row = exec.job ? read.running.find((job) => job.job === String(exec.job)) : null
-        const waiting = row?.waiting || null
+        /* A cluster that has already opened a PR is no longer in inProgress;
+           its terminal's prompt arrives on state.prs, matched by repo + PR. */
+        const prNumbers = new Set((exec.clusters || []).map((cluster) => Number(cluster?.pr)).filter((number) => number > 0))
+        const repo = String(exec.repo || '').toLowerCase()
+        const prRow = !row && prNumbers.size
+          ? (Array.isArray(read.prs) ? read.prs : []).find((pr) =>
+              Number(pr?.number) > 0 && prNumbers.has(Number(pr.number))
+              && (!repo || !pr.repo || String(pr.repo).toLowerCase() === repo))
+          : null
+        const waiting = row?.waiting || prRow?.waiting || null
         /* a note from an earlier auto answer would read as if it were this prompt's */
         entry.executor = { ...exec, waiting, waitingError: '', autoAnswered: waiting ? undefined : exec.autoAnswered, readAt: new Date().toISOString() }
         saveEntry(workspace, entry)

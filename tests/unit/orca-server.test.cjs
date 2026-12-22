@@ -122,12 +122,17 @@ test('state reads the dialog a cluster is stopped on, and nothing else', async (
           waitingInput: { terminal: 'term_29286b7a-1', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', options: ['Allow once', 'Allow always', 'Reject'] } },
         { job: 1, parent: 'DEMO-166', name: 'dev', status: 'running', waitingInput: null, waiting: 'not a dialog' },
       ],
+      prs: [
+        { repo: 'acme/storefront', number: 214, waitingInput: { terminal: 'term_29286b7a-2', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', patterns: ['/tmp/*'], options: ['Allow once', 'Allow always', 'Reject'] } },
+        { repo: 'acme/storefront', number: 215, waitingInput: null },
+      ],
     }), { status: 200 }),
   })
   const state = await client.state({ server: 'build-1' })
   assert.equal(state.loop.enabled, true)
   assert.deepEqual(state.running[0].waiting, { terminal: 'term_29286b7a-1', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', patterns: [], options: ['Allow once', 'Allow always', 'Reject'] })
   assert.equal(state.running[1].waiting, null)
+  assert.deepEqual(state.prs, [{ repo: 'acme/storefront', number: 214, waiting: { terminal: 'term_29286b7a-2', kind: 'permission', title: 'Permission required', detail: 'Access external directory /tmp', patterns: ['/tmp/*'], options: ['Allow once', 'Allow always', 'Reject'] } }], 'a PR revise terminal waiting prompt is kept; a prompt-less PR is dropped')
 })
 
 test('an answer is one POST with the option, and the board’s refusals are sentences', async () => {

@@ -640,6 +640,59 @@ test('a permission confined to /tmp is answered automatically, any other waits f
   assert.deepEqual(answers, ['Allow always'])
 })
 
+test('a PR revise terminal waiting on /tmp is found on state.prs and its Allow always confirmation is answered', async (t) => {
+  const answers = []
+  const prompt = (over) => ({
+    terminal: 'term_29286b7a-2',
+    kind: 'permission',
+    title: 'Permission required',
+    detail: 'Access external directory /tmp',
+    patterns: ['/tmp/*'],
+    options: ['Allow once', 'Allow always', 'Reject'],
+    ...over,
+  })
+  /* OpenCode's first dialog is Allow always, then a Confirm dialog for the same /tmp rule */
+  const stage = () => answers.length === 0
+    ? prompt({})
+    : answers.length === 1
+      ? prompt({ title: 'Always allow', detail: 'This will allow the following patterns until OpenCode is restarted', options: ['Confirm', 'Cancel'] })
+      : null
+  const boardFetch = async (url, init) => {
+    const path = new URL(String(url)).pathname
+    if (init.method === 'POST' && path === '/api/spawn') return new Response(JSON.stringify({ id: 12, status: 'fetching' }), { status: 201 })
+    if (path === '/api/spawn/12') {
+      return new Response(JSON.stringify({ id: 12, status: 'done', clusters: [{ name: 'ui', issues: '["ACME-2"]', status: 'pr-opened', pr: 214 }] }), { status: 200 })
+    }
+    if (path === '/api/state') {
+      return new Response(JSON.stringify({
+        loop: { enabled: true },
+        inProgress: [],
+        prs: [{ repo: 'acme/storefront', number: 214, waitingInput: stage() }],
+      }), { status: 200 })
+    }
+    const hit = /^\/api\/terminals\/([^/]+)\/answer$/.exec(path)
+    if (init.method === 'POST' && hit) {
+      answers.push(JSON.parse(init.body).option)
+      return new Response('{"ok":true}', { status: 200 })
+    }
+    return new Response('{"error":"not found"}', { status: 404 })
+  }
+  const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
+  const { workspace, dispatcher } = setup(t, { dispatch: settings, boardFetch })
+  writeRun(workspace, 'r_1', [item('F-1')])
+  await dispatcher.dispatch({ workspace, automation: 'aut_audit1', runId: 'r_1', itemIds: ['F-1'] })
+
+  const first = await dispatcher.sweepBoard({ workspace })
+  assert.equal(first.answered, 1)
+  assert.deepEqual(answers, ['Allow always'], 'the PR row is matched and the /tmp prompt is answered')
+  const second = await dispatcher.sweepBoard({ workspace })
+  assert.equal(second.answered, 1)
+  assert.deepEqual(answers, ['Allow always', 'Confirm'], 'the Always allow confirmation is answered too')
+  const after = JSON.parse(fs.readFileSync(path.join(workspaces.workspaceDir(workspace), FILE), 'utf8')).dispatches[0]
+  assert.equal(after.executor.waiting, null)
+  assert.equal(after.executor.autoAnswered.option, 'Confirm')
+})
+
 test('readiness says which half answers: the ssh host, then the server board', async (t) => {
   const settings = { ...SETTINGS, executor: { type: 'orca', server: 'build-1', repo: 'acme/storefront', reviewer: 'blake' } }
   const health = async (url) =>

@@ -241,6 +241,14 @@ function createServerClient({ fetch: send = globalThis.fetch, tunnel = openTunne
           worktree: String(job?.worktree?.path || ''),
           waiting: waitingView(job?.waitingInput),
         })),
+        /* A PR's revise/review terminal is not an inProgress job: once the
+           cluster opened its PR, a permission prompt lives on the prs row. The
+           dispatcher matches these by repo + cluster PR number. */
+        prs: (Array.isArray(answer.body.prs) ? answer.body.prs : []).map((pr) => ({
+          repo: String(pr?.repo || ''),
+          number: Number(pr?.number) || 0,
+          waiting: waitingView(pr?.waitingInput),
+        })).filter((pr) => pr.number > 0 && pr.waiting),
       }
     })
   }
