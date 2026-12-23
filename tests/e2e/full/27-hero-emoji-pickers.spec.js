@@ -17,6 +17,13 @@ const CANDIDATES = [
   { glyph: '🛸', name: 'Flying saucer' },
 ]
 
+async function resetAutomations(p) {
+  const { automations } = await callRpc(p, 'automations.read', { workspace: p.workspace })
+  for (const row of automations) {
+    await callRpc(p, 'automations.delete', { workspace: p.workspace, id: row.id })
+  }
+}
+
 async function freeEmoji(p, count = 3) {
   const existing = await callRpc(p, 'project.list', { workspace: p.workspace })
   const used = new Set((existing || []).map((row) => row.emoji))
@@ -169,6 +176,7 @@ test('the new project dialog shares the drawer, nests Esc, and creates with a pi
 
 test('an automation hero icon opens the shared drawer, saves, and updates list, calendar and agenda', async ({ page }) => {
   const p = readProfile()
+  await resetAutomations(p)
   const name = `Hero automation ${Date.now()}`
   const created = await callRpc(p, 'automations.create', {
     workspace: p.workspace,
@@ -247,6 +255,7 @@ test('an automation hero icon opens the shared drawer, saves, and updates list, 
 
 test('an archived automation keeps its hero face decorative instead of offering the picker', async ({ page }) => {
   const p = readProfile()
+  await resetAutomations(p)
   const name = `Read-only hero ${Date.now()}`
   const created = await callRpc(p, 'automations.create', {
     workspace: p.workspace,

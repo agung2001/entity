@@ -55,9 +55,10 @@ test.describe('automations', () => {
 
     /* A sample names a job, never who runs it: the entity is the one field it
        leaves alone, so the record cannot exist until a person picks one. */
-    await dialog.locator('.field-select .pickbtn').click()
+    const entityPick = dialog.locator('.pickbtn[title="Entity"]')
+    await entityPick.click()
     await page.locator('.pickmenu .pickopt', { hasText: 'chief-of-staff' }).click()
-    await expect(dialog.locator('.field-select .pickbtn')).toContainText('chief-of-staff')
+    await expect(entityPick).toContainText('chief-of-staff')
 
     await dialog.getByRole('button', { name: /^Create/ }).click()
     await expect(dialog).toBeHidden({ timeout: 20_000 })
@@ -206,7 +207,7 @@ test('the dialog creates a multi-time schedule and an interval schedule', async 
     await expect(dialog).toBeVisible()
     await dialog.getByRole('button', { name: 'Load from a sample' }).click()
     await dialog.locator('.sample', { hasText: name }).click()
-    await dialog.locator('.field-select .pickbtn').click()
+    await dialog.locator('.pickbtn[title="Entity"]').click()
     await page.locator('.pickmenu .pickopt', { hasText: 'chief-of-staff' }).click()
     return dialog
   }
