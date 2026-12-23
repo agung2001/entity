@@ -132,18 +132,24 @@ export const CONFIG_ROUTES = new Set([
 ])
 
 /** The chat icon is "the conversation", so it carries the one to open. Without
-    the id the address landed on /chat and only sometimes gained ?thread. */
+    the id the address landed on /chat and only sometimes gained ?thread.
+    Project threads belong to the project's own address; the Chat destination
+    must never carry one into /chat. */
 function newestThreadId() {
-  const rows = [...(hub.chat.summaries || [])].sort((a, b) =>
-    String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')),
-  )
+  const rows = [...(hub.chat.summaries || [])]
+    .filter((thread) => !thread?.spawnedFrom && !thread?.project)
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
   return rows[0]?.id || ''
 }
 
 export function linkFor(item) {
   const base = { name: item.name, params: { workspace: hub.workspace } }
   if (item.name !== 'chat') return base
-  const thread = hub.chat.active || newestThreadId()
+  const activeRow = (hub.chat.summaries || []).find((thread) => thread.id === hub.chat.active)
+  const activeIsProject = Boolean(
+    activeRow?.project || hub.chat.threads?.[hub.chat.active]?.project,
+  )
+  const thread = hub.chat.active && !activeIsProject ? hub.chat.active : newestThreadId()
   return thread ? { ...base, query: { thread } } : base
 }
 

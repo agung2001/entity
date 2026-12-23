@@ -9,7 +9,6 @@ import DefinitionWriteCard from '@/components/DefinitionWriteCard.vue'
 import ThreadsProposalCard from '@/components/ThreadsProposalCard.vue'
 import MessageProposalCard from '@/components/MessageProposalCard.vue'
 import EntityMark from '@/components/EntityMark.vue'
-import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import MessageList from '@/components/MessageList.vue'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
@@ -92,11 +91,13 @@ const route = useRoute()
 const router = useRouter()
 const newOpen = ref(false)
 const isProjectThread = computed(() => route.name === 'project-thread')
-const projectSlug = computed(() => {
-  if (route.name === 'project-thread') return String(route.params.slug || '')
-  const active = activeThread()
-  return String(active?.project || '')
-})
+/* Project context belongs to the project-thread address, never to whatever
+   thread happens to be active when the Chat destination opens: inferring it
+   from activeThread() made a stale project thread leak the project into the
+   loose Chat header and its New thread dialog. */
+const projectSlug = computed(() =>
+  route.name === 'project-thread' ? String(route.params.slug || '') : '',
+)
 const projectContext = computed(() => {
   const slug = projectSlug.value
   if (!slug) return null
@@ -117,11 +118,16 @@ function chatRouteFor(id, query = route.query, { clearMsg = false } = {}) {
   if (route.name === 'project-thread') {
     return {
       name: 'project-thread',
-      params: { workspace: route.params.workspace, slug: route.params.slug, threadId: id || '' },
+      params: {
+        workspace: route.params.workspace,
+        slug: route.params.slug,
+        threadId: id || route.params.threadId || '',
+      },
       query: q,
     }
   }
-  return { name: 'chat', params: { workspace: route.params.workspace }, query: { ...q, thread: id } }
+  if (id) q.thread = id
+  return { name: 'chat', params: { workspace: route.params.workspace }, query: q }
 }
 watch(
   projectSlug,
@@ -767,7 +773,11 @@ async function openChild(id) {
 }
 
 async function stepThread(delta) {
-  const rows = hub.chat.summaries || []
+  const rows = isProjectThread.value
+    ? (hub.chat.summaries || []).filter(
+        (row) => row.project === route.params.slug && !row.spawnedFrom,
+      )
+    : (hub.chat.summaries || []).filter((row) => !row.project && !row.spawnedFrom)
   if (!rows.length) return
   const at = rows.findIndex((row) => row.id === hub.chat.active)
   const next = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : (at + delta + rows.length) % rows.length
@@ -935,11 +945,11 @@ async function pickThread(id) {
   }
 }
 
-/** The newest conversation by activity, not the first pinned row. */
+/** The newest loose conversation by activity, not a project thread or pin row. */
 function newestThreadId() {
-  const rows = [...hub.chat.summaries].sort((a, b) =>
-    String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')),
-  )
+  const rows = [...(hub.chat.summaries || [])]
+    .filter((row) => !row.project && !row.spawnedFrom)
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
   return rows[0]?.id || ''
 }
 
@@ -955,7 +965,11 @@ async function openInitialThread(wanted = '') {
     if (preferred) await pickThread(preferred.id)
     return
   }
-  if (hub.chat.active) return
+  const activeRow = summaryFor(hub.chat.active) || hub.chat.threads[hub.chat.active]
+  if (activeRow && !activeRow.project) return
+  /* Switching to loose Chat from a project thread must not keep the project
+     thread under the Chat URL; clear it and adopt a loose conversation. */
+  if (activeRow?.project) hub.chat.active = ''
   const latest = newestThreadId()
   if (latest) await pickThread(latest)
 }
@@ -1552,7 +1566,14 @@ function consumeNewQuery() {
   startThread()
   const query = { ...route.query }
   delete query.new
-  router.replace(chatRouteFor(routeThreadId.value || hub.chat.active, query))
+  const current = routeThreadId.value
+  const currentRow = current ? summaryFor(current) || hub.chat.threads[current] : null
+  const activeRow = summaryFor(hub.chat.active) || hub.chat.threads[hub.chat.active]
+  const id = isProjectThread.value
+    ? current || (activeRow?.project === route.params.slug ? hub.chat.active : '')
+    : (current && !currentRow?.project ? current : '') ||
+      (activeRow && !activeRow.project ? hub.chat.active : '')
+  router.replace(chatRouteFor(id, query))
 }
 
 onBeforeUnmount(stopTeamPoll)
@@ -1666,11 +1687,13 @@ watch(
 function syncThreadUrl(previous = '') {
   const id = hub.chat.active
   if (!id) return
-  const active = activeThread()
-  /* A deep link to a project's thread lands on the project address, so the
-     rail swaps to that project's work list instead of leaving Chat current. */
+  const active = activeThread() || summaryFor(id)
+  /* A deep link that explicitly names a project's thread on /chat lands on the
+     project address, so the rail swaps to that project's work list. A bare
+     /chat with a stale project active is not a deep link: the scope watcher
+     clears it instead of throwing the person back into the project. */
   if (route.name === 'chat' && active?.project) {
-    if (route.name === 'project-thread' && route.params.threadId === id) return
+    if (routeThreadId.value !== id) return
     router.replace({
       name: 'project-thread',
       params: { workspace: route.params.workspace, slug: active.project, threadId: id },
@@ -1681,6 +1704,10 @@ function syncThreadUrl(previous = '') {
       })(),
     })
     return
+  }
+  if (route.name === 'project-thread') {
+    const slug = String(route.params.slug || '')
+    if (!active?.project || active.project !== slug) return
   }
   if (routeThreadId.value === id) return
   router.replace(chatRouteFor(id, route.query, { clearMsg: Boolean(previous && previous !== id) }))
@@ -1701,6 +1728,38 @@ watch(
   () => consumeNewQuery(),
 )
 
+/* Entering the loose Chat destination from a project thread is a scope change,
+   not a new conversation: drop the project active and adopt a loose thread (or
+   the empty Chat state). A link that names the project thread still canonicalises
+   to its project address below. */
+watch(
+  () => route.name,
+  async (name) => {
+    if (name !== 'chat') return
+    const wanted = routeThreadId.value
+    const active = activeThread() || summaryFor(hub.chat.active)
+    if (wanted) {
+      if (active?.id === wanted && active?.project) {
+        router.replace({
+          name: 'project-thread',
+          params: { workspace: route.params.workspace, slug: active.project, threadId: active.id },
+          query: (() => {
+            const q = { ...route.query }
+            delete q.thread
+            return q
+          })(),
+        })
+      }
+      return
+    }
+    if (active?.project) {
+      hub.chat.active = ''
+      const latest = newestThreadId()
+      if (latest) await pickThread(latest).catch(() => {})
+    }
+  },
+)
+
 watch(
   [() => route.query.thread, () => route.params.threadId, () => route.params.slug],
   async ([queryId, paramId]) => {
@@ -1709,12 +1768,32 @@ watch(
     /* Clicking a row already opened it; the URL is only catching up. */
     if (id === hub.chat.active) return
     if (await pickThread(id)) return
-    /* A dead link falls back to what is open, or the newest thread in scope. */
+    /* A dead link falls back to what is open in this route's scope, or the
+       newest thread in that scope — never the active thread from the other
+       side (a project thread under /chat, or a loose chat inside a project). */
+    const active = activeThread() || summaryFor(hub.chat.active)
     const projectRows = isProjectThread.value
       ? (hub.chat.summaries || []).filter((row) => row.project === route.params.slug && !row.spawnedFrom)
       : []
-    const fallback = hub.chat.active || projectRows[0]?.id || newestThreadId()
-    if (fallback && fallback !== id) {
+    const inScope = isProjectThread.value
+      ? active?.project === route.params.slug
+      : Boolean(active && !active.project)
+    const fallback = isProjectThread.value
+      ? (inScope ? hub.chat.active : '') || projectRows[0]?.id || ''
+      : (inScope ? hub.chat.active : '') || newestThreadId()
+    if (!fallback) {
+      if (hub.chat.active && !inScope) hub.chat.active = ''
+      if (isProjectThread.value) {
+        router.replace({
+          name: 'project',
+          params: { workspace: route.params.workspace, slug: route.params.slug },
+        })
+      } else if (id) {
+        router.replace(chatRouteFor('', route.query))
+      }
+      return
+    }
+    if (fallback !== id) {
       router.replace(chatRouteFor(fallback, route.query))
     }
   },
@@ -1807,7 +1886,7 @@ watch(
                 :aria-label="`Open ${projectContext.name}`"
                 :title="`Open ${projectContext.name}`"
               >
-                <ProjectEmoji :emoji="projectContext.emoji" :size="30" />
+                <EntityMark :entity="agent.name" />
               </router-link>
               <router-link
                 v-else

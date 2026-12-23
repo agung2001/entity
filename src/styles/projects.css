@@ -89,6 +89,59 @@
   cursor: pointer;
 }
 .proj-thread-project:hover { background: var(--hover, var(--surface-2)); }
+.proj-thread-row {
+  align-items: center;
+  gap: 1px;
+  padding-right: 3px;
+}
+.proj-thread-row[data-on="1"] {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.proj-thread-row[data-archived="1"] .proj-thread-open {
+  opacity: 0.62;
+}
+.proj-thread-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.proj-thread-open:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+.proj-thread-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.proj-thread-title b {
+  min-width: 0;
+}
+.proj-thread-row .rchat-dots,
+.proj-thread-row .rchat-restore {
+  margin-top: 0;
+  flex: none;
+}
+.proj-thread-row:hover .rchat-dots,
+.proj-thread-row[data-on="1"] .rchat-dots,
+.proj-thread-row .rchat-dots[aria-expanded="true"],
+.proj-thread-row:hover .rchat-restore,
+.proj-thread-row[data-on="1"] .rchat-restore,
+.proj-thread-row .rchat-restore:focus-visible {
+  opacity: 1;
+}
 .proj-thread-row .t b {
   display: block;
   overflow: hidden;
@@ -102,6 +155,7 @@
 .proj-thread-state[data-state="needs"] { color: var(--warn, var(--accent)); }
 .proj-thread-state[data-state="fail"] { color: var(--danger, var(--fail, var(--warn))); }
 .proj-thread-state[data-state="live"] { color: var(--accent); }
+.proj-thread-state[data-state="archived"] { color: var(--muted); }
 
 /* ── create dialog ──────────────────────────────────────────────────────── */
 .proj-create-body {
@@ -416,7 +470,6 @@ textarea.acct-input {
   letter-spacing: 0.06em;
 }
 .proj-artifact--missing { font-size: var(--fs-secondary); color: var(--muted); }
-.proj-cp-mark .proj-emoji { border-radius: var(--r-sm); }
 
 /* ── responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 980px) {

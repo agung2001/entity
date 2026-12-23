@@ -1353,6 +1353,7 @@ export const liveTags = () => {
 }
 
 export async function removeThread(id) {
+  const removed = hub.chat.summaries.find((thread) => thread.id === id)
   await call('chat.remove', { workspace: hub.workspace, id })
   const nextThreads = { ...hub.chat.threads }
   delete nextThreads[id]
@@ -1361,7 +1362,15 @@ export async function removeThread(id) {
   if (hub.chat.active === id) hub.chat.active = ''
   await refreshChatList()
   if (!hub.chat.active && hub.chat.summaries.length) {
-    await selectThread(hub.chat.summaries[0].id)
+    /* Deleting from a project's rail must not adopt a loose chat into the
+       project address (or the other way round); pick the next row in the
+       scope the deleted thread belonged to. */
+    const next = hub.chat.summaries.find((row) =>
+      removed?.project
+        ? row.project === removed.project && !row.spawnedFrom
+        : !row.project && !row.spawnedFrom,
+    )
+    if (next) await selectThread(next.id)
   }
 }
 

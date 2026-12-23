@@ -168,7 +168,15 @@ const chatItems = computed(() =>
     id: `chat:${thread.id}`,
     label: chatLabel(thread),
     meta: `${thread.entity} · ${ago(thread.updatedAt)}`,
-    act: () => router.push({ name: 'chat', params: { workspace: hub.workspace }, query: { thread: thread.id } }),
+    act: () =>
+      router.push(
+        thread.project
+          ? {
+              name: 'project-thread',
+              params: { workspace: hub.workspace, slug: thread.project, threadId: thread.id },
+            }
+          : { name: 'chat', params: { workspace: hub.workspace }, query: { thread: thread.id } },
+      ),
   })),
 )
 
