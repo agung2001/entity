@@ -11,7 +11,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { owedFiring, noteFor } from '../../electron/automation-firing.mjs'
+
+const require = createRequire(import.meta.url)
+const { createParser } = require('../../electron/chat-transcript.cjs')
+const { streamInvocation } = require('../../electron/automation-stream.cjs')
 
 const ROOT = process.env.ENTITY_HOME ? path.resolve(process.env.ENTITY_HOME) : path.join(os.homedir(), '.entity')
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
@@ -76,26 +81,6 @@ function parseFrontmatter(text) {
     if (at > 0) meta[line.slice(0, at).trim()] = line.slice(at + 1).trim()
   }
   return { meta, body: raw.slice(end + 5).trim() }
-}
-
-function invocation(harness, instructions, prompt, model) {
-  const preface = `${instructions.trim()}\n\n---\n\n${prompt}`
-  switch (harness) {
-    case 'pi':
-      return { cmd: 'pi', args: ['-p', '--append-system-prompt', instructions, ...(model ? ['--model', model] : [])], input: prompt }
-    case 'claude':
-      return { cmd: 'claude', args: ['-p', '--append-system-prompt', instructions, ...(model ? ['--model', model] : [])], input: prompt }
-    case 'opencode':
-      return { cmd: 'opencode', args: ['run', ...(model ? ['-m', model] : []), preface], input: '' }
-    case 'gemini':
-      return { cmd: 'gemini', args: ['-p', preface, ...(model ? ['-m', model] : [])], input: '' }
-    case 'codex':
-      return { cmd: 'codex', args: ['exec', '-', '--skip-git-repo-check', ...(model ? ['-m', model] : [])], input: preface }
-    case 'ollama':
-      return { cmd: 'ollama', args: ['run', model || 'llama3.2', preface], input: '' }
-    default:
-      throw new Error(`Unsupported harness "${harness}" on this target.`)
-  }
 }
 
 function targetSecrets(workspace) {
@@ -165,7 +150,7 @@ function acquireLock(workspace) {
   return null
 }
 
-async function runAutomation({ workspace, record, runId, manual = false, occurrence = '', late = false }) {
+async function runAutomation({ workspace, record, runId, manual = false, occurrence = '', late = false, context = '' }) {
   const dir = wsDir(workspace)
   const entityRaw = fs.readFileSync(path.join(dir, 'entities', `${record.entity}.md`), 'utf8')
   const { meta, body } = parseFrontmatter(entityRaw)
@@ -183,6 +168,24 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
     seq += 1
     fs.appendFileSync(runFile, `${JSON.stringify({ runId, workspace, seq, at: new Date().toISOString(), kind, data })}\n`, 'utf8')
   }
+  const parsedSteps = new Map()
+  const dirtySteps = new Set()
+  let stepTimer = null
+  const flushSteps = () => {
+    if (!dirtySteps.size) return
+    for (const key of [...dirtySteps]) {
+      const step = parsedSteps.get(key)
+      if (step) append('step', { ...step })
+    }
+    dirtySteps.clear()
+  }
+  const scheduleSteps = () => {
+    if (stepTimer) return
+    stepTimer = setTimeout(() => {
+      stepTimer = null
+      flushSteps()
+    }, 200)
+  }
 
   const brief = [
     body,
@@ -199,6 +202,9 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
     dir: cwd,
     prompt: record.prompt,
     automation: record.id,
+    trigger: manual ? 'manual' : 'schedule',
+    occurrence: manual ? '' : occurrence,
+    caughtUpFrom: !manual && late ? occurrence : '',
     startedAt,
     remote: { alias, machine: alias },
   })
@@ -213,7 +219,16 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
     })
   }
 
-  const spec = invocation(harness, brief, String(record.prompt || ''), model)
+  const promptText = context ? `${context}\n\n${String(record.prompt || '')}` : String(record.prompt || '')
+  const spec = streamInvocation(harness, brief, promptText, model)
+  const parser = createParser(harness, {
+    onStep: ({ step }) => {
+      if (!step) return
+      parsedSteps.set(step.seq, { ...step })
+      dirtySteps.add(step.seq)
+      scheduleSteps()
+    },
+  })
   const env = { ...process.env, ...targetSecrets(workspace), ENTITY_WORKSPACE: workspace, ENTITY_ENTITY: record.entity, ENTITY_RUNTIME: alias }
   let settled = false
   let timedOut = false
@@ -223,16 +238,43 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
     if (settled) return
     settled = true
     if (timer) clearTimeout(timer)
+    if (stepTimer) clearTimeout(stepTimer)
+    stepTimer = null
+    let parsed = null
+    try {
+      parsed = parser.finish()
+    } catch {
+      parsed = null
+    }
+    if (stepTimer) clearTimeout(stepTimer)
+    stepTimer = null
     const endedAt = new Date().toISOString()
-    const success = code === 0 && !error && !timedOut
-    if (error) append('state', { status: 'error', error, endedAt })
-    append('exit', { code, ms: Math.max(0, Date.parse(endedAt) - Date.parse(startedAt)), endedAt, canceled: timedOut, stoppedBy: timedOut ? 'timeout' : '', error })
+    const ms = Math.max(0, Date.parse(endedAt) - Date.parse(startedAt))
+    const failure = error || (parsed?.error && code !== 0 ? String(parsed.error) : '')
+    const success = code === 0 && !failure && !timedOut
+    const answer = parsed?.answer ? String(parsed.answer) : ''
+    if (answer) append('stdout', answer)
+    flushSteps()
+    if (failure) append('state', { status: 'error', error: failure, endedAt })
+    append('exit', {
+      code,
+      ms,
+      endedAt,
+      canceled: timedOut,
+      stoppedBy: timedOut ? 'timeout' : '',
+      error: failure,
+      ...(parsed?.usage ? { usage: parsed.usage } : {}),
+      ...(parsed?.model ? { model: parsed.model } : {}),
+      ...(Number.isFinite(parsed?.costUsd) ? { costUsd: parsed.costUsd } : {}),
+      ...(parsed?.compactions ? { compactions: parsed.compactions } : {}),
+      ...(parsed?.stepsDropped ? { stepsDropped: parsed.stepsDropped } : {}),
+    })
     patchAutomation(workspace, record.id, {
       lastRun: {
         runId,
         at: startedAt,
         ok: success,
-        ms: Math.max(0, Date.parse(endedAt) - Date.parse(startedAt)),
+        ms,
         exit: code,
         canceled: timedOut,
         stoppedBy: timedOut ? 'timeout' : '',
@@ -241,13 +283,13 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
     })
     if (!manual) {
       patchAutomation(workspace, record.id, {
-        lastFiring: { occurrence: occurrence || startedAt, at: startedAt, outcome: success ? 'started' : 'failed', reason: success ? '' : error || 'exit ' + code, runId },
+        lastFiring: { occurrence: occurrence || startedAt, at: startedAt, outcome: success ? 'started' : 'failed', reason: success ? '' : failure || 'exit ' + code, runId },
       })
     }
   }
 
   try {
-    child = spawn(spec.cmd, spec.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    child = spawn(spec.cmd, spec.argv, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
   } catch (error) {
     finish(1, String(error?.message || error))
     return
@@ -263,13 +305,18 @@ async function runAutomation({ workspace, record, runId, manual = false, occurre
   }, RUN_TIMEOUT_MS)
   timer.unref?.()
   child.on('error', (error) => finish(1, String(error?.message || error)))
-  child.stdout.on('data', (chunk) => append('stdout', String(chunk)))
+  child.stdout.on('data', (chunk) => {
+    const text = String(chunk)
+    if (!text) return
+    parser.push(text)
+    scheduleSteps()
+  })
   child.stderr.on('data', (chunk) => append('stderr', String(chunk)))
   child.on('close', (code, signal) => {
     const reason = signal ? `stopped (${signal})` : ''
     finish(Number.isFinite(Number(code)) && code !== null ? Number(code) : signal ? 1 : 0, reason)
   })
-  if (spec.input) child.stdin.end(spec.input)
+  if (spec.stdin) child.stdin.end(spec.stdin)
   else child.stdin.end()
 }
 
@@ -304,7 +351,7 @@ async function tick(workspace) {
       if (!request?.runId || !request?.automation) continue
       const record = byId.get(request.automation)
       if (!record) continue
-      jobs.push({ record, runId: String(request.runId), manual: true, occurrence: '', late: false })
+      jobs.push({ record, runId: String(request.runId), manual: true, occurrence: '', late: false, context: String(request.context || '') })
       handled.add(record.id)
     }
 

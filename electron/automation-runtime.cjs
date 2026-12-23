@@ -17,8 +17,10 @@ const automationsStore = require('./automations-store.cjs')
 const artifactsStore = require('./artifact-store.cjs')
 const grants = require('./runtime-grants.cjs')
 const defaultSsh = require('./ssh-transport.cjs')
+const { artifactRefsIn } = require('./artifact-refs.mjs')
+const sentenceSources = require('./sentence-sources.cjs')
 
-const VERSION = '1.0.0'
+const VERSION = '1.1.1'
 const STATE_FILE = 'runtime-targets.json'
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
 const RUN_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/
@@ -88,6 +90,9 @@ function createAutomationRuntime({
   grantsStore = grants,
   runtimeSource = path.join(__dirname, '..', 'runtime', 'automation', 'entity-automation.mjs'),
   firingSource = path.join(__dirname, 'automation-firing.mjs'),
+  transcriptSource = path.join(__dirname, 'chat-transcript.cjs'),
+  refsSource = path.join(__dirname, 'artifact-refs.mjs'),
+  streamSource = path.join(__dirname, 'automation-stream.cjs'),
 } = {}) {
   const pending = new Set()
 
@@ -184,6 +189,9 @@ function createAutomationRuntime({
       fs.mkdirSync(firingDir, { recursive: true })
       fs.copyFileSync(runtimeSource, path.join(scriptDir, 'entity-automation.mjs'))
       fs.copyFileSync(firingSource, path.join(firingDir, 'automation-firing.mjs'))
+      fs.copyFileSync(transcriptSource, path.join(firingDir, 'chat-transcript.cjs'))
+      fs.copyFileSync(refsSource, path.join(firingDir, 'artifact-refs.mjs'))
+      fs.copyFileSync(streamSource, path.join(firingDir, 'automation-stream.cjs'))
       await ssh.uploadTree(key, local, staging)
       await ssh.sshText(key, `rm -rf ${quote(remoteRoot)} && mv ${quote(staging)} ${quote(remoteRoot)}`)
     } catch (error) {
@@ -345,6 +353,14 @@ function createAutomationRuntime({
         /* no artifacts directory yet */
       }
 
+      const keepTime = (target, source) => {
+        try {
+          const stat = fs.statSync(source)
+          fs.utimesSync(target, stat.atime, stat.mtime)
+        } catch {
+          /* mtime is metadata; a failed touch must not fail the pull */
+        }
+      }
       const runs = walkFiles(path.join(temp, 'runs'))
       const localRuns = path.join(localWs, 'runs')
       const downloadedRuns = []
@@ -359,9 +375,16 @@ function createAutomationRuntime({
         const incoming = fs.readFileSync(from)
         try {
           const existing = fs.readFileSync(to)
-          if (existing.equals(incoming)) continue
+          if (existing.equals(incoming)) {
+            keepTime(to, from)
+            continue
+          }
+          fs.writeFileSync(to, incoming)
+          keepTime(to, from)
+          result.runs += 1
         } catch {
           fs.writeFileSync(to, incoming)
+          keepTime(to, from)
           result.runs += 1
         }
       }
@@ -385,7 +408,14 @@ function createAutomationRuntime({
         }
         /* Re-running sync must not make a second shelf copy when the same
            report is already on either shelf. */
-        if (same(sharedTo) || same(personalTo)) continue
+        if (same(sharedTo)) {
+          keepTime(sharedTo, from)
+          continue
+        }
+        if (same(personalTo)) {
+          keepTime(personalTo, from)
+          continue
+        }
         if (fs.existsSync(sharedTo) || fs.existsSync(personalTo)) {
           const hash = crypto.createHash('sha256').update(incoming).digest('hex').slice(0, 8)
           const ext = path.extname(rel)
@@ -394,12 +424,14 @@ function createAutomationRuntime({
           fs.mkdirSync(path.dirname(conflict), { recursive: true })
           if (!fs.existsSync(conflict)) {
             fs.writeFileSync(conflict, incoming)
+            keepTime(conflict, from)
             result.conflicts += 1
           }
           continue
         }
         fs.mkdirSync(path.dirname(sharedTo), { recursive: true })
         fs.writeFileSync(sharedTo, incoming)
+        keepTime(sharedTo, from)
         result.artifacts += 1
       }
 
@@ -427,17 +459,7 @@ function createAutomationRuntime({
               }
               if (event?.kind === 'exit' && event.data) succeeded = Number(event.data.code) === 0 && event.data.canceled !== true
               if (event?.kind === 'stdout' && event.data) {
-                for (const match of String(event.data).matchAll(/artifact:\/\/([^\s)\]"'\x60<>]+)/g)) {
-                  let ref = match[1]
-                  try {
-                    ref = decodeURIComponent(ref)
-                  } catch {
-                    /* keep the raw reference */
-                  }
-                  ref = ref.replace(/^\/+/, '').replace(/[\x60.,;:!?]+$/, '')
-                  if (ref.startsWith('artifacts/')) ref = ref.slice('artifacts/'.length)
-                  if (ref && !ref.includes('..')) refs.add(ref)
-                }
+                for (const ref of artifactRefsIn(String(event.data))) refs.add(ref)
               }
             }
           } catch {
@@ -598,11 +620,28 @@ function createAutomationRuntime({
       await syncDefinitions({ workspace: id, alias: key })
     }
     const runId = RUN_ID.test(String(wanted || '')) ? String(wanted) : `r_${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    /* A remote Run now still has the desktop online: take the fresh connector reads
+       here and carry them in the inbound request. A headless scheduled run on the
+       target has no desktop connectors; it keeps the record's own prompt. */
+    let connectorContext = ''
+    if (sentenceSources.intents(record.prompt || '').length) {
+      try {
+        const reads = await sentenceSources.read({
+          workspace: id,
+          sentence: record.prompt,
+          fresh: true,
+          timeoutMs: 120_000,
+        })
+        connectorContext = String(reads.text || '')
+      } catch {
+        connectorContext = ''
+      }
+    }
     const remoteWs = remoteWorkspace(home, id)
     await ssh.writeFile(
       key,
       `${remoteWs}/inbound/${runId}.json`,
-      `${JSON.stringify({ schema: 1, runId, automation: record.id, at: new Date().toISOString() })}\n`,
+      `${JSON.stringify({ schema: 1, runId, automation: record.id, at: new Date().toISOString(), ...(connectorContext ? { context: connectorContext } : {}) })}\n`,
       0o600,
     )
     const script = scriptPath(home)

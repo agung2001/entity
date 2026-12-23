@@ -26,6 +26,7 @@ class FakeSsh {
   constructor() {
     this.files = new Map()
     this.modes = new Map()
+    this.mtimes = new Map()
     this.crontab = '0 1 * * * /usr/bin/true\n'
     this.commands = []
   }
@@ -95,6 +96,10 @@ class FakeSsh {
       const to = path.join(localPath, ...rel.split('/'))
       fs.mkdirSync(path.dirname(to), { recursive: true })
       fs.writeFileSync(to, body)
+      if (this.mtimes.has(file)) {
+        const when = this.mtimes.get(file)
+        fs.utimesSync(to, when, when)
+      }
     }
     if (!found) throw new Error('scp failed: no such directory')
   }
@@ -115,6 +120,8 @@ class FakeSsh {
       ].map((row) => JSON.stringify(row)).join('\n') + '\n'
       this.files.set(`${base}/runs/${request.runId}.jsonl`, run)
       this.files.set(`${base}/artifacts/reports/server.html`, '<html><body>server audit ok</body></html>')
+      const when = new Date('2026-12-22T12:00:00.000Z')
+      this.mtimes.set(`${base}/artifacts/reports/server.html`, when)
       record.lastRun = { runId: request.runId, at, ok: true, ms: 120, exit: 0, canceled: false, stoppedBy: '' }
       const draft = { id: `${record.id}:${request.runId}`, automation: record.id, state: 'waiting' }
       const outbox = JSON.parse(this.files.get(`${base}/outbox.json`) || '{"schema":1,"drafts":[]}')
@@ -216,6 +223,9 @@ test('deploy, sync, pull and trigger keep definitions local and results remote-a
   const script = `/root/.entity/runtime/${VERSION}/runtime/automation/entity-automation.mjs`
   assert.ok(fake.files.has(script), 'runtime bundle deployed')
   assert.ok(fake.files.has(`/root/.entity/runtime/${VERSION}/electron/automation-firing.mjs`), 'pure firing module deployed')
+  assert.ok(fake.files.has(`/root/.entity/runtime/${VERSION}/electron/chat-transcript.cjs`), 'stream parser deployed')
+  assert.ok(fake.files.has(`/root/.entity/runtime/${VERSION}/electron/automation-stream.cjs`), 'stream invocation deployed')
+  assert.ok(fake.files.has(`/root/.entity/runtime/${VERSION}/electron/artifact-refs.mjs`), 'shared artifact refs deployed')
   assert.ok(fake.files.has(`/root/.entity/workspaces/${ws.id}/entities/ada.md`))
   assert.match(fake.crontab, /entity-automation:.* begin/)
   assert.match(fake.crontab, /0 1 \* \* \* \/usr\/bin\/true/, 'unrelated crontab preserved')
@@ -260,6 +270,7 @@ test('deploy, sync, pull and trigger keep definitions local and results remote-a
   assert.ok(served, 'pulled artifact is on the shelf')
   assert.equal(served.scope, 'personal')
   assert.equal(served.origin, answer.runId)
+  assert.equal(served.modifiedAt, '2026-12-22T12:00:00.000Z', 'pull keeps the server file mtime')
   assert.ok(served.size > 0)
   const beforeSync = artifacts.list({ workspace: ws.id }).items.length
   await runtime.syncTargets({ workspace: ws.id, force: true })

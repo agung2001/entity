@@ -171,10 +171,10 @@ function dashboardRead(entry) {
   const name = entry.dashboard?.call
   if (!name) return null
   let handler = null
-  return async ({ workspace } = {}) => {
+  return async ({ workspace, force = false } = {}) => {
     if (!handler) handler = calls()[name]
     if (typeof handler !== 'function') return { rows: [], note: `this connector has no read at ${name}` }
-    const payload = await handler({ workspace })
+    const payload = await handler({ workspace, force: force === true })
     return require('../connector-digest.cjs').rowsOf(payload)
   }
 }

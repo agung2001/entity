@@ -55,3 +55,27 @@ test('a credential is never what the model reads', () => {
   assert.equal(block.includes('secret-value'), false)
   assert.match(block, /\[redacted\]/)
 })
+
+test('a fresh read asks the connector to bypass cache and refuses a stored answer', async () => {
+  const registry = require('../../electron/connectors/registry.cjs')
+  const original = registry.routingById
+  let seen = null
+  registry.routingById = (id) => ({
+    id,
+    label: 'Lynk.id',
+    read: async (args) => {
+      seen = args
+      return { rows: [{ revenue: 100 }], note: '', readAt: '2026-12-23T01:00:00Z', cached: true, stale: false }
+    },
+  })
+  try {
+    const answer = await sources.read({ workspace: 'ws', sentence: 'what sold this week', fresh: true })
+    assert.equal(seen.force, true, 'the routing read was asked for live data')
+    assert.equal(answer.sources[0].rows, 0, 'a cached answer is refused for a fresh read')
+    assert.match(answer.text, /not read/i)
+    assert.match(answer.text, /cached/i)
+    assert.equal(answer.text.includes('100'), false)
+  } finally {
+    registry.routingById = original
+  }
+})

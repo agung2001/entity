@@ -166,7 +166,7 @@ async function scpDownload(alias, remoteTarget, localPath, opts = {}) {
   const key = assertAlias(alias)
   await run(
     'scp',
-    ['-q', '-r', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', `${key}:${remoteTarget}`, localPath],
+    ['-q', '-r', '-p', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', `${key}:${remoteTarget}`, localPath],
     { timeout: 180_000, ...opts },
   )
 }

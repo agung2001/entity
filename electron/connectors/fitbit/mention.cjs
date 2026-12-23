@@ -107,14 +107,14 @@ function lineFor(word, day) {
  * empty day is allowed to be empty, and none of them are: a Fitbit day always has
  * sleep or steps or both.
  */
-async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
+async function resolve(ctx, segment, { limit = ROW_CEILING, force = false } = {}) {
   const wanted = text(segment?.target, 20).toLowerCase()
   if (wanted && !READERS.has(wanted)) {
     throw new Error(
       `@fitbit: “${wanted}” is not one of the readers — use steps, sleep, heart or devices, or leave the word out for the whole day.`,
     )
   }
-  const answer = await dashboard.readDay({ day: text(segment?.query, 20), force: false })
+  const answer = await dashboard.readDay({ day: text(segment?.query, 20), force: force === true })
   if (answer?.ok === false) {
     /* The hour is spent: this is a fact about Fitbit's budget, not a failure of the
        day, and the reset is the only thing worth saying. */

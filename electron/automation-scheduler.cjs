@@ -128,6 +128,9 @@ function createScheduler({
         model: record.model || '',
         note: lib.noteFor(record),
         automation: record.id,
+        trigger: 'schedule',
+        occurrence,
+        caughtUpFrom: owed.late ? occurrence : '',
         ...(record.project ? { project: record.project } : {}),
       })
     } catch (error) {

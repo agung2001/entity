@@ -85,6 +85,8 @@ test('a free row is an order worth Rp 0, and the folder is the cache key', async
      the three may be served this answer, so all three go looking for a token and
      find no account. */
   const miss = /needs a Google account/
+  /* `force` is a live read: the stored answer cannot satisfy it. */
+  await assert.rejects(lynk.dashboard({ workspace: 'ws', folderId: FOLDER, suffix: SUFFIX, force: true }), miss)
   await assert.rejects(lynk.dashboard({ workspace: 'ws', folderId: 'otherFolderId', suffix: SUFFIX }), miss)
   await assert.rejects(lynk.dashboard({ workspace: 'ws', folderId: FOLDER, suffix: ' - Sales' }), miss)
   await assert.rejects(

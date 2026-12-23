@@ -230,7 +230,7 @@ be a real endpoint.
 | **Enhance** (the prompt's own verb) | `PromptEnhanceDialog` in its two-step mode: who rewrites it + how it should read (the app composer, so `/` and `@` describe the change), then the **difference** site by site, side by side in the app's own diff table. `Apply` writes the field, `Save prompt` commits it — nothing here starts a turn |
 | **The create dialog** | the five fields, the live preview sentence, the entity and model selectors, `Load from a sample` |
 | **The row menu** | `Run now` · `Pause`/`Resume` · `Archive`/`Restore` · `Delete…`, plus `Bind a machine` on a blocked row |
-| **The run dialog** | one run's timeline, its steps, and what it wrote to the shelf |
+| **The run dialog** | one run's timeline in the chat timeline's `.td` frame: parser steps (thinking, tool calls with input/output, responses, errors), usage, catch-up provenance, full output, Copy timeline, and what it wrote to the shelf |
 | **Delete a run** | the record page's Runs panel: a quiet `Delete` on every settled row this record started (where `Stop` sits on a running row), and **Clear failed runs · N** in the panel head while a failed or stopped run exists. The confirm names the run by its start, lists what goes (the log) and what stays (what it wrote, what it sent elsewhere, the automation), and offers an unticked **Also delete what it wrote** with every file listed |
 
 A row is a link, not a button: it contains a menu button, and a button may not contain a
@@ -1113,7 +1113,9 @@ What the surface actually does today, so nobody schedules a brief that never arr
 | the `tz` on a schedule | works — every firing is computed in the stored zone |
 | a record whose row is malformed on disk | kept on disk through every write, and named in a ribbon over the list |
 | switching a record from schedule to webhook | works — the token is written with the switch |
-| a schedule bound to an ssh host | runs on that host from its own crontab-installed runtime; the desktop deploys/syncs definitions and pulls run logs, artifacts and outbox drafts (when present) back on reconnect. Local scheduler never fires a machine-bound record. `Run now` queues an inbound run on the target. |
+| a schedule bound to an ssh host | runs on that host from its own crontab-installed runtime; the desktop deploys/syncs definitions and pulls run logs, artifacts and outbox drafts (when present) back on reconnect. Local scheduler never fires a machine-bound record. `Run now` queues an inbound run on the target. Remote sync is fire-and-forget from the clock tick, so an unreachable host cannot delay a local catch-up. |
+| a run's detailed log | works — local and remote automation runs stream the harness JSON into step events (`thinking` · `tool_use` · `tool_result` · `text` · `error`) with tool input/output, usage and trigger/catch-up provenance; older journals fall back to one wait plus their output chunks. The run dialog reuses the chat timeline's frame, Gantt, outline and Copy timeline |
+| connector data in an automation | works — connector words in an automation prompt resolve through `sentence-sources` with `fresh: true`; routing reads force-bypass dashboard caches (Lynk.id, YouTube Studio, Calendar, Clockify, Fitbit, Habitify, GitHub, YouTrack, Google Trends, Threads mentions). A connector that can only return cached/stale data is reported as not read, never quoted as current. Remote **Run now** carries the fresh block in the inbound request; a scheduled headless run on a target has no desktop connector process |
 | *Who it is for* — a workspace definition synced beside `entities/`, the Workspace mark, and the Workspace/Local tabs | works (ENTITY-139) |
 | workspace definition prompt/settings syncing to linked local runners | works — each read overlays the live definition; runners fire locally on their own machine |
 | assignment to workspace members | works — owner/admin assigns; assignee sees it in Workspace tab; enabling creates a local runner in Local tab |
@@ -1134,7 +1136,9 @@ one-click start**; a schedule fires on its own.
 - **A run's own `artifact://` references and stamped origin own its files.**
   `Also delete what it wrote` removes only those files (and a silent legacy run
   falls back to the files modified inside its window, excluding files stamped to
-  another run) — the same derivation the run dialog and Wrote cell use.
+  another run) — the same derivation the run dialog and Wrote cell use. One shared
+  normalizer strips markdown wrappers (`**`, backticks, links, sentence punctuation)
+  on every path; remote pulls keep the server file mtime and repair old origin stamps.
 - **A dispatch reads the report the run wrote**, like `Wrote`: the run's own
   references and origin stamp are checked first, then the time window as fallback
   for a legacy run; a report stamped to another concurrent run is never read.

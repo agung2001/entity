@@ -33,6 +33,7 @@ const path = require('node:path')
 const { execFile } = require('node:child_process')
 const { tilde } = require('./frontmatter.cjs')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
+const { artifactRefsIn } = require('./artifact-refs.mjs')
 const entities = require('./entity-store.cjs')
 const memoryStore = require('./memory-store.cjs')
 const projectStore = require('./project-store.cjs')
@@ -130,11 +131,6 @@ const CONTEXT_ANSWER_CHARS = 2_000
 const CONTEXT_ASK_CHARS = 400
 const CONTEXT_TITLE_CHARS = 100
 const CONTEXT_ARTIFACTS = 4
-/* `artifact://shot-1.png` as the transcript renders it, and as an agent writes
-   it in its answer. Trailing punctuation and markdown emphasis are the
-   sentence's, not the file's. */
-const ARTIFACT_REF = /\bartifact:\/\/([^\s<>"'`]+)/g
-
 /* ── parsing ──────────────────────────────────────────────────────── */
 
 /* A mention starts at `@` after start/space/(/[ so `me@example.com` stays text. */
@@ -2052,10 +2048,8 @@ function expandHome(value) {
 function artifactRefs(text) {
   const seen = new Set()
   const out = []
-  const scan = new RegExp(ARTIFACT_REF.source, 'g')
-  let match
-  while ((match = scan.exec(String(text || ''))) && out.length < CONTEXT_ARTIFACTS) {
-    const rel = match[1].replace(/[.,;:!?)\]"']+$/, '').replace(/\*+$/, '').trim()
+  for (const rel of artifactRefsIn(text)) {
+    if (out.length >= CONTEXT_ARTIFACTS) break
     if (!rel || seen.has(rel.toLowerCase())) continue
     seen.add(rel.toLowerCase())
     out.push(rel)
@@ -2517,6 +2511,7 @@ async function resolveOne(ctx, segment) {
       const resolve = connectorRegistry.resolverFor('fitbit')
       const items = await resolve(ctx, segment, {
         limit: ctx.rowLimit || connectorRegistry.rowCeiling('fitbit', MAX_PER_SOURCE),
+        force: ctx.freshConnectors === true,
       })
       segment.mention = { kind: 'fitbit', raw: segment.raw, token: tokenOf(segment), items, note: '' }
       if (!items.length) ctx.notes.push(`${tokenOf(segment)} found no day`)
@@ -2665,6 +2660,7 @@ async function resolveOne(ctx, segment) {
          report exists for. Every other source keeps the shared cap. */
       const items = await resolve(ctx, segment, {
         limit: ctx.rowLimit || connectorRegistry.rowCeiling(segment.kind, MAX_PER_SOURCE),
+        force: ctx.freshConnectors === true,
       })
       segment.mention = {
         kind: segment.kind,
@@ -3204,6 +3200,8 @@ async function rewrite(
     entity = null,
     machine = 'local',
     localOnly = false,
+    /* automation turns ask connectors for a live read: never a stored answer */
+    freshConnectors = false,
     /* the conversation this turn belongs to: `@thread:<this one>` is a no-op */
     threadId = '',
     deps = {},
@@ -3282,7 +3280,11 @@ async function rewrite(
     let words = ''
     let found = { sources: [] }
     try {
-      found = await require('./sentence-sources.cjs').read({ workspace: record?.id, sentence: source })
+      found = await require('./sentence-sources.cjs').read({
+        workspace: record?.id,
+        sentence: source,
+        ...(freshConnectors ? { fresh: true, timeoutMs: 120_000 } : {}),
+      })
       words = found.text
     } catch {
       /* an unresolved sentence is a turn without the data, not a failed turn */
@@ -3371,6 +3373,7 @@ async function rewrite(
     projectSlug,
     /* the conversation this turn belongs to: `@thread:<this one>` is a no-op */
     threadId: String(threadId || ''),
+    freshConnectors: freshConnectors === true,
     deps: { ...defaultDeps, ...deps },
     notes: [],
     errors: [],
@@ -3642,6 +3645,7 @@ async function rewrite(
       const answer = await require('./sentence-sources.cjs').read({
         workspace: record?.id,
         sentence: source,
+        ...(freshConnectors ? { fresh: true, timeoutMs: 120_000 } : {}),
       })
       prose = answer.text
       proseSources = answer.sources
