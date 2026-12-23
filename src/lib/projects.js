@@ -56,11 +56,6 @@ function clock(date) {
   }
 }
 
-export function workEmojiOf(thread, project) {
-  if (thread?.coordinator) return project?.emoji || '💬'
-  return thread?.emoji || '💬'
-}
-
 export function contextCount(context) {
   const files = Number(context?.files) || 0
   const folders = Number(context?.folders) || 0

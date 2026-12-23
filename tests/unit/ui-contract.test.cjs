@@ -2695,3 +2695,45 @@ test('a back button keeps its glyph whether or not it carries a label', () => {
   }
   assert.ok(labelled.length >= 4, 'the labelled back buttons are the ones this rule is for')
 })
+
+/* ENTITY-149: project chat rows carry the same thread menu, and the loose Chat
+   destination never inherits a project thread or its project context. */
+test('project chat rows carry the chat menu and Chat stays loose', () => {
+  const rail = fs.readFileSync(path.join(SRC, 'components', 'ProjectThreadRail.vue'), 'utf8')
+  for (const label of [
+    'Pin thread',
+    'Unpin thread',
+    'Restore thread',
+    'Rename thread',
+    'Copy thread id',
+    'Copy link',
+    'Archive thread',
+    'Delete thread',
+    'Click again to delete',
+  ]) {
+    assert.ok(rail.includes(label), `ProjectThreadRail is missing the ${label} action`)
+  }
+  assert.match(rail, /useDialogDismiss\(\{ active: \(\) => Boolean\(menuItem\.value\)/, 'the row menu must close on Esc through the shared stack')
+  assert.match(rail, /:disabled="isWorking\(menuItem\)"/, 'Archive and Delete must disable while a thread is working')
+  assert.match(rail, /class="rchat-menu-pop"/, 'the project menu must reuse the regular chat menu shape')
+  assert.match(rail, /class="rchat-dots"/, 'the project row must reuse the regular row trigger')
+  assert.match(rail, /<EntityMark\b[^>]*:entity="thread\.entity"/, 'project thread rows must use the same entity mark as Chat and Entities')
+
+  const nav = fs.readFileSync(path.join(SRC, 'lib', 'nav.js'), 'utf8')
+  assert.match(nav, /!thread\?\.project/, 'the Chat destination must not link to a project thread')
+  assert.match(nav, /activeIsProject/, 'the Chat destination must not reuse a project active thread')
+
+  const chat = fs.readFileSync(path.join(SRC, 'views', 'ChatView.vue'), 'utf8')
+  assert.match(
+    chat,
+    /const projectSlug = computed\(\(\) =>\s*route\.name === 'project-thread' \? String\(route\.params\.slug \|\| ''\) : '',?\s*\)/,
+    'ChatView must only take project context from the project-thread route',
+  )
+  assert.match(chat, /if \(route\.name === 'chat' && active\?\.project\) \{\s*if \(routeThreadId\.value !== id\) return/, 'a bare Chat URL must not bounce a stale project active back to the project')
+  assert.match(chat, /activeRow\?\.project\) hub\.chat\.active = ''/, 'entering loose Chat must drop a stale project active')
+  assert.match(
+    chat,
+    /class="cp-mark-link proj-cp-mark"[\s\S]{0,400}<EntityMark\b[^>]*:entity="agent\.name"/,
+    'a project thread header wears the same entity mark as a loose entity chat',
+  )
+})
