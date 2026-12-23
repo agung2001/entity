@@ -1,10 +1,12 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import EmojiDrawer from '@/components/EmojiDrawer.vue'
 import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
+import { EMOJI_GROUPS } from '@/data/emoji'
 import { hub } from '@/stores/hub'
 import { machineChoices } from '@/stores/fleet'
-import { PROJECT_EMOJI } from '@/lib/projects'
+import { DEFAULT_PROJECT_GLYPH } from '@/lib/projects'
 import { createProject, projects } from '@/stores/projects'
 
 /**
@@ -19,12 +21,25 @@ const emit = defineEmits(['close', 'created'])
 const form = reactive({ name: '', emoji: '', brief: '', coordinator: '', machine: 'local' })
 const error = ref('')
 const busy = ref(false)
+const emojiOpen = ref(false)
 const nameEl = ref(null)
+const emojiButton = ref(null)
+const emojiDrawer = ref(null)
 let invoker = null
 
 const machines = machineChoices
 const usedEmoji = computed(() => new Set((projects.items || []).map((item) => item.emoji)))
-const firstFree = computed(() => PROJECT_EMOJI.find((glyph) => !usedEmoji.value.has(glyph)) || PROJECT_EMOJI[0])
+/* The default stays the sprout; the rest of the library comes from the one
+   shared emoji data, so a second project shortlist cannot drift from it. */
+const firstFree = computed(() => {
+  if (!usedEmoji.value.has(DEFAULT_PROJECT_GLYPH)) return DEFAULT_PROJECT_GLYPH
+  for (const group of EMOJI_GROUPS) {
+    for (const item of group.items) {
+      if (!usedEmoji.value.has(item.glyph)) return item.glyph
+    }
+  }
+  return DEFAULT_PROJECT_GLYPH
+})
 
 function reset() {
   form.name = ''
@@ -34,6 +49,7 @@ function reset() {
   form.machine = machines.value[0]?.id || 'local'
   error.value = ''
   busy.value = false
+  emojiOpen.value = false
   nextTick(() => nameEl.value?.focus())
 }
 
@@ -48,6 +64,7 @@ watch(
 
 function close() {
   if (busy.value) return
+  emojiOpen.value = false
   emit('close')
   const target = invoker
   invoker = null
@@ -56,7 +73,30 @@ function close() {
   })
 }
 
+function closeEmoji() {
+  emojiOpen.value = false
+  nextTick(() => emojiButton.value?.focus?.())
+}
+
+function toggleEmoji() {
+  if (busy.value) return
+  emojiOpen.value = !emojiOpen.value
+  if (emojiOpen.value) nextTick(() => emojiDrawer.value?.focus?.())
+}
+
+function chooseEmoji(item) {
+  const glyph = item?.glyph || ''
+  emojiOpen.value = false
+  if (!glyph) return
+  form.emoji = glyph
+  error.value = usedEmoji.value.has(glyph)
+    ? 'Another project already uses that emoji — pick another.'
+    : ''
+  nextTick(() => emojiButton.value?.focus?.())
+}
+
 useDialogDismiss({ active: () => props.open, close, guard: () => busy.value })
+useDialogDismiss({ active: () => emojiOpen.value, close: closeEmoji })
 
 async function submit() {
   if (busy.value) return
@@ -75,6 +115,7 @@ async function submit() {
     return
   }
   busy.value = true
+  emojiOpen.value = false
   try {
     const data = await createProject({
       name,
@@ -133,18 +174,27 @@ async function submit() {
         />
       </label>
       <fieldset class="fld proj-emoji-pick">
-        <legend class="lbl">Emoji <span class="proj-preview"><ProjectEmoji :emoji="form.emoji" :size="22" /></span></legend>
-        <div class="proj-emoji-grid">
-          <button
-            v-for="glyph in PROJECT_EMOJI"
-            :key="glyph"
-            type="button"
-            class="proj-emoji-opt"
-            :aria-pressed="form.emoji === glyph ? 'true' : 'false'"
-            :disabled="busy || (usedEmoji.has(glyph) && form.emoji !== glyph)"
-            :title="usedEmoji.has(glyph) && form.emoji !== glyph ? 'Another project uses this emoji' : glyph"
-            @click="form.emoji = glyph"
-          >{{ glyph }}</button>
+        <legend class="lbl">Emoji</legend>
+        <button
+          ref="emojiButton"
+          class="proj-emoji-choose"
+          type="button"
+          :aria-expanded="emojiOpen ? 'true' : 'false'"
+          aria-controls="proj-create-emoji"
+          :aria-label="`Choose project emoji — currently ${form.emoji}`"
+          :disabled="busy"
+          @click="toggleEmoji"
+        >
+          <ProjectEmoji :emoji="form.emoji" :size="26" />
+          <span>{{ emojiOpen ? 'Hide emoji drawer' : 'Choose emoji' }}</span>
+        </button>
+        <div v-if="emojiOpen" id="proj-create-emoji" class="proj-emoji-drawer">
+          <EmojiDrawer
+            ref="emojiDrawer"
+            label="Project emoji"
+            :model-value="form.emoji"
+            @pick="chooseEmoji"
+          />
         </div>
       </fieldset>
       <label class="fld">

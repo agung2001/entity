@@ -236,6 +236,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 <template>
   <div class="view detail-view automations-index-view">
+    <h1 id="automations-title" class="sr-only">Automations</h1>
     <AutomationsSubnav>
       <template #actions>
         <button

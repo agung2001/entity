@@ -2745,3 +2745,58 @@ test('project chat rows carry the chat menu and Chat stays loose', () => {
     'a project thread header wears the same entity mark as a loose entity chat',
   )
 })
+
+/* ENTITY-150 / ENTITY-151: the project and automation hero faces open the one
+   shared EmojiDrawer, save through their existing write path, and never keep a
+   second project-only emoji list or a second picker. */
+test('hero emoji pickers reuse EmojiDrawer and save from the hero', () => {
+  const picker = fs.readFileSync(path.join(SRC, 'components', 'EmojiPicker.vue'), 'utf8')
+  const projectView = fs.readFileSync(path.join(SRC, 'views', 'ProjectDetailView.vue'), 'utf8')
+  const projectCreate = fs.readFileSync(path.join(SRC, 'components', 'ProjectCreateDialog.vue'), 'utf8')
+  const automationView = fs.readFileSync(path.join(SRC, 'views', 'AutomationView.vue'), 'utf8')
+  const automationDialog = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationDialog.vue'), 'utf8')
+  const projectLib = fs.readFileSync(path.join(SRC, 'lib', 'projects.js'), 'utf8')
+  const projectStore = fs.readFileSync(path.join(ROOT, 'electron', 'project-store.cjs'), 'utf8')
+  const automationStore = fs.readFileSync(path.join(ROOT, 'electron', 'automations-store.cjs'), 'utf8')
+  const glyphStore = fs.readFileSync(path.join(ROOT, 'electron', 'emoji-glyph.cjs'), 'utf8')
+  const calendar = fs.readFileSync(path.join(SRC, 'components', 'automation', 'AutomationsCalendar.vue'), 'utf8')
+
+  assert.match(picker, /import EmojiDrawer from '@\/components\/EmojiDrawer\.vue'/, 'the shared drawer is the picker')
+  assert.match(picker, /useDialogDismiss\(/, 'Esc closes the hero drawer through the one stack')
+  assert.match(picker, /open\.value = false\s+emit\('pick'/, 'a pick closes the drawer before the save')
+  assert.match(picker, /document\.addEventListener\('click', onDocumentClick\)/, 'clicking outside closes it')
+
+  assert.match(projectView, /import EmojiPicker from '@\/components\/EmojiPicker\.vue'/)
+  assert.match(projectView, /button-class="proj-hero-emoji"/, 'the hero emoji tile itself is the trigger')
+  assert.match(projectView, /@pick="updateEmoji"/, 'picking saves through the existing updateEmoji path')
+  assert.match(projectView, /updateProject\(slug\.value, \{ emoji: glyph \}\)/, 'the save path is unchanged')
+  assert.match(projectView, /That emoji could not be saved\./, 'the failure message stays')
+  assert.doesNotMatch(projectView, /PROJECT_EMOJI/, 'the hero keeps no project shortlist')
+  assert.doesNotMatch(projectView, /proj-emoji-change/, 'the hardcoded details menu is gone')
+
+  assert.doesNotMatch(projectLib, /PROJECT_EMOJI/, 'no duplicate project emoji list in the renderer helpers')
+  assert.doesNotMatch(projectStore, /const EMOJI = \[/, 'no duplicate project emoji list in the main process')
+  assert.match(projectStore, /require\('\.\/emoji-glyph\.cjs'\)/, 'the project store shares the glyph validator')
+  assert.match(automationStore, /require\('\.\/emoji-glyph\.cjs'\)/, 'the automation store shares the glyph validator too')
+  assert.match(glyphStore, /function emojiOf\(/, 'one validator accepts any glyph from the shared library')
+  assert.match(glyphStore, /Regional_Indicator/, 'flags are emoji glyphs too')
+  assert.match(projectStore, /emojiOf\(raw\.emoji\) \|\| DEFAULT_EMOJI/, 'a saved glyph survives normalisation')
+  assert.match(projectStore, /already uses .*pick another emoji/, 'uniqueness still refuses a duplicate glyph')
+
+  assert.match(projectCreate, /import EmojiDrawer from '@\/components\/EmojiDrawer\.vue'/, 'the create dialog shares the drawer too')
+  assert.doesNotMatch(projectCreate, /PROJECT_EMOJI/, 'the create dialog has no separate shortlist either')
+  assert.match(projectCreate, /EMOJI_GROUPS/, 'the first free default comes from the shared library')
+  assert.doesNotMatch(projectCreate, /proj-emoji-grid/, 'the create dialog does not keep a hardcoded grid either')
+
+  assert.match(automationView, /import EmojiPicker from '@\/components\/EmojiPicker\.vue'/)
+  assert.match(automationView, /button-class="automation-face"/, 'the hero face is the picker trigger')
+  assert.match(automationView, /v-if="!locked"[\s\S]{0,900}button-class="automation-face"/, 'the picker is only offered where the page can edit')
+  assert.match(automationView, /v-else class="automation-face" aria-hidden="true"/, 'read-only and synced-local faces stay decorative')
+  assert.match(automationView, /@pick="saveIcon"/, 'picking saves through the detail page')
+  assert.match(automationView, /saveAutomation\(\{ icon: next \}\)/, 'the save uses the existing write path')
+  assert.match(automationView, /That icon could not be saved\./, 'a failed save keeps the page failure bar')
+  assert.match(automationDialog, /import EmojiDrawer from '@\/components\/EmojiDrawer\.vue'/, 'the modal picker keeps sharing EmojiDrawer')
+
+  assert.match(calendar, /import AutomationIcon from '@\/components\/automation\/AutomationIcon\.vue'/)
+  assert.match(calendar, /<AutomationIcon :icon="entry\.record\.icon" xs \/>/, 'the calendar month draws the saved icon')
+})

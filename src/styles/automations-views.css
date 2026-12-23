@@ -590,7 +590,15 @@
   outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
+.mfire .ico {
+  width: 14px;
+  height: 14px;
+  margin-right: 3px;
+  border: 0;
+  background: none;
+}
 .mf-n {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

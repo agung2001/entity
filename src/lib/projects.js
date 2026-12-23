@@ -3,14 +3,11 @@
  *
  * A project's identity is an emoji tile, never an entity's pixel face; its rail
  * rows wear an emoji of the work and name the entity on the second line. The
- * fixed set here mirrors `electron/project-store.cjs` — the main process is the
- * one that enforces uniqueness, this list is what the picker offers.
+ * glyph comes from the shared emoji drawer — there is no project-only list to
+ * drift from the library the rest of the app picks from. Uniqueness is still
+ * enforced by `electron/project-store.cjs`.
  */
-export const PROJECT_EMOJI = [
-  '🌱', '❄️', '📚', '🗂️', '🖼️', '🔎', '🚀', '🎯',
-  '🧪', '🛠️', '📝', '📦', '🎨', '💡', '🧭', '🔭',
-  '🧠', '⚡', '🌊', '🍀', '🏆', '🔔', '🧩', '💫',
-]
+export const DEFAULT_PROJECT_GLYPH = '🌱'
 
 export const WORK_EMOJI = ['💬', '✍️', '🔎', '🖼️', '✂️', '📊', '🛠️', '⏰']
 

@@ -33,6 +33,7 @@ import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import AutomationDeleteDialog from '@/components/automation/AutomationDeleteDialog.vue'
 import AutomationAssignDialog from '@/components/automation/AutomationAssignDialog.vue'
 import AutomationIcon from '@/components/automation/AutomationIcon.vue'
+import EmojiPicker from '@/components/EmojiPicker.vue'
 import AutomationRunDialog from '@/components/automation/AutomationRunDialog.vue'
 import AutomationRunDeleteDialog from '@/components/automation/AutomationRunDeleteDialog.vue'
 import AutomationDispatchDialog from '@/components/automation/AutomationDispatchDialog.vue'
@@ -100,6 +101,7 @@ const id = computed(() => String(route.params.id || ''))
 const record = computed(() => automationById(id.value))
 
 const failure = ref('')
+const savingIcon = ref(false)
 const starting = ref(false)
 const openedRun = ref('')
 /* `Delete…` is the page's, and the dialog names what goes before anything does */
@@ -350,6 +352,23 @@ const openEdit = () => {
 
 /** The dialog owns the fields; this is the write it awaits. */
 const saveAutomation = (patch) => updateAutomation(id.value, patch, workspace.value)
+
+/** The hero face opens the shared EmojiDrawer through EmojiPicker; a pick saves
+    through the page's own write path — the same one the edit dialog awaits — and
+    keeps its failure bar. */
+async function saveIcon(glyph) {
+  const next = String(glyph || '')
+  if (!next || !record.value || locked.value || savingIcon.value || next === record.value.icon) return
+  savingIcon.value = true
+  failure.value = ''
+  try {
+    await saveAutomation({ icon: next })
+  } catch (problem) {
+    failure.value = problem?.message || 'That icon could not be saved.'
+  } finally {
+    savingIcon.value = false
+  }
+}
 
 function onSaved(saved) {
   editing.value = false
@@ -879,7 +898,22 @@ onMounted(() => {
           <PixelBackdrop variant="hero" :color="heroColor" :count="16" />
           <div class="entp-hero-inner">
             <header class="entp-idhead">
-              <span class="automation-face" aria-hidden="true"><AutomationIcon :icon="record.icon" /></span>
+              <EmojiPicker
+                v-if="!locked"
+                :model-value="record.icon"
+                label="Automation icon"
+                heading="Automation icon"
+                hint="the emoji the list, calendar and agenda draw"
+                :title="'Change the automation icon'"
+                :aria-label="`Change the automation icon — currently ${record.icon}`"
+                button-class="automation-face"
+                drawer-id="automation-hero-icon-drawer"
+                :busy="savingIcon"
+                @pick="saveIcon"
+              >
+                <AutomationIcon :icon="record.icon" />
+              </EmojiPicker>
+              <span v-else class="automation-face" aria-hidden="true"><AutomationIcon :icon="record.icon" /></span>
               <div class="entp-title">
                 <p class="eyebrow">{{ heroEyebrow }}</p>
                 <h1>{{ record.name }}</h1>

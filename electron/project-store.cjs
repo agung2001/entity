@@ -19,6 +19,7 @@ const crypto = require('node:crypto')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
 const { tilde, expandHome } = require('./frontmatter.cjs')
+const { emojiOf } = require('./emoji-glyph.cjs')
 
 const PROJECTS = 'projects'
 const FILE = 'project.json'
@@ -33,14 +34,11 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 const MAX_FILES = 200
 const MAX_FOLDERS = 64
 
-/* The fixed set the frames use. A project wears an emoji tile, never an
- * entity's pixel character; the main process enforces uniqueness in a
- * workspace so two projects cannot share one glyph. */
-const EMOJI = [
-  '🌱', '❄️', '📚', '🗂️', '🖼️', '🔎', '🚀', '🎯',
-  '🧪', '🛠️', '📝', '📦', '🎨', '💡', '🧭', '🔭',
-  '🧠', '⚡', '🌊', '🍀', '🏆', '🔔', '🧩', '💫',
-]
+/* A project wears an emoji tile from the app's shared emoji drawer, never an
+ * entity's pixel character. The main process still enforces uniqueness in a
+ * workspace so two projects cannot share one glyph; the drawer owns the
+ * library, so there is no second project-only list to keep in sync. */
+const DEFAULT_EMOJI = '🌱'
 
 function refuse(message, code = 'project') {
   const error = new Error(String(message))
@@ -115,7 +113,7 @@ function normaliseRecord(raw) {
     schema: 1,
     slug,
     name: clean(raw.name, 80) || slug,
-    emoji: EMOJI.includes(String(raw.emoji || '')) ? String(raw.emoji) : EMOJI[0],
+    emoji: emojiOf(raw.emoji) || DEFAULT_EMOJI,
     coordinator: clean(raw.coordinator, 120),
     machine: clean(raw.machine, 120) || 'local',
     status: STATUSES.has(String(raw.status || '')) ? String(raw.status) : 'active',
@@ -217,7 +215,14 @@ function nextSlug(record, name) {
 
 function nextEmoji(record) {
   const used = new Set(readAll(record).map((row) => row.emoji))
-  return EMOJI.find((glyph) => !used.has(glyph)) || EMOJI[0]
+  if (!used.has(DEFAULT_EMOJI)) return DEFAULT_EMOJI
+  /* Only a create with no emoji reaches this: walk the face block of the
+     shared library rather than keeping a second shortlist of project glyphs. */
+  for (let code = 0x1f600; code <= 0x1f64f; code += 1) {
+    const glyph = String.fromCodePoint(code)
+    if (emojiOf(glyph) && !used.has(glyph)) return glyph
+  }
+  return DEFAULT_EMOJI
 }
 
 /* ── context ──────────────────────────────────────────────────────── */
@@ -438,8 +443,9 @@ function create({ workspace, name, emoji, brief = '', coordinator = '', machine 
   const record = workspaces.open(workspace)
   const label = clean(name, 80)
   if (!label) throw refuse('Give the project a name.', 'invalid')
-  const glyph = String(emoji || '').trim() || nextEmoji(record)
-  if (!EMOJI.includes(glyph)) throw refuse('Pick one of the project emoji.', 'invalid')
+  const asked = String(emoji ?? '').trim()
+  const glyph = asked ? emojiOf(asked) : nextEmoji(record)
+  if (!glyph) throw refuse('Pick an emoji for the project.', 'invalid')
   const chosen = clean(coordinator, 120)
   if (chosen) {
     const entities = require('./entity-store.cjs')
@@ -479,8 +485,8 @@ function update({ workspace, slug, patch = {} } = {}) {
     next.name = label
   }
   if (patch.emoji !== undefined) {
-    const glyph = String(patch.emoji || '').trim()
-    if (!EMOJI.includes(glyph)) throw refuse('Pick one of the project emoji.', 'invalid')
+    const glyph = emojiOf(patch.emoji)
+    if (!glyph) throw refuse('Pick an emoji for the project.', 'invalid')
     next.emoji = glyph
   }
   if (patch.coordinator !== undefined) {
@@ -633,7 +639,6 @@ function exists({ workspace, slug } = {}) {
 }
 
 module.exports = {
-  EMOJI,
   MAX_UPLOAD_BYTES,
   SLUG,
   assertSlug,

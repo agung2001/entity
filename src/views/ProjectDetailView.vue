@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import NewThreadDialog from '@/components/NewThreadDialog.vue'
 import ArtifactDialog from '@/components/ArtifactDialog.vue'
+import EmojiPicker from '@/components/EmojiPicker.vue'
 import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import ProjectContextSection from '@/components/ProjectContextSection.vue'
 import ProjectMemorySection from '@/components/ProjectMemorySection.vue'
@@ -11,7 +12,7 @@ import ProjectRunsSection from '@/components/ProjectRunsSection.vue'
 import ProjectArtifactsSection from '@/components/ProjectArtifactsSection.vue'
 import { useDialogDismiss } from '@/composables/useDialog'
 import { copyText } from '@/lib/clipboard'
-import { agoOf, contextCount, needsYou, PROJECT_EMOJI } from '@/lib/projects'
+import { agoOf, contextCount, needsYou } from '@/lib/projects'
 import { automations, loadAutomations } from '@/stores/automations'
 import { heldRuns, hub, isSending, machineById, toast } from '@/stores/hub'
 import {
@@ -137,8 +138,10 @@ async function togglePause() {
   }
 }
 
+/* The hero tile is an EmojiPicker wrapping the shared EmojiDrawer; a pick
+   closes the drawer and saves through the existing project update path. */
 async function updateEmoji(glyph) {
-  if (!project.value || busy.value || glyph === project.value.emoji) return
+  if (!glyph || !project.value || busy.value || glyph === project.value.emoji) return
   busy.value = 'emoji'
   error.value = ''
   try {
@@ -266,24 +269,24 @@ function onThreadCreated(thread) {
         <section class="entp-hero proj-hero" :style="{ '--hero': 'var(--accent)' }">
           <div class="entp-hero-inner">
             <header class="entp-idhead">
-              <div class="proj-hero-emoji">
-                <ProjectEmoji :emoji="project.emoji" :size="44" :label="`${project.name} emoji`" />
-                <details class="proj-emoji-change">
-                  <summary title="Change the project emoji" aria-label="Change the project emoji">
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 11.7l.5-2.6 6.7-6.7 2.4 2.4-6.7 6.7z" /></svg>
-                  </summary>
-                  <div class="proj-emoji-menu">
-                    <button
-                      v-for="glyph in PROJECT_EMOJI"
-                      :key="glyph"
-                      type="button"
-                      :aria-pressed="project.emoji === glyph ? 'true' : 'false'"
-                      :disabled="!!busy"
-                      @click="updateEmoji(glyph)"
-                    >{{ glyph }}</button>
-                  </div>
-                </details>
-              </div>
+              <EmojiPicker
+                :model-value="project.emoji"
+                label="Project emoji"
+                heading="Project emoji"
+                hint="the emoji the rail, list and dialog preview draw"
+                :title="'Change the project emoji'"
+                :aria-label="`Change the project emoji — currently ${project.emoji}`"
+                button-class="proj-hero-emoji"
+                drawer-id="project-emoji-drawer"
+                :disabled="!!busy"
+                :busy="busy === 'emoji'"
+                @pick="updateEmoji"
+              >
+                <ProjectEmoji :emoji="project.emoji" :size="44" />
+                <span class="proj-hero-emoji-edit" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M3 11.7l.5-2.6 6.7-6.7 2.4 2.4-6.7 6.7z" /></svg>
+                </span>
+              </EmojiPicker>
               <div class="entp-title">
                 <p class="eyebrow">Project · {{ project.status }}</p>
                 <h1>{{ project.name }}</h1>
