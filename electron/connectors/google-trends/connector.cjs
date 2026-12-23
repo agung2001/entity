@@ -48,9 +48,9 @@ module.exports = {
       "cek tren hari ini",
       "trendjacking ideas for this week",
     ],
-    read: async ({ workspace } = {}) => {
+    read: async ({ workspace, force = false } = {}) => {
       const newsStore = require('../../news-store.cjs')
-      const answer = await newsStore.read({ workspace })
+      const answer = await newsStore.read({ workspace, refresh: force === true })
       const feeds = Array.isArray(answer?.feeds) ? answer.feeds : []
       const feed = feeds.find((candidate) => candidate && candidate.trend)
       if (!feed) return { rows: [], note: 'this workspace reads no Google Trends source — add one in Settings → News' }

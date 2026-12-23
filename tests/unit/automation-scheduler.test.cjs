@@ -92,6 +92,9 @@ test('an on-time occurrence starts once, through the Run now call, and never twi
     model: 'sonnet',
     note: ARTIFACT_RULE,
     automation: 'aut_aaa111',
+    trigger: 'schedule',
+    occurrence: '2026-03-04T07:00:00.000Z',
+    caughtUpFrom: '',
   })
   const after = read(workspace)
   assert.equal(after.lastFiring.occurrence, '2026-03-04T07:00:00.000Z')

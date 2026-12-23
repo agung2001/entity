@@ -1512,6 +1512,9 @@
   color: var(--muted);
 }
 .run-shelf {
+  flex: none;
+  max-height: 190px;
+  overflow: auto;
   padding: 12px 18px;
   border-top: 1px solid var(--border);
   background: var(--bg);

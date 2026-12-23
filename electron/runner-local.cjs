@@ -9,6 +9,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnTracked, killTree } = require('./child-registry.cjs')
+const { createParser } = require('./chat-transcript.cjs')
+const { artifactRefsIn } = require('./artifact-refs.mjs')
 const entities = require('./entity-store.cjs')
 const workspaces = require('./workspace-store.cjs')
 const memoryStore = require('./memory-store.cjs')
@@ -44,22 +46,6 @@ const INTERRUPTED = new Set([
    reader keeps them beside the summary and the runner stamps the origin once
    the process ends. Two overlapping runs must not take each other's file just
    because both mtimes fall inside the same clock window. */
-function artifactRefsIn(value) {
-  const refs = new Set()
-  for (const match of String(value || '').matchAll(/artifact:\/\/([^\s)\]"'<>]+)/g)) {
-    let id = match[1]
-    try {
-      id = decodeURIComponent(id)
-    } catch {
-      /* an unescaped reference is still a path */
-    }
-    id = id.replace(/^\/+/, '').replace(/[.,;:!?]+$/, '')
-    if (id.startsWith('artifacts/')) id = id.slice('artifacts/'.length)
-    if (id && !id.includes('..')) refs.add(id)
-  }
-  return [...refs]
-}
-
 function noteArtifactRefs(run, value) {
   if (!run.artifactRefs) run.artifactRefs = new Set()
   const combined = `${run.refTail || ''}${String(value || '')}`
@@ -442,6 +428,24 @@ function createRunner({ emit = () => {} } = {}) {
     return event
   }
 
+  function flushSteps(run) {
+    if (!run.dirtySteps?.size) return
+    const seqs = [...run.dirtySteps]
+    run.dirtySteps.clear()
+    for (const seq of seqs) {
+      const step = run.parsedSteps.get(seq)
+      if (step) publish(run, 'step', { ...step })
+    }
+  }
+
+  function scheduleSteps(run) {
+    if (run.stepTimer) return
+    run.stepTimer = setTimeout(() => {
+      run.stepTimer = null
+      flushSteps(run)
+    }, 200)
+  }
+
   function flush(run, kind) {
     const buffer = kind === 'stdout' ? run.outBuf : run.errBuf
     if (!buffer.length) return
@@ -474,9 +478,11 @@ function createRunner({ emit = () => {} } = {}) {
   function cleanup(run) {
     clearTimeout(run.outTimer)
     clearTimeout(run.errTimer)
-    run.outTimer = run.errTimer = null
+    clearTimeout(run.stepTimer)
+    run.outTimer = run.errTimer = run.stepTimer = null
     flush(run, 'stdout')
     flush(run, 'stderr')
+    flushSteps(run)
     run.mcp?.cleanup()
     removeTemporaryFile(run.promptFile)
     active.delete(run.runId)
@@ -497,15 +503,47 @@ function createRunner({ emit = () => {} } = {}) {
       clearTimeout(run.errTimer)
       run.errTimer = null
     }
+    if (run.stepTimer) {
+      clearTimeout(run.stepTimer)
+      run.stepTimer = null
+    }
+    let parsed = null
+    try {
+      parsed = run.parser?.finish() || null
+    } catch {
+      parsed = null
+    }
+    if (run.stepTimer) {
+      clearTimeout(run.stepTimer)
+      run.stepTimer = null
+    }
+    const answer = parsed?.answer ? String(parsed.answer) : ''
+    if (answer) {
+      noteArtifactRefs(run, answer)
+      publish(run, 'stdout', answer)
+    }
     flush(run, 'stdout')
     flush(run, 'stderr')
+    flushSteps(run)
     stampRunArtifacts(run)
 
     const endedAt = new Date().toISOString()
     const ms = run.startedAt ? Date.now() - run.startedMs : 0
     const status = canceled ? 'canceled' : code === 0 ? 'ok' : 'error'
-    if (error) publish(run, 'state', { status: 'error', error, endedAt })
-    publish(run, 'exit', { code, ms, endedAt, canceled, stoppedBy })
+    const failure = error || (parsed?.error && code !== 0 ? String(parsed.error) : '')
+    if (failure) publish(run, 'state', { status: 'error', error: failure, endedAt })
+    publish(run, 'exit', {
+      code,
+      ms,
+      endedAt,
+      canceled,
+      stoppedBy,
+      ...(parsed?.usage ? { usage: parsed.usage } : {}),
+      ...(parsed?.model ? { model: parsed.model } : {}),
+      ...(Number.isFinite(parsed?.costUsd) ? { costUsd: parsed.costUsd } : {}),
+      ...(parsed?.compactions ? { compactions: parsed.compactions } : {}),
+      ...(parsed?.stepsDropped ? { stepsDropped: parsed.stepsDropped } : {}),
+    })
     run.mcp?.cleanup()
     removeTemporaryFile(run.promptFile)
     run.status = status
@@ -516,7 +554,20 @@ function createRunner({ emit = () => {} } = {}) {
     if (locks.get(key) === run.runId) locks.delete(key)
   }
 
-  async function start({ workspace, name, prompt, model = '', note = '', automation = '', project = '', role = '', cwd = '' }) {
+  async function start({
+    workspace,
+    name,
+    prompt,
+    model = '',
+    note = '',
+    automation = '',
+    project = '',
+    role = '',
+    cwd = '',
+    trigger = '',
+    occurrence = '',
+    caughtUpFrom = '',
+  }) {
     const entity = entities.read(workspace, name)
     if (!entity) throw new Error(`No entity called "${name}" in this workspace.`)
     if (!prompt || !String(prompt).trim()) throw new Error('Write a prompt first.')
@@ -557,6 +608,9 @@ function createRunner({ emit = () => {} } = {}) {
     const mentioned = await mentionRef.rewrite(record, applied.text, {
       entity,
       machine: 'local',
+      /* an automation run is a report about the real numbers: ask connectors
+         for a fresh read instead of serving the dashboard cache */
+      freshConnectors: Boolean(automation),
       deps: {
         threads: {
           list: () => chats.list({ workspace }),
@@ -582,6 +636,9 @@ function createRunner({ emit = () => {} } = {}) {
       status: 'running',
       outBuf: [],
       errBuf: [],
+      parsedSteps: new Map(),
+      dirtySteps: new Set(),
+      stepTimer: null,
       artifactRefs: new Set(),
       refTail: '',
       outTimer: null,
@@ -627,8 +684,16 @@ function createRunner({ emit = () => {} } = {}) {
       .join('\n\n')
     /* The entity's own model is the default; an automation may carry its own, and
        that override is the only field of the turn this feature is allowed to move. */
-    const spec = invocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)
+    const spec = chatInvocation(entity.harness, instructions, mentioned.text, model || entity.model, run.mcp)
     spec.cmd = harnesses.binary(entity.harness) || spec.cmd
+    run.parser = createParser(entity.harness, {
+      onStep: ({ step }) => {
+        if (!step) return
+        run.parsedSteps.set(step.seq, { ...step })
+        run.dirtySteps.add(step.seq)
+        scheduleSteps(run)
+      },
+    })
     run.promptFile = externaliseBrief(spec, {
       harness: entity.harness,
       dir: path.join(record.path, 'runs'),
@@ -645,6 +710,9 @@ function createRunner({ emit = () => {} } = {}) {
          resolved to */
       prompt: String(prompt),
       automation: run.automation,
+      trigger: String(trigger || (automation ? 'manual' : '')),
+      occurrence: String(occurrence || ''),
+      caughtUpFrom: String(caughtUpFrom || ''),
       role: run.role || '',
       mentions: mentioned.mentions,
       skill: applied.ref
@@ -690,8 +758,10 @@ function createRunner({ emit = () => {} } = {}) {
     })
 
     child.stdout?.on('data', (chunk) => {
-      run.outBuf.push(String(chunk))
-      schedule(run, 'stdout')
+      const text = String(chunk)
+      if (!text) return
+      run.parser.push(text)
+      scheduleSteps(run)
     })
     child.stderr?.on('data', (chunk) => {
       run.errBuf.push(String(chunk))
@@ -794,6 +864,7 @@ function createRunner({ emit = () => {} } = {}) {
     const events = []
     const out = []
     const err = []
+    const stepsBySeq = new Map()
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim()) continue
       let event
@@ -813,17 +884,16 @@ function createRunner({ emit = () => {} } = {}) {
         out.push(String(event.data || ''))
       } else if (event.kind === 'stderr') {
         err.push(String(event.data || ''))
+      } else if (event.kind === 'step' && event.data && Number.isFinite(Number(event.data.seq))) {
+        const step = { ...event.data, seq: Number(event.data.seq) }
+        stepsBySeq.set(step.seq, step)
       }
-      if (event.kind) {
+      if (event.kind && event.kind !== 'step') {
         events.push({
           seq: event.seq || events.length + 1,
           at: event.at || '',
           kind: event.kind,
-          /* the timeline shows an excerpt; the whole text is `stdout`/`stderr` */
-          text:
-            event.kind === 'state' || event.kind === 'exit'
-              ? ''
-              : String(event.data ?? '').slice(0, 400),
+          text: event.kind === 'state' || event.kind === 'exit' ? '' : String(event.data ?? ''),
           data: event.kind === 'state' || event.kind === 'exit' ? event.data : undefined,
         })
       }
@@ -838,6 +908,18 @@ function createRunner({ emit = () => {} } = {}) {
       note = 'hub closed'
     }
 
+    const stdout = out.join('')
+    const artifactRefs = artifactRefsIn(stdout)
+    if (artifactRefs.length && status !== 'running') {
+      try {
+        const origins = artifacts.origins({ workspace: record.id })
+        if (artifactRefs.some((ref) => !origins[ref])) {
+          stampRunArtifacts({ workspace: record.id, runId: id, artifactRefs: new Set(artifactRefs) })
+        }
+      } catch {
+        /* authorship is best effort */
+      }
+    }
     return {
       runId: id,
       workspace: record.id,
@@ -847,6 +929,10 @@ function createRunner({ emit = () => {} } = {}) {
       prompt: meta.prompt || '',
       /* the automation this turn belongs to, so the page can find it again */
       automation: meta.automation || '',
+      trigger: meta.trigger || '',
+      occurrence: meta.occurrence || '',
+      caughtUpFrom: meta.caughtUpFrom || '',
+      remote: meta.remote || null,
       role: meta.role || '',
       skill: meta.skill || null,
       mentions: meta.mentions || [],
@@ -858,9 +944,16 @@ function createRunner({ emit = () => {} } = {}) {
       ms: exit?.ms ?? null,
       canceled: exitStatus(exit) === 'canceled',
       stoppedBy: stoppedByOf(exit),
-      stdout: out.join(''),
-      artifactRefs: artifactRefsIn(out.join('')),
+      error: meta.error || exit?.error || '',
+      stdout,
       stderr: err.join(''),
+      artifactRefs,
+      steps: [...stepsBySeq.values()].sort((a, b) => a.seq - b.seq),
+      usage: exit?.usage || null,
+      model: exit?.model || '',
+      costUsd: Number.isFinite(exit?.costUsd) ? exit.costUsd : null,
+      ...(exit?.compactions ? { compactions: exit.compactions } : {}),
+      ...(exit?.stepsDropped ? { stepsDropped: exit.stepsDropped } : {}),
       events,
     }
   }

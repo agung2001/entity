@@ -272,8 +272,8 @@ function keptAnswer({ kept, calls = [], refused = false, quota = null } = {}) {
 const ROSTER_MS = 5 * 60_000
 let rosterCache = null
 
-async function roster() {
-  if (rosterCache && Date.now() - rosterCache.at < ROSTER_MS) return rosterCache.value
+async function roster({ force = false } = {}) {
+  if (!force && rosterCache && Date.now() - rosterCache.at < ROSTER_MS) return rosterCache.value
   const rows = accountsOf(CONNECTOR)
   const accounts = []
   /* Read together, not one account after another: three sign-ins cost one round trip

@@ -116,7 +116,7 @@ function insightRows(reports) {
  * provider rejects is skipped and named on `segment.skipped`, so the turn says one
  * account was left out instead of quietly reading fewer audiences than asked.
  */
-async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
+async function resolve(ctx, segment, { limit = ROW_CEILING, force = false } = {}) {
   const accounts = accountScope('threads', segment.account, 'threads')
   const many = accounts.length > 1
   const { reader, query } = splitRead(segment.query)
@@ -127,7 +127,7 @@ async function resolve(ctx, segment, { limit = ROW_CEILING } = {}) {
 
   for (const account of accounts) {
     try {
-      const report = await dashboard.read({ account: account.localpart })
+      const report = await dashboard.read({ account: account.localpart, force: force === true })
       reports.push({ account: account.localpart, report })
     } catch (error) {
       skipped.push(account.localpart)

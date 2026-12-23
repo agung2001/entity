@@ -89,10 +89,11 @@ function digest(value, { rows = MAX_ROWS } = {}) {
 /** The `{ rows, note, readAt, stale }` shape a routing card answers with. */
 function rowsOf(payload, options = {}) {
   if (payload === null || payload === undefined) {
-    return { rows: [], note: 'this connector answered with nothing to read', readAt: '', stale: false }
+    return { rows: [], note: 'this connector answered with nothing to read', readAt: '', stale: false, cached: false }
   }
   const readAt = String(payload?.readAt || payload?.fetchedAt || '')
   const stale = payload?.stale === true
+  const cached = payload?.cached === true
   const bounded = digest(payload, options)
   const text = JSON.stringify(bounded) || ''
   if (text.length > MAX_CHARS) {
@@ -101,9 +102,10 @@ function rowsOf(payload, options = {}) {
       note: '',
       readAt,
       stale,
+      cached,
     }
   }
-  return { rows: [bounded], note: '', readAt, stale }
+  return { rows: [bounded], note: '', readAt, stale, cached }
 }
 
 module.exports = { digest, rowsOf, MAX_ROWS, MAX_CHARS, MAX_STRING, MAX_DEPTH }

@@ -256,8 +256,12 @@ function createRpc({
       } catch (error) {
         console.log(`[entity] dispatch sweep ${workspace}: ${error?.message || error}`)
       }
+      /* Pulling a remote target can wait on ssh; it must never hold the local
+         clock that is about to fire a catch-up in this same tick. */
       try {
-        await automationRuntime.syncTargets({ workspace })
+        void automationRuntime.syncTargets({ workspace }).catch((error) => {
+          console.log(`[entity] runtime sync ${workspace}: ${error?.message || error}`)
+        })
       } catch (error) {
         console.log(`[entity] runtime sync ${workspace}: ${error?.message || error}`)
       }

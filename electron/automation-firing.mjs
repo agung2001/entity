@@ -18,6 +18,8 @@
  * runtime's own zone, which is what every record meant before the zone was read.
  */
 
+import { artifactRefsIn, normaliseArtifactRef } from './artifact-refs.mjs'
+
 export const WEEKDAYS = [
   { n: 1, short: 'Mon', long: 'Monday' },
   { n: 2, short: 'Tue', long: 'Tuesday' },
@@ -506,18 +508,11 @@ const SLACK_MS = 5_000
 /** The `artifact://` references a run named in its output — its own evidence. */
 function artifactRefsOf(run) {
   const refs = new Set()
-  const add = (value) => {
-    let id = String(value || '').trim().replace(/^\/+/, '')
-    if (!id) return
-    if (id.startsWith('artifacts/')) id = id.slice('artifacts/'.length)
-    if (id && !id.includes('..')) refs.add(id)
+  for (const ref of Array.isArray(run?.artifactRefs) ? run.artifactRefs : []) {
+    const id = normaliseArtifactRef(ref)
+    if (id) refs.add(id)
   }
-  for (const ref of Array.isArray(run?.artifactRefs) ? run.artifactRefs : []) add(ref)
-  if (run?.stdout) {
-    for (const match of String(run.stdout).matchAll(/artifact:\/\/([^\s)\]"'<>]+)/g)) {
-      add(match[1].replace(/[.,;:!?]+$/, ''))
-    }
-  }
+  for (const id of artifactRefsIn(run?.stdout || '')) refs.add(id)
   return refs
 }
 

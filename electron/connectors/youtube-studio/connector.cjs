@@ -25,11 +25,11 @@
  *
  * Takes no API call: the roster is the dashboard's own cached read.
  */
-async function channelsIn(sentence) {
+async function channelsIn(sentence, force = false) {
   const text = String(sentence || '').trim()
   if (!text) return []
   try {
-    const accounts = (await require('./dashboard.cjs').roster()).accounts || []
+    const accounts = (await require('./dashboard.cjs').roster({ force: force === true })).accounts || []
     return require('./channels.cjs').channelsNamedIn(text, accounts)
   } catch {
     /* a roster that cannot be read names no channel; the read falls back to the
@@ -81,14 +81,14 @@ module.exports = {
       "how is the SHELF channel doing",
       "which uploads are decaying",
     ],
-    read: async ({ sentence = '' } = {}) => {
+    read: async ({ sentence = '', force = false } = {}) => {
       const mod = require('./mention.cjs')
       /* "my channel SHELF" is a different read from "my channel": the roster knows
          the channels this machine may read, so a title in the sentence picks the one
          the summary is about. Without this the connector answers for whichever
          channel happens to be first, and the answer is right about the wrong
          channel — the worst kind of wrong. */
-      const named = await channelsIn(sentence)
+      const named = await channelsIn(sentence, force === true)
       try {
         const rows = await mod.resolveYoutubeStudio(
           {},

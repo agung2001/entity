@@ -49,12 +49,13 @@ const trim = (value, limit) => {
 
 /** A read that does not answer in time answers with a sentence instead. The abandoned
  *  promise is left to settle on its own; nothing it returns can reach the turn. */
-function withTimeout(promise) {
+function withTimeout(promise, timeoutMs = READ_TIMEOUT_MS) {
+  const wait = Math.max(1_000, Number(timeoutMs) || READ_TIMEOUT_MS)
   let timer = null
   const limit = new Promise((resolve) => {
     timer = setTimeout(
-      () => resolve({ rows: [], note: `did not answer within ${Math.round(READ_TIMEOUT_MS / 1_000)}s` }),
-      READ_TIMEOUT_MS,
+      () => resolve({ rows: [], note: `did not answer within ${Math.round(wait / 1_000)}s` }),
+      wait,
     )
     timer.unref?.()
   })
@@ -86,7 +87,13 @@ function clipJson(value, cap) {
  * thing written for a model. A source that failed is in `sources` with its `note` so the
  * failure survives into the plan rather than being flattened into "no data".
  */
-async function read({ workspace, sentence, limit = MAX_BLOCK } = {}) {
+async function read({
+  workspace,
+  sentence,
+  limit = MAX_BLOCK,
+  fresh = false,
+  timeoutMs = READ_TIMEOUT_MS,
+} = {}) {
   const asked = intents(sentence)
   if (!asked.length) return { sources: [], text: '' }
   try {
@@ -105,20 +112,29 @@ async function read({ workspace, sentence, limit = MAX_BLOCK } = {}) {
       let answer = { rows: [], note: `${intent.label} cannot answer yet` }
       if (card) {
         try {
-          answer = await withTimeout(card.read({ workspace, sentence }))
+          answer = await withTimeout(card.read({ workspace, sentence, force: fresh === true }), timeoutMs)
         } catch (error) {
           answer = { rows: [], note: String(error?.message || error) }
         }
       }
+      /* A fresh read is a promise about the source, not a preference: a connector
+         that could only hand back its stored answer is reported as not read, so the
+         model never quotes yesterday's number as today's. */
+      const refusedCache = fresh === true && (answer?.cached === true || answer?.stale === true)
+      if (refusedCache && !answer?.note) {
+        answer = { ...answer, rows: [], note: 'only a cached answer was available — a fresh read is required' }
+      }
+      const rows = refusedCache ? [] : Array.isArray(answer?.rows) ? answer.rows : []
       return {
         id: intent.id,
         label: intent.label,
         why: intent.why,
-        rows: Array.isArray(answer?.rows) ? answer.rows.length : 0,
+        rows: rows.length,
         note: answer?.note || '',
         readAt: answer?.readAt || '',
         stale: answer?.stale === true,
-        data: Array.isArray(answer?.rows) ? answer.rows : [],
+        fresh: fresh === true,
+        data: rows,
       }
     }),
   )

@@ -69,11 +69,12 @@ module.exports = {
       "katalog produk lynk",
       "produk apa saja yang dijual di toko",
     ],
-    read: async ({ workspace = '', sentence = '' } = {}) => {
+    read: async ({ workspace = '', sentence = '', force = false } = {}) => {
       try {
         const report = await require('./dashboard.cjs').dashboard({
           workspace,
           id: 'lynk',
+          force: force === true,
           ...fields({ workspace, id: 'lynk' }),
         })
         return {
@@ -81,6 +82,7 @@ module.exports = {
           note: '',
           readAt: String(report?.readAt || ''),
           stale: report?.stale === true,
+          cached: report?.cached === true,
         }
       } catch (error) {
         return { rows: [], note: String(error?.message || error) }
