@@ -158,6 +158,12 @@ export function dayIn(ms, tz = '') {
 export const MAX_TIMES = 24
 export const MIN_INTERVAL_MINUTES = 15
 export const MAX_INTERVAL_MINUTES = 1440
+/* Calendar intervals are a day mode (`days.kind: 'interval'`) on a wall clock,
+   not a count of minutes: months do not have fixed lengths and DST changes a
+   day's seconds. `every` is bounded per unit so a typo cannot save a schedule
+   nobody meant. */
+export const CALENDAR_INTERVAL_UNITS = ['days', 'weeks', 'months']
+export const MAX_CALENDAR_INTERVAL = { days: 365, weeks: 52, months: 12 }
 
 /** Canonical clock times: non-empty, <= MAX_TIMES, valid, deduped and sorted. */
 function timesOf(time) {
@@ -236,6 +242,23 @@ export function normaliseTrigger(raw) {
     if (clock.kind !== 'at' || clock.times.length !== 1 || !isDate(days.date)) return null
     return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz }
   }
+  /* A calendar interval keeps its wall clock and names a start date: the phase
+     of "every 2 weeks" has to mean the same thing on every machine that reads
+     the record, and months need a calendar rather than a minute count. */
+  if (days.kind === 'interval') {
+    if (clock.kind !== 'at' || clock.times.length !== 1) return null
+    const unit = CALENDAR_INTERVAL_UNITS.includes(String(days.unit)) ? String(days.unit) : ''
+    if (!unit) return null
+    const every = Number(days.every)
+    if (!Number.isInteger(every) || every < 1 || every > MAX_CALENDAR_INTERVAL[unit]) return null
+    if (!isDate(days.anchor)) return null
+    return {
+      kind: 'schedule',
+      time: clock,
+      days: { kind: 'interval', every, unit, anchor: String(days.anchor) },
+      tz,
+    }
+  }
   /* An interval counts minutes from its anchor; weekdays would imply a second
      cadence nobody reads, so it always runs every day. */
   if (clock.kind === 'every') {
@@ -264,6 +287,69 @@ function onceInstant(model) {
   return instantOf(y, m - 1, d, hour, minute, zoneOf(model.tz))
 }
 
+/** The calendar parts of an interval trigger's anchor date. */
+function anchorDateOf(days) {
+  const [y, m, d] = String(days.anchor).split('-').map(Number)
+  return { y, m: m - 1, d }
+}
+
+function daysInMonth(y, m) {
+  return new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+}
+
+/** The calendar day of occurrence `index`, anchored at the trigger's start day. */
+function intervalDate(days, index) {
+  const anchor = anchorDateOf(days)
+  if (days.unit === 'months') {
+    const total = anchor.y * 12 + anchor.m + index * days.every
+    const y = Math.floor(total / 12)
+    const m = ((total % 12) + 12) % 12
+    /* Jan 31 -> Feb 28, then Mar 31: clamp to the month's last day but never
+       drift the anchor's own day-of-month. */
+    return { y, m, d: Math.min(anchor.d, daysInMonth(y, m)) }
+  }
+  const step = days.unit === 'weeks' ? days.every * 7 : days.every
+  const date = new Date(Date.UTC(anchor.y, anchor.m, anchor.d + index * step))
+  return { y: date.getUTCFullYear(), m: date.getUTCMonth(), d: date.getUTCDate() }
+}
+
+/** The instant of occurrence `index` of a calendar interval. */
+function intervalInstant(model, index) {
+  const date = intervalDate(model.days, index)
+  const [hour, minute] = model.time.times[0].split(':').map(Number)
+  return instantOf(date.y, date.m, date.d, hour, minute, zoneOf(model.tz))
+}
+
+/** A guess at the occurrence index around `ms`, before exact adjustment. */
+function intervalApproxIndex(model, ms) {
+  const zone = zoneOf(model.tz)
+  const wall = wallOf(ms, zone)
+  const anchor = anchorDateOf(model.days)
+  if (model.days.unit === 'months') {
+    return Math.floor(((wall.y - anchor.y) * 12 + (wall.m - anchor.m)) / model.days.every)
+  }
+  const step = (model.days.unit === 'weeks' ? model.days.every * 7 : model.days.every) * 86_400_000
+  const diff = Date.UTC(wall.y, wall.m, wall.d) - Date.UTC(anchor.y, anchor.m, anchor.d)
+  return Math.floor(diff / step)
+}
+
+/** First occurrence whose instant is at or after `ms` (never before index 0). */
+function intervalIndexAtOrAfter(model, ms) {
+  let index = Math.max(0, intervalApproxIndex(model, ms))
+  while (index > 0 && intervalInstant(model, index - 1).getTime() >= ms) index -= 1
+  while (intervalInstant(model, index).getTime() < ms) index += 1
+  return index
+}
+
+/** Last occurrence whose instant is at or before `ms`, or null before the anchor. */
+function intervalIndexAtOrBefore(model, ms) {
+  if (intervalInstant(model, 0).getTime() > ms) return null
+  let index = Math.max(0, intervalApproxIndex(model, ms) + 1)
+  while (index > 0 && intervalInstant(model, index).getTime() > ms) index -= 1
+  while (intervalInstant(model, index + 1).getTime() <= ms) index += 1
+  return index
+}
+
 /**
  * The instant a once-trigger fires at, or `null` for every other trigger.
  *
@@ -282,6 +368,7 @@ function clockFirings(model, now, fromIndex, toIndex) {
      not outside a fortnight's window, it is simply the one firing. Every caller
      filters by its own edge (`> now`, `<= now`, the month). */
   if (model.days.kind === 'once') return [onceInstant(model)]
+  if (model.days.kind === 'interval') return []
   const zone = zoneOf(model.tz)
   const clocks = model.time.times.map((value) => value.split(':').map(Number))
   const wanted = model.days.kind === 'every' ? WEEKDAY_NUMBERS : model.days.daysOfWeek
@@ -320,6 +407,11 @@ export function nextRuns(trigger, { from = new Date(), anchor = null, count = 2 
   if (!model || model.kind !== 'schedule') return []
   const now = new Date(from)
 
+  if (model.days.kind === 'interval') {
+    const first = intervalIndexAtOrAfter(model, now.getTime())
+    return Array.from({ length: count }, (_, index) => intervalInstant(model, first + index))
+  }
+
   if (model.time.kind === 'every') {
     const step = model.time.minutes * 60_000
     const start = anchor ? new Date(anchor) : now
@@ -348,6 +440,11 @@ export function previousFiring(trigger, { from = new Date(), anchor = null } = {
   const model = normaliseTrigger(trigger)
   if (!model || model.kind !== 'schedule') return null
   const now = new Date(from)
+
+  if (model.days.kind === 'interval') {
+    const index = intervalIndexAtOrBefore(model, now.getTime())
+    return index === null ? null : intervalInstant(model, index)
+  }
 
   if (model.time.kind === 'every') {
     /* An interval's firings are `anchor + n * step`, so without an anchor there is
@@ -383,6 +480,18 @@ export function runsBetween(trigger, from, to) {
   const start = new Date(from)
   const end = new Date(to)
   if (!(end.getTime() > start.getTime())) return []
+
+  if (model.days.kind === 'interval') {
+    const out = []
+    let index = intervalIndexAtOrAfter(model, start.getTime())
+    for (;;) {
+      const when = intervalInstant(model, index)
+      if (when.getTime() >= end.getTime()) break
+      out.push(when)
+      index += 1
+    }
+    return out
+  }
 
   if (model.time.kind === 'every') {
     const step = model.time.minutes * 60_000

@@ -119,8 +119,11 @@ function listen() {
       if (data.outcome === 'started' || data.outcome === 'settled' || data.outcome === 'review') loadRuns(event.workspace).catch(() => {})
       if (data.outcome === 'started' && data.late) {
         toast(`${data.name} caught up — the ${clockOf(data.occurrence)} firing ran at ${clockOf(new Date())}`)
+      } else if (data.outcome === 'runtime-failed') {
+        toast(`${data.name || 'An automation'} could not sync to its machine — ${data.reason}`)
       } else if (data.outcome === 'failed') {
-        toast(`${data.name} did not start at ${clockOf(data.occurrence)} — ${data.reason}`)
+        const when = data.occurrence ? ` at ${clockOf(data.occurrence)}` : ''
+        toast(`${data.name || 'An automation'} did not start${when} — ${data.reason}`)
       }
     })
   } catch {

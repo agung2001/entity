@@ -43,6 +43,10 @@ class FakeSsh {
     this.commands.push(command)
     if (command.includes('printf ok')) return 'ok'
     if (command.includes('crontab -l')) return this.crontab
+    if (command.startsWith('rm -f -- ')) {
+      for (const match of command.matchAll(/'([^']+)'/g)) this.files.delete(match[1])
+      return ''
+    }
     if (/\bmv '([^']+)' '([^']+)'/.test(command)) {
       const matches = [...command.matchAll(/'([^']+)'/g)].map((match) => match[1])
       const from = matches.find((entry) => entry.includes('.staging-'))
@@ -315,4 +319,168 @@ test('the local scheduler never fires a machine-bound record', async (t) => {
   })
   await scheduler.tick()
   assert.equal(started.length, 0)
+})
+
+test('editing a shared definition pushes the resolved trigger to its linked remote, and deleting the last one removes the workspace crontab', async (t) => {
+  const ws = workspaces.create({ label: `runtime-shared-${Date.now()}` })
+  const local = workspaces.workspaceDir(ws.id)
+  t.after(() => fs.rmSync(local, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(local, 'entities'), { recursive: true })
+  fs.writeFileSync(path.join(local, 'entities', 'ada.md'), '---\nname: ada\nharness: pi\ndir: ~\n---\n\nYou are Ada.\n')
+  const fake = new FakeSsh()
+  const runtime = createAutomationRuntime({ ssh: fake, hosts: () => [{ alias: 'build-box' }] })
+
+  const created = automations.create({
+    workspace: ws.id,
+    automation: {
+      name: 'Server audit',
+      entity: 'ada',
+      prompt: 'Audit the host.',
+      output: 'artifact',
+      machine: 'build-box',
+      scope: 'shared',
+      trigger: { kind: 'schedule', time: { kind: 'at', times: ['06:00'] }, days: { kind: 'every' }, tz: 'Asia/Jakarta' },
+    },
+  })
+  const source = created.automations.find((row) => row.scope === 'shared')
+  const enabled = automations.enableLocal({ workspace: ws.id, id: source.id })
+  const runner = enabled.automations.find((row) => row.sourceId === source.id)
+  assert.ok(runner)
+
+  await runtime.deploy({ workspace: ws.id, alias: 'build-box', record: runner })
+  assert.match(fake.crontab, /entity-automation:/)
+
+  /* The raw local runner snapshot is stale on purpose; syncDefinitions must read
+     the live definition through the store, not that snapshot. */
+  const biweekly = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['06:00'] },
+    days: { kind: 'interval', every: 2, unit: 'weeks', anchor: '2026-12-23' },
+    tz: 'Asia/Jakarta',
+  }
+  automations.update({ workspace: ws.id, id: source.id, patch: { trigger: biweekly } })
+  const raw = JSON.parse(fs.readFileSync(path.join(local, 'automations.json'), 'utf8'))
+  assert.equal(raw.automations.find((row) => row.sourceId === source.id).trigger.days.kind, 'every')
+  await runtime.syncDefinitions({ workspace: ws.id, alias: 'build-box' })
+  const synced = JSON.parse(fake.files.get(`/root/.entity/workspaces/${ws.id}/automations.json`))
+  assert.deepEqual(synced.automations.find((row) => row.id === runner.id).trigger, biweekly)
+
+  automations.remove({ workspace: ws.id, id: source.id })
+  await runtime.syncDefinitions({ workspace: ws.id, alias: 'build-box' })
+  const emptied = JSON.parse(fake.files.get(`/root/.entity/workspaces/${ws.id}/automations.json`))
+  assert.equal(emptied.automations.length, 0)
+  assert.doesNotMatch(fake.crontab, /entity-automation:/)
+  assert.match(fake.crontab, /0 1 \* \* \* \/usr\/bin\/true/, 'unrelated crontab preserved')
+})
+
+test('a target that missed an edit or delete catches up on the next reconcile, and a bundle drift redeploys', async (t) => {
+  const ws = workspaces.create({ label: `runtime-catchup-${Date.now()}` })
+  const local = workspaces.workspaceDir(ws.id)
+  t.after(() => fs.rmSync(local, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(local, 'entities'), { recursive: true })
+  fs.writeFileSync(path.join(local, 'entities', 'ada.md'), '---\nname: ada\nharness: pi\ndir: ~\n---\n\nYou are Ada.\n')
+  const fake = new FakeSsh()
+  let offline = false
+  const realText = fake.sshText.bind(fake)
+  const realWrite = fake.writeFile.bind(fake)
+  fake.sshText = async (...args) => {
+    if (offline && !String(args[1]).includes('printf ok')) throw new Error('offline')
+    return realText(...args)
+  }
+  fake.writeFile = async (...args) => {
+    if (offline) throw new Error('offline')
+    return realWrite(...args)
+  }
+  const runtime = createAutomationRuntime({ ssh: fake, hosts: () => [{ alias: 'build-box' }] })
+
+  const created = automations.create({
+    workspace: ws.id,
+    automation: {
+      name: 'Server audit',
+      entity: 'ada',
+      prompt: 'Audit the host.',
+      output: 'artifact',
+      machine: 'build-box',
+      scope: 'shared',
+      trigger: { kind: 'schedule', time: { kind: 'at', times: ['06:00'] }, days: { kind: 'every' }, tz: 'Asia/Jakarta' },
+    },
+  })
+  const source = created.automations.find((row) => row.scope === 'shared')
+  const runner = automations.enableLocal({ workspace: ws.id, id: source.id }).automations.find((row) => row.sourceId === source.id)
+  await runtime.deploy({ workspace: ws.id, alias: 'build-box', record: runner })
+  assert.match(fake.crontab, /entity-automation:/)
+
+  /* The edit happens while the host is unreachable. */
+  offline = true
+  const biweekly = {
+    kind: 'schedule',
+    time: { kind: 'at', times: ['06:00'] },
+    days: { kind: 'interval', every: 2, unit: 'weeks', anchor: '2026-12-23' },
+    tz: 'Asia/Jakarta',
+  }
+  automations.update({ workspace: ws.id, id: source.id, patch: { trigger: biweekly } })
+  await assert.rejects(() => runtime.syncDefinitions({ workspace: ws.id, alias: 'build-box' }), /offline/)
+  offline = false
+  await runtime.syncTargets({ workspace: ws.id, force: true })
+  const caughtUp = JSON.parse(fake.files.get(`/root/.entity/workspaces/${ws.id}/automations.json`))
+  assert.deepEqual(caughtUp.automations.find((row) => row.id === runner.id).trigger, biweekly)
+
+  /* The app bundle moved ahead of what the target runs: the reconcile redeploys. */
+  const before = runtime.status({ workspace: ws.id }).targets['build-box']
+  assert.ok(before.bundle)
+  const stateFile = path.join(local, 'runtime-targets.json')
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  state.targets['build-box'].bundle = 'stale'
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2))
+  await runtime.syncTargets({ workspace: ws.id, force: true })
+  const afterBundle = runtime.status({ workspace: ws.id }).targets['build-box']
+  assert.notEqual(afterBundle.bundle, 'stale')
+
+  /* The delete also happens while offline; the next reconcile removes the
+     remote record and the workspace crontab block. */
+  offline = true
+  automations.remove({ workspace: ws.id, id: source.id })
+  await assert.rejects(() => runtime.syncDefinitions({ workspace: ws.id, alias: 'build-box' }), /offline/)
+  offline = false
+  await runtime.syncTargets({ workspace: ws.id, force: true })
+  const emptied = JSON.parse(fake.files.get(`/root/.entity/workspaces/${ws.id}/automations.json`))
+  assert.equal(emptied.automations.length, 0)
+  assert.doesNotMatch(fake.crontab, /entity-automation:/)
+  assert.equal(runtime.status({ workspace: ws.id }).targets['build-box'].installed, false)
+})
+
+test('deleting a run on a machine-bound record removes the remote log and artifact and patches its receipts', async (t) => {
+  const ws = workspaces.create({ label: `runtime-delete-run-${Date.now()}` })
+  const local = workspaces.workspaceDir(ws.id)
+  t.after(() => fs.rmSync(local, { recursive: true, force: true }))
+  const fake = new FakeSsh()
+  const runtime = createAutomationRuntime({ ssh: fake, hosts: () => [{ alias: 'build-box' }] })
+  const base = `/root/.entity/workspaces/${ws.id}`
+  const row = record({
+    lastRun: { runId: 'r_new', at: '2026-12-22T11:00:00.000Z', ok: true, ms: 50 },
+    lastFiring: { occurrence: '2026-12-22T11:00:00.000Z', at: '2026-12-22T11:00:00.000Z', outcome: 'started', runId: 'r_new' },
+    answeredUntil: '',
+  })
+  fake.files.set(`${base}/automations.json`, JSON.stringify({ schema: 1, automations: [row] }))
+  fake.files.set(`${base}/runs/r_new.jsonl`, '{"kind":"state"}\n')
+  fake.files.set(`${base}/artifacts/reports/server.html`, '<html>report</html>')
+
+  await runtime.syncDeletedRuns({
+    workspace: ws.id,
+    alias: 'build-box',
+    automation: row.id,
+    runIds: ['r_new'],
+    artifacts: ['reports/server.html'],
+    record: {
+      ...row,
+      lastRun: null,
+      answeredUntil: '2026-12-22T11:00:00.000Z',
+    },
+  })
+  assert.equal(fake.files.has(`${base}/runs/r_new.jsonl`), false)
+  assert.equal(fake.files.has(`${base}/artifacts/reports/server.html`), false)
+  const after = JSON.parse(fake.files.get(`${base}/automations.json`)).automations[0]
+  assert.equal(after.lastRun, null)
+  assert.equal(after.answeredUntil, '2026-12-22T11:00:00.000Z')
+  assert.equal(after.lastFiring.runId, 'r_new', 'the firing receipt stays')
 })

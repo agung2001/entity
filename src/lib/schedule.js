@@ -19,11 +19,13 @@ import {
   CATCH_UP_WINDOWS,
   WEBHOOK_EVENTS,
   WEEKDAYS,
+  CALENDAR_INTERVAL_UNITS,
   anchorOf,
   canFire,
   dayIn,
   isDate,
   isTime,
+  MAX_CALENDAR_INTERVAL,
   MAX_INTERVAL_MINUTES,
   MAX_TIMES,
   MIN_INTERVAL_MINUTES,
@@ -46,11 +48,13 @@ export {
   CATCH_UP_WINDOWS,
   WEBHOOK_EVENTS,
   WEEKDAYS,
+  CALENDAR_INTERVAL_UNITS,
   anchorOf,
   canFire,
   dayIn,
   isDate,
   isTime,
+  MAX_CALENDAR_INTERVAL,
   MAX_INTERVAL_MINUTES,
   MAX_TIMES,
   MIN_INTERVAL_MINUTES,
@@ -162,6 +166,35 @@ const intervalWords = (minutes) => {
   return value % 60 === 0 ? `${value / 60} h` : `${value} min`
 }
 
+/** `every 2 weeks` / `every week` / `every 2 months` — the calendar cadence. */
+const calendarWords = (days) => {
+  const value = Number(days?.every) || 1
+  const unit = String(days?.unit || 'days')
+  return value === 1 ? `every ${unit.replace(/s$/, '')}` : `every ${value} ${unit}`
+}
+
+/** `Wednesday` for an anchor date (`YYYY-MM-DD`), in its own calendar. */
+const anchorWeekday = (date) => {
+  const [y, m, d] = String(date || '').split('-').map(Number)
+  const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return WEEKDAYS.find((entry) => entry.n === day)?.long || ''
+}
+
+/** `Runs every 2 weeks on Wednesday at 06:00.` */
+const calendarSentence = (days, at) => {
+  const head = `Runs ${calendarWords(days)}`
+  if (days.unit === 'weeks') return `${head} on ${anchorWeekday(days.anchor)} at ${at}.`
+  if (days.unit === 'months') return `${head} on day ${Number(String(days.anchor).slice(8, 10))} at ${at}.`
+  return `${head} at ${at}.`
+}
+
+/** `Every 2 weeks` / `Every week` / `Every 3 months` — the trigger cell. */
+const calendarWhen = (days) => {
+  const value = Number(days?.every) || 1
+  const unit = String(days?.unit || 'days')
+  return value === 1 ? `Every ${unit.replace(/s$/, '')}` : `Every ${value} ${unit}`
+}
+
 /**
  * The dials' own model — `{ repeat, times, days, date, every }` — as the trigger
  * it saves. One composition for the editor's preview and the dialog's write, so
@@ -177,6 +210,16 @@ export function scheduleTrigger(dials, tz = timeZoneName()) {
   if (repeat === 'interval') {
     const every = dials?.every || {}
     const value = Number(every.value)
+    if (CALENDAR_INTERVAL_UNITS.includes(every.unit)) {
+      const times = Array.isArray(dials?.times) ? dials.times : [DEFAULT_TIME]
+      const anchor = isDate(dials?.anchor) ? dials.anchor : dayIn(Date.now(), tz)
+      return {
+        kind: 'schedule',
+        time: { kind: 'at', times: [times[0] || DEFAULT_TIME] },
+        days: { kind: 'interval', every: Math.round(value), unit: every.unit, anchor },
+        tz,
+      }
+    }
     const minutes = every.unit === 'hours' ? Math.round(value * 60) : Math.round(value)
     return { kind: 'schedule', time: { kind: 'every', minutes }, days: { kind: 'every' }, tz }
   }
@@ -205,7 +248,17 @@ export function dialsFromTrigger(trigger) {
   const fallbackEvery = { value: 6, unit: 'hours' }
   const model = normaliseTrigger(trigger)
   if (!model || model.kind !== 'schedule') {
-    return { repeat: 'week', times: [DEFAULT_TIME], days: allDays, date: '', every: fallbackEvery }
+    return { repeat: 'week', times: [DEFAULT_TIME], days: allDays, date: '', anchor: '', every: fallbackEvery }
+  }
+  if (model.days.kind === 'interval') {
+    return {
+      repeat: 'interval',
+      times: [...model.time.times],
+      days: allDays,
+      date: '',
+      anchor: model.days.anchor,
+      every: { value: model.days.every, unit: model.days.unit },
+    }
   }
   if (model.time.kind === 'every') {
     const minutes = model.time.minutes
@@ -221,6 +274,7 @@ export function dialsFromTrigger(trigger) {
       times: [...model.time.times],
       days: allDays,
       date: model.days.date,
+      anchor: '',
       every: fallbackEvery,
     }
   }
@@ -229,6 +283,7 @@ export function dialsFromTrigger(trigger) {
     times: [...model.time.times],
     days: model.days.kind === 'weekly' ? [...model.days.daysOfWeek] : allDays,
     date: '',
+    anchor: '',
     every: fallbackEvery,
   }
 }
@@ -261,6 +316,7 @@ export function previewSentence(trigger) {
     return `Runs once, on ${zoned(model.tz).date.format(onceAt(model))} at ${model.time.times[0]}.`
   }
   const at = timeWords(model.time.times)
+  if (model.days.kind === 'interval') return calendarSentence(model.days, at)
   if (model.days.kind === 'every') return `Runs every day at ${at}.`
   const days = normaliseDays(model.days.daysOfWeek)
   if (sameSet(days, WEEKDAYS_ONLY)) return `Runs every weekday at ${at}.`
@@ -286,6 +342,7 @@ export function whenText(trigger) {
   }
   if (model.days.kind === 'once') return { when: 'Once', time: stampOf(onceAt(model), model.tz) }
   const at = model.time.times.join(', ')
+  if (model.days.kind === 'interval') return { when: calendarWhen(model.days), time: at }
   if (model.days.kind === 'every') return { when: 'Daily', time: at }
   const days = normaliseDays(model.days.daysOfWeek)
   if (days.length === 5 && WEEKDAYS_ONLY.every((n) => days.includes(n))) {

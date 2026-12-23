@@ -20,7 +20,7 @@ const defaultSsh = require('./ssh-transport.cjs')
 const { artifactRefsIn } = require('./artifact-refs.mjs')
 const sentenceSources = require('./sentence-sources.cjs')
 
-const VERSION = '1.1.1'
+const VERSION = '1.1.2'
 const STATE_FILE = 'runtime-targets.json'
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/
 const RUN_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/
@@ -95,6 +95,60 @@ function createAutomationRuntime({
   streamSource = path.join(__dirname, 'automation-stream.cjs'),
 } = {}) {
   const pending = new Set()
+
+  /* A bundle change is not allowed to sit behind a version string somebody has
+     to remember to bump: the fingerprint covers the runtime script and every
+     module it executes (including the shared firing arithmetic). */
+  function bundleFingerprint() {
+    const hash = crypto.createHash('sha256')
+    for (const file of [runtimeSource, firingSource, transcriptSource, refsSource, streamSource]) {
+      hash.update(`${path.basename(file)}\0`)
+      try {
+        hash.update(fs.readFileSync(file))
+      } catch {
+        hash.update('missing')
+      }
+    }
+    return hash.digest('hex').slice(0, 24)
+  }
+
+  /** A local row without its runtime receipts and linked-runner metadata. */
+  function definitionOfRow(row) {
+    const {
+      lastRun,
+      lastFiring,
+      answeredUntil,
+      deliveries,
+      summaries,
+      blocked,
+      localRunner,
+      source,
+      sourceMissing,
+      synced,
+      ...definition
+    } = row || {}
+    return definition
+  }
+
+  function definitionsFingerprint(rows) {
+    const list = (rows || [])
+      .map(definitionOfRow)
+      .map((row) => ({ ...row, scope: 'personal' }))
+      .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')))
+    return crypto.createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 24)
+  }
+
+  function localMachineRecords(workspace, alias) {
+    return automationsStore
+      .read({ workspace })
+      .automations.filter(
+        (row) =>
+          row &&
+          String(row.machine || '') === String(alias || '') &&
+          row.scope !== 'shared' &&
+          !row.sourceMissing,
+      )
+  }
 
   const workspaceDir = (workspace) => workspaces.workspaceDir(assertWorkspace(workspace))
   const stateFile = (workspace) => path.join(workspaceDir(workspace), STATE_FILE)
@@ -251,10 +305,12 @@ function createAutomationRuntime({
       /* mode cleanup is best effort on transports that do not expose chmod */
     }
 
-    const localRaw = readJson(path.join(localWs, 'automations.json'), { schema: 1, automations: [] })
-    const localRecords = (Array.isArray(localRaw?.automations) ? localRaw.automations : []).filter(
-      (row) => row && String(row.machine || '') === key && row.scope !== 'shared',
-    )
+    /* Read through the store, not the raw file: a linked local runner keeps its
+       live prompt/settings on the workspace definition (`sourceId`), and the
+       raw row is only a snapshot. Sending the snapshot would leave the target
+       firing yesterday's trigger. */
+    const localRecords = localMachineRecords(id, key)
+    const definitions = definitionsFingerprint(localRecords)
     const remoteRaw = JSON.parse((await ssh.readFile(key, `${remoteWs}/automations.json`)) || 'null')
     const remoteById = new Map(
       (Array.isArray(remoteRaw?.automations) ? remoteRaw.automations : [])
@@ -264,13 +320,26 @@ function createAutomationRuntime({
     const merged = localRecords.map((row) => {
       const remote = remoteById.get(row.id)
       return {
-        ...row,
+        ...definitionOfRow(row),
+        scope: 'personal',
         lastRun: remote ? remote.lastRun ?? null : row.lastRun ?? null,
         lastFiring: remote ? remote.lastFiring ?? null : row.lastFiring ?? null,
         answeredUntil: remote ? remote.answeredUntil || '' : row.answeredUntil || '',
+        deliveries: Array.isArray(row.deliveries) ? row.deliveries : [],
       }
     })
     await ssh.writeFile(key, `${remoteWs}/automations.json`, `${JSON.stringify({ schema: 1, automations: merged }, null, 2)}\n`, 0o644)
+    /* No machine-bound record left for this workspace: the minute tick has
+       nothing to own, so its crontab block goes with the last record instead
+       of staying behind as a job that can never fire. */
+    let crontabRemoved = true
+    if (!merged.length) {
+      try {
+        await removeCrontab(key, id)
+      } catch {
+        crontabRemoved = false
+      }
+    }
 
     const localWorkspace = readJson(path.join(localWs, 'workspace.json'), null)
     const meta = {
@@ -302,12 +371,16 @@ function createAutomationRuntime({
 
     const state = readState(id)
     const prior = state.targets[key] || { alias: key, workspace: id }
+    const installed = merged.length ? true : crontabRemoved ? false : prior.installed === true
     state.targets[key] = {
       ...prior,
       alias: key,
       workspace: id,
-      installed: true,
+      installed,
+      ...(merged.length ? {} : { crontab: crontabRemoved ? 'removed' : prior.crontab || '' }),
       version: VERSION,
+      bundle: bundleFingerprint(),
+      definitions,
       lastSyncAt: new Date().toISOString(),
       lastError: '',
     }
@@ -564,31 +637,68 @@ function createAutomationRuntime({
 
   const pullLocks = new Map()
 
-  /** Boot/reconnect pull for every installed target in a workspace. */
+  /**
+   * Reconcile every target with local truth, then pull its results.
+   *
+   * A target that went offline during an edit, a delete or an app update was
+   * never told; this pass is where it catches up when it answers again. It
+   * deploys a new bundle when the fingerprint moved, syncs definitions when
+   * their fingerprint moved, and removes a stale remote copy when the last
+   * record is gone. Without that catch-up an offline host can keep firing a
+   * deleted or moved automation forever.
+   */
   async function syncTargets({ workspace, force = false, minIntervalMs = 60_000 } = {}) {
     const id = assertWorkspace(workspace)
-    const state = readState(id)
+    const initial = readState(id)
+    const aliases = new Set(Object.keys(initial.targets || {}))
+    try {
+      for (const row of automationsStore.read({ workspace: id }).automations) {
+        if (row && row.machine && row.scope !== 'shared' && !row.sourceMissing) aliases.add(String(row.machine))
+      }
+    } catch {
+      /* an unreadable workspace is the page's to report */
+    }
     const results = []
     let changedState = false
-    for (const [alias, target] of Object.entries(state.targets || {})) {
-      if (!target?.installed) continue
-      const last = Date.parse(target.lastPullAt || '')
+    let reconciled = false
+    for (const alias of aliases) {
+      const target = readState(id).targets?.[alias] || null
+      const localRows = localMachineRecords(id, alias)
+      if (!target?.installed && !localRows.length) continue
+      const last = Date.parse(target?.lastPullAt || target?.lastAttemptAt || '')
       if (!force && Number.isFinite(last) && Date.now() - last < minIntervalMs) continue
       const lockKey = `${id}:${alias}`
       if (pullLocks.has(lockKey)) continue
       const job = (async () => {
         try {
+          assertHost(alias)
+          const freshLocal = localMachineRecords(id, alias)
+          const current = readState(id).targets?.[alias] || null
+          const desiredDefinitions = definitionsFingerprint(freshLocal)
+          const desiredBundle = bundleFingerprint()
+          if (!current?.installed) {
+            if (!freshLocal.length) return null
+            await deploy({ workspace: id, alias, record: freshLocal[0] })
+            reconciled = true
+          } else if (current.version !== VERSION || current.bundle !== desiredBundle) {
+            await deploy({ workspace: id, alias, record: freshLocal[0] || null })
+            reconciled = true
+          } else if (current.definitions !== desiredDefinitions) {
+            await syncDefinitions({ workspace: id, alias })
+            reconciled = true
+          }
+          const after = readState(id).targets?.[alias]
+          if (!after?.installed) return null
           const pulled = await pullResults({ workspace: id, alias })
           results.push(pulled)
           return pulled
         } catch (error) {
           const reason = String(error?.message || error).slice(0, 300)
           const latest = readState(id)
-          if (latest.targets?.[alias]) {
-            latest.targets[alias] = { ...latest.targets[alias], lastError: reason }
-            writeState(id, latest)
-            changedState = true
-          }
+          const prior = latest.targets?.[alias] || { alias, workspace: id, installed: false }
+          latest.targets[alias] = { ...prior, alias, workspace: id, lastAttemptAt: new Date().toISOString(), lastError: reason }
+          writeState(id, latest)
+          changedState = true
           return null
         } finally {
           pullLocks.delete(lockKey)
@@ -597,7 +707,7 @@ function createAutomationRuntime({
       pullLocks.set(lockKey, job)
       await job
     }
-    if (results.some((row) => row && (row.runs || row.artifacts || row.outbox || row.conflicts)) || changedState) {
+    if (results.some((row) => row && (row.runs || row.artifacts || row.outbox || row.conflicts)) || changedState || reconciled) {
       emit({ kind: 'automations-changed', workspace: id, at: new Date().toISOString(), data: { outcome: 'settled' } })
     }
     return results.filter(Boolean)
@@ -614,7 +724,11 @@ function createAutomationRuntime({
     assertHost(key)
     const home = await ssh.remoteHome(key)
     const state = readState(id)
-    if (!state.targets[key]?.installed || state.targets[key]?.version !== VERSION) {
+    if (
+      !state.targets[key]?.installed ||
+      state.targets[key]?.version !== VERSION ||
+      state.targets[key]?.bundle !== bundleFingerprint()
+    ) {
       await deploy({ workspace: id, alias: key, record })
     } else {
       await syncDefinitions({ workspace: id, alias: key })
@@ -668,7 +782,12 @@ function createAutomationRuntime({
             'utf8',
           )
         }
-        emit({ kind: 'automations-changed', workspace: id, at: new Date().toISOString(), data: { id: record.id, outcome: 'failed', reason, runId } })
+        emit({
+          kind: 'automations-changed',
+          workspace: id,
+          at: new Date().toISOString(),
+          data: { id: record.id, name: record.name, outcome: 'failed', reason, runId },
+        })
       }
     })()
     pending.add(work)
@@ -682,6 +801,46 @@ function createAutomationRuntime({
       automation: record.id,
       remote: { alias: key, machine: key },
     }
+  }
+
+  /**
+   * Delete runs (and optionally what they wrote) on the target itself, and
+   * write the local record's new receipts over the remote copy. Without this a
+   * deleted run is pulled back on the next sync and the deletion undoes itself.
+   */
+  async function syncDeletedRuns({ workspace, alias, automation, runIds = [], artifacts = [], record = null } = {}) {
+    const id = assertWorkspace(workspace)
+    const key = assertHost(alias)
+    const home = await ssh.remoteHome(key)
+    const remoteWs = remoteWorkspace(home, id)
+    const ids = (Array.isArray(runIds) ? runIds : []).map(String).filter((entry) => RUN_ID.test(entry))
+    const files = []
+    for (const runId of ids) {
+      files.push(ssh.remotePath(home, '.entity', 'workspaces', id, 'runs', `${runId}.jsonl`))
+    }
+    for (const artifact of Array.isArray(artifacts) ? artifacts : []) {
+      const rel = String(artifact || '').replace(/\\/g, '/')
+      if (!rel || rel.startsWith('/') || rel.split('/').some((part) => !part || part === '..' || part === '.')) continue
+      files.push(ssh.remotePath(home, '.entity', 'workspaces', id, 'artifacts', ...rel.split('/')))
+    }
+    if (files.length) {
+      await ssh.sshText(key, `rm -f -- ${files.map(quote).join(' ')}`, { timeout: 30_000 })
+    }
+    if (record) {
+      const remoteRaw = JSON.parse((await ssh.readFile(key, `${remoteWs}/automations.json`)) || 'null')
+      if (Array.isArray(remoteRaw?.automations)) {
+        let changed = false
+        remoteRaw.automations = remoteRaw.automations.map((row) => {
+          if (!row || row.id !== String(automation || '')) return row
+          changed = true
+          return { ...row, lastRun: record.lastRun ?? null, answeredUntil: record.answeredUntil || '' }
+        })
+        if (changed) {
+          await ssh.writeFile(key, `${remoteWs}/automations.json`, `${JSON.stringify(remoteRaw, null, 2)}\n`, 0o644)
+        }
+      }
+    }
+    return { workspace: id, alias: key, runIds: ids, artifacts: Array.isArray(artifacts) ? artifacts : [] }
   }
 
   async function remove({ workspace, alias } = {}) {
@@ -706,7 +865,7 @@ function createAutomationRuntime({
     await Promise.allSettled([...pending, ...pullLocks.values()])
   }
 
-  return { deploy, syncDefinitions, pullResults, sync, syncTargets, trigger, remove, status, whenIdle }
+  return { deploy, syncDefinitions, pullResults, sync, syncTargets, trigger, syncDeletedRuns, remove, status, whenIdle }
 }
 
 module.exports = {

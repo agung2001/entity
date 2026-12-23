@@ -83,9 +83,10 @@ function seedRecord(workspace, extra = {}) {
 }
 
 /** The real runner reads the logs; `running` names the runs this process still owns. */
-function deleter(running = []) {
+function deleter(running = [], runtime = null) {
   const runner = createRunner()
   return createRunDeleter({
+    runtime,
     runner: {
       read: runner.read,
       list: (args) =>
@@ -225,7 +226,7 @@ test('Clear failed runs removes failed and stopped runs only', async (t) => {
   writeRun(workspace, 'r_live', { startedAt: '2026-03-04T07:00:05.000Z', open: true })
   writeRun(workspace, 'r_other_fail', { automation: 'aut_other9', startedAt: '2026-03-01T09:00:00.000Z', code: 2 })
 
-  const answer = deleter(['r_live']).clearFailedRuns({ workspace, automation: 'aut_brief1' })
+  const answer = await deleter(['r_live']).clearFailedRuns({ workspace, automation: 'aut_brief1' })
   assert.deepEqual([...answer.removed.runIds].sort(), ['r_new', 'r_stopped'])
   assert.equal(exists(workspace, 'r_new'), false)
   assert.equal(exists(workspace, 'r_stopped'), false)
@@ -233,4 +234,47 @@ test('Clear failed runs removes failed and stopped runs only', async (t) => {
   assert.ok(exists(workspace, 'r_live'), 'a running run is never a failed one')
   assert.ok(exists(workspace, 'r_other_fail'), 'another automation’s failure is not this page’s')
   assert.equal(read(workspace).lastRun.runId, 'r_live', 'the newest run left, still going')
+})
+
+test('a machine-bound run is deleted on the target before the local log, and an unreachable target keeps everything', async (t) => {
+  const workspace = fresh(t)
+  seedHistory(workspace)
+  seedRecord(workspace, {
+    machine: 'build-box',
+    lastRun: { runId: 'r_new', at: '2026-03-03T07:00:05.000Z', ok: false, ms: 30_000, exit: 1 },
+    lastFiring: { occurrence: '2026-03-03T07:00:00.000Z', at: '2026-03-03T07:00:05.000Z', outcome: 'started', runId: 'r_new' },
+  })
+  const calls = []
+  const runtime = {
+    syncDeletedRuns: async (args) => {
+      calls.push(args)
+    },
+  }
+  const answer = await deleter([], runtime).deleteRun({ workspace, automation: 'aut_brief1', runId: 'r_new' })
+  assert.deepEqual(answer.removed.runIds, ['r_new'])
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].alias, 'build-box')
+  assert.deepEqual(calls[0].runIds, ['r_new'])
+  assert.equal(calls[0].record.lastRun.runId, 'r_old')
+  assert.equal(calls[0].record.answeredUntil, '2026-03-03T07:00:05.000Z')
+  assert.equal(exists(workspace, 'r_new'), false)
+
+  /* offline: the remote cleanup refuses first, so the local run is untouched */
+  writeRun(workspace, 'r_new', { startedAt: '2026-03-03T07:00:05.000Z', code: 1 })
+  seedRecord(workspace, {
+    machine: 'build-box',
+    lastRun: { runId: 'r_new', at: '2026-03-03T07:00:05.000Z', ok: false, ms: 30_000, exit: 1 },
+    lastFiring: { occurrence: '2026-03-03T07:00:00.000Z', at: '2026-03-03T07:00:05.000Z', outcome: 'started', runId: 'r_new' },
+  })
+  const offline = {
+    syncDeletedRuns: async () => {
+      throw new Error('build-box is unreachable')
+    },
+  }
+  await assert.rejects(
+    deleter([], offline).deleteRun({ workspace, automation: 'aut_brief1', runId: 'r_new' }),
+    /unreachable/,
+  )
+  assert.ok(exists(workspace, 'r_new'), 'nothing local changed when the target refused')
+  assert.equal(read(workspace).lastRun.runId, 'r_new')
 })

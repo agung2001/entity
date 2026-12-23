@@ -86,7 +86,7 @@ function cadenceKey(row) {
   if (row.trigger?.kind === 'webhook') return 'event'
   const model = normaliseTrigger(row.trigger)
   if (!model) return 'once'
-  if (model.time?.kind === 'every') return 'interval'
+  if (model.time?.kind === 'every' || model.days?.kind === 'interval') return 'interval'
   if (model.days?.kind === 'once') return 'once'
   if (model.days?.kind === 'every') return 'daily'
   const days = normaliseDays(model.days?.daysOfWeek)

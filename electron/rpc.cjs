@@ -232,7 +232,7 @@ function createRpc({
   sharedRuns = createSharedRuns({ runner, emit, host, log: (line) => console.log(`[entity] ${line}`) })
   /* Deleting a run asks the runner whether it is still going and reads its log
      through the runner, so it is built beside it (ENTITY-106). */
-  const runDeleter = createRunDeleter({ runner })
+  const runDeleter = createRunDeleter({ runner, runtime: () => automationRuntime })
   /* Dispatch reads a run's report and writes YouTrack issues, then hands them to
      an executor through the same runner — so it is built beside it too. */
   dispatcher = createDispatcher({ runner, emit, log: (line) => console.log(`[entity] ${line}`) })
@@ -394,9 +394,21 @@ function createRpc({
           kind: 'automations-changed',
           workspace,
           at: new Date().toISOString(),
-          data: { id: row.id, name: row.name, outcome: 'failed', reason },
+          data: { id: row.id, name: row.name, outcome: 'runtime-failed', reason },
         })
       })
+  }
+
+  /**
+   * A shared definition is executed by its linked local runners: editing the
+   * definition must reach the machine runtime too, or the target keeps firing
+   * the old prompt/trigger until someone deploys by hand.
+   */
+  const deployRowAndLinked = (workspace, row, rows) => {
+    if (!row) return
+    const linked = rows.filter((entry) => entry.sourceId === row.id)
+    if (linked.length) for (const entry of linked) deployIfRemote(workspace, entry)
+    else deployIfRemote(workspace, row)
   }
 
   /** Empty the old target's copy when an automation moves to another machine. */
@@ -773,9 +785,10 @@ function createRpc({
         previous = null
       }
       const answer = automationsStore.update({ ...args, actor: { name: actor.name, email: actor.email } })
-      const row = (answer?.automations || []).find((entry) => entry.id === String(args.id || ''))
+      const rows = answer?.automations || []
+      const row = rows.find((entry) => entry.id === String(args.id || ''))
       syncOldTarget(args.workspace, previous, row)
-      deployIfRemote(args.workspace, row)
+      deployRowAndLinked(args.workspace, row, rows)
       return answer
     }),
     /* A delete is a delete: the record and its token go. The runs it already
@@ -791,11 +804,25 @@ function createRpc({
       if (previous?.machine) syncOldTarget(args.workspace, previous, null)
       return answer
     }),
-    'automations.status': automationCall('automations.status', (args) => automationsStore.setStatus(args)),
+    'automations.status': automationCall('automations.status', (args) => {
+      const answer = automationsStore.setStatus(args)
+      const row = (answer?.automations || []).find((entry) => entry.id === String(args.id || ''))
+      deployIfRemote(args.workspace, row)
+      return answer
+    }),
     /* Enable a workspace definition as a linked local runner on this machine (ENTITY-139). */
-    'automations.enableLocal': automationCall('automations.enableLocal', (args, actor) =>
-      automationsStore.enableLocal({ ...args, actor: { name: actor.name, email: actor.email } }),
-    ),
+    'automations.enableLocal': automationCall('automations.enableLocal', (args, actor) => {
+      let before = new Set()
+      try {
+        before = new Set(automationsStore.read({ workspace: args.workspace }).automations.map((row) => row.id))
+      } catch {
+        before = new Set()
+      }
+      const answer = automationsStore.enableLocal({ ...args, actor: { name: actor.name, email: actor.email } })
+      const created = (answer?.automations || []).find((row) => !before.has(row.id))
+      deployIfRemote(args.workspace, created)
+      return answer
+    }),
     /* Assign a workspace automation to workspace members (ENTITY-139). */
     'automations.assign': automationCall('automations.assign', (args, actor) =>
       automationsStore.assign({ ...args, actor: { name: actor.name, email: actor.email } }),
@@ -1529,6 +1556,14 @@ function createRpc({
       const runs = owned.map((row) => row.lastRun?.runId).filter(Boolean)
       for (const row of owned) {
         try { automationsStore.remove({ workspace: args.workspace, id: row.id }) } catch { /* already gone */ }
+      }
+      /* Project-owned automations may be executing on a machine runtime too:
+         removing the local row without syncing would leave the host firing it. */
+      const aliases = new Set(owned.map((row) => row.machine).filter(Boolean))
+      for (const alias of aliases) {
+        void automationRuntime.syncDefinitions({ workspace: args.workspace, alias }).catch(() => {
+          /* the target may be offline; the scheduler reconcile catches up */
+        })
       }
       const removed = projectStore.remove({ ...args, removeRuns: runs })
       return { ...removed, threads: threads.removed, automations: owned.length, keptArtifacts: true }

@@ -207,6 +207,24 @@ function triggerOf(raw) {
     if (clock.kind !== 'at' || clock.times.length !== 1 || !isDate(days.date)) return null
     return { kind: 'schedule', time: clock, days: { kind: 'once', date: String(days.date) }, tz: text(raw.tz, 80) }
   }
+  /* A calendar interval (`every 2 weeks`) is a day mode on a wall clock:
+     one time of day, a bounded count and a real anchor date. Mirrors
+     `normaliseTrigger` in `automation-firing.mjs`. */
+  if (days.kind === 'interval') {
+    if (clock.kind !== 'at' || clock.times.length !== 1) return null
+    const limits = { days: 365, weeks: 52, months: 12 }
+    const unit = Object.hasOwn(limits, String(days.unit)) ? String(days.unit) : ''
+    if (!unit) return null
+    const every = Number(days.every)
+    if (!Number.isInteger(every) || every < 1 || every > limits[unit]) return null
+    if (!isDate(days.anchor)) return null
+    return {
+      kind: 'schedule',
+      time: clock,
+      days: { kind: 'interval', every, unit, anchor: String(days.anchor) },
+      tz: text(raw.tz, 80),
+    }
+  }
   /* an interval counts minutes from its anchor; days do not apply */
   if (clock.kind === 'every') {
     return { kind: 'schedule', time: clock, days: { kind: 'every' }, tz: text(raw.tz, 80) }

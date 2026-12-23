@@ -20,7 +20,9 @@
  */
 import { computed, ref, watch } from 'vue'
 import {
+  CALENDAR_INTERVAL_UNITS,
   dayIn,
+  MAX_CALENDAR_INTERVAL,
   MAX_INTERVAL_MINUTES,
   MAX_TIMES,
   MIN_INTERVAL_MINUTES,
@@ -87,7 +89,9 @@ function patch(change) {
 const timeOf = (row) => `${pad(row.hour, 23)}:${pad(row.minute, 59)}`
 
 function emitTimes() {
-  const times = rows.value.map(timeOf)
+  /* A calendar interval is one wall clock on one start date — the weekly
+     dialog's extra times are not part of that shape. */
+  const times = calendar.value ? [timeOf(rows.value[0])] : rows.value.map(timeOf)
   lastTimes = times.join(',')
   patch({ times })
 }
@@ -131,17 +135,26 @@ function removeTime(index) {
 /* Interval value and unit: the draft is clamped on blur, while the preview
    stays honest (and Create stays disabled) for an out-of-range number. */
 const every = computed(() => props.modelValue.every || { value: 6, unit: 'hours' })
-const everyBounds = (unit) =>
-  unit === 'hours'
-    ? { min: 1, max: MAX_INTERVAL_MINUTES / 60 }
-    : { min: MIN_INTERVAL_MINUTES, max: MAX_INTERVAL_MINUTES }
+const calendar = computed(
+  () => repeat.value === 'interval' && CALENDAR_INTERVAL_UNITS.includes(every.value.unit),
+)
+const everyBounds = (unit) => {
+  if (unit === 'hours') return { min: 1, max: MAX_INTERVAL_MINUTES / 60 }
+  if (CALENDAR_INTERVAL_UNITS.includes(unit)) return { min: 1, max: MAX_CALENDAR_INTERVAL[unit] }
+  return { min: MIN_INTERVAL_MINUTES, max: MAX_INTERVAL_MINUTES }
+}
+const isSubDay = (unit) => unit === 'minutes' || unit === 'hours'
 function setEveryValue(raw) {
   const clean = String(raw ?? '').replace(/[^\d]/g, '').slice(0, 4)
   patch({ every: { ...every.value, value: clean === '' ? 0 : Number(clean) } })
 }
 
 function settleEvery() {
-  const unit = every.value.unit === 'hours' ? 'hours' : 'minutes'
+  const unit = CALENDAR_INTERVAL_UNITS.includes(every.value.unit)
+    ? every.value.unit
+    : every.value.unit === 'hours'
+      ? 'hours'
+      : 'minutes'
   const { min, max } = everyBounds(unit)
   const n = Number(every.value.value)
   const value = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : min
@@ -149,20 +162,36 @@ function settleEvery() {
 }
 
 function setEveryUnit(unit) {
-  const next = unit === 'hours' ? 'hours' : 'minutes'
-  const prev = every.value.unit === 'hours' ? 'hours' : 'minutes'
+  const allowed = ['minutes', 'hours', ...CALENDAR_INTERVAL_UNITS]
+  const next = allowed.includes(unit) ? unit : 'minutes'
+  const prev = allowed.includes(every.value.unit) ? every.value.unit : 'minutes'
   if (next === prev) return
   const current = Number(every.value.value) || 0
-  const old = everyBounds(prev)
-  /* Convert only a value that was valid in the old unit. A number typed before
-     picking the unit (e.g. 90, about to become minutes) is read in the new unit
-     instead of being multiplied as hours and clamped to 24 h. */
-  const wasValid = Number.isFinite(current) && current >= old.min && current <= old.max
-  const minutes = prev === 'hours' ? current * 60 : current
-  const raw = wasValid ? (next === 'hours' ? minutes / 60 : minutes) : current
   const { min, max } = everyBounds(next)
-  const value = Math.min(max, Math.max(min, Math.round(raw) || min))
-  patch({ every: { value, unit: next } })
+  /* Minutes and hours convert into each other by arithmetic. Crossing into or
+     out of calendar units is a different question (a month has no minute
+     count), so the dial starts from a sensible value instead of a clamp. */
+  let value
+  if (isSubDay(prev) && isSubDay(next)) {
+    const old = everyBounds(prev)
+    const wasValid = Number.isFinite(current) && current >= old.min && current <= old.max
+    const minutes = prev === 'hours' ? current * 60 : current
+    const raw = wasValid ? (next === 'hours' ? minutes / 60 : minutes) : current
+    value = Math.min(max, Math.max(min, Math.round(raw) || min))
+  } else if (isSubDay(next)) {
+    value = next === 'hours' ? 6 : min
+  } else if (isSubDay(prev)) {
+    value = 1
+  } else {
+    value = Math.min(max, Math.max(min, Math.round(current) || 1))
+  }
+  const change = { every: { value, unit: next } }
+  /* Every calendar interval needs a phase: default the start date to today so
+     the preview and the saved record agree the moment a calendar unit is picked. */
+  if (CALENDAR_INTERVAL_UNITS.includes(next) && !props.modelValue.anchor) {
+    change.anchor = dayIn(Date.now(), props.tz || timeZoneName())
+  }
+  patch(change)
 }
 
 const trigger = computed(() => scheduleTrigger(props.modelValue, props.tz || timeZoneName()))
@@ -191,7 +220,12 @@ function setRepeat(mode) {
     return
   }
   if (mode === 'interval') {
-    patch({ repeat: 'interval', every: props.modelValue.every || { value: 6, unit: 'hours' } })
+    const every = props.modelValue.every || { value: 6, unit: 'hours' }
+    const change = { repeat: 'interval', every, times: [(props.modelValue.times || [])[0] || '07:00'] }
+    if (CALENDAR_INTERVAL_UNITS.includes(every.unit) && !props.modelValue.anchor) {
+      change.anchor = dayIn(Date.now(), props.tz || timeZoneName())
+    }
+    patch(change)
     return
   }
   patch({ repeat: 'week' })
@@ -253,10 +287,49 @@ function toggleDay(day) {
         >
           <option value="minutes">Minutes</option>
           <option value="hours">Hours</option>
+          <option value="days">Days</option>
+          <option value="weeks">Weeks</option>
+          <option value="months">Months</option>
         </select>
-        <span class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
+        <span v-if="!calendar" class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
       </span>
     </div>
+
+    <template v-if="calendar">
+      <div class="sched-row">
+        <span class="sched-lab">Time</span>
+        <span class="time">
+          <input
+            inputmode="numeric"
+            maxlength="2"
+            aria-label="Hour"
+            :value="rows[0].hour"
+            @input="setPart(rows[0], 'hour', $event.target.value)"
+            @blur="settle(rows[0], 'hour')"
+          />
+          <span class="sep">:</span>
+          <input
+            inputmode="numeric"
+            maxlength="2"
+            aria-label="Minute"
+            :value="rows[0].minute"
+            @input="setPart(rows[0], 'minute', $event.target.value)"
+            @blur="settle(rows[0], 'minute')"
+          />
+          <span class="tz">{{ timeZoneLabel(trigger.tz) }}</span>
+        </span>
+      </div>
+      <div class="sched-row">
+        <label class="sched-lab" for="automation-anchor">Starts</label>
+        <input
+          id="automation-anchor"
+          class="acct-input"
+          type="date"
+          :value="modelValue.anchor || today"
+          @input="patch({ anchor: $event.target.value })"
+        />
+      </div>
+    </template>
 
     <template v-else>
       <div class="sched-row">

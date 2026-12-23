@@ -80,8 +80,34 @@ function lastRunFrom(run) {
   }
 }
 
-function createRunDeleter({ runner }) {
+function receiptsAfter(record, runIds, nextRun) {
+  const gone = new Set((Array.isArray(runIds) ? runIds : []).map(String))
+  if (!record.lastRun?.runId || !gone.has(record.lastRun.runId)) {
+    return { lastRun: record.lastRun || null, answeredUntil: record.answeredUntil || '' }
+  }
+  const marks = [record.answeredUntil, record.lastRun.at].filter((value) => Number.isFinite(Date.parse(value || '')))
+  const answeredUntil = marks.sort((a, b) => Date.parse(b) - Date.parse(a))[0] || ''
+  return { lastRun: nextRun ? lastRunFrom(nextRun) : null, answeredUntil }
+}
+
+function createRunDeleter({ runner, runtime = null }) {
   const isActive = (runId) => Boolean(runner.snapshot({ runId }))
+
+  /** A machine-bound run is also on its host; deleting only the local copy lets
+      the next pull bring it back, so the target is cleaned before the local write. */
+  async function syncRemote(record, workspace, runIds, artifacts, nextRun) {
+    if (!record.machine || record.scope === 'shared') return
+    const api = typeof runtime === 'function' ? runtime() : runtime
+    if (!api?.syncDeletedRuns) return
+    return api.syncDeletedRuns({
+      workspace,
+      alias: record.machine,
+      automation: record.id,
+      runIds,
+      artifacts,
+      record: { ...record, ...receiptsAfter(record, runIds, nextRun) },
+    })
+  }
 
   /** This automation's runs, newest first, as the run list summarises them. */
   const runsOf = (workspace, id) => runner.list({ workspace }).filter((run) => run.automation === id)
@@ -137,6 +163,8 @@ function createRunDeleter({ runner }) {
       }
     }
 
+    const nextRun = runsOf(workspace, record.id).find((run) => run.id !== id) || null
+    await syncRemote(record, workspace, [id], removable, nextRun)
     forget(workspace, record, [id])
     const removed = []
     for (const file of removable) {
@@ -193,12 +221,16 @@ function createRunDeleter({ runner }) {
    * stopped run of this automation, in one write. A run still going is never one
    * of them, and what those runs wrote stays on the shelf.
    */
-  function clearFailedRuns({ workspace, automation, probes } = {}) {
+  async function clearFailedRuns({ workspace, automation, probes } = {}) {
     const record = recordOf(workspace, automation)
     const runIds = runsOf(workspace, record.id)
       .filter((run) => FAILED.includes(run.status) && !isActive(run.id))
       .map((run) => run.id)
-    if (runIds.length) forget(workspace, record, runIds)
+    if (runIds.length) {
+      const nextRun = runsOf(workspace, record.id).find((run) => !runIds.includes(run.id)) || null
+      await syncRemote(record, workspace, runIds, [], nextRun)
+      forget(workspace, record, runIds)
+    }
     /* a shared record's failed runs that ran elsewhere are summaries here */
     const elsewhere =
       record.scope === 'shared'

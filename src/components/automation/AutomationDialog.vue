@@ -98,6 +98,7 @@ const form = reactive({
     times: [...seedSchedule.times],
     days: [...seedSchedule.days],
     date: seedSchedule.date,
+    anchor: seedSchedule.anchor || '',
     every: { ...seedSchedule.every },
   },
   events: seed?.trigger?.events?.length ? [...seed.trigger.events] : ['pull_request.opened'],
@@ -417,6 +418,7 @@ function applySample(picked) {
     form.schedule.times = [...dials.times]
     form.schedule.days = [...dials.days]
     form.schedule.date = dials.date
+    form.schedule.anchor = dials.anchor || ''
     form.schedule.every = { ...dials.every }
   }
   samplesOpen.value = false
@@ -445,7 +447,7 @@ function validate() {
         ? form.schedule.repeat === 'once'
           ? 'Pick the date it fires on.'
           : form.schedule.repeat === 'interval'
-            ? 'Pick an interval from 15 minutes to 24 hours.'
+            ? 'Pick an interval — from 15 minutes up to 365 days, or every 2 weeks, every month, and so on.'
             : 'Pick a time it can fire at.'
         : pastWords.value
   errors.post = form.output === 'post' ? postProblem.value || (postReady.value ? '' : 'Pick a destination for this message.') : ''
