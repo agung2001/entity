@@ -267,21 +267,22 @@ const router = createRouter({
           meta: { crumb: 'goals', title: 'Goal · entity', rail: false },
         },
         {
-          /* Automations is one destination with three addresses: the list, one
-             automation and the month. All three carry `rail: false` for the same
-             reason Goals does — the page owns its own second tier, and the shell
-             must not draw another one beside it. The static `calendar` segment is
-             declared before `:id`, so it can never be read as an automation id. */
+          /* Automations list and calendar use the shell's second-tier rail —
+             filters beside the list, the calendar key beside the grid — the
+             same full-height column Chat, Entities and Artifacts use. The
+             record page keeps `rail: false` because it owns the reading width
+             and its Ask rail. The static `calendar` segment is declared before
+             `:id`, so it can never be read as an automation id. */
           path: ':workspace/automations',
           name: 'automations',
           component: AutomationsView,
-          meta: { crumb: 'automations', title: 'Automations · entity', rail: false },
+          meta: { crumb: 'automations', title: 'Automations · entity' },
         },
         {
           path: ':workspace/automations/calendar',
           name: 'automations-calendar',
           component: AutomationsCalendarView,
-          meta: { crumb: 'automations', title: 'Calendar · entity', rail: false },
+          meta: { crumb: 'automations', title: 'Calendar · entity' },
         },
         {
           path: ':workspace/automations/:id',

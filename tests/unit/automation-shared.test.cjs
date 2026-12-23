@@ -369,6 +369,7 @@ test('a personal record still fires on the machine that holds it', async (t) => 
 test('the surfaces have Workspace/Local tabs, Enable on this machine, and assignment', () => {
   const root = path.join(__dirname, '..', '..')
   const list = fs.readFileSync(path.join(root, 'src', 'views', 'AutomationsView.vue'), 'utf8')
+  const filters = fs.readFileSync(path.join(root, 'src', 'composables', 'useAutomationsFilters.js'), 'utf8')
   const view = fs.readFileSync(path.join(root, 'src', 'views', 'AutomationView.vue'), 'utf8')
   const row = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationRow.vue'), 'utf8')
   const dialog = fs.readFileSync(path.join(root, 'src', 'components', 'automation', 'AutomationAssignDialog.vue'), 'utf8')
@@ -378,8 +379,8 @@ test('the surfaces have Workspace/Local tabs, Enable on this machine, and assign
   assert.match(list, /setScopeTab\('workspace'\)/)
   assert.match(list, /setScopeTab\('local'\)/)
   assert.match(list, /enableAutomationLocal/)
-  assert.match(list, /assignmentOptions/)
-  assert.match(list, /label: 'Unassigned'/)
+  assert.match(filters, /assignmentOptions/)
+  assert.match(filters, /label: 'Unassigned'/)
   assert.match(list, /groupOf/)
   assert.match(view, /Enable on this machine/)
   assert.match(view, /AutomationAssignDialog/)

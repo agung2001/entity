@@ -7,7 +7,6 @@
 /* ── the calendar: flush to the content area, fitted, no page scroll ─── */
 .view.detail-view.automations-calendar-view {
   --view-pad: 0px;
-  --auto-rail-w: 236px;
   flex: 1 1 auto;
   width: 100%;
   max-width: none;
@@ -133,18 +132,11 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
+  display: flex;
   overflow: hidden;
 }
-.calrail {
-  width: auto;
+.calrail-body {
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px;
-  border-right: 1px solid var(--border);
-  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -256,6 +248,7 @@
 
 .calmain {
   position: relative;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -658,18 +651,12 @@
 .calsk-body {
   flex: 1 1 auto;
   min-height: 0;
-  display: grid;
-  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
-}
-.calsk-rail {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border-right: 1px solid var(--border);
-  background: var(--surface);
 }
 .calsk-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 1px;
@@ -679,10 +666,9 @@
   height: 100%;
 }
 
-/* ── index: 236 px rail, full-width two-component list ────────────────── */
+/* ── index: full-width two-component list beside the shell rail ───────── */
 .view.detail-view.automations-index-view {
   --view-pad: 20px;
-  --auto-rail-w: 236px;
   padding-bottom: 48px;
 }
 .view.detail-view.automations-index-view > .ent-band.automations-index-band {
@@ -690,84 +676,7 @@
   margin: 16px auto 0;
 }
 .automations-index-grid {
-  display: grid;
-  grid-template-columns: var(--auto-rail-w, 236px) minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-.arail-shell {
-  position: sticky;
-  top: 72px;
-  align-self: start;
-  min-width: 0;
-  max-height: calc(100vh - 144px);
-  display: flex;
-}
-.arail {
-  flex: 1;
-  min-width: 0;
-  min-height: calc(100vh - 196px);
-  max-height: inherit;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 12px;
-  border-right: 1px solid var(--border);
-  background: var(--surface);
-}
-
-/* One resize edge for both the list and the calendar sidebar. It is a focusable
-   separator so arrow keys nudge it, and double-click returns it to 236 px. */
-.auto-rail-resize {
-  position: absolute;
-  top: 0;
-  right: -4px;
-  bottom: 0;
-  z-index: 6;
-  width: 9px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: col-resize;
-  touch-action: none;
-}
-.calbody > .auto-rail-resize {
-  left: calc(var(--auto-rail-w, 236px) - 4px);
-  right: auto;
-}
-.auto-rail-resize::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 4px;
-  width: 1px;
-  background: transparent;
-  transition: background 0.12s ease;
-}
-.auto-rail-resize:hover::after,
-.auto-rail-resize:focus-visible::after,
-.auto-rail-resize[data-resizing='1']::after,
-.arail-shell[data-resizing='1'] .auto-rail-resize::after {
-  background: var(--accent);
-}
-.auto-rail-resize:focus-visible {
-  outline: none;
-}
-.apage-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.apage-head h1 {
-  margin: 0;
-  font-family: var(--font);
-  font-size: var(--fs-h3);
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  color: var(--ink);
+  display: block;
 }
 .ashow {
   font-family: var(--mono);
@@ -1103,52 +1012,7 @@
   padding: 0 14px 14px;
 }
 
-/* ── responsive: calendar rail folds below 1180, agenda below 720 ─────── */
-@media (max-width: 1180px) {
-  .calbody {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .calrail {
-    display: none;
-  }
-  .calbody > .auto-rail-resize {
-    display: none;
-  }
-  .calsk-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .calsk-rail {
-    display: none;
-  }
-}
-@media (max-width: 1023px) {
-  .automations-index-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .arail-shell {
-    position: static;
-    max-height: none;
-    min-height: 0;
-  }
-  .arail-shell .auto-rail-resize {
-    display: none;
-  }
-  .arail {
-    min-height: 0;
-    max-height: none;
-    overflow: visible;
-    padding: 0 0 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    background: transparent;
-  }
-  .arail-body {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 20px;
-  }
-}
+/* ── responsive: agenda below 720 ─────────────────────────────────────── */
 @media (max-width: 820px) {
   .automations-index-view .alist {
     --at: 22px minmax(0, 1fr) 148px 132px 24px;
@@ -1230,9 +1094,6 @@
   }
   .automations-index-view .acount {
     margin-left: 0;
-  }
-  .automations-index-view .arail-body {
-    grid-template-columns: minmax(0, 1fr);
   }
   .automations-calendar-view .calbar2 {
     flex-wrap: wrap;

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ArtifactRailPanel from '@/components/ArtifactRailPanel.vue'
+import AutomationsCalendarRail from '@/components/automation/AutomationsCalendarRail.vue'
+import AutomationsFilterRail from '@/components/automation/AutomationsFilterRail.vue'
 import ChatHistoryRail from '@/components/ChatHistoryRail.vue'
 import EntityRailPanel from '@/components/EntityRailPanel.vue'
 import MachineIcon from '@/components/MachineIcon.vue'
@@ -11,6 +13,7 @@ import ProjectCreateDialog from '@/components/ProjectCreateDialog.vue'
 import ProjectEmoji from '@/components/ProjectEmoji.vue'
 import HarnessIcon from '@/components/HarnessIcon.vue'
 import { activeSummaryCount, hub } from '@/stores/hub'
+import { automations } from '@/stores/automations'
 import { fleet, loadFleet } from '@/stores/fleet'
 import { artifacts } from '@/stores/artifacts'
 import { shortcutLabel } from '@/lib/shortcuts'
@@ -20,6 +23,7 @@ import { matchesQuery } from '@/composables/search'
 import { commandLine, definitionOf, poolEntries, transportOf } from '@/lib/mcp'
 import { workspaces } from '@/stores/workspaces'
 import { projects, readProject } from '@/stores/projects'
+import { requestNewAutomation } from '@/composables/useAutomationsFilters'
 
 /**
  * The second tier. It belongs to the section in the URL, not to the whole app:
@@ -146,6 +150,16 @@ const section = computed(() => {
       to: name === 'project-thread'
         ? { name: 'project', params: { workspace: hub.workspace, slug: routeSlug.value } }
         : null,
+    }
+  }
+  /* Automations list and calendar share the shell's full-height second tier:
+     filters beside the list, the calendar key beside the grid. */
+  if (name === 'automations' || name === 'automations-calendar') {
+    return {
+      id: name,
+      title: 'Automations',
+      count: automations.items.length,
+      to: { name: 'automations', params: { workspace: hub.workspace } },
     }
   }
   if (hub.rail.entities) return entitiesTitle()
@@ -535,6 +549,19 @@ const backLabel = computed(() => {
         </svg>
       </button>
       <button
+        v-else-if="section.id === 'automations'"
+        class="rail-t2-add"
+        type="button"
+        title="New automation"
+        aria-label="New automation"
+        data-sfx="spark"
+        @click="requestNewAutomation"
+      >
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <path d="M8 3.2v9.6M3.2 8h9.6" />
+        </svg>
+      </button>
+      <button
         v-else-if="section.id === 'project'"
         class="rail-t2-add"
         type="button"
@@ -560,6 +587,14 @@ const backLabel = computed(() => {
 
     <div v-else-if="section.id === 'project'" class="rail-t2-body">
       <ProjectThreadRail ref="threadRail" :slug="routeSlug" />
+    </div>
+
+    <div v-else-if="section.id === 'automations'" class="rail-t2-body">
+      <AutomationsFilterRail />
+    </div>
+
+    <div v-else-if="section.id === 'automations-calendar'" class="rail-t2-body">
+      <AutomationsCalendarRail />
     </div>
 
     <div v-else-if="section.id === 'chat'" class="rail-t2-body rail-t2-body--chat">

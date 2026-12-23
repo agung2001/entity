@@ -1,6 +1,7 @@
 <script setup>
 /**
- * The automations calendar (ENTITY-119) — one box, two ranges, one rail.
+ * The automations calendar (ENTITY-119) — one box, two ranges; its key rail
+ * lives in the shell's second-tier rail (AutomationsCalendarRail).
  *
  * The week is a time grid: 06:00–20:00 at 46 px an hour, with the night before
  * and after collapsed to one 24 px line each so no empty hour sits inside the
@@ -12,10 +13,9 @@
  * week) of a thing that will not fire is a period of nothing.
  */
 import { computed } from 'vue'
-import { clockOf, whenText } from '@/lib/schedule'
+import { clockOf } from '@/lib/schedule'
 import { hueStyle } from '@/lib/automationHue'
 import { draftWord } from '@/lib/outbox'
-import { AUTO_RAIL_MAX, AUTO_RAIL_MIN, useAutomationsRail } from '@/composables/useAutomationsRail'
 
 const props = defineProps({
   automations: { type: Array, default: () => [] },
@@ -30,14 +30,6 @@ const props = defineProps({
   posts: { type: Array, default: () => [] },
 })
 defineEmits(['step', 'view'])
-
-const {
-  width: railWidth,
-  resizing: railResizing,
-  startResize,
-  nudgeResize,
-  resetWidth,
-} = useAutomationsRail()
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTHS_LONG = [
@@ -79,25 +71,6 @@ const title = computed(() => {
 })
 
 const stepLabel = computed(() => (props.view === 'month' ? 'month' : 'week'))
-
-/* ── the mini-month: the anchor month, always ──────────────────────── */
-const mini = computed(() => {
-  const first = new Date(year.value, monthIndex.value, 1)
-  const lead = (first.getDay() + 6) % 7
-  const start = new Date(year.value, monthIndex.value, 1 - lead)
-  const weekKeys = new Set(weekDays.value.map((day) => day.key))
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
-    const key = keyOf(date)
-    return {
-      key,
-      day: date.getDate(),
-      outside: date.getMonth() !== monthIndex.value,
-      today: key === keyOf(props.now),
-      inWeek: props.view === 'week' && weekKeys.has(key),
-    }
-  })
-})
 
 /* ── month cells ───────────────────────────────────────────────────── */
 const cells = computed(() => {
@@ -198,19 +171,6 @@ const cardStyle = (entry) => ({
 })
 const entryKey = (entry) => `${entry.record.id}-${new Date(entry.when).toISOString()}-${entry.kind || 'run'}`
 
-/* ── the rail: one row per automation, hue + cadence + state ───────── */
-const railRows = computed(() =>
-  props.automations.map((record) => {
-    const cadence = whenText(record.trigger)
-    const words = [cadence.when, cadence.time].filter(Boolean).join(' ')
-    let state = ''
-    if (record.blocked) state = '· blocked'
-    else if (record.status === 'paused') state = '· paused'
-    else if (record.status === 'archived') state = '· archived'
-    return { record, cadence: words, state, style: hueStyle(record) }
-  }),
-)
-
 const hourLabels = Array.from({ length: 14 }, (_, index) => {
   const hour = index + 6
   return { hour, label: `${pad(hour)}:00`, top: `${index * 46}px` }
@@ -240,53 +200,6 @@ const hourLabels = Array.from({ length: 14 }, (_, index) => {
     </div>
 
     <div class="calbody">
-      <aside class="calrail" aria-label="Calendar key">
-        <div class="minimonth" aria-hidden="true">
-          <div class="mini-h">{{ MONTHS_LONG[monthIndex] }} {{ year }}</div>
-          <div class="mini-grid">
-            <span v-for="day in ['M', 'T', 'W', 'T', 'F', 'S', 'S']" :key="day" class="mini-dow">{{ day }}</span>
-            <span
-              v-for="cell in mini"
-              :key="cell.key"
-              class="mini-day"
-              :class="{ 'is-out': cell.outside, 'is-today': cell.today, 'is-week': cell.inWeek }"
-            >{{ cell.day }}</span>
-          </div>
-        </div>
-
-        <div class="calrail-rows">
-          <router-link
-            v-for="row in railRows"
-            :key="row.record.id"
-            class="calrow"
-            :class="{ 'is-off': row.record.status !== 'active' && !row.record.blocked }"
-            :style="row.style"
-            :to="linkTo(row.record)"
-            :title="row.record.name"
-          >
-            <span class="calrow-n">{{ row.record.name }}</span>
-            <span class="calrow-c">{{ row.cadence }}</span>
-            <span v-if="row.state" class="calrow-s">{{ row.state }}</span>
-          </router-link>
-          <p v-if="!railRows.length" class="calrail-empty">No automations yet.</p>
-        </div>
-      </aside>
-      <button
-        class="auto-rail-resize"
-        type="button"
-        role="separator"
-        aria-orientation="vertical"
-        :aria-label="`Resize the calendar sidebar, ${railWidth} pixels`"
-        :aria-valuemin="AUTO_RAIL_MIN"
-        :aria-valuemax="AUTO_RAIL_MAX"
-        :aria-valuenow="railWidth"
-        :data-resizing="railResizing ? '1' : '0'"
-        title="Drag to resize the sidebar · double-click to reset"
-        @pointerdown="startResize"
-        @keydown="nudgeResize"
-        @dblclick="resetWidth"
-      ></button>
-
       <div class="calmain">
         <div v-if="!automations.length" class="cal-empty">
           <p class="cal-empty-b">No automations yet.</p>

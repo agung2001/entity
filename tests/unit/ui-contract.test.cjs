@@ -1758,6 +1758,14 @@ test('the automations pages: calendar box and rail-led index (ENTITY-119/120)', 
     path.join(SRC, 'components', 'automation', 'AutomationsSubnav.vue'),
     'utf8',
   )
+  const filterRail = fs.readFileSync(
+    path.join(SRC, 'components', 'automation', 'AutomationsFilterRail.vue'),
+    'utf8',
+  )
+  const calendarRail = fs.readFileSync(
+    path.join(SRC, 'components', 'automation', 'AutomationsCalendarRail.vue'),
+    'utf8',
+  )
   const styles = fs.readFileSync(path.join(SRC, 'styles', 'automations-views.css'), 'utf8')
 
   /* The tab is Calendar on both pages; the old Month page name is gone. */
@@ -1771,30 +1779,30 @@ test('the automations pages: calendar box and rail-led index (ENTITY-119/120)', 
   assert.match(calendar, /<AutomationsCalendar/, 'the calendar page mounts the shared grid')
   assert.match(calendar, /class="agenda"/, 'the phone keeps the agenda')
 
-  /* The calendar box: toolbar, 236 rail, week | month, fitted 06–20 grid. */
+  /* The calendar box: toolbar, week | month, fitted 06–20 grid beside the shell rail. */
   assert.match(grid, /class="calbar2"/, 'one toolbar')
   assert.match(grid, /class="calrange"/, 'the range switch')
   assert.match(grid, />Week<\/button>[\s\S]{0,160}>Month<\/button>/, 'Week | Month')
-  assert.match(grid, /class="calrail"/, 'the 236px key rail')
-  assert.match(grid, /class="calrow"/, 'one row per automation in the rail')
+  assert.doesNotMatch(grid, /class="calrail"/, 'the calendar key lives in the shell rail')
+  assert.match(calendarRail, /class="calrail-body"/, 'the calendar key has a shell rail body')
+  assert.match(calendarRail, /class="calrow"/, 'one row per automation in the rail')
+  assert.match(calendarRail, /class="minimonth"/, 'the mini-month is in the shell rail')
   assert.match(grid, /class="wcard"/, 'a firing is a card')
   assert.match(grid, /class="wgrid"/, 'week time grid')
   assert.match(grid, /06:00|hourLabels|46/, 'the fitted hour scale')
   assert.match(grid, /class="mgrid"/, 'Month survives in the same box')
-  assert.match(
-    styles,
-    /grid-template-columns:\s*var\(--auto-rail-w,\s*236px\) minmax\(0, 1fr\)/,
-    'the rail is 236px by default and reads the shared width',
-  )
+  assert.match(styles, /\.calbody\s*\{[\s\S]{0,180}display:\s*flex;/, 'the calendar fills the page beside the shell rail')
   assert.match(styles, /grid-template-rows:\s*44px 24px 644px 24px/, '06–20 at 46px/h with collapsed night')
 
-  /* The index: left rail, full-width two-component list, no status tag column. */
-  assert.match(list, /class="arail"/, 'filters are a left rail')
+  /* The index: shell rail filters, full-width two-component list, no status tag column. */
+  assert.doesNotMatch(list, /class="arail"/, 'filters live in the shell rail, not inside the page')
+  assert.match(filterRail, /class="arail-body"/, 'filters are the shell rail body')
+  assert.match(filterRail, /type="checkbox"/, 'facets are multi-select checkboxes')
+  assert.match(filterRail, /class="aviews"/, 'saved views are in the rail')
   assert.match(list, /class="amain"/, 'the full-width list column')
   const main = list.slice(list.indexOf('<div class="amain">'), list.indexOf('<AutomationDialog'))
   assert.match(main, /class="afilter"/, 'component 1 is the search filter bar')
   assert.match(main, /class="alist"/, 'component 2 is the table')
-  assert.match(list, /type="checkbox"/, 'facets are multi-select checkboxes')
   assert.match(list, /class="achip"/, 'applied filters are removable chips')
   assert.match(list, /class="agroup-h"/, 'rows are grouped by when they next fire')
   assert.match(list, /class="ent-search afilter-search"/, 'search lives in the filter bar')
