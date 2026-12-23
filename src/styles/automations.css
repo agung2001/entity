@@ -1744,6 +1744,22 @@
   font-size: var(--fs-h3);
   line-height: 1;
 }
+.automations-page button.automation-face {
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.automations-page button.automation-face:hover:not(:disabled),
+.automations-page button.automation-face[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: color-mix(in oklab, var(--hero) 55%, rgba(255, 255, 255, 0.25));
+}
+.automations-page button.automation-face[aria-expanded='true'] {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--hero) 24%, transparent);
+}
+.automations-page button.automation-face:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
 .automations-page .automation-face .ico {
   border: 0;
   background: none;
@@ -1765,6 +1781,11 @@
 :root:not([data-theme='dark']) .automations-page .automation-face {
   background: color-mix(in oklab, #fff 72%, transparent);
   border-color: color-mix(in oklab, var(--hero) 26%, var(--border));
+}
+:root:not([data-theme='dark']) .automations-page button.automation-face:hover:not(:disabled),
+:root:not([data-theme='dark']) .automations-page button.automation-face[aria-expanded='true'] {
+  background: color-mix(in oklab, #fff 88%, transparent);
+  border-color: color-mix(in oklab, var(--hero) 52%, var(--border));
 }
 .automations-page.automation-view {
   /* the containing block the toast measures itself against */

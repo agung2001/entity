@@ -13,6 +13,7 @@
  * week) of a thing that will not fire is a period of nothing.
  */
 import { computed } from 'vue'
+import AutomationIcon from '@/components/automation/AutomationIcon.vue'
 import { clockOf } from '@/lib/schedule'
 import { hueStyle } from '@/lib/automationHue'
 import { draftWord } from '@/lib/outbox'
@@ -317,6 +318,7 @@ const hourLabels = Array.from({ length: 14 }, (_, index) => {
                   :to="linkTo(entry.record)"
                   :title="`${stateOf(entry).word} — ${entry.record.name}`"
                 >
+                  <AutomationIcon :icon="entry.record.icon" xs />
                   <span class="mf-n">{{ ['blocked', 'failed'].includes(stateOf(entry).key) ? stateOf(entry).word : `${clockOf(entry.when)} ${entry.record.name}` }}</span>
                 </router-link>
                 <span

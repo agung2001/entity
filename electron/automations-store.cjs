@@ -28,6 +28,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const workspaces = require('./workspace-store.cjs')
 const projectStore = require('./project-store.cjs')
+const { emojiOf } = require('./emoji-glyph.cjs')
 
 const FILE = 'automations.json'
 /* Its own file, its own mode: a token in `automations.json` would ride along on
@@ -233,7 +234,7 @@ function iconOf(value) {
   const icon = text(value, 16)
   if (!icon) return DEFAULT_ICON
   if (ICONS.includes(icon)) return icon
-  return /\p{Extended_Pictographic}/u.test(icon) ? icon : DEFAULT_ICON
+  return emojiOf(icon) || DEFAULT_ICON
 }
 
 const urlOf = (id) => `https://${HOOK_HOST}/automations/${String(id).replace(/^aut_/, '')}`
