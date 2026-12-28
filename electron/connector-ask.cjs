@@ -22,6 +22,7 @@ const { spawnTracked, killTree } = require('./child-registry.cjs')
 const { createParser } = require('./chat-transcript.cjs')
 const harnesses = require('./harness-store.cjs')
 const { chatInvocation } = require('./runner-local.cjs')
+const { shrinkToBudget } = require('./connector-digest.cjs')
 
 const TIMEOUT_MS = 60_000
 const MAX_MESSAGE = 4_000
@@ -72,7 +73,15 @@ function clipJson(value, cap) {
   try {
     const text = JSON.stringify(value, safeValue)
     if (!text) return ''
-    return text.length > cap ? `${text.slice(0, cap)}\n…(truncated)` : text
+    if (text.length <= cap) return text
+    /* Keep the fence parseable: shrink the structure and announce the cut instead
+       of slicing the JSON string mid-object (same rule as `connector-digest`). */
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object') {
+      const fitted = JSON.stringify(shrinkToBudget(parsed, cap))
+      if (fitted && fitted.length <= cap) return fitted
+    }
+    return JSON.stringify(String(parsed).slice(0, Math.max(0, cap - 100)) + '…')
   } catch {
     return ''
   }
@@ -348,4 +357,4 @@ async function ask({
   }
 }
 
-module.exports = { ask, INSTRUCTION }
+module.exports = { ask, promptFor, INSTRUCTION }
