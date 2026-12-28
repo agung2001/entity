@@ -66,6 +66,18 @@ const BACK_TO_BACK_GAP = 5
 const PERSONAL_TITLE =
   /\b(lunch|breakfast|dinner|break|gym|workout|run|walk|private|personal|family|doctor|dentist|school|pickup|holiday|vacation|nap|rest)\b/i
 
+/* The sentence read (`routing.read`) is handed to a model, whose block clips each
+   source at 8 000 characters (`sentence-sources.cjs`). One week of events in the full
+   dashboard shape is ~2 kB per event once attendees are attached, so passing the
+   dashboard payload itself through the digest cut the JSON mid-object and the events
+   after the cut could not be listed (ENTITY-153). A routing read therefore emits the
+   same events in a compact row shape and pages them by this budget: every page is
+   complete, valid JSON, and the next page is one sentence away. */
+const ROUTING_MAX_CHARS = 7_600
+const ROUTING_TITLE_CHARS = 140
+const ROUTING_PLACE_CHARS = 120
+const ROUTING_LINK_CHARS = 300
+
 /* ── the cache, on disk ────────────────────────────────────────────
    The store every dashboard in this app shares (`connectors/_read-cache.cjs`): one
    answer per account set, served whole and painted with `stale: true` when it is past
@@ -860,6 +872,310 @@ function emptyTiles() {
   return { today: null, week: null, hours: null, nextIn: null, needsReply: null, overlaps: null }
 }
 
+/* ── the sentence read (routing) ─────────────────────────────────── */
+
+const clipText = (value, limit) => {
+  const text = String(value ?? '')
+  return text.length <= limit ? text : `${text.slice(0, limit)}…`
+}
+
+/** The same event the table draws, in a compact row: title, time, calendar, kind,
+    place/link, own response, organiser and attendee names/replies (not the full
+    five-field attendee objects that made a week ~2 kB an event), so a model can
+    still answer "who is in tomorrow's standup?" as well as list the events. */
+function compactEvent(event) {
+  const row = {
+    title: clipText(event.title || '(no title)', ROUTING_TITLE_CHARS),
+    start: String(event.start || ''),
+    end: String(event.end || ''),
+  }
+  if (event.allDay) row.allDay = true
+  if (event.calendar) row.calendar = clipText(event.calendar, 80)
+  if (event.kind) row.kind = String(event.kind)
+  if (event.where) row.where = clipText(event.where, ROUTING_PLACE_CHARS)
+  if (event.whereUrl) row.whereUrl = clipText(event.whereUrl, ROUTING_LINK_CHARS)
+  if (event.response) row.response = String(event.response)
+  if (event.people) row.people = event.people
+  if (event.organiser) row.organiser = clipText(event.organiser, 80)
+  if (Array.isArray(event.attendees) && event.attendees.length) {
+    row.attendees = event.attendees
+      .filter((who) => who && (who.name || who.email))
+      .slice(0, 12)
+      .map((who) => {
+        const person = { name: clipText(who.name || who.email || '', 60) }
+        const status = String(who.status || '')
+        if (status === 'needsAction') person.reply = 'needs reply'
+        else if (status && status !== 'accepted') person.reply = status
+        return person
+      })
+  }
+  if (event.url) row.url = clipText(event.url, ROUTING_LINK_CHARS)
+  return row
+}
+
+/** The dashboard's own summary figures, carried beside the events so a sentence
+    like "how busy is my calendar next week" answers from the same arithmetic the
+    tile and grid print — not from the model re-adding start/end times by hand. */
+function compactSummary(payload) {
+  if (!payload || typeof payload !== 'object') return null
+  const summary = {}
+  if (payload.tiles && typeof payload.tiles === 'object') {
+    const tiles = {}
+    for (const key of ['today', 'week', 'hours', 'needsReply', 'overlaps']) {
+      const value = payload.tiles[key]
+      if (typeof value === 'number' || value === null) tiles[key] = value
+    }
+    if (payload.tiles.nextIn && typeof payload.tiles.nextIn === 'object') {
+      tiles.nextIn = {
+        minutes: payload.tiles.nextIn.minutes,
+        title: clipText(payload.tiles.nextIn.title || '', 80),
+        start: String(payload.tiles.nextIn.start || ''),
+      }
+    }
+    if (Object.keys(tiles).length) summary.tiles = tiles
+  }
+  if (payload.totals && typeof payload.totals === 'object') {
+    const totals = {}
+    for (const key of [
+      'events',
+      'busyMinutes',
+      'meetingMinutes',
+      'meetingShare',
+      'longestFocusMinutes',
+      'longestFocusAt',
+      'longestFocusTitle',
+      'backToBack',
+      'overlapPairs',
+      'outOfHoursEvents',
+      'weekendMinutes',
+      'busiestDay',
+      'emptyDays',
+    ]) {
+      const value = payload.totals[key]
+      if (value !== undefined && value !== null) {
+        totals[key] =
+          key === 'longestFocusTitle' ? clipText(String(value), 80) : value
+      }
+    }
+    if (Object.keys(totals).length) summary.totals = totals
+  }
+  if (Array.isArray(payload.kinds)) {
+    const kinds = payload.kinds
+      .filter((kind) => kind && typeof kind === 'object')
+      .map((kind) => {
+        const row = {}
+        for (const key of ['id', 'label', 'minutes', 'share']) {
+          if (kind[key] !== undefined && kind[key] !== null) row[key] = kind[key]
+        }
+        return row
+      })
+    if (kinds.length) summary.kinds = kinds
+  }
+  return Object.keys(summary).length ? summary : null
+}
+
+/** "today" / "tomorrow" narrow the read to that local day inside the dashboard's own
+    window; anything else keeps the whole window, so the page and the answer agree. */
+function scopeOf(sentence, now = new Date()) {
+  const text = String(sentence || '')
+  const offsetDay = (days) => {
+    const date = new Date(now.getTime())
+    date.setDate(date.getDate() + days)
+    return dayKey(date)
+  }
+  if (/\btoday\b|\bhari\s+ini\b/i.test(text)) return { scope: 'today', day: offsetDay(0) }
+  if (/\btomorrow\b|\bbesok\b/i.test(text)) return { scope: 'tomorrow', day: offsetDay(1) }
+  return { scope: 'window', day: '' }
+}
+
+/** `page 2` / `halaman 2`: the paging sentence a cut list tells the model to ask for. */
+function pageOf(sentence) {
+  const match = String(sentence || '').match(/\b(?:page|halaman|hal\.?)\s*(\d+)\b/i)
+  const page = match ? Number(match[1]) : 1
+  return Number.isFinite(page) && page >= 1 ? Math.min(Math.floor(page), 999) : 1
+}
+
+/**
+ * The dashboard payload as the routing card's answer: `{ rows, note, readAt, stale,
+ * cached }` where the single row carries the read's own window and a valid, compact
+ * event list. Never the dashboard payload clipped by the digest.
+ *
+ * Paging is computed deterministically from the events themselves: page 1 fills the
+ * budget, page 2 starts at the first event that did not fit, and so on — so every
+ * event in the window is reachable, the pages never overlap or skip, and a payload
+ * that fits is not marked truncated at all.
+ */
+function routingRows(payload, { sentence = '', now = new Date() } = {}) {
+  const readAt = String(payload?.readAt || '')
+  const stale = payload?.stale === true
+  const cached = payload?.cached === true
+  const accountKeys =
+    payload?.accounts && typeof payload.accounts === 'object' ? Object.keys(payload.accounts) : []
+  if (!readAt && !accountKeys.length) {
+    return {
+      rows: [],
+      note: 'No Google account is connected to Google Calendar — sign in on the connector page.',
+      readAt: '',
+      stale,
+      cached,
+    }
+  }
+  /* Five sentences is enough to name what failed without letting a stack of
+     per-calendar errors grow the row past the prompt budget. */
+  const errors = Array.isArray(payload?.errors)
+    ? payload.errors
+        .map((entry) => clipText(String(entry?.message || entry || ''), 240))
+        .filter(Boolean)
+        .slice(0, 5)
+    : []
+  const allEvents = Array.isArray(payload?.events) ? payload.events.filter(Boolean) : []
+  if (
+    !allEvents.length &&
+    (payload?.apiOff ||
+      payload?.scopeMissing ||
+      payload?.limited ||
+      payload?.refused?.length ||
+      errors.length)
+  ) {
+    return {
+      rows: [],
+      note: errors[0] || 'Google Calendar could not be read.',
+      readAt,
+      stale,
+      cached,
+    }
+  }
+  const window = {
+    from: String(payload?.window?.since || ''),
+    to: String(payload?.window?.until || ''),
+  }
+  const scope = scopeOf(sentence, now)
+  const events = scope.day ? allEvents.filter((event) => event.day === scope.day) : allEvents
+  const summary = scope.day ? null : compactSummary(payload)
+  const requested = pageOf(sentence)
+  /* The suggested next sentence has to keep the day scope: "calendar page 2" after a
+     "tomorrow" read would otherwise page through the whole week instead. */
+  const scopeWord = scope.scope === 'today' ? ' today' : scope.scope === 'tomorrow' ? ' tomorrow' : ''
+  const askPage = (pageNumber) => `calendar page ${pageNumber}${scopeWord}`
+
+  const skeleton = (pageNumber, shown, nextPage, from = 1) => {
+    const body = { window }
+    if (scope.day) {
+      body.day = scope.day
+      body.scope = scope.scope
+    } else {
+      body.scope = 'window'
+    }
+    body.total = events.length
+    body.page = pageNumber
+    body.shown = shown
+    if (summary) body.summary = summary
+    if (nextPage) {
+      body.nextPage = nextPage
+      const until = shown ? from + shown - 1 : from - 1
+      body.truncated = [
+        `events ${from}–${until} of ${events.length} — ask for "${askPage(nextPage)}"`,
+      ]
+      body.hint = `Ask for "${askPage(nextPage)}" to continue, narrow by day ("today" / "tomorrow"), or search with @gcal:all:<title>.`
+    }
+    if (errors.length) body.errors = errors
+    body.events = []
+    return body
+  }
+
+  /* Serialise each row once; the JSON length of `events: [...]` is the sum of the
+     row lengths plus the commas and the two brackets (`[]` is already in skeleton). */
+  const rowTexts = events.map((event) => JSON.stringify(compactEvent(event)))
+  const pages = []
+  let cursor = 0
+  while (cursor < events.length) {
+    const pageNo = pages.length + 1
+    const from = cursor + 1
+    const chunk = []
+    let sum = 0
+    while (cursor < events.length) {
+      const hasMore = cursor + 1 < events.length
+      const nextPage = hasMore ? pageNo + 1 : 0
+      const count = chunk.length + 1
+      const metaLen = JSON.stringify(skeleton(pageNo, count, nextPage, from)).length
+      const nextSum = sum + rowTexts[cursor].length + (chunk.length ? 1 : 0)
+      const totalLen = metaLen + nextSum
+      if (chunk.length && totalLen > ROUTING_MAX_CHARS) break
+      chunk.push(compactEvent(events[cursor]))
+      sum = nextSum
+      cursor += 1
+    }
+    pages.push({ events: chunk, from })
+    if (!chunk.length) break
+  }
+
+  const pageIndex = requested - 1
+  if (pageIndex >= pages.length) {
+    const body = skeleton(requested, 0, 0)
+    body.hint = events.length
+      ? `Page ${requested} is past the end — ${events.length} ${events.length === 1 ? 'event' : 'events'} over ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}. Ask for "${askPage(1)}".`
+      : scope.day
+        ? `No events on ${scope.day}.`
+        : 'No events in this window.'
+    return { rows: [body], note: '', readAt, stale, cached }
+  }
+
+  const page = pages[pageIndex]
+  const hasMore = pageIndex < pages.length - 1
+  const body = skeleton(requested, page.events.length, hasMore ? requested + 1 : 0, page.from)
+  body.events = page.events
+  return { rows: [body], note: '', readAt, stale, cached }
+}
+
+/**
+ * The connector's sentence read. It goes through the same `dashboard()` read the tab
+ * uses, so the two cannot disagree about a number — but a payload the tab would paint
+ * as stale and refresh in the background is stale forever to a one-shot sentence. So
+ * a stale cached answer is re-read live here once; only if that live read fails does
+ * the old answer survive, still marked stale.
+ */
+async function routingRead({ force = false, sentence = '' } = {}) {
+  let payload = await dashboard({ force: force === true })
+  if (!force && payload?.cached === true && payload?.stale === true) {
+    const fresh = await dashboard({ force: true })
+    const freshEvents = Array.isArray(fresh?.events) ? fresh.events.length : 0
+    /* An unticked calendar or a grant without `calendar.readonly` is the new truth,
+       not a reason to fall back to old events: only a real failure (API off, rate
+       limit, refused token, calendar errors) keeps the stored answer. */
+    const informational = (message) =>
+      /^No calendar is ticked in Google Calendar/i.test(message) ||
+      /does not include calendar\.readonly/i.test(message)
+    const freshErrors = Array.isArray(fresh?.errors) ? fresh.errors : []
+    const hardErrors = freshErrors.filter(
+      (entry) => !informational(String(entry?.message || entry || '')),
+    )
+    const freshBroken =
+      !freshEvents &&
+      (fresh?.apiOff ||
+        Boolean(fresh?.limited) ||
+        (fresh?.refused?.length || 0) > 0 ||
+        hardErrors.length > 0)
+    const staleHasEvents = Array.isArray(payload?.events) && payload.events.length > 0
+    if (!freshBroken || !staleHasEvents) {
+      payload = fresh
+    } else {
+      /* Say why the stale answer was kept, without losing the events it holds. */
+      const reason =
+        fresh?.errors?.[0]?.message ||
+        fresh?.limited?.message ||
+        'Google Calendar could not be refreshed.'
+      payload = {
+        ...payload,
+        errors: [
+          { message: `Live refresh failed: ${clipText(reason, 200)}` },
+          ...(Array.isArray(payload.errors) ? payload.errors : []),
+        ],
+      }
+    }
+  }
+  return routingRows(payload, { sentence })
+}
+
 /**
  * The accounts card's own read: who is signed in, and how many calendars each one
  * answered on the last dashboard read. `calendars` is `null` when nothing has been
@@ -890,4 +1206,13 @@ function accounts() {
   }
 }
 
-module.exports = { CACHE_MS, CACHE_FILE, WINDOW_DAYS, accounts, dashboard }
+module.exports = {
+  CACHE_MS,
+  CACHE_FILE,
+  WINDOW_DAYS,
+  ROUTING_MAX_CHARS,
+  accounts,
+  dashboard,
+  routingRows,
+  routingRead,
+}

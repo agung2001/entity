@@ -17,7 +17,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { digest, rowsOf, MAX_ROWS } = require('../../electron/connector-digest.cjs')
+const { digest, rowsOf, MAX_ROWS, MAX_CHARS } = require('../../electron/connector-digest.cjs')
 
 test('a long list is cut to the row ceiling', () => {
   const payload = { videos: Array.from({ length: 979 }, (_, index) => ({ id: `v${index}`, views: index })) }
@@ -92,4 +92,54 @@ test('an over-large payload is clipped and the clip is announced', () => {
   const answer = rowsOf(wide)
   assert.equal(answer.rows.length, 1)
   assert.match(JSON.stringify(answer.rows[0].truncated), /by size/)
+})
+
+
+test('an over-large structured payload stays valid JSON and names the lists it shortened', () => {
+  const payload = {
+    readAt: '2026-12-07T00:00:00Z',
+    stale: false,
+    cached: true,
+    events: Array.from({ length: 200 }, (_, index) => ({
+      id: `evt-${index}`,
+      title: `Planning ${index}`,
+      description: 'a'.repeat(400),
+      location: 'b'.repeat(400),
+      notes: 'c'.repeat(400),
+      summary: 'd'.repeat(400),
+      attendees: Array.from({ length: 12 }, (_, who) => ({
+        name: `Person ${who}`,
+        email: `person${who}@example.test`,
+      })),
+    })),
+  }
+  const answer = rowsOf(payload)
+  assert.equal(answer.rows.length, 1)
+  const row = answer.rows[0]
+  const text = JSON.stringify(row)
+  assert.ok(text.length <= MAX_CHARS, `row is ${text.length} chars`)
+  assert.doesNotThrow(() => JSON.parse(text))
+  assert.equal(typeof row, 'object')
+  assert.equal(typeof row.data, 'undefined')
+  assert.match(JSON.stringify(row.truncated), /the payload, by size/)
+  assert.ok(row.truncated.some((note) => /→/.test(note)), 'no list count in truncated')
+  assert.equal(answer.readAt, '2026-12-07T00:00:00Z')
+  assert.equal(answer.cached, true)
+})
+
+test('a credential stays redacted when the payload has to be shrunk to fit', () => {
+  const payload = {
+    accessToken: 'ya29.secret-value',
+    events: Array.from({ length: 200 }, (_, index) => ({
+      id: `evt-${index}`,
+      title: `Planning ${index}`,
+      description: 'a'.repeat(400),
+      location: 'b'.repeat(400),
+      notes: 'c'.repeat(400),
+      summary: 'd'.repeat(400),
+    })),
+  }
+  const answer = rowsOf(payload)
+  assert.equal(JSON.stringify(answer.rows).includes('ya29.secret-value'), false)
+  assert.ok(JSON.stringify(answer.rows).length <= MAX_CHARS + 2)
 })

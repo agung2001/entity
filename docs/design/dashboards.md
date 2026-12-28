@@ -160,6 +160,33 @@ the rules here are the ones that were wrong on the first attempt.
   is against the minutes the chips name, so the row adds to 100 %; the meeting
   share is against busy minutes and says so in its own hint.
 
+### A sentence read is compact and live, never a clipped dashboard
+
+Google Calendar's `routing.read` (`electron/connectors/google-calendar/dashboard.cjs`)
+reads through `dashboard()` and repacks the same events into compact rows, paged by a
+7 600-character budget (ENTITY-153).
+
+- **Never hand a model a payload clipped mid-JSON.** The dashboard shape is ~2 kB an
+  event once attendees are attached; passed through `connector-digest` it was sliced
+  at 7 000 characters inside an event, so the JSON was invalid and every event after
+  the cut could not be listed. The routing read emits a small row per event (with
+  organiser and attendee names/replies, but not the five-field attendee objects),
+  carries the dashboard's `tiles` / `totals` / `kinds` for a whole-window read, and
+  announces `truncated` / `nextPage` only when there is more.
+- **Paging is gap-free.** Page N starts at the first event that did not fit on page
+  N−1, so every event is reachable and none appears twice. "today" / "tomorrow"
+  (`hari ini` / `besok`) narrow to that local day inside the dashboard window.
+- **A stale cache is re-read live once.** The tab may paint a stale answer and
+  refresh it in the background; a one-shot sentence has no background pass, so the
+  routing read forces one live refresh instead of quoting days-old events as fresh.
+  Only a real refresh failure falls back to the stored answer, still marked `stale`;
+  an unticked calendar or a grant without `calendar.readonly` is reported as the new
+  truth, not hidden behind old events.
+- **The shared digest and Ask rail keep the same rule.** `connector-digest.rowsOf`
+  and `connector-ask`'s `clipJson` no longer slice a JSON string at the budget — they
+  shorten lists then keys and announce the cut in `truncated`, so any connector's
+  routed or Ask-rail payload stays parseable.
+
 ## One page, one connector, one folder
 
 A connector is **a folder on each side of the bridge**, and everything about it lives

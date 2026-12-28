@@ -33,8 +33,10 @@ module.exports = {
   mentionModule: () => require('./mention.cjs'),
 
   /* What a person says instead of `@gcal:all:<search>`: the words reach the week's
-     own read, so "what's on my calendar" needs no syntax. `read` is derived from the
-     dashboard call above — one read, so the answer and the page cannot disagree. */
+     own read, so "what's on my calendar" needs no syntax. `read` answers from that same
+     dashboard call — one read, so the answer and the page cannot disagree — but emits
+     a compact, valid event list with its own paging instead of handing the model the
+     page payload clipped mid-JSON (ENTITY-153). */
   routing: {
     words: ['calendar', 'kalender', 'schedule', 'jadwal', 'meeting', 'rapat', 'agenda', 'event'],
     why: 'the sentence asks about the calendar',
@@ -43,6 +45,8 @@ module.exports = {
       "jadwal rapat minggu ini",
       "how busy is my calendar next week",
     ],
+    read: async ({ sentence = '', force = false } = {}) =>
+      require('./dashboard.cjs').routingRead({ sentence, force: force === true }),
   },
 
   entry: {
