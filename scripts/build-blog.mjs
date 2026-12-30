@@ -25,9 +25,11 @@ import { marked } from 'marked'
 import {
   analyticsHead,
   DESCRIPTION,
+  downloadJsonLd,
   homeJsonLd,
   jsonLd,
   listJsonLd,
+  normalizeSite,
   postJsonLd,
   robotsTxt,
   socialHead,
@@ -49,9 +51,19 @@ const PAGE_SIZE = 20
 /* The feed is a "what's new" list; the sitemap is the complete one. */
 const RSS_LIMIT = 50
 
+/* A hub with one post is a copy of /blog/, not a destination: it is still written
+   (post chips and breadcrumbs link to it) but kept out of the sitemap and marked
+   `noindex, follow` until a second post makes it useful. */
+const MIN_HUB_POSTS = 2
+
 /* A deploy sets WEBSITE_URL; the default is a reserved example domain, because a
-   feed that points at a site nobody owns is worse than one that points at nothing. */
-const SITE_URL = process.env.WEBSITE_URL || 'https://entity.example.com'
+   feed that points at a site nobody owns is worse than one that points at nothing.
+   The compose site-build requires the real value, so this fallback only serves a
+   local build. */
+const SITE_URL = normalizeSite(process.env.WEBSITE_URL)
+if (!String(process.env.WEBSITE_URL || '').trim()) {
+  console.warn(`[website] WEBSITE_URL is unset — absolute URLs will point at ${SITE_URL}`)
+}
 
 /* Analytics is opt-in at build time: the real GA4 / Google Tag / GTM id lives in the
    host's untracked .env / deploy environment, never in this public repository. Unset
@@ -86,6 +98,9 @@ function readPost(slug, source, origin) {
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(meta.date)) {
     throw new Error(`${origin}: date must be YYYY-MM-DD`)
+  }
+  if (meta.updated && !/^\d{4}-\d{2}-\d{2}$/.test(meta.updated)) {
+    throw new Error(`${origin}: updated must be YYYY-MM-DD`)
   }
 
   /* The page renders the title itself, so drop the one the Markdown repeats. */
@@ -190,15 +205,21 @@ function document({
   preload = '',
   ogType = 'website',
   published,
+  modified,
   section,
   articleTags = [],
   structuredData = [],
   noindex = false,
+  noindexFollow = false,
+  feed = true,
 }) {
   /* The head keeps one blank line where a block may be absent, so every build of
      the same input writes the same bytes. */
   const publishedAt = published
     ? `<meta property="article:published_time" content="${esc(published)}">\n`
+    : ''
+  const modifiedAt = modified && modified !== published
+    ? `<meta property="article:modified_time" content="${esc(modified)}">\n`
     : ''
   const taxonomy = [
     section ? `<meta property="article:section" content="${esc(section)}">` : '',
@@ -206,6 +227,19 @@ function document({
   ]
     .filter(Boolean)
     .join('\n')
+  /* A 404 is not a page to index, link or share: no canonical and no card. A thin
+     hub is still a real page with a canonical, it just asks not to be indexed. */
+  const robots = noindex
+    ? '<meta name="robots" content="noindex">\n'
+    : noindexFollow
+      ? '<meta name="robots" content="noindex, follow">\n'
+      : ''
+  const card = noindex
+    ? ''
+    : `${socialHead({ site: SITE_URL, url, title, description, ogType })}\n`
+  const feedLink = feed
+    ? '<link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">\n'
+    : ''
   return `<!doctype html>
 <html lang="en" data-theme="light">
 <head>
@@ -216,9 +250,7 @@ function document({
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f8b956">
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
-<link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">
-${preload}${noindex ? '<meta name="robots" content="noindex">' : socialHead({ site: SITE_URL, url, title, description, ogType })}
-${publishedAt}${taxonomy ? `${taxonomy}\n` : ''}${structuredData.map((data) => `${jsonLd(data)}\n`).join('')}${analyticsTag}${css}
+${feedLink}${preload}${robots}${card}${publishedAt}${modifiedAt}${taxonomy ? `${taxonomy}\n` : ''}${structuredData.map((data) => `${jsonLd(data)}\n`).join('')}${analyticsTag}${css}
 </head>
 <body>
 <div id="app">${body}</div>
@@ -336,6 +368,7 @@ if (!homeTitle || !homeDescription) {
   throw new Error('[website] index.html needs a <title> and a meta description')
 }
 const homeHead = [
+  '<link rel="alternate" type="application/rss+xml" title="entity — blog" href="/rss.xml">',
   preload.trimEnd(),
   analytics,
   socialHead({ site: SITE_URL, url: `${SITE_URL}/`, title: homeTitle, description: homeDescription }),
@@ -357,18 +390,27 @@ const entries = [{ pathname: '/' }]
 /* The dedicated download page: the same shared download section, as a page of
    its own, so the top-bar Download button never has to scroll a blog post. */
 mkdirSync(path.join(DIST, 'download'), { recursive: true })
+const downloadTitle = 'Download — entity'
+const downloadDescription =
+  'Download entity for macOS, Windows or Linux. Free, AGPL-3.0, no account needed — a local workspace for AI agents.'
 writeFileSync(
   path.join(DIST, 'download', 'index.html'),
   document({
-    title: 'Download — entity',
-    description:
-      'Download entity for macOS, Windows or Linux. Free, AGPL-3.0, no account needed — a local workspace for AI agents.',
+    title: downloadTitle,
+    description: downloadDescription,
     url: `${SITE_URL}/download/`,
     body: await renderDownload(),
     css,
     script,
     preload,
-    structuredData: [homeJsonLd({ site: SITE_URL })],
+    structuredData: [
+      downloadJsonLd({
+        site: SITE_URL,
+        url: `${SITE_URL}/download/`,
+        title: downloadTitle,
+        description: downloadDescription,
+      }),
+    ],
   }),
 )
 entries.push({ pathname: '/download/' })
@@ -385,6 +427,7 @@ async function writeList({
   lastmod,
   categories = [],
   tags = [],
+  noindex = false,
 }) {
   const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
   for (let page = 1; page <= pages; page += 1) {
@@ -412,6 +455,7 @@ async function writeList({
         css,
         script,
         preload,
+        noindexFollow: noindex,
         structuredData: [
           listJsonLd({
             site: SITE_URL,
@@ -423,7 +467,9 @@ async function writeList({
         ],
       }),
     )
-    entries.push({ pathname, lastmod })
+    /* A thin hub stays reachable by link, but the sitemap is for pages worth
+       crawling: listing a one-post tag hub asks a crawler to index a duplicate. */
+    if (!noindex) entries.push({ pathname, lastmod })
   }
 }
 
@@ -454,13 +500,14 @@ for (const hub of hubs) {
     title: hub.kind === 'Tag' ? `#${hub.label}` : hub.label,
     lede:
       hub.kind === 'Tag'
-        ? `Every post tagged ${hub.label}.`
-        : `Every post filed under ${hub.label}.`,
+        ? `Every post tagged ${hub.label} in the entity blog — notes on local-first AI agents.`
+        : `Every post filed under ${hub.label} in the entity blog — notes on local-first AI agents.`,
     posts: hub.posts,
     lastmod: hub.posts[0]?.date,
     /* the hub keeps the same filter rail as the index, with its own term active */
     categories: terms(taxonomy.categories),
     tags: terms(taxonomy.tags),
+    noindex: hub.posts.length < MIN_HUB_POSTS,
   })
 }
 
@@ -473,6 +520,7 @@ for (const post of posts) {
       url: `${SITE_URL}/blog/${post.slug}.html`,
       ogType: 'article',
       published: post.date,
+      modified: post.updated,
       section: post.category?.label,
       articleTags: post.tags.map((tag) => tag.label),
       body: await renderPost(post),
@@ -499,6 +547,7 @@ writeFileSync(
     description: 'This page is not here.',
     url: `${SITE_URL}/404.html`,
     noindex: true,
+    feed: false,
     body: await renderNotFound(),
     css,
     script,

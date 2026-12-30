@@ -62,7 +62,10 @@ docker compose --profile website up -d --build # serve them on 1021
 `npm run website:publish` runs the renderer as a one-shot container (`site-build`, its
 own profile, never started by `up`). It reads `WEBSITE_POSTS_DIR`, writes
 `WEBSITE_DIST_DIR`, and the site is live the moment it exits — nginx is already serving
-that directory. Generated images are served from `WEBSITE_MEDIA_DIR` with a one-year
+that directory. It also **requires `WEBSITE_URL`** (your real origin, no trailing
+slash), because the canonical tags, the sitemap, `robots.txt`, the RSS feed and the
+social card URLs are absolute: compose refuses to start the build without it rather
+than publishing pages that point at the reserved `entity.example.com` host. Generated images are served from `WEBSITE_MEDIA_DIR` with a one-year
 immutable cache. All three are host paths: set them in `.env`, keep them outside this
 checkout, and let the backup job cover them. The container's healthcheck fails until the
 first successful publish, which is the honest state for an empty site.

@@ -250,9 +250,81 @@ test('the front page is described as the product, the post as the article', asyn
   assert.equal(crumbs['@type'], 'BreadcrumbList')
   assert.deepEqual(
     crumbs.itemListElement.map((step) => step.name),
-    ['Front page', 'Blog', 'Migration', 'Hello'],
-    'a post is reached front page → blog → category → post',
+    ['Home', 'Blog', 'Migration', 'Hello'],
+    'a post is reached home → blog → category → post, matching the visible breadcrumb',
   )
+})
+
+test('a post carries the image, publisher logo and its real modified date', async () => {
+  const { postJsonLd } = await import(siteHead)
+  const site = 'https://entity.example.com'
+  const post = {
+    slug: 'hello',
+    title: 'Hello',
+    description: 'One sentence.',
+    date: '2026-12-14',
+    updated: '2026-12-20',
+    category: null,
+    tags: [],
+  }
+  const [node] = postJsonLd({ site, post })
+  assert.deepEqual(node.image, [`${site}/assets/og.png`], 'the shared card is the article image')
+  assert.equal(node.dateModified, '2026-12-20', 'an `updated:` line changes dateModified')
+  assert.equal(node.publisher.logo.url, `${site}/assets/og.png`, 'publisher needs a logo')
+  assert.equal(node.publisher.sameAs[0], 'https://github.com/agung2001/entity')
+  assert.equal(postJsonLd({ site, post: { ...post, updated: undefined } })[0].dateModified, '2026-12-14')
+})
+
+test('the download page describes itself and points at the one app entity', async () => {
+  const { downloadJsonLd } = await import(siteHead)
+  const site = 'https://entity.example.com'
+  const url = `${site}/download/`
+  const [page, app] = downloadJsonLd({ site, url, title: 'Download — entity', description: 'Get it.' })['@graph']
+  assert.equal(page['@type'], 'WebPage')
+  assert.equal(page.url, url)
+  assert.equal(page.mainEntity['@id'], `${site}/#app`)
+  assert.equal(app['@type'], 'SoftwareApplication')
+  assert.equal(app.url, `${site}/`, 'the app still has one URL, its home')
+})
+
+test('the site origin is normalized, and an unset value warns instead of lying', async () => {
+  const { normalizeSite } = await import(siteHead)
+  assert.equal(normalizeSite('https://example.test/'), 'https://example.test')
+  assert.equal(normalizeSite('  https://example.test///  '), 'https://example.test')
+  assert.equal(normalizeSite(''), 'https://entity.example.com')
+  assert.equal(normalizeSite(undefined), 'https://entity.example.com')
+
+  const build = read('scripts/build-blog.mjs')
+  assert.match(build, /normalizeSite\(process\.env\.WEBSITE_URL\)/, 'the build normalizes once')
+  assert.match(build, /WEBSITE_URL is unset/, 'a local fallback warns')
+  assert.match(read('docker-compose.yml'), /WEBSITE_URL: \$\{WEBSITE_URL:\?/, 'a deploy cannot publish without the origin')
+  assert.match(read('docs/deploy.md'), /requires `WEBSITE_URL`/, 'deploy docs name the requirement')
+})
+
+test('a one-post hub is noindex, follow and absent from the sitemap', () => {
+  const build = read('scripts/build-blog.mjs')
+  assert.match(build, /const MIN_HUB_POSTS = 2/, 'the threshold is named')
+  assert.match(build, /noindex: hub\.posts\.length < MIN_HUB_POSTS/, 'thin hubs are noindex')
+  assert.match(build, /if \(!noindex\) entries\.push/, 'thin hubs stay out of the sitemap')
+  assert.match(build, /noindex, follow/, 'a thin hub still passes link equity')
+})
+
+test('section links work from every page, not only the front page', () => {
+  for (const file of ['website/components/Header.vue', 'website/components/Footer.vue']) {
+    const text = read(file)
+    const hashes = [...text.matchAll(/href="(\/[^"]*)?(#[^"]+)"/g)]
+      .filter((match) => match[2] !== '#main')
+      .map((match) => match[0])
+    for (const href of hashes) {
+      assert.match(href, /href="\/#/, `${file}: ${href} must resolve from /blog/ and /download/ too`)
+    }
+  }
+})
+
+test('the home page advertises its feed like the generated pages do', () => {
+  const build = read('scripts/build-blog.mjs')
+  assert.match(build, /const homeHead = \[[\s\S]*?rel="alternate" type="application\/rss\+xml"/, 'home head carries the feed link')
+  assert.match(build, /feed: false/, 'the 404 does not advertise the feed')
 })
 
 test('structured data cannot close its own script tag', async () => {

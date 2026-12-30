@@ -13,9 +13,9 @@
     <nav class="foot-cols" aria-label="Footer">
       <div>
         <p class="foot-h">Product</p>
-        <a href="#file">Assistants</a>
-        <a href="#rooms">Workspaces</a>
-        <a href="#screens">Connectors</a>
+        <a href="/#file">Assistants</a>
+        <a href="/#rooms">Workspaces</a>
+        <a href="/#screens">Connectors</a>
         <a href="/download/">Download</a>
         <a href="/blog/">Blog</a>
       </div>

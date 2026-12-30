@@ -14,7 +14,7 @@ export const REPO_URL = 'https://github.com/agung2001/entity'
 export const RELEASES_URL = `${REPO_URL}/releases/latest`
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html'
 export const DESCRIPTION =
-  'entity is a local-first workspace for AI agents: assistants as Markdown files, workspaces as folders, conversations as real claude, codex, pi or gemini processes on your own machine.'
+  'entity is a local-first workspace for AI agents: Markdown assistants, folder workspaces, and real claude, codex, pi or gemini runs on your machine.'
 
 /* One card for the whole site, drawn by `scripts/og-image.mjs` from this site's own
    tokens and typeface. A post has no image of its own, so it shares this one rather
@@ -25,6 +25,14 @@ export const OG_IMAGE = {
   width: 1200,
   height: 630,
   alt: 'The entity wordmark above the line “One calm place for everything you ask AI to do.”, in the app’s own cream and amber.',
+}
+
+/** One origin for every absolute URL: trimmed, and with no trailing slash so
+ *  `${site}/path` never becomes `origin//path`. Unset falls back to the reserved
+ *  example host (local builds only — `docker compose` requires the real value). */
+export function normalizeSite(value, fallback = 'https://entity.example.com') {
+  const raw = String(value ?? '').trim().replace(/\/+$/, '')
+  return raw || fallback
 }
 
 /** Attribute-safe text for a meta/link value. */
@@ -104,7 +112,48 @@ export function jsonLd(value) {
   return `<script type="application/ld+json">${body}</script>`
 }
 
-const publisher = { '@type': 'Organization', name: SITE_NAME, url: null }
+/** The Organization behind a post: the same brand, with its repo and card logo. */
+function organization(site) {
+  return {
+    '@type': 'Organization',
+    name: SITE_NAME,
+    url: `${site}/`,
+    logo: {
+      '@type': 'ImageObject',
+      url: `${site}${OG_IMAGE.path}`,
+      width: OG_IMAGE.width,
+      height: OG_IMAGE.height,
+    },
+    sameAs: [REPO_URL],
+  }
+}
+
+/** The app node, shared by the front page and the download page. */
+function softwareApplication(site) {
+  return {
+    '@type': 'SoftwareApplication',
+    '@id': `${site}/#app`,
+    name: SITE_NAME,
+    applicationCategory: 'DeveloperApplication',
+    applicationSubCategory: 'AI agent workspace',
+    operatingSystem: 'macOS, Windows, Linux',
+    description: DESCRIPTION,
+    url: `${site}/`,
+    image: `${site}${OG_IMAGE.path}`,
+    downloadUrl: RELEASES_URL,
+    codeRepository: REPO_URL,
+    sameAs: [REPO_URL],
+    license: LICENSE_URL,
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    featureList: [
+      'Assistants are Markdown files',
+      'Workspaces are folders',
+      'Runs are real claude, codex, opencode, gemini, pi, ollama, hermes or agy processes',
+      'Local-first: no account and no upload',
+    ],
+  }
+}
 
 /** The front page: the product, and the site it lives on. */
 export function homeJsonLd({ site }) {
@@ -119,27 +168,28 @@ export function homeJsonLd({ site }) {
         description: DESCRIPTION,
         inLanguage: 'en',
       },
+      softwareApplication(site),
+    ],
+  }
+}
+
+/** The download page: its own WebPage node pointing at the one app entity, so
+ *  the SoftwareApplication is not duplicated under a second URL. */
+export function downloadJsonLd({ site, url, title, description }) {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
       {
-        '@type': 'SoftwareApplication',
-        '@id': `${site}/#app`,
-        name: SITE_NAME,
-        applicationCategory: 'DeveloperApplication',
-        applicationSubCategory: 'AI agent workspace',
-        operatingSystem: 'macOS, Windows, Linux',
-        description: DESCRIPTION,
-        url: `${site}/`,
-        downloadUrl: RELEASES_URL,
-        codeRepository: REPO_URL,
-        license: LICENSE_URL,
-        isAccessibleForFree: true,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        featureList: [
-          'Assistants are Markdown files',
-          'Workspaces are folders',
-          'Runs are real claude, codex, opencode, gemini, pi, ollama, hermes or agy processes',
-          'Local-first: no account and no upload',
-        ],
+        '@type': 'WebPage',
+        '@id': `${url}#webpage`,
+        url,
+        name: title,
+        description,
+        inLanguage: 'en',
+        isPartOf: { '@type': 'WebSite', '@id': `${site}/#website`, name: SITE_NAME, url: `${site}/` },
+        mainEntity: { '@id': `${site}/#app` },
       },
+      softwareApplication(site),
     ],
   }
 }
@@ -170,7 +220,7 @@ export function listJsonLd({ site, url, title, description, posts = [] }) {
 /** One post: the article, and the trail that reached it. */
 export function postJsonLd({ site, post }) {
   const url = `${site}/blog/${post.slug}.html`
-  const trail = [{ name: 'Front page', url: `${site}/` }, { name: 'Blog', url: `${site}/blog/` }]
+  const trail = [{ name: 'Home', url: `${site}/` }, { name: 'Blog', url: `${site}/blog/` }]
   if (post.category) {
     trail.push({ name: post.category.label, url: `${site}/blog/category/${post.category.slug}/` })
   }
@@ -185,11 +235,12 @@ export function postJsonLd({ site, post }) {
       mainEntityOfPage: url,
       headline: post.title,
       description: post.description,
+      image: [`${site}${OG_IMAGE.path}`],
       datePublished: post.date,
-      dateModified: post.date,
+      dateModified: post.updated || post.date,
       inLanguage: 'en',
-      author: { ...publisher, url: `${site}/` },
-      publisher: { ...publisher, url: `${site}/` },
+      author: organization(site),
+      publisher: organization(site),
       ...(post.category ? { articleSection: post.category.label } : {}),
       ...(post.tags.length ? { keywords: post.tags.map((tag) => tag.label).join(', ') } : {}),
       isPartOf: { '@type': 'Blog', name: `${SITE_NAME} — blog`, url: `${site}/blog/` },

@@ -23,8 +23,8 @@ function toggleSound() {
     </a>
 
     <nav class="top-nav" id="primary-nav" aria-label="Primary">
-      <a href="#file">Product</a>
-      <a href="#rooms">Workspaces</a>
+      <a href="/#file">Product</a>
+      <a href="/#rooms">Workspaces</a>
       <a href="/download/">Download</a>
       <a href="/blog/">Blog</a>
       <a href="https://github.com/agung2001/entity/tree/main/docs" class="is-doc">Docs</a>
