@@ -45,6 +45,37 @@ import { sfx } from './sfx.js'
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
+  /* ── small-screen nav ─────────────────────────────────────────────── */
+  var navToggle = document.getElementById('nav-toggle');
+  var primaryNav = document.getElementById('primary-nav');
+
+  function setMenu(open) {
+    if (!top || !navToggle) return;
+    top.classList.toggle('is-menu-open', open);
+    navToggle.setAttribute('aria-expanded', String(open));
+    navToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  }
+
+  if (navToggle && primaryNav) {
+    navToggle.addEventListener('click', function () {
+      setMenu(!top.classList.contains('is-menu-open'));
+    });
+    primaryNav.addEventListener('click', function (e) {
+      if (e.target.closest('a')) setMenu(false);
+    });
+    document.addEventListener('click', function (e) {
+      if (!top.classList.contains('is-menu-open')) return;
+      if (e.target.closest('#top-bar')) return;
+      setMenu(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' || e.key === 'Esc') setMenu(false);
+    });
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 940) setMenu(false);
+    });
+  }
+
   /* ── section spy ──────────────────────────────────────────────────── */
   var links = Array.prototype.slice.call(document.querySelectorAll('.rail-nav a[data-spy]'));
   var sections = links

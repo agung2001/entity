@@ -288,7 +288,7 @@ const outArgs = OUTSIDE_ROOT ? ['--outDir', DIST, '--emptyOutDir'] : []
 runVite('website/vite.config.js', ...outArgs)
 runVite('website/vite.config.ssr.js')
 
-const { renderHome, renderPostList, renderNotFound, renderPost } = await import(
+const { renderHome, renderPostList, renderNotFound, renderPost, renderDownload } = await import(
   pathToFileURL(path.join(SITE, '.ssr', 'ssr.js')).href
 )
 
@@ -353,6 +353,25 @@ writeFileSync(
 
 /* Every page the build writes, in the order a sitemap should list them. */
 const entries = [{ pathname: '/' }]
+
+/* The dedicated download page: the same shared download section, as a page of
+   its own, so the top-bar Download button never has to scroll a blog post. */
+mkdirSync(path.join(DIST, 'download'), { recursive: true })
+writeFileSync(
+  path.join(DIST, 'download', 'index.html'),
+  document({
+    title: 'Download — entity',
+    description:
+      'Download entity for macOS, Windows or Linux. Free, AGPL-3.0, no account needed — a local workspace for AI agents.',
+    url: `${SITE_URL}/download/`,
+    body: await renderDownload(),
+    css,
+    script,
+    preload,
+    structuredData: [homeJsonLd({ site: SITE_URL })],
+  }),
+)
+entries.push({ pathname: '/download/' })
 
 /* One list page family: `/blog/` or a hub, then `/…/page/N/`. They all render the
    same component and the same document shape, so an index page, a category hub and
@@ -488,5 +507,5 @@ writeFileSync(
 )
 
 console.log(
-  `[website] ${posts.length} post(s), ${taxonomy.categories.length} category hub(s), ${taxonomy.tags.length} tag hub(s), /blog/, /404.html, /rss.xml and /sitemap.xml written`,
+  `[website] ${posts.length} post(s), ${taxonomy.categories.length} category hub(s), ${taxonomy.tags.length} tag hub(s), /blog/, /download/, /404.html, /rss.xml and /sitemap.xml written`,
 )

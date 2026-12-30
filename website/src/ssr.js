@@ -5,6 +5,7 @@ import Home from '../pages/Home.vue'
 import Blog from '../pages/Blog.vue'
 import NotFound from '../pages/NotFound.vue'
 import Post from '../pages/Post.vue'
+import Download from '../pages/Download.vue'
 
 /* Prerender entry. It renders the layout, never a document: the `<html>`, the
    head and the stylesheet/script tags are added by `scripts/build-blog.mjs`,
@@ -21,3 +22,4 @@ export const renderHome = () => renderPage(Home)
 export const renderPostList = (page) => renderPage(Blog, page)
 export const renderNotFound = () => renderPage(NotFound)
 export const renderPost = (post) => renderPage(Post, { post })
+export const renderDownload = () => renderPage(Download)
