@@ -439,6 +439,9 @@ for (const hub of hubs) {
         : `Every post filed under ${hub.label}.`,
     posts: hub.posts,
     lastmod: hub.posts[0]?.date,
+    /* the hub keeps the same filter rail as the index, with its own term active */
+    categories: terms(taxonomy.categories),
+    tags: terms(taxonomy.tags),
   })
 }
 

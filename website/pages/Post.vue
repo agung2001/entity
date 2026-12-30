@@ -16,8 +16,14 @@ defineProps({ post: { type: Object, required: true } })
       </div>
 
       <div class="wrap post-hero-in">
-        <a class="post-back" href="/blog/">← All posts</a>
-        <p class="eyebrow"><span class="pip"></span>Blog</p>
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="/">Home</a></li>
+            <li><a href="/blog/">Blog</a></li>
+            <li v-if="post.category"><a :href="`/blog/category/${post.category.slug}/`">{{ post.category.label }}</a></li>
+            <li aria-current="page">{{ post.title }}</li>
+          </ol>
+        </nav>
         <p class="date"><time :datetime="post.date">{{ post.label }}</time></p>
         <h1>{{ post.title }}</h1>
         <p class="lede">{{ post.description }}</p>
