@@ -212,14 +212,25 @@ function createReviewLoop({
     return out
   }
 
-  /** The parents this automation filed — the panel shows the PRs whose orca-meta names one. */
-  function parentsOf(workspace, automation) {
+  /** Every dispatch row in the workspace, or [] when none was written yet. */
+  function dispatchRows(workspace) {
     try {
       const raw = JSON.parse(fs.readFileSync(path.join(workspaces.open(workspace).path, 'dispatches.json'), 'utf8'))
-      return new Set((raw.dispatches || []).filter((row) => row.automation === automation).map((row) => row.parent?.key).filter(Boolean))
+      return Array.isArray(raw.dispatches) ? raw.dispatches : []
     } catch {
-      return new Set()
+      return []
     }
+  }
+
+  /** The parents this automation filed — the panel shows the PRs whose orca-meta names one. */
+  function parentsOf(workspace, automation) {
+    return new Set(dispatchRows(workspace).filter((row) => row.automation === automation).map((row) => row.parent?.key).filter(Boolean))
+  }
+
+  /** Which automation filed the parent issue a PR names, if any. */
+  function automationOfParent(workspace, parent) {
+    if (!parent) return ''
+    return dispatchRows(workspace).find((row) => row.parent?.key === parent)?.automation || ''
   }
 
   /** orca-board's own laptop loop, if it answers here with its loop on. */
@@ -260,7 +271,9 @@ function createReviewLoop({
       return { status: 'failed', note: String(error?.message || error) }
     }
     const key = contract.prKey(pr)
-    const base = { repo, number, key, title: String(pr.title || ''), url: String(pr.html_url || ''), automation: watch.automation }
+    const owner = automationOfParent(workspace, contract.readMeta(pr.body).parent)
+    const automation = owner || watch.automation
+    const base = { repo, number, key, title: String(pr.title || ''), url: String(pr.html_url || ''), automation }
     const skip = async (why) => {
       await note(workspace, id, { ...base, note: why })
       return { status: 'skipped', note: why }
@@ -378,7 +391,7 @@ function createReviewLoop({
         name: watch.reviewer,
         prompt: promptOf({ repo, number, round, title: pr.title }),
         note: reviewRule({ repo, number, round, sha, base: pr.base?.ref || 'main', prepared }),
-        automation: watch.automation,
+        automation,
         /* a review round is not the record's saved turn: the page's Runs list draws
            the record's own runs, and the round lives on the Review loop row */
         role: 'review',
@@ -720,10 +733,19 @@ function createReviewLoop({
       readAt: '',
     }
     for (const line of Object.values(state.prs)) {
-      if (line.runId) out.rounds[line.runId] = { repo: line.repo, number: line.number, round: line.round, verdict: line.verdict || '', items: line.items || 0, stage: line.stage || '' }
+      if (!line.runId) continue
+      if (line.automation && line.automation !== record.id) continue
+      out.rounds[line.runId] = { repo: line.repo, number: line.number, round: line.round, verdict: line.verdict || '', items: line.items || 0, stage: line.stage || '' }
     }
     if (!out.repo) return out
     const parents = parentsOf(workspace, record.id)
+    /* Two automations can dispatch to the same repository (code audit, design
+       review, SRI). A PR belongs to the automation that filed its parent issue;
+       the panel must not show a sibling automation's PRs. The repo-wide fallback
+       ("show all orca PRs when nothing has been filed yet") is only safe when
+       this automation is the sole one on the repository. */
+    const repoWatch = watched(workspace).get(out.repo)
+    const soleAutomation = (repoWatch?.automations.length || 0) <= 1
     try {
       const pulls = (await github.openPulls(out.repo)).filter((pr) => contract.currentState(pr))
       /* Which pull requests this panel draws. A PR the loop already has a line for is
@@ -735,10 +757,12 @@ function createReviewLoop({
       const mine = pulls
         .filter((pr) => {
           const id = prId(out.repo, pr.number)
-          if (state.prs[id]) return true
-          if (!parents.size) return true
+          const line = state.prs[id]
           const parent = contract.readMeta(pr.body || '').parent
-          return Boolean(parent) && parents.has(parent)
+          const owner = automationOfParent(workspace, parent)
+          if (owner) return owner === record.id
+          if (line?.automation) return line.automation === record.id
+          return !parents.size && soleAutomation
         })
         .slice(0, PANEL_ROWS)
       for (const pr of mine) {

@@ -304,6 +304,44 @@ test('the panel lists this automation’s PRs with their stage and round; action
   await assert.rejects(loop.set({ workspace, maxParallel: 9 }), /At most 5 reviews at once/)
 })
 
+plain('the panel keeps sibling automations on the same repository apart', async (t) => {
+  const { workspace, hub, loop, remote } = setup(t)
+  const file = path.join(workspaces.workspaceDir(workspace), automations.FILE)
+  const store = JSON.parse(fs.readFileSync(file, 'utf8'))
+  store.automations.push({ ...store.automations[0], id: 'aut_store2', name: 'Output design review' })
+  fs.writeFileSync(file, JSON.stringify(store))
+  fs.writeFileSync(
+    path.join(workspaces.workspaceDir(workspace), 'dispatches.json'),
+    JSON.stringify({
+      schema: 1,
+      dispatches: [
+        { id: 'aut_store1:r1', automation: 'aut_store1', parent: { key: 'DEMO-1' }, items: {} },
+        { id: 'aut_store2:r2', automation: 'aut_store2', parent: { key: 'DEMO-2' }, items: {} },
+      ],
+    }),
+  )
+  const sha = remote.push(301, 'a' + String.fromCharCode(10))
+  hub.addPull(REPO, { number: 301, title: 'Docs', body: meta('DEMO-1'), head: { ref: 'a', sha }, labels: ['orca:needs-human'] })
+  hub.addPull(REPO, { number: 302, title: 'Design', body: meta('DEMO-2'), head: { ref: 'b', sha }, labels: ['orca:needs-human'] })
+  await loop.set({ workspace, enabled: false })
+  const stateFile = path.join(workspaces.workspaceDir(workspace), FILE)
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  state.prs = {
+    [`${REPO}#301`]: { repo: REPO, number: 301, automation: 'aut_store1', stage: 'needs-human' },
+    [`${REPO}#302`]: { repo: REPO, number: 302, automation: 'aut_store2', stage: 'needs-human' },
+  }
+  fs.writeFileSync(stateFile, JSON.stringify(state))
+  const one = await loop.status({ workspace, automation: 'aut_store1' })
+  const two = await loop.status({ workspace, automation: 'aut_store2' })
+  assert.deepEqual(one.rows.map((row) => row.number), [301], 'only the parent it filed')
+  assert.deepEqual(two.rows.map((row) => row.number), [302], 'sibling automation sees only its own PR')
+
+  store.automations.push({ ...store.automations[0], id: 'aut_store3', name: 'Fresh sibling' })
+  fs.writeFileSync(file, JSON.stringify(store))
+  const three = await loop.status({ workspace, automation: 'aut_store3' })
+  assert.deepEqual(three.rows, [], 'a fresh sibling with no dispatches does not inherit the repo PRs')
+})
+
 test('a run starts only in its entity’s directory or one of Entity’s review worktrees', async (t) => {
   const { createRunner } = require('../../electron/runner-local.cjs')
   const workspace = workspaces.create({ label: 'review-cwd' }).id
